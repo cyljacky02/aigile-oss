@@ -155,5 +155,5 @@ export function useAskAi(me: Me, route: ShellRoute, projects: MyProjects) {
       )}
     </>
   );
-  return { ask, dialogs };
+  return { ask, dialogs, ready: dm.ready };
 }

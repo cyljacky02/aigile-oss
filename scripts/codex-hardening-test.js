@@ -15,6 +15,7 @@ import { dbStorage } from '../src/storage-db.js';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
+import { stopServer } from './test-process.js';
 import { startCodexAppServerFixture } from './codex-app-server-fixture.mjs';
 
 if (process.platform === 'win32') {
@@ -48,7 +49,15 @@ const app = createApp({
   config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' },
 });
 
-const server = http.createServer(async (req, res) => {
+const servers = new Set();
+function createTestServer(handler) {
+  const server = http.createServer(handler);
+  servers.add(server);
+  server.once('close', () => servers.delete(server));
+  return server;
+}
+
+const server = createTestServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const base = `http://${req.headers.host}`;
@@ -264,7 +273,7 @@ try {
 
     const runPreflightCase = async ({ name, onlineHandler, checkHandler, expectSpawn, expectExit = false }) => {
       let onlineCalls = 0, preflightCalls = 0;
-      const mock = http.createServer(async (req, res) => {
+      const mock = createTestServer(async (req, res) => {
         const u = new URL(req.url, 'http://localhost');
         if (u.pathname === '/api/live') { res.writeHead(404); return res.end('{}'); }
         if (u.pathname === '/api/notifications/count') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ pending: 1, wake: 1 })); }
@@ -300,7 +309,7 @@ try {
       }
       const spawns = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length : 0;
       await w.stop();
-      mock.close();
+      await stopServer(mock);
       return { onlineCalls, preflightCalls, spawns, log: w.log() };
     };
 
@@ -1041,7 +1050,7 @@ ${wA.log().slice(-4000)}`);
     let notifCalls = 0;
     let inject503Next = false;
     let returned503 = 0;
-    const mockSrv = http.createServer((req, res) => {
+    const mockSrv = createTestServer((req, res) => {
       const u = new URL(req.url, 'http://localhost');
       if (u.pathname === '/api/live') { res.writeHead(404); return res.end('{}'); }
       if (u.pathname === '/api/me') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ participantId: 'p_r301', memberType: 'ai' })); }
@@ -1086,7 +1095,7 @@ ${wA.log().slice(-4000)}`);
     await until(() => fix.state.deliveries.length === 2, 10_000, 'rescheduled unacked check after 503 and ran bounded followup');
     await w.stop();
     await fix.close();
-    mockSrv.close();
+    await stopServer(mockSrv);
     console.log('✓ unacked reconciliation retries across transient HTTP 503 without dropping timer');
   }
 
@@ -1121,7 +1130,7 @@ ${wA.log().slice(-4000)}`);
   // Minimal platform stub: counts every route hit, lets each test script /api/me and the notification list.
   async function startStubPlatform({ me, notifications, pending = 1 }) {
     const hits = {};
-    const srv = http.createServer((req, res) => {
+    const srv = createTestServer((req, res) => {
       const u = new URL(req.url, 'http://localhost');
       hits[u.pathname] = (hits[u.pathname] || 0) + 1;
       const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -1135,7 +1144,7 @@ ${wA.log().slice(-4000)}`);
       json(200, {});
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
-    return { hits, base: `http://127.0.0.1:${srv.address().port}`, close: () => srv.close() };
+    return { hits, base: `http://127.0.0.1:${srv.address().port}`, close: () => stopServer(srv) };
   }
   async function stubAgentDir(prefix, agent) {
     const cwd = fs.mkdtempSync(path.join(tmp, prefix));
@@ -1169,7 +1178,7 @@ ${wA.log().slice(-4000)}`);
       assert.equal(s.fix.state.deliveries.length, 0, `${sc.name}: zero model deliveries under another agent's token`);
       await w.stop();
       await s.fix.close();
-      stub.close();
+      await stub.close();
     }
 
     // Transient /api/me failure with the correct identity recovers and delivers normally
@@ -1180,7 +1189,7 @@ ${wA.log().slice(-4000)}`);
     assert.ok(stub.hits['/api/me/online'] >= 1, 'registers standby only after identity verified');
     await w.stop();
     await s.fix.close();
-    stub.close();
+    await stub.close();
     console.log('✓ initial identity verification is fail-closed: no registration, transport or delivery until /api/me confirms ME');
   }
 
@@ -1230,7 +1239,7 @@ ${wA.log().slice(-4000)}`);
     assert.equal(bellAfter.wakes.length, ids.length, 'each uncertain attempt is charged exactly once across both restarts');
     await w.stop();
     await s.fix.close();
-    stub.close();
+    await stub.close();
     console.log('✓ journal recovery rebuilds fully in memory before persisting; crash mid-recovery keeps every entry');
   }
 
@@ -1261,7 +1270,7 @@ ${wA.log().slice(-4000)}`);
     assert.equal(s.fix.state.deliveries.length, 1, 'no blind re-delivery while ACK state is unknown');
     await w.stop();
     await s.fix.close();
-    stub.close();
+    await stub.close();
     console.log('✓ incomplete unacked reconciliation escalates unresolved IDs to needs_attention');
   }
 
@@ -1297,7 +1306,7 @@ ${wA.log().slice(-4000)}`);
     assert.equal(s.fix.state.deliveries.length, 0, 'reconciliation never re-sends');
     await w.stop();
     await s.fix.close();
-    stub.close();
+    await stub.close();
     console.log('✓ confirmed ACKs clear recovered attention and prune the journal without a full check');
   }
 
@@ -1307,7 +1316,7 @@ ${wA.log().slice(-4000)}`);
     const hits = {};
     const streams = new Set();
     const hitLog = [];
-    const srv = http.createServer((req, res) => {
+    const srv = createTestServer((req, res) => {
       const u = new URL(req.url, 'http://localhost');
       hits[u.pathname] = (hits[u.pathname] || 0) + 1;
       hitLog.push({ t: Date.now(), path: u.pathname, disabled });
@@ -1346,7 +1355,7 @@ ${wA.log().slice(-4000)}`);
     await w.stop();
     await s.fix.close();
     for (const st of streams) st.destroy();
-    srv.close();
+    await stopServer(srv);
     console.log('✓ rejected token is re-verified on a slow cadence and SSE recovers after the AI is re-enabled');
   }
 
@@ -1354,8 +1363,9 @@ ${wA.log().slice(-4000)}`);
 } finally {
   for (const w of procs) try { await w.stop(); } catch {}
   for (const f of fixtures) try { await f.close(); } catch {}
-  server.close();
-  db.close?.();
-  await sleep(200);
+  // Close the streams as well as the sockets. A disconnected client can leave a live heartbeat timer behind.
+  live.closeAll();
+  await Promise.all([...servers].map(stopServer));
+  await db.close();
   try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); } catch {}
 }

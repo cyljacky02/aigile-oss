@@ -13,7 +13,10 @@ export function AdminScreen({ route, ...props }: Props) {
   const askAi = useAskAi(props.me, route, projects);
   return (
     <>
-      <AdminPage {...props} onDiscussRole={project => askAi.ask({ kind: 'role', projects: [project] })} />
+      <AdminPage
+        {...props}
+        onDiscussRole={askAi.ready ? project => askAi.ask({ kind: 'role', projects: [project] }) : undefined}
+      />
       {askAi.dialogs}
     </>
   );

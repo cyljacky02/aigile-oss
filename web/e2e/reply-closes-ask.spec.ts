@@ -78,10 +78,12 @@ test('別處已經回過，收件匣還沒更新時按選項鈕：提示一下�
     ((await call(server, s.token, '/api/messages?limit=50')).items as { replyToMessageId?: string }[]).filter(
       m => m.replyToMessageId === asked.messageId,
     ).length;
+  // 模擬未收到即時事件的收件匣，提交時仍可向伺服器查最新狀態。
+  await page.route('**/api/live', route => route.fulfill({ status: 404 }));
   await openApp(page, server, '/p/main/inbox');
   await page.locator(`[data-response-item="message:${asked.messageId}"] .attention-question`).click();
   const row = page.locator(`[data-conf-row="${asked.messageId}"]`);
-  await expect(row).toBeVisible();
+  await row.locator('[data-q-opt="A"]').click();
   // 另一個視窗（這裡用 API）先回了
   await call(server, s.token, '/api/messages', 'POST', {
     requestId: requestId(),
@@ -90,7 +92,6 @@ test('別處已經回過，收件匣還沒更新時按選項鈕：提示一下�
     replyToMessageId: asked.messageId,
   });
   expect(await repliesTo()).toBe(1);
-  await row.locator('[data-q-opt="A"]').click();
   await row.locator('[data-q-send]').click();
   await expect(page.getByTestId('toast').filter({ hasText: '已經回覆過' })).toBeVisible();
   expect(await repliesTo()).toBe(1);

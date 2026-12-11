@@ -26,6 +26,7 @@ try {
   const stages = df.split(/^(?=FROM )/m).filter(s => s.startsWith('FROM '));
   assert.equal(stages.length, 2, '兩段式建置');
   assert.match(stages[0], /AS web[\s\S]*npm ci[\s\S]*npm run web:build/, '第一段建置網頁');
+  assert.match(stages[0], /^COPY src\/questions\.js src\/legacy-git-approval\.js src\/\s*$/m, '網頁建置帶共用解析');
   assert.match(stages[1], /COPY --from=web \/app\/dist \.\/dist/, '執行映像帶建置好的網頁');
   const installs = stages[1].split(/\r?\n/).filter(l => !l.trim().startsWith('#') && /npm (install|ci)/.test(l));
   assert.equal(installs.length, 1, '執行映像只有一行安裝');

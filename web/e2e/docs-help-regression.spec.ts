@@ -828,7 +828,7 @@ test('kb-en-ui: 知識庫英文介面在 1280 與 375 皆無殘留中文（含�
 
     await openFiles(lead.token, 'kb');
     await expect(page.locator('[data-kb-page]')).toHaveCount(2, { timeout: 8000 });
-    expect(await page.locator('.kb-doc-row').count()).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => page.locator('.kb-doc-row').count()).toBeGreaterThanOrEqual(4);
     await expect(page.locator('.kb-search [data-kb-up]')).toBeVisible();
     await checkNoZh(`${tag} 目錄`);
 

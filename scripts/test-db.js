@@ -19,7 +19,7 @@ export async function openTestDb(file, opts = {}) {
 // 資料庫裡的資料表名稱（SQLite 查 sqlite_master、Postgres 查 information_schema）
 export async function tableNames(db) {
   const rows = TEST_PG_URL
-    ? await db.all('SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()')
+    ? await db.all("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")
     : await db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
   return rows.map(r => r.name);
 }

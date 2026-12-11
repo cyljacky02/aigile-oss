@@ -28,8 +28,21 @@ test('本專案角色與我的頭像：打開私訊並打好開頭', async ({ pa
   test.setTimeout(60_000);
   const s = await setup(server);
   await call(server, s.token, `/api/projects/${encodeURIComponent(PJ)}/dm`, 'PUT', { on: true });
-  await openApp(page, server, '/admin/roles');
-  await page.locator(`[data-pr-new="${PJ}"]`).click();
+  let allowParticipants!: () => void;
+  const participants = new Promise<void>(resolve => (allowParticipants = resolve));
+  await page.route('**/api/participants', async route => {
+    await participants;
+    await route.continue();
+  });
+  const discuss = page.locator(`[data-pr-new="${PJ}"]`);
+  try {
+    await openApp(page, server, '/admin/roles');
+    await expect(page.getByRole('heading', { name: '角色', exact: true })).toBeVisible();
+    await expect(discuss).toHaveCount(0);
+  } finally {
+    allowParticipants();
+  }
+  await discuss.click();
   await expect(page.locator('#dm-input')).toHaveValue('我想要一個新角色：');
 
   await page.goto(`${server.url}/p/main/work`);

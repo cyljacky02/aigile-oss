@@ -76,9 +76,12 @@ if (PG_URL) {
   const db = await openPgDb(assertTestPgUrl(PG_URL), { legacyProjects: false, schema: sch, max: 2 });
   try {
     const liteTables = (await lite.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")).map(r => r.name);
-    const pgTables = (await db.all("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name")).map(r => r.name);
+    const pgTables = (await db.all("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name")).map(r => r.name);
     assert.deepEqual(pgTables, liteTables, 'Postgres 與 SQLite 的表一樣');
-    for (const t of liteTables) {
+    const liteViews = (await lite.all("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name")).map(r => r.name);
+    const pgViews = (await db.all('SELECT table_name AS name FROM information_schema.views WHERE table_schema = current_schema() ORDER BY table_name')).map(r => r.name);
+    assert.deepEqual(pgViews, liteViews, 'Postgres 與 SQLite 的檢視表一樣');
+    for (const t of [...liteTables, ...liteViews]) {
       const a = (await lite.all(`PRAGMA table_info(${t})`)).map(c => c.name).sort();
       const b = (await db.all(`PRAGMA table_info(${t})`)).map(c => c.name).sort();
       assert.deepEqual(b, a, `${t} 的欄位一樣`);
