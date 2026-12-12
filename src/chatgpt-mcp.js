@@ -54,7 +54,7 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
       if (tracking && tracking.tools.some(tool => tool.name === msg.params?.name)) {
         const data = await tracking.call(msg.params.name, args);
         if (!data) return fail(-32602, 'Invalid tool or arguments');
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], ...(data.error ? { isError: true } : {}) });
       }
       if (events && msg.params?.name === events.pending.name) {
         const item = await events.read(grant, args);

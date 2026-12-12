@@ -439,11 +439,12 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
         required: ['runId', 'outcome'], additionalProperties: false } },
   };
 
-  function forGrant(grant) {
+  function forGrant(grant, hints = {}) {
     const identity = { workspaceId: grant.workspace_id, agentId: grant.ai_id, ownerId: grant.owner_id };
     const scopes = grant.scope.split(' ');
     const names = Object.keys(tools).filter(name => scopes.includes(tools[name].scope));
-    const event = { ...identity, project: grant.project, executorId: grant.ai_id, basis: 'consent', source: 'unknown' };
+    const event = { ...identity, project: grant.project, executorId: grant.ai_id, basis: 'consent', source: 'unknown',
+      ...(hints.surface ? { surface: hints.surface } : {}) };
     const share = (project, values) => filterExternalSharing(db, { ...identity, project, service: 'chatgpt', action: 'read' },
       values.map(value => ({ categories: ['projects', 'cards'], value })));
     const watching = async () => await can(identity, { project: grant.project, action: 'summary' })
@@ -496,8 +497,18 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
         const [updated] = allowed ? await db.batch([[`UPDATE secretary_rule_runs SET state = ?, closed_at = ? WHERE id = ? AND state = 'pending' AND due_at > ?`,
           [state, at, run.id, at]]]) : [0];
         if (!updated) {
+          // Another surface of the same secretary may have finished the run first: its result stands.
+          const now = (await db.get('SELECT state FROM secretary_rule_runs WHERE id = ?', run.id))?.state;
+          if (now === state) {
+            await recordSecretaryActivity(db, { ...runEvent, result: 'duplicate' });
+            return { runId: run.id, state, duplicate: true };
+          }
+          if (['completed', 'failed'].includes(now)) {
+            await recordSecretaryActivity(db, { ...runEvent, result: 'refused', before: { state: now } });
+            return fail('RUN_CLOSED', 'Another session already recorded a different result for this run', { state: now });
+          }
           await recordSecretaryActivity(db, { ...runEvent, result: 'refused', before: { state: 'no_response' } });
-          return fail('RUN_CLOSED', 'This run is no longer open; the owner was told it was not handled in time', { state: (await db.get('SELECT state FROM secretary_rule_runs WHERE id = ?', run.id))?.state });
+          return fail('RUN_CLOSED', 'This run is no longer open; the owner was told it was not handled in time', { state: now });
         }
         await recordSecretaryActivity(db, { ...runEvent, result: 'allowed', after: { state: state === 'completed' ? 'completed' : 'failed' } });
         return { runId: run.id, state };

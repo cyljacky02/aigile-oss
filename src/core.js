@@ -4571,7 +4571,7 @@ ${ending}`;
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
-    summarySources, summaryMaxPages, ruleOperations: grant => secretaryRules.forGrant(grant),
+    summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),

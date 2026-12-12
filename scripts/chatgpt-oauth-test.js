@@ -87,7 +87,7 @@ try {
   // The project summary needs only cards.read; the secretary delegation decides whether it appears.
   // Standing-rule tools ride on the same read scope; writing a rule needs cards.write.
   const ruleReads = ['aigile_rule_preview', 'aigile_rules', 'aigile_rule_runs'];
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads]);
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_blocked_card_update', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads]);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {

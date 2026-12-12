@@ -317,6 +317,7 @@ try {
   token = await authorize('cards.read events.subscribe');
   const fresh = (await subscribe({ projects: [A] })).result;
   assert.ok(fresh.id);
+  await settle(); // A new subscription is reminded of tasks still open; let that finish first.
   assert.equal((await call(owner.token, `/api/my-ais/${agentId}/disconnect`, 'POST', {})).status, 200);
   mark = posts.length;
   await card(dev.token, A, 'After disconnect', { status: '受阻', blocker: 'z' });

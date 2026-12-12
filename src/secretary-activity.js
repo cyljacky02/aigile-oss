@@ -1,6 +1,9 @@
 import { NOTE } from './cards.js';
 
 const states = ['tracking', 'anomaly', 'pending_approval', 'no_response', 'failed', 'rule', 'completed', 'stopped'];
+// Shared task progress of one reminder, and the execution surface a client hint suggests.
+const tasks = ['pending', 'in_progress', 'awaiting_owner', 'completed', 'failed'];
+const surfaces = ['work', 'dot', 'unknown'];
 const scope = 'workspace_id = ? AND agent_id = ? AND owner_id = ?';
 const keys = e => [e.workspaceId, e.agentId, e.ownerId];
 
@@ -24,6 +27,7 @@ function change(value) {
   if (Number.isSafeInteger(value.version)) out.version = value.version;
   if (typeof value.enabled === 'boolean') out.enabled = value.enabled;
   if (states.includes(value.state)) out.state = value.state;
+  if (tasks.includes(value.task)) out.task = value.task;
   if (['Observer', 'Assistant', 'Coordinator', 'Manager', 'Custom'].includes(value.preset)) out.preset = value.preset;
   if (Array.isArray(value.memberIds) && value.memberIds.length <= 20 && value.memberIds.every(id => typeof id === 'string' && /^p_[A-Za-z0-9]{1,40}$/.test(id))) {
     out.memberIds = value.memberIds;
@@ -34,13 +38,14 @@ function change(value) {
 export async function recordSecretaryActivity(db, event, changes = []) {
   const { workspaceId, ownerId, agentId, executorId = agentId, action, result, project = null } = event;
   const at = new Date().toISOString();
-  const { state, workId, basis = 'delegation', approval = 'not_required', source = 'unknown' } = event;
+  const { state, workId, basis = 'delegation', approval = 'not_required', source = 'unknown', surface } = event;
   if (!/^[a-z][a-z._]{0,48}$/.test(action) || !['allowed', 'refused', 'failed', 'retry', 'backup', 'duplicate'].includes(result)
     || !['interactive', 'background', 'unknown'].includes(source) || !['owner', 'delegation', 'rule', 'consent'].includes(basis)
+    || (surface !== undefined && !surfaces.includes(surface))
     || !['not_required', 'pending', 'approved', 'refused', 'expired', 'unknown'].includes(approval)) throw new TypeError('Invalid secretary event');
   const detail = {
     owner: ownerId, result,
-    basis, approval, source, before: change(event.before), after: change(event.after),
+    basis, approval, source, ...(surface ? { surface } : {}), before: change(event.before), after: change(event.after),
   };
   for (const key of ['workId', 'basisId', 'approvalId']) {
     if (event[key] == null) continue;
@@ -63,7 +68,7 @@ export async function recordSecretaryActivity(db, event, changes = []) {
 function entry(row) {
   const d = JSON.parse(row.detail);
   return { id: row.seq, at: row.at, action: row.action, project: row.project, ownerId: d.owner,
-    agentId: row.target_id, executorId: row.actor_id, source: d.source ?? 'unknown',
+    agentId: row.target_id, executorId: row.actor_id, source: d.source ?? 'unknown', surface: d.surface ?? null,
     basis: d.basis ?? 'consent', approval: d.approval ?? 'unknown', result: d.result,
     workId: d.workId, approvalId: d.approvalId, basisId: d.basisId, before: change(d.before), after: change(d.after) };
 }

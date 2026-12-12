@@ -1208,7 +1208,8 @@ CREATE TABLE IF NOT EXISTS secretary_subscriptions (
   ended_at TEXT,
   end_reason TEXT,
   last_sent_at TEXT,
-  last_status INTEGER
+  last_status INTEGER,
+  surface TEXT NOT NULL DEFAULT 'unknown'
 );
 CREATE INDEX IF NOT EXISTS idx_secretary_subscriptions_live ON secretary_subscriptions (ended_at, expires_at);
 CREATE INDEX IF NOT EXISTS idx_secretary_subscriptions_agent ON secretary_subscriptions (workspace_id, agent_id, owner_id);
@@ -1229,7 +1230,14 @@ CREATE TABLE IF NOT EXISTS secretary_alerts (
   last_status INTEGER,
   read_at TEXT,
   resolved_at TEXT,
-  resolution TEXT
+  resolution TEXT,
+  task_state TEXT NOT NULL DEFAULT 'pending',
+  task_version INTEGER NOT NULL DEFAULT 0,
+  task_surface TEXT,
+  task_position TEXT,
+  task_note TEXT,
+  task_at TEXT,
+  claim_until TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_alerts_open ON secretary_alerts (agent_id, card_uid) WHERE resolved_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_secretary_alerts_agent ON secretary_alerts (workspace_id, agent_id, owner_id, detected_at);
@@ -1240,6 +1248,27 @@ CREATE TABLE IF NOT EXISTS secretary_rule_wakes (
   sent_at TEXT,
   accepted_at TEXT,
   last_status INTEGER
+);
+-- Shared tasks: delivery per subscription and read progress per reader; the task state lives on the alert.
+CREATE TABLE IF NOT EXISTS secretary_deliveries (
+  subscription_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  event_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  accepted_at TEXT,
+  last_status INTEGER,
+  PRIMARY KEY (subscription_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_event ON secretary_deliveries (event_id);
+CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_item ON secretary_deliveries (item_id);
+CREATE TABLE IF NOT EXISTS secretary_reads (
+  item_id TEXT NOT NULL,
+  position TEXT NOT NULL,
+  surface TEXT NOT NULL,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, position)
 );
 
 CREATE VIEW IF NOT EXISTS pending_response_messages AS
