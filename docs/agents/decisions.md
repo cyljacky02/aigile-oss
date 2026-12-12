@@ -88,3 +88,12 @@
 | Q38 | 內部存取與外部 AI 資料分享分別授權。管理員可限制哪些資料能離開 Aigile。首次連接須告知外部資料保留風險：撤銷連線能停止後續存取，但不保證收回已送出的資料。 | 供應商的資料保留、記憶或刪除政策變更時。 |
 
 Q38 依據：[OpenAI dots 資料與記憶說明](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs)、[ChatGPT 解除應用程式連線的影響](https://help.openai.com/en/articles/20001494-connecting-and-managing-app-accounts-in-chatgpt)。
+
+## 2026-12-13｜實作與真實平台驗收環境授權
+
+範圍：使用者為實作母票 #2 及其子票，授權代理在使用者已登入的 ChatGPT 工作階段中完整操作：註冊私人 Custom MCP Plugin、建立 Tunnel 與執行金鑰、使用 ChatGPT 對話及 dots，並在本機啟動隔離測試站台、以公開 HTTPS 隧道對外暴露。實作由子代理以 `gpt-6.3-astra`（high）為主、`claude-opus-5-5`（high）為備援；探索用 `claude-haiku-5-5`（max）。
+
+- 只送出隔離的合成測試資料；不送真實專案資料。
+- 仍需另行授權：付費、正式部署、合併至預設分支、對上游 `alansid/aigile-oss` 提出變更、關閉母票。
+
+重新討論的條件：需要付費方案或額外費用、需要傳送非合成資料，或平台要求以本人身分完成驗證（Passkey、KYC、管理員同意）時。
