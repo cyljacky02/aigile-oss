@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { t } from '../../../shared/i18n';
+import { SecretaryWorkflowPreview, type WorkflowPreview } from './secretary-workflow-preview';
 
 interface Approval {
   id: string;
@@ -9,12 +10,15 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string };
+  change: { title?: string; preview?: WorkflowPreview };
   expiresAt: string;
-  result?: { cardId?: string };
+  result?: { cardId?: string; revision?: number };
 }
 
-const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡' };
+const ACTIONS: Record<string, string> = {
+  'card.create': '建立未指派工作卡',
+  'workflow.apply': '套用工作流程',
+};
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -68,10 +72,12 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
-          <div>
-            <dt>{t('標題')}</dt>
-            <dd>{p.change.title}</dd>
-          </div>
+          {p.change.title !== undefined && (
+            <div>
+              <dt>{t('標題')}</dt>
+              <dd>{p.change.title}</dd>
+            </div>
+          )}
           <div>
             <dt>{t('版本')}</dt>
             <dd>{p.version}</dd>
@@ -85,10 +91,12 @@ export function SecretaryApproval() {
             <dd role="status">
               {t(STATES[p.state])}
               {p.result?.cardId && ' ' + p.result.cardId}
+              {p.result?.revision !== undefined && ' v' + p.result.revision}
             </dd>
           </div>
         </dl>
       )}
+      {p?.change.preview && <SecretaryWorkflowPreview preview={p.change.preview} />}
       {p && !current && <p role="alert">{t('此連結的版本已變更，請在 ChatGPT 重新預覽。')}</p>}
       {decide.error && <p role="alert">{t('核准已失效，請重新預覽。')}</p>}
       {p?.state === 'pending' && current && (

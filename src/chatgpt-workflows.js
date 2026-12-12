@@ -256,18 +256,20 @@ export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, sel
       if (!await grantOf(plan) || !await canSecretary(db, { ...identity, action: PLAN }) || !await shared(identity)) return false;
       const owner = await ownerOf(plan);
       if (!owner) return false;
-      const { baseRevision, flow } = JSON.parse(plan.payload);
+      const { baseRevision, draft } = JSON.parse(plan.payload);
       const current = await workflows().read(plan.project);
       if (current.revision !== baseRevision) return !!plan.id && await workflows().changeKeyOf(plan.project) === keyOf(plan);
-      return (await dryRun(owner, current, flow)).status === 200;
+      return (await dryRun(owner, current, compose(current, draft))).status === 200;
     },
     // Saved as the owner through the engine's own route: its permission, validation,
     // revision and notification rules apply. A retry finds the saved change by key.
+    // The draft is merged again here: at the previewed revision the result is the same.
     async execute(plan) {
-      const { baseRevision, flow, turnOnEngine } = JSON.parse(plan.payload);
+      const { baseRevision, draft, turnOnEngine } = JSON.parse(plan.payload);
       const owner = await ownerOf(plan);
       if (!owner) throw new ApiError(403, 'FORBIDDEN', 'The owner can no longer apply this workflow');
       const current = await workflows().read(plan.project);
+      const flow = compose(current, draft);
       const saved = await actAs(owner, 'PUT', path(plan.project), { ...definitionWith(current, flow), baseRevision, changeKey: keyOf(plan) });
       if (saved.status >= 300) throw new ApiError(saved.status, saved.body?.error?.code ?? 'WORKFLOW_NOT_APPLIED', 'The workflow was not applied');
       let engineOn = !turnOnEngine || await workflows().v2On(plan.project);
@@ -315,7 +317,8 @@ export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, sel
         return { error: 'INVALID_DRAFT', problems: [String(e.message ?? 'Invalid workflow'), ...(e.problems ?? []).map(p => String(p.message ?? ''))].filter(Boolean),
           next: 'Aigile\'s workflow rules refused this draft. Fix the listed problems and preview again. Protected steps keep their human approval.' };
       }
-      const change = { baseRevision: now.revision, flow, turnOnEngine: !now.engineOn,
+      // The plan keeps the agent's own draft, never settings it cannot see such as hooks or automation.
+      const change = { baseRevision: now.revision, draft: args.flow, turnOnEngine: !now.engineOn,
         preview: buildPreview({ current: now, saved: dry.body, flowId: flow.id, engineOn: now.engineOn, context: await context() }) };
       if (!await canSecretary(db, { ...identity, action: PLAN })) {
         await audit('workflow.draft', 'allowed');

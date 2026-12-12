@@ -320,6 +320,26 @@ try {
   assert.deepEqual([dry.dryRun, dry.revision, (await workflow()).revision], [true, 4, 3], "a dry run saves nothing");
   assert.equal((await call(`/api/projects/${P}/workflow?dryRun=1`, qa.token, { ...body, baseRevision: 3 }, "PUT")).status, 403, "a dry run checks permission");
   console.log("Workflow saves are idempotent per change key; dry runs check everything and save nothing");
+
+  // ---- A revision keeps settings the draft cannot express ----
+  saved = await workflow();
+  const reviewed = await ok(`/api/projects/${P}/workflow`, owner.token, { mode: saved.mode, baseRevision: saved.revision, repositories: saved.repositories,
+    flows: saved.flows.map(f => ({ ...f, steps: f.steps.map(s => (s.id === "dev" ? { ...s, review: { who: "human", need: 1, differ: "vendor" } } : s)) })) }, "PUT");
+  assert.equal(reviewed.flows[0].steps[0].review.differ, "vendor");
+  const seen = (await tool("aigile_workflow_read", {})).flows[0].steps.find(s => s.id === "dev");
+  assert.deepEqual(seen.fixed, ["review"], "the draft vocabulary lists what it keeps");
+  assert.ok(!JSON.stringify(seen).includes("vendor"));
+  const latest = (await tool("aigile_workflow_read", {})).flows[0];
+  const rename = { id: latest.id, name: latest.name, steps: latest.steps.map(({ fixed: _f, humanApproval: _h, ...s }) => (s.id === "dev" ? { ...s, name: "實作" } : s)) };
+  const keep = await preview("keep-review", rename);
+  assert.equal(keep.state, "pending", JSON.stringify(keep));
+  assert.deepEqual(keep.change.preview.diff.steps.changed, [{ id: "dev", fields: ["name"] }]);
+  assert.ok(!JSON.stringify(keep).includes("vendor"), "hidden settings never leave in a plan");
+  assert.equal((await decide(keep, "approve")).status, 200);
+  assert.equal((await resume(keep)).state, "completed");
+  const kept = (await workflow()).flows[0].steps[0];
+  assert.deepEqual([kept.name, kept.review.who, kept.review.differ], ["實作", "human", "vendor"], "the review setting survives the revision");
+  console.log("Revisions keep settings the draft cannot express, without sending them out");
 } finally {
   Date.now = realNow;
   await db.close();
