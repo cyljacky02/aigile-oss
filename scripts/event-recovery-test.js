@@ -270,6 +270,11 @@ try {
   assert.equal((await chases()).length, 3);
   assert.equal((await reportOf(p.card.cardId)).reason, 'paused');
   await api(owner.token, `/api/my-ais/${agentId}/secretary/activity/resume`, 'POST', {});
+  // After the pause the clock starts again; a long pause is not an immediate chase.
+  await tick(minutes(130));
+  await tick(minutes(185));
+  assert.equal(wakes(mark).length, 0, 'a resumed secretary gets a full time limit');
+  assert.equal((await reportOf(p.card.cardId)).reason, 'no_follow_up');
   await api(owner.token, `/api/my-ais/${agentId}/secretary`, 'PUT', { preset: 'Assistant', projects: [A, B],
     overrides: { [B]: { preset: 'Custom', actions: ['read', 'summary'] } } });
   await tick(minutes(400));

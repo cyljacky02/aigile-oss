@@ -123,8 +123,11 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
       await close(a, at, { reason: a.resolution === 'unblocked' ? null : HOLDS.includes(a.f_reason) ? a.f_reason : 'tracking_stopped' });
       return 0;
     }
-    // Aigile may not chase: the clock restarts once it may.
-    const hold = async reason => { await mark(a, at, { reason, since: at }); return 0; };
+    // Aigile may not chase: the clock restarts once it may. Written only when the hold changes.
+    const hold = async reason => {
+      if (a.f_reason !== reason) await mark(a, at, { reason, since: at });
+      return 0;
+    };
     if (!ctx.running) return hold('paused');
     const subs = ctx.tracking(a.project);
     if (!subs.length) return hold('tracking_ended');
@@ -135,6 +138,10 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
         && await canSecretary(db, { ...who, project: a.project, action: 'read' })) { permitted = true; break; }
     }
     if (!permitted) return hold('revoked');
+    if (HOLDS.includes(a.f_reason)) {
+      await mark(a, at, { reason: null, since: at });
+      return 0;
+    }
 
     // A standing rule that wakes the agent for this card carries the chase through its own run.
     const run = await ruleRun(policy, a);
