@@ -503,8 +503,11 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
         text: `[通知] 流程${flows}有新版 v${definition.revision}：你負責的 ${keys.slice(0, 10).join('、')}${keys.length > 10 ? ` 等 ${keys.length} 張` : ''} 還照舊版走。舊版照樣能標完成、走完；要改走新版請專案負責人在卡片流程框按「換到新版…」，選的那一步和後面都重走。` });
     }
   }
-  route('PUT', path, async ({ me, params, req, ctx }) => {
+  // dryRun=1 checks permission, revision and validation exactly like a save and writes nothing.
+  // changeKey makes a retried save of the same approved change return the saved result.
+  route('PUT', path, async ({ me, params, req, ctx, url }) => {
     const project = params.id;
+    const dryRun = url?.searchParams.get('dryRun') === '1';
     member(me, project);
     await assertWritable(me, project);
     // 不是專案負責人的，只有被列在某條流程「誰能改」的人類能存，而且只能動那幾條（下面比對）
@@ -519,6 +522,8 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
     const stored = store?.definition || emptyWorkflow(project);
     const old = upgradeReview(stored, await legacyOf(project))?.definition || stored;
     const conflict = () => new ApiError(409, 'REVISION_CONFLICT', 'Workflow changed. Reload before saving.');
+    const changeKey = typeof input.changeKey === 'string' && /^[\w:-]{1,120}$/.test(input.changeKey) ? input.changeKey : null;
+    if (changeKey && !dryRun && store?.changeKey === changeKey) return { ...old, duplicate: true };
     if (input.baseRevision !== old.revision) throw conflict();
     const people = [...(await peopleMap(ctx)).values()].filter(p => p.status === 'active' && ['human','ai'].includes(p.kind) && projectsOf(p).includes(project));
     const members = new Set(people.filter(p => !roIn(p, project)).map(p => p.id));
@@ -551,13 +556,20 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
     // 從自動改成照設定（還沒升級過）時，舊審查頁的設定照樣搬進寫程式步驟
     const moved = old.reviewUpgraded ? null : upgradeReview({ ...data, reviewUpgraded: false }, await legacyOf(project));
     const definition = { project, revision: old.revision + 1, ...(moved?.definition || data), reviewUpgraded: true };
+    const health = async () => {
+      const humansInRole = role => people.filter(p => p.kind === 'human' && !roIn(p, project) && roleNamesIn(p, project).includes(role)).map(p => p.id);
+      const leads = [];
+      for (const p of people) if (p.kind === 'human' && !roIn(p, project) && await isManager(ctx, p, project)) leads.push(p.id);
+      return [...flowHealth(definition, { humansInRole, leads }), ...compiled.warnings];
+    };
+    if (dryRun) return { ...definition, dryRun: true, warnings: definition.flows.some(hasV2) ? await health() : compiled.warnings };
     // 提交的要人同意開關有變就寫進版本紀錄
     const commitOff = d => d.flows.filter(f => f.steps.some(s => s.action === 'commit' && !s.approval.required)).map(f => f.name);
     const was = new Set(commitOff(old)), now = commitOff(definition);
     const extra = [...now.filter(n => !was.has(n)).map(n => `「${n}」提交不用人同意`), ...[...was].filter(n => !now.includes(n)).map(n => `「${n}」提交改回要人同意`), ...(moved?.notes.length ? ['升級：' + moved.notes.join('；')] : [])];
     const at = nowIso();
     const changeId = crypto.randomUUID();
-    const value = JSON.stringify({ definition, retired: [...retired], changeId });
+    const value = JSON.stringify({ definition, retired: [...retired], changeId, ...(changeKey ? { changeKey } : {}) });
     const write = old.revision
       ? ['UPDATE app_settings SET value=? WHERE key=? AND value=?', [value, key(project), row.value]]
       : ['INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING', [key(project), value]];
@@ -592,12 +604,7 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
     const applied = me.kind !== 'human' && definition.flows.some(hasV2) ? { appliedToTypes: NEW_CARD_TYPES.filter(type => typeFlow(definition, type)) } : {};
     if (applied.appliedToTypes) { const hint = await warningText(project); if (hint) applied.flowWarning = hint; }
     // 有新版步驟才做流程體檢（不擋存檔）；沒有新版步驟回應照舊
-    if (definition.flows.some(hasV2)) {
-      const humansInRole = role => people.filter(p => p.kind === 'human' && !roIn(p, project) && roleNamesIn(p, project).includes(role)).map(p => p.id);
-      const leads = [];
-      for (const p of people) if (p.kind === 'human' && !roIn(p, project) && await isManager(ctx, p, project)) leads.push(p.id);
-      return { ...definition, ...applied, warnings: [...flowHealth(definition, { humansInRole, leads }), ...compiled.warnings] };
-    }
+    if (definition.flows.some(hasV2)) return { ...definition, ...applied, warnings: await health() };
     return definition;
   });
   async function forProjects(projects, ctx) {
@@ -623,5 +630,7 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
     }
     return definitions;
   }
-  return { read, forProjects, v2On, v2Projects, warningText };
+  // The key of the change that produced the saved revision, for idempotent retries.
+  const changeKeyOf = async project => (await getJson(key(project)))?.changeKey ?? null;
+  return { read, forProjects, v2On, v2Projects, warningText, textContext, changeKeyOf };
 }

@@ -28,18 +28,18 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     request: ['allowed', 'pending'], approve: ['allowed', 'approved'], reject: ['refused', 'refused'], expire: ['refused', 'expired'],
     invalidate: ['refused', 'refused'], refuse: ['refused', 'unknown'], execute: ['allowed', 'approved'], fail: ['failed', 'approved'],
   };
-  const record = (plan, actor, name, after) => {
+  const record = (plan, actor, name, after, before = null) => {
     const [result, approval] = outcomes[name];
     const human = actor !== plan.agent_id;
     return recordSecretaryActivity(db, { workspaceId: plan.workspace_id, ownerId: plan.owner_id, agentId: plan.agent_id,
       executorId: actor, project: plan.project, action: name === 'execute' || name === 'fail' ? plan.action : 'approval.' + name,
       result, approval, basis: human || ['execute', 'fail'].includes(name) ? 'consent' : 'delegation',
-      source: human ? 'interactive' : 'unknown', approvalId: plan.id, after: { version: plan.version, ...after } });
+      source: human ? 'interactive' : 'unknown', approvalId: plan.id, before, after: { version: plan.version, ...after } });
   };
-  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN, after = () => ({})) => {
+  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN, after = () => ({}), before = null) => {
     const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, updated_at = ?${set}
       WHERE id = ? AND version = ? AND state IN (${from.map(() => '?').join(',')})`, state, now(), ...args, plan.id, plan.version, ...from);
-    if (changes) await record(plan, actor, name, after(state));
+    if (changes) await record(plan, actor, name, after(state), before);
     return changes > 0;
   };
 
@@ -143,7 +143,7 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
       throw error;
     }
     await transition(plan, identity.agentId, 'execute', 'completed', ', receipt = ?', [JSON.stringify(receipt)], ['executing'],
-      () => kind.result(receipt));
+      () => kind.result(receipt), kind.before?.(plan) ?? null);
     return agentView(await load('id = ?', plan.id));
   }
 
@@ -187,9 +187,11 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
   });
 
   /**
-   * define({ action, authorize(plan) → boolean, execute(plan) → receipt, result(receipt) → agent-safe object })
+   * define({ action, authorize(plan) → boolean, execute(plan) → receipt, result(receipt) → agent-safe object,
+   *   before?(plan) → audited state before execution, categories?: external sharing categories of the plan })
    * authorize must recheck the owner's, the agent's and the connection's current rights.
    */
   const define = kind => { kinds.set(kind.action, kind); };
-  return { define, request, resume };
+  const categories = action => kinds.get(action)?.categories ?? ['projects', 'cards'];
+  return { define, request, resume, categories };
 }
