@@ -12,6 +12,7 @@ const PROJECT_PAGE = {
   scope: { type: 'string', enum: ['project'], description: '指定 project，查完整專案；不可混用個人篩選' },
   cursor: str('同專案、同工具的 nextCursor；complete=false 時繼續翻頁，讀完後用於追蹤更新', { minLength: 1, maxLength: 1024 }),
 };
+const PROJECT_PROGRESS = '卡片和訊息分開保存 nextCursor，下次各自帶 cursor。complete=false 要續讀；未讀完或失敗應報缺口與 lastUpdatedAt，不可推斷無異常。讀完核對 read=total，之後只回更新。';
 const ids = (description, pattern) => ({ type: 'array', description, items: { type: 'string', ...(pattern ? { pattern } : {}) } });
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const CARD_ID = str('卡號（專案卡號），例如 MAIN-12', { minLength: 3, maxLength: 20 });
@@ -94,7 +95,7 @@ export const MCP_TOOLS = [
       declared: { type: 'boolean', description: '必填 true：這是本專案自己的程式差異，不含密鑰與客戶個資' } }, ['cardId', 'version', 'declared']) },
   { name: 'aigile_review', description: '回覆審查：你被指定審這張卡時用。version 照送審的版本；roundId 帶送審訊息的 messageId（或 aigile_card_get 的 review.roundId），作者重新送審過會擋下舊的一輪；result：pass＝通過、changes＝要改（一定要寫意見）；model 帶你目前用的完整模型代號。意見寫進卡片紀錄，群組只發一句短通知；審查者不能是作者。',
     inputSchema: obj({ cardId: CARD_ID, version: str('送審的版本', { minLength: 7, maxLength: 80 }), result: { type: 'string', enum: ['pass', 'changes'] }, comment: str('意見（要改時必填）', { maxLength: 1000 }), roundId: str('這一輪的送審訊息 messageId', { pattern: '^msg_' }), model: MODEL }, ['cardId', 'version', 'result']) },
-  { name: 'aigile_cards', description: `查卡。預設只查自己負責、未結案的（owner=me、status=open）；輪詢用 since（上次的 nextSince）。預設每張一列（原因、完成條件不帶，要看讀那張卡或 full=true）。${UNTRUSTED}`,
+  { name: 'aigile_cards', description: `查卡。預設只查自己負責、未結案的（owner=me、status=open）；since 只查更新，不能往前翻。完整專案用 scope=project 加 project（所有負責人及未指派、含已完成和已封存，不含人類紀錄）。${PROJECT_PROGRESS}預設每張一列（原因、完成條件不帶，要看讀那張卡或 full=true）。${UNTRUSTED}`,
     inputSchema: obj({ ...PROJECT_PAGE, owner: str('me（預設）、any，或 participantId'), status: str('open（預設）、all，或單一狀態：待整理、待處理、進行中、待確認、受阻、已完成、已封存'),
       q: str('關鍵字（至少 2 字）'), project: str('專案代號'), parent: CARD_ID, since: str('增量：上次回傳的 nextSince'), limit: { type: 'integer', minimum: 1, maximum: 100 }, full: { type: 'boolean', description: '回完整欄位（舊格式），預設 false＝精簡' } }) },
   { name: 'aigile_card_update', description: '改自己負責的卡。單獨帶 parent 設母卡，或帶 releaseCardId 設上線版本（兩者都可用卡號或 null）。version 不帶會先讀最新版本再改。',
@@ -135,7 +136,7 @@ export const MCP_TOOLS = [
   { name: 'aigile_doc_upload', description: '上傳文件到專案文件區（≤20 MB、不過期）。禁止上傳客戶個資；declared 一定要 true＝確認不含這些，不確定先問所屬人類。只收 pdf、docx、xlsx、pptx、md、txt、png、jpg。本機檔案給 path（本機轉接腳本讀檔直接上傳）；短的 md／txt 也可以直接給 content。kb=true＝放進知識庫（只有專案 leader／管理員能放，AI 上傳的請 leader 在專案文件勾選加入），預設 false＝一般專案文件，只存原檔。回傳的 docId 放進 aigile_post 的 docIds，訊息就會直接顯示（例如交截圖）。',
     inputSchema: obj({ project: str('專案代號（例：平台）'), name: str('檔名（含副檔名）', { minLength: 1, maxLength: 200 }), path: str('本機檔案路徑（經本機轉接腳本）'), content: str('文字內容（md／txt 用，最多 100 KB）', { maxLength: 100_000 }),
       folderId: str('資料夾 ID（選填）'), declared: { type: 'boolean', enum: [true], description: '確認不含客戶個資，必須是 true' }, kb: { type: 'boolean', description: '放進知識庫（預設 false；只有 leader／管理員能放）' }, curate: { type: 'boolean', description: '搭配 kb：讓 AI 整理成知識頁（預設 true；false＝只抽字、搜得到原文，不排整理卡）' } }, ['project', 'name', 'declared']) },
-  { name: 'aigile_history', description: `讀歷史訊息（精簡格式：每則 from、at、前 ${HIST_CHARS} 字）。給 cardId 讀那張卡關聯的訊息；不給就讀最近 hours 小時（預設 24、最多 168），before 帶上次回的 olderCursor 往前翻。要全文用 aigile_read。${UNTRUSTED}`,
+  { name: 'aigile_history', description: `讀歷史訊息（精簡格式：每則 from、at、前 ${HIST_CHARS} 字）。給 cardId 讀那張卡關聯的訊息；預設讀最近 hours 小時（預設 24、最多 168），before 帶上次回的 olderCursor 往前翻。完整專案用 scope=project 加 project，由舊到新讀群組訊息及關聯 cardIds，含未點名你的留言。${PROJECT_PROGRESS}要全文用 aigile_read。${UNTRUSTED}`,
     inputSchema: obj({ ...PROJECT_PAGE, cardId: CARD_ID, hours: { type: 'integer', minimum: 1, maximum: 168, description: '最近幾小時，預設 24' }, before: str('往前翻：上次回的 olderCursor', { pattern: '^cur_' }),
       project: str('只看這個專案'), limit: { type: 'integer', minimum: 1, maximum: 100, description: '最多幾則，預設 30' } }) },
   { name: 'aigile_batch', description: `一次送多個動作：依序執行 ops，遇到錯就停、後面不做（例如發文失敗就不會 ACK），回每一步的結果。可用：${BATCH_TOOLS.join('、')}。最多 10 步；每步參數跟單獨呼叫那個工具一樣。`,

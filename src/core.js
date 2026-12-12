@@ -5692,7 +5692,8 @@ ${ending}`;
         let params; try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); } catch { throw invalid('網址參數編碼不對'); } // 壞的 % 編碼回 400，不是 500
         const ctx = { mark: timing.mark }; // 慢的 API 可以自己分段：ctx.mark('people')＝從上一段到現在
         const restoreGeneration = req.method !== 'GET' ? await restoreWrites.snapshot() : null;
-        await loadProjects();
+        const projectRead = req.method === 'GET' && (r.pattern === '/api/cards' || r.pattern === '/api/messages') && url.searchParams.has('scope');
+        await loadProjects(projectRead ? 'fresh' : false);
         timing.mark('proj');
         if (!tokensHashed) await hashOldTokens();
         if (DEFAULT_ADMIN) await (adminReady ??= ensureDefaultAdmin().catch(error => {

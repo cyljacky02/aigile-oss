@@ -25,15 +25,32 @@ try {
   const human = await api(null, "/api/join", "POST", { name: "測試負責人", role: "PO" });
   const ai = await api(human.token, "/api/my-ais", "POST", { projects: [project], roleKey: "PG", role: "PG",
     name: "查詢助手", duties: "x", style: "x", autonomy: "x", mustConfirm: "x", handoff: "x" });
-  const tool = async (name, args = {}) => {
+  const tool = async (name, args = {}, error) => {
     const rpc = await api(ai.token, "/api/mcp", "POST", { jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } });
     assert.ok(!rpc.error, rpc.error?.message);
     const text = rpc.result.content[0].text;
+    if (error) {
+      assert.equal(rpc.result.isError, true);
+      assert.match(text, error);
+      assert.doesNotMatch(text, /visible-|invisible|別案訊息|第二專案|"total"/);
+      return;
+    }
     assert.ok(!rpc.result.isError, text);
     return JSON.parse(text);
   };
   const create = (title, fields) => api(human.token, "/api/cards", "POST", { project, title, requestId: title, ...fields });
   const scope = { project, scope: "project" };
+  const empty = await tool("aigile_cards", scope);
+  assert.deepEqual(empty.items, []);
+  assert.ok(empty.complete && empty.nextCursor);
+  assert.equal(empty.lastUpdatedAt, null);
+  const initialMessages = await tool("aigile_history", scope);
+  const catalog = (await api(ai.token, "/api/mcp", "POST", { jsonrpc: "2.0", id: ++id, method: "tools/list" })).result.tools;
+  for (const name of ["aigile_cards", "aigile_history"]) {
+    const definition = catalog.find(t => t.name === name);
+    assert.ok(definition.inputSchema.properties.scope.enum.includes("project"));
+    assert.match(definition.description, /complete/);
+  }
   const blocked = await create("blocked", { status: "受阻", blocker: "等待", ownerId: human.participant.participantId });
   assert.deepEqual((await tool("aigile_inbox")).notifications, []);
   const since = (await tool("aigile_cards", { project, owner: "any" })).nextSince;
@@ -46,7 +63,7 @@ try {
   assert.ok(history.messages.some(m => m.messageId === reply.messageId && m.text === "已解除"));
   console.log("unmentioned blocker and linked reply: no notices, no card change, reply in history");
   const invisible = await create("other link", { project: hidden, messageIds: [reply.messageId] });
-  const messages = await tool("aigile_history", scope);
+  const messages = await tool("aigile_history", { ...scope, cursor: initialMessages.nextCursor });
   const evidence = messages.messages.find(m => m.messageId === reply.messageId);
   assert.ok(messages.complete && messages.nextCursor);
   assert.deepEqual(evidence.cardIds, [blocked.cardId]);
@@ -67,10 +84,15 @@ try {
   const m1 = await historyAfter(quiet.nextCursor);
   assert.equal(m1.complete, false);
   assert.equal(m1.total, 2);
+  const later = await post("下一輪");
   const m2 = await historyAfter(m1.nextCursor);
   assert.deepEqual([...m1.messages, ...m2.messages].map(m => m.messageId), [a.messageId, b.messageId]);
   assert.equal(m2.complete, true);
-  assert.equal((await historyAfter(m2.nextCursor)).total, 0);
+  const m3 = await historyAfter(m2.nextCursor);
+  assert.deepEqual(m3.messages.map(m => m.messageId), [later.messageId]);
+  assert.equal((await historyAfter(m3.nextCursor)).total, 0);
+  const fromEmpty = await historyAfter(initialMessages.nextCursor);
+  assert.equal((await historyAfter(fromEmpty.nextCursor)).phase, "updates");
   console.log("message updates: scoped links, independent empty and tied pages");
   const expected = [blocked.cardId];
   for (let i = 1; i <= 204; i++) {
@@ -90,6 +112,11 @@ try {
   assert.equal(first.complete, false);
   assert.equal(first.hasMore, true);
   assert.equal(first.items.length, 100);
+  assert.equal(first.phase, "baseline");
+  assert.equal(first.read, 100);
+  assert.equal(first.total, 205);
+  assert.equal(first.project, project);
+  assert.ok(!("nextSince" in first));
   assert.ok(first.nextCursor && first.lastUpdatedAt);
   assert.ok(first.items.every(c => c.status !== "受阻"));
   call = start(); // Resume from the returned cursor with no server-side session.
@@ -108,6 +135,7 @@ try {
   const changes = (cursor, limit = 100) => tool("aigile_cards", { ...scope, cursor, limit });
   const idle = await changes(last.nextCursor);
   assert.equal(idle.total, 0);
+  assert.equal(idle.phase, "updates");
   assert.equal(idle.complete, true);
   assert.equal(idle.lastUpdatedAt, last.lastUpdatedAt);
   const change = (cardId, version, status) => api(human.token, `/api/cards/${cardId}`, "PATCH", { version, status, blocker: "" });
@@ -125,6 +153,25 @@ try {
   assert.deepEqual(done.items.map(c => [c.cardId, c.status]), [[blocked.cardId, "已完成"]]);
   assert.equal((await changes(done.nextCursor)).total, 0);
   console.log("card updates: empty checkpoint, same-timestamp unblocks and completions");
+
+  await tool("aigile_cards", { ...scope, cursor: first.nextCursor }, /PROJECT_CHANGED/);
+  await tool("aigile_cards", { ...scope, status: "open" }, /INVALID_REQUEST/);
+  await tool("aigile_history", { ...scope, hours: 2 }, /INVALID_REQUEST/);
+  await tool("aigile_history", { ...scope, cursor: done.nextCursor }, /INVALID_CURSOR/);
+  await tool("aigile_cards", { ...scope, cursor: m3.nextCursor }, /INVALID_CURSOR/);
+  const pending = await tool("aigile_cards", scope);
+  for (const name of ["aigile_cards", "aigile_history"]) {
+    await tool(name, { scope: "project" }, /INVALID_REQUEST/);
+    await tool(name, { ...scope, project: hidden }, /NOT_FOUND/);
+    await tool(name, { ...scope, cursor: "bad" }, /INVALID_CURSOR/);
+  }
+  const denied = await call(ai.token, `/api/cards?scope=project&project=${encodeURIComponent(hidden)}`);
+  assert.equal(denied.status, 404);
+  await api(human.token, `/api/my-ais/${ai.participantId}`, "PATCH", { projects: [hidden] });
+  await tool("aigile_cards", { ...scope, cursor: pending.nextCursor }, /NOT_FOUND/);
+  await tool("aigile_history", { ...scope, cursor: m3.nextCursor }, /NOT_FOUND/);
+  await tool("aigile_cards", { ...scope, project: hidden, cursor: pending.nextCursor }, /INVALID_CURSOR/);
+  console.log("rejected filtered, invalid, changed, unauthorized and revoked reads");
 } finally {
   mock.timers.reset();
   await db.close();
