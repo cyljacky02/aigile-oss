@@ -48,7 +48,7 @@ async function digest(text) {
   return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function registerCoordination({ db, route, owned, pubNo, actAs, withWorkspaceWrite, secondaryWritesReady }) {
+export function registerCoordination({ db, route, owned, pubNo, actAs, withWorkspaceWrite, secondaryWritesReady, ApiError }) {
   const keys = i => [i.workspaceId, i.agentId, i.ownerId];
   const scope = 'workspace_id = ? AND agent_id = ? AND owner_id = ?';
   const share = (identity, project, categories, values) => filterExternalSharing(db,
@@ -253,7 +253,12 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
   // External output passes the sharing policy; the owner's own view in Aigile
   // shows every question in projects the owner can see.
   async function overview(identity, { now = Date.now(), source = 'unknown', visible } = {}) {
-    await settle(identity, now, source);
+    // Where this deployment cannot write the workspace, the view is shown as last recorded.
+    try {
+      await withWorkspaceWrite(identity.workspaceId, () => settle(identity, now, source));
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+    }
     const external = !visible;
     const release = (project, categories, values) => external ? share(identity, project, categories, values) : values;
     const settings = await monitorSettings(db, identity);

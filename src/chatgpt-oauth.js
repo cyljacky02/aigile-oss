@@ -118,8 +118,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const improve = improveTools && { ...improveTools, call: (name, args) => name === 'aigile_improvement_followup'
       ? withWorkspaceWrite(grant.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
     // Anomaly reads ride on cards.read; asking a member posts through the board and needs cards.write.
-    const anomalies = anomalyOperations?.(grant, async () =>
+    const anomalyTools = anomalyOperations?.(grant, async () =>
       allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const anomalies = anomalyTools && { ...anomalyTools,
+      call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => anomalyTools.call(name, args)) };
     const writes = proposing ? cardWrites(grant) : null;
     const cards = writes && { names: writes.names, tools: writes.tools,
       call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
