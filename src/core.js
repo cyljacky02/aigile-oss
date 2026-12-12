@@ -5811,7 +5811,7 @@ ${ending}`;
     }
   }
   function scopedWorkspaceRoute(pattern) {
-    if (['/api/my-ais/:id/secretary', '/api/my-ais/:id/secretary/cards', '/api/workspace/secretary-policy'].includes(pattern)) return true;
+    if (pattern.startsWith('/api/my-ais/:id/secretary/') || ['/api/my-ais/:id/secretary', '/api/workspace/secretary-policy'].includes(pattern)) return true;
     if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',

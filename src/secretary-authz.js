@@ -1,3 +1,5 @@
+import { registerStandingGrants } from './standing-grants.js';
+
 // Delegation narrows project membership. It never grants a human role, approval,
 // a credential or permission to send data outside the workspace.
 const Observer = ['read', 'summary', 'monitor'];
@@ -130,6 +132,7 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       includeFuture: grant?.includeFuture === true,
       overrides: Object.fromEntries(Object.entries(grant?.overrides ?? {}).filter(([id]) => selected.includes(id))) };
   }
+  registerStandingGrants({ db, route, url, owned, view, denied, invalid, readJson, nowIso });
   route('GET', url, async args => view(await owned(args)));
   route('PUT', url, async args => {
     const identity = await owned(args);
