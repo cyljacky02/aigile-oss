@@ -24,15 +24,17 @@ export const blockedEvent = {
   name: NAME,
   description: 'Wakes the secretary when a card in a tracked Aigile project becomes blocked, even when nobody mentions the secretary. '
     + `This is only a reminder and the payload may be missing: always call ${READ} to read the latest state before acting or notifying the owner, `
-    + 'and never chase a card it lists as resolved.',
+    + 'and never chase a card it lists as resolved. When ruleRuns is not empty, standing-rule runs are waiting: list them with aigile_rule_runs '
+    + 'and record each result with aigile_rule_run_complete.',
   delivery: ['webhook'],
   inputSchema: { type: 'object', properties: { projects: projectList }, additionalProperties: false },
   payloadSchema: { type: 'object', properties: {
     alerts: { type: 'array', items: { type: 'object', properties: {
       alertId: { type: 'string' }, project: { type: 'string' }, cardId: { type: 'string' },
       reason: { type: 'string' }, waitingFor: person, blockedAt: { type: 'string' } } } },
+    ruleRuns: { type: 'array', items: { type: 'object', properties: { runId: { type: 'string' } } } },
     more: { type: 'boolean' },
-  }, required: ['alerts', 'more'] },
+  }, required: ['alerts', 'ruleRuns', 'more'] },
 };
 export const blockedTool = {
   name: READ,
@@ -188,23 +190,44 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     return { paused, since };
   }
 
+  // Standing-rule runs left for the agent on the connection's own project. The
+  // runner lists them with aigile_rule_runs; the event carries only run ids.
+  async function ruleRuns(who, g) {
+    const project = g.project;
+    if (!await canSecretary(db, { ...who, project, action: 'read' }) || !await shareable(who, project)) return [];
+    return db.all(`SELECT r.id FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
+      LEFT JOIN secretary_rule_wakes w ON w.run_id = r.id
+      WHERE s.workspace_id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.project = ? AND s.status = 'active' AND r.state = 'pending'
+        AND s.notify LIKE ? AND r.due_at > ? AND (w.run_id IS NULL OR (w.accepted_at IS NULL AND w.attempts < ? AND (w.sent_at IS NULL OR w.sent_at < ?)))
+      ORDER BY r.created_at, r.id`, who.workspaceId, who.agentId, who.ownerId, project, '%"agent"%', iso(), MAX_ATTEMPTS, iso(Date.now() - LEASE_MS));
+  }
+
   async function deliver(entry) {
-    const { sub, auth } = entry, who = identity(sub);
-    if (auth.paused || !auth.projects.length || sub.expires_at <= Date.now()) return 0;
-    const rows = await db.all(`SELECT a.*, c.blocker, c.wait_for_id, c.status FROM secretary_alerts a JOIN cards c ON c.uid = a.card_uid
+    const { sub, auth, grant } = entry, who = identity(sub);
+    if (auth.paused || sub.expires_at <= Date.now()) return 0;
+    const lease = iso(Date.now() - LEASE_MS);
+    const rows = auth.projects.length ? await db.all(`SELECT a.*, c.blocker, c.wait_for_id, c.status FROM secretary_alerts a JOIN cards c ON c.uid = a.card_uid
       WHERE a.workspace_id = ? AND a.agent_id = ? AND a.owner_id = ? AND a.resolved_at IS NULL AND a.read_at IS NULL AND a.accepted_at IS NULL
         AND a.attempts < ? AND (a.sent_at IS NULL OR a.sent_at < ?) AND a.project IN (SELECT value FROM json_each(?))
-      ORDER BY a.detected_at, a.id`, who.workspaceId, who.agentId, who.ownerId, MAX_ATTEMPTS, iso(Date.now() - LEASE_MS), JSON.stringify(auth.projects));
-    if (!rows.length) return 0;
+      ORDER BY a.detected_at, a.id`, who.workspaceId, who.agentId, who.ownerId, MAX_ATTEMPTS, lease, JSON.stringify(auth.projects)) : [];
+    const runs = await ruleRuns(who, grant);
+    if (!rows.length && !runs.length) return 0;
     const eventId = crypto.randomUUID(), sentAt = iso();
-    const claimed = [];
+    const claimed = [], claimedRuns = [];
     for (const a of rows.filter(r => r.status === BLOCKED).slice(0, PER_EVENT)) {
       const took = await db.run(`UPDATE secretary_alerts SET sent_at = ?, event_id = ?, attempts = attempts + 1
         WHERE id = ? AND resolved_at IS NULL AND read_at IS NULL AND accepted_at IS NULL AND (sent_at IS NULL OR sent_at < ?)`,
-      sentAt, eventId, a.id, iso(Date.now() - LEASE_MS));
+      sentAt, eventId, a.id, lease);
       if (took.changes) claimed.push(a);
     }
-    if (!claimed.length) return 0;
+    for (const r of runs.slice(0, PER_EVENT)) {
+      const took = await db.run(`INSERT INTO secretary_rule_wakes (run_id, event_id, attempts, sent_at) VALUES (?,?,1,?)
+        ON CONFLICT(run_id) DO UPDATE SET event_id = excluded.event_id, attempts = secretary_rule_wakes.attempts + 1, sent_at = excluded.sent_at
+        WHERE secretary_rule_wakes.accepted_at IS NULL AND (secretary_rule_wakes.sent_at IS NULL OR secretary_rule_wakes.sent_at < ?)`,
+      r.id, eventId, sentAt, lease);
+      if (took.changes) claimedRuns.push(r.id);
+    }
+    if (!claimed.length && !claimedRuns.length) return 0;
     const names = new Map((await db.all('SELECT id, name FROM participants WHERE id IN (SELECT value FROM json_each(?))',
       JSON.stringify(claimed.map(a => a.wait_for_id).filter(Boolean)))).map(p => [p.id, p.name]));
     const alerts = [];
@@ -215,13 +238,16 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       const [waitingFor] = a.wait_for_id ? await share(who, a.project, ['projects'], [{ id: a.wait_for_id, name: names.get(a.wait_for_id) ?? '' }]) : [];
       alerts.push({ ...core, waitingFor: waitingFor ?? null });
     }
-    const release = ids => db.run(`UPDATE secretary_alerts SET sent_at = NULL WHERE event_id = ? AND accepted_at IS NULL
-      AND id IN (SELECT value FROM json_each(?))`, eventId, JSON.stringify(ids));
+    const release = ids => db.batch([
+      [`UPDATE secretary_alerts SET sent_at = NULL WHERE event_id = ? AND accepted_at IS NULL AND id IN (SELECT value FROM json_each(?))`, [eventId, JSON.stringify(ids)]],
+    ]);
+    const releaseRuns = () => db.run('UPDATE secretary_rule_wakes SET sent_at = NULL WHERE event_id = ? AND accepted_at IS NULL', eventId);
     // Recheck the connection right before anything leaves.
     const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', sub.grant_hash);
     const live = await db.get('SELECT sealed FROM secretary_subscriptions WHERE id = ? AND ended_at IS NULL AND expires_at > ?', sub.id, Date.now());
-    if (!alerts.length || !live?.sealed || !await allowed(g) || !await secretaryRunning(db, who)) {
+    if ((!alerts.length && !claimedRuns.length) || !live?.sealed || !await allowed(g) || !await secretaryRunning(db, who)) {
       await release(claimed.map(a => a.id));
+      await releaseRuns();
       return 0;
     }
     const sent = new Set(alerts.map(a => a.alertId));
@@ -231,7 +257,8 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     try {
       const destination = JSON.parse(await decrypt(live.sealed));
       status = await signedPost(eventFetch, sub.id, destination, { eventId, name: NAME, timestamp: sentAt,
-        data: { alerts, more: rows.length > claimed.length }, cursor: null });
+        data: { alerts, ruleRuns: claimedRuns.map(runId => ({ runId })), more: rows.length > claimed.length || runs.length > claimedRuns.length },
+        cursor: null });
     } catch { /* Never log URLs, secrets, or raw receiver errors. */ }
     const accepted = status >= 200 && status < 300, at = iso();
     const ids = JSON.stringify([...sent]);
@@ -239,14 +266,18 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       accepted
         ? ['UPDATE secretary_alerts SET accepted_at = ?, last_status = ? WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))', [at, status, eventId, ids]]
         : ['UPDATE secretary_alerts SET sent_at = NULL, last_status = ? WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))', [status, eventId, ids]],
+      accepted
+        ? ['UPDATE secretary_rule_wakes SET accepted_at = ?, last_status = ? WHERE event_id = ?', [at, status, eventId]]
+        : ['UPDATE secretary_rule_wakes SET sent_at = NULL, last_status = ? WHERE event_id = ?', [status, eventId]],
       ['UPDATE secretary_subscriptions SET last_sent_at = ?, last_status = ? WHERE id = ?', [at, status, sub.id]],
-      record(sub, 'callback', { id: sub.id, eventId, alerts: [...sent], status, accepted }),
+      record(sub, 'callback', { id: sub.id, eventId, alerts: [...sent], ruleRuns: claimedRuns, status, accepted }),
     ]);
     for (const a of alerts) {
       await activity(who, { action: 'tracking.deliver', project: a.project, result: accepted ? 'allowed' : 'failed',
         source: 'background', after: { cardId: a.cardId } });
     }
-    return alerts.length;
+    if (claimedRuns.length) await activity(who, { action: 'tracking.deliver', project: g.project, result: accepted ? 'allowed' : 'failed', source: 'background' });
+    return alerts.length + claimedRuns.length;
   }
 
   let running = null, again = false;

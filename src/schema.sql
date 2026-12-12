@@ -1233,6 +1233,14 @@ CREATE TABLE IF NOT EXISTS secretary_alerts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_alerts_open ON secretary_alerts (agent_id, card_uid) WHERE resolved_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_secretary_alerts_agent ON secretary_alerts (workspace_id, agent_id, owner_id, detected_at);
+CREATE TABLE IF NOT EXISTS secretary_rule_wakes (
+  run_id TEXT PRIMARY KEY,
+  event_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  accepted_at TEXT,
+  last_status INTEGER
+);
 
 CREATE VIEW IF NOT EXISTS pending_response_messages AS
 SELECT n.id AS notification_id, n.recipient_id, n.message_id, m.project, m.workspace_id, m.created_at

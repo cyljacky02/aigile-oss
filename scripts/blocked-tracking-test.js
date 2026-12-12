@@ -133,7 +133,8 @@ try {
   assert.equal(woke[0].subscription, sub.id);
   const wake = woke[0].body;
   assert.equal(wake.name, 'aigile.blocked_cards');
-  assert.deepEqual(Object.keys(wake.data).sort(), ['alerts', 'more']);
+  assert.deepEqual(Object.keys(wake.data).sort(), ['alerts', 'more', 'ruleRuns']);
+  assert.deepEqual(wake.data.ruleRuns, []);
   assert.equal(wake.data.alerts.length, 1);
   const alert = wake.data.alerts[0];
   assert.deepEqual(Object.keys(alert).sort(), ['alertId', 'blockedAt', 'cardId', 'project', 'reason', 'waitingFor']);
@@ -268,6 +269,25 @@ try {
   await settle();
   assert.equal(wakes(mark).length, 0, 'restoring the delegation does not revive tracking');
   console.log('Tracking: pause withholds, per-project revocation ends that project for good');
+
+  // A standing rule's run left for the agent wakes the same subscription once; the runner lists it with the rule tools.
+  const rules = `/api/my-ais/${agentId}/secretary/rules`;
+  const watch = { project: A, name: 'Blocked watch', trigger: { type: 'event', event: 'card.blocked' }, action: 'blocked',
+    notify: ['agent'], timeoutMinutes: 30, timezone: 'Asia/Taipei' };
+  const preview = await api(owner.token, rules + '/preview', 'POST', watch);
+  await api(owner.token, rules, 'POST', { ...watch, previewId: preview.previewId });
+  mark = posts.length;
+  const ruled = await card(dev.token, A, 'Rule block', { status: '受阻', blocker: 'Spec missing' });
+  await settle();
+  await app.runRules({ now: Date.now() + 60_000 });
+  await app.runRules({ now: Date.now() + 120_000 });
+  await settle();
+  woke = wakes(mark);
+  assert.deepEqual(woke.map(w => [w.body.data.alerts.map(a => a.cardId), w.body.data.ruleRuns.length]), [[[ruled.cardId], 0], [[], 1]]);
+  const runs = (await rpc('tools/call', { name: 'aigile_rule_runs', arguments: {} })).result.structuredContent.items;
+  assert.deepEqual(runs.map(r => r.runId), [woke[1].body.data.ruleRuns[0].runId]);
+  assert.deepEqual(Object.keys(woke[1].body.data.ruleRuns[0]), ['runId']);
+  console.log('Tracking: a pending standing-rule run wakes the agent once with only its run id');
 
   // ChatGPT can cancel; a new subscription starts a new tracking period.
   assert.ok((await rpc('events/unsubscribe', { name: 'aigile.blocked_cards', arguments: {}, delivery })).result);

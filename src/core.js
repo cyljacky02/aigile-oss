@@ -5708,7 +5708,9 @@ ${ending}`;
     if (await backup.restoring()) return { skipped: 'restore-in-progress' };
     return restoreWrites.run(generation, async () => {
       await loadProjects();
-      return secretaryRules.run(now ?? Date.now());
+      const out = await secretaryRules.run(now ?? Date.now());
+      // Runs left for the external agent wake its tracking subscription.
+      return { ...out, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });
   };
   // 人寫欄位（說明見 markUntrusted）
