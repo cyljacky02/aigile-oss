@@ -4456,6 +4456,7 @@ ${ending}`;
   }
 
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    tunnel: config.chatGPTTunnel,
     cardOperations: grant => secretaryCards(grant, { db, cardsApi, withWorkspaceWrite, assertWritable, assertNoSecret,
       seqOfCardId, pubNo, sha256, createMessage, loadPeople, loadReadOnly, audit: recovery.event, ApiError }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
@@ -5833,7 +5834,7 @@ ${ending}`;
   function scopedWorkspaceRoute(pattern) {
     if (['/api/workspace/external-sharing', '/api/my-ais/:id/external-sharing'].includes(pattern)) return true;
     if (pattern.startsWith('/api/chatgpt/')) return true;
-    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect'].includes(pattern)) return true;
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect', '/api/my-ais/:id/tunnel-check'].includes(pattern)) return true;
     if (['/api/my-ais/:id/secretary', '/api/my-ais/:id/secretary/cards', '/api/workspace/secretary-policy'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
