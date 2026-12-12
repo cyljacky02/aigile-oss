@@ -50,6 +50,7 @@ function section(row, data) {
   const open = data.cards.filter(c => OPEN.includes(c.status));
   return {
     project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps, lastUpdatedAt: data.lastUpdatedAt,
+    cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null,
     counts: { read: data.coverage.cards?.read ?? 0, total: data.coverage.cards?.total ?? null,
       open: known ? open.length : null, blocked: known ? data.blockedCount : null },
     blocked: open.filter(c => c.status === '受阻').map(c => ({ cardId: c.cardId, title: c.title, blocker: c.blocker, updatedAt: c.updatedAt,
@@ -68,7 +69,7 @@ function render(sections) {
     lines.push(s.counts.open === null ? '卡片未讀完，數量未知。' : `未完成 ${s.counts.open} 張，受阻 ${s.counts.blocked} 張。`);
     for (const c of s.blocked.slice(0, PUBLISHED_BLOCKED)) lines.push(`- 受阻 ${c.cardId} ${clean(c.title)}${c.blocker ? '：' + clean(c.blocker) : ''}`);
     if (s.blocked.length > PUBLISHED_BLOCKED) lines.push(`- 另有 ${s.blocked.length - PUBLISHED_BLOCKED} 張受阻卡`);
-    if (s.lastUpdatedAt) lines.push(`資料更新至 ${s.lastUpdatedAt}`);
+    if (s.cardsUpdatedAt) lines.push(`卡片更新至 ${s.cardsUpdatedAt}`);
   }
   return lines.join('\n');
 }

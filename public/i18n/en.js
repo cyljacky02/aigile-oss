@@ -393,6 +393,7 @@ window.AIGILE_EN = {
     "授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。": "Access can refresh automatically for 30 days. Reauthorizing replaces the previous connection. Disconnecting cannot guarantee removal of data retained by the external service.",
     "請先在「我的 AI」建立或啟用外部代理。": "Create or enable an external agent in My AI first.",
     "授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。": "Allow ChatGPT to read the test card number and a progress summary for the selected project, including shareable cards, members, workflows and group messages.",
+    "祕書委託的其他專案若允許分享，ChatGPT 也能讀取其卡片摘要，作為只給你看的跨專案總覽；轉發到群組或卡片前會重查每位收件人的權限。": "If the secretary's delegation includes other projects that allow sharing, ChatGPT can also read their card summaries as a cross-project overview only you see. Before anything is forwarded to a group or card, every recipient's access is checked again.",
     "測試卡號": "Test card number",
     "無法授權，請確認代理、專案、卡號和連接設定。": "Authorization failed. Check the agent, project, card number and connection settings.",
     "同意並連接": "Allow and connect",

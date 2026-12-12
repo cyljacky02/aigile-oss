@@ -23,14 +23,15 @@ const api = async (...args) => {
   return res.body;
 };
 try {
+  const admin = await api(null, "/api/join", "POST", { name: "Admin", role: "PG" });
   const owner = await api(null, "/api/join", "POST", { name: "Owner", role: "PG" });
   const ownerId = owner.participant.participantId;
   const dev = await api(null, "/api/join", "POST", { name: "Dev", role: "PG" });
   const devId = dev.participant.participantId;
   const guest = await api(null, "/api/join", "POST", { name: "Guest", role: "PG" });
   const guestId = guest.participant.participantId;
-  const C = (await api(owner.token, "/api/projects", "POST", { name: "Hidden Lab", visibility: "private" })).id;
-  const membership = (id, projects) => api(owner.token, `/api/participants/${id}/projects`, "PUT", { projects });
+  const C = (await api(admin.token, "/api/projects", "POST", { name: "Hidden Lab", visibility: "private" })).id;
+  const membership = (id, projects) => api(admin.token, `/api/participants/${id}/projects`, "PUT", { projects });
   await membership(ownerId, [A, B]);
   await membership(devId, [A]);
   await membership(guestId, [B]);
@@ -90,6 +91,110 @@ try {
   assert.deepEqual([await messagesIn(owner.token, A), await messagesIn(owner.token, B)].map(l => l.length), groupBefore,
     "the overview is private: nothing is posted anywhere");
   console.log("Overview labels each readable project with card evidence; the invisible project leaves no name, content or count");
+
+  // Sharing needs cards.write: a read-only connection cannot preview or publish.
+  assert.ok(!(await names()).some(n => n.startsWith("aigile_cross_project_share")));
+  const refused = await rpc("tools/call", { name: "aigile_cross_project_share_publish", arguments: { projects: [A], targetProject: A, previewId: "x", confirmed: true } });
+  assert.ok(refused.error);
+  token = await authorize("cards.read cards.write");
+  assert.ok((await names()).includes("aigile_cross_project_share_publish"));
+  const preview = args => tool("aigile_cross_project_share_preview", args);
+  const publish = args => tool("aigile_cross_project_share_publish", args);
+
+  // Dev reads the target group but cannot see Beta, so Beta is blocked and nothing gets an id.
+  const mixed = await preview({ projects: [A, B], targetProject: A });
+  assert.equal(mixed.publishable, false);
+  assert.equal(mixed.previewId, null);
+  assert.equal(mixed.text, null);
+  assert.deepEqual(mixed.sections, [{ project: A, status: "publishable" },
+    { project: B, status: "blocked", reason: "recipients_cannot_see_source", recipientsWithoutAccess: 1 }]);
+  const forced = await publish({ projects: [A, B], targetProject: A, previewId: "0".repeat(40), confirmed: true });
+  assert.equal(forced.error, "PREVIEW_STALE");
+  // A hidden or unknown source and an unknown target look the same and are never echoed back as data.
+  const unknown = await preview({ projects: [A, C], targetProject: A });
+  assert.deepEqual(unknown.sections[1], { project: C, status: "blocked", reason: "source_unavailable" });
+  assert.deepEqual(await preview({ projects: [A], targetProject: C }), await preview({ projects: [A], targetProject: "Nowhere" }));
+  assert.equal((await preview({ projects: [A], targetProject: C })).error, "TARGET_UNAVAILABLE");
+  assert.equal((await preview({ projects: [A], targetProject: A, targetCardId: anchor.cardId })).error, "TARGET_UNAVAILABLE");
+  assert.equal((await preview({ projects: [A], targetProject: A, note: "from my private chat" })).error, "INVALID_ARGUMENTS");
+  assert.deepEqual([await messagesIn(owner.token, A), await messagesIn(owner.token, B)].map(l => l.length), groupBefore);
+  console.log("Preview blocks sources some recipient cannot see and unknown sources or targets; nothing is sent");
+
+  // Re-select the safe scope: Alpha only.
+  const safe = await preview({ projects: [A], targetProject: A });
+  assert.equal(safe.publishable, true);
+  assert.match(safe.previewId, /^[0-9a-f]{40}$/);
+  assert.deepEqual(safe.target, { project: A });
+  assert.ok(safe.text.includes(alphaBlocked.cardId) && safe.text.includes("Waiting for vendor"));
+  for (const other of [B, "Beta blocked", "Budget sign-off", betaBlocked.cardId, C, "Secret experiment"]) assert.ok(!safe.text.includes(other), other);
+  const sent = await publish({ projects: [A], targetProject: A, previewId: safe.previewId, confirmed: true });
+  assert.equal(sent.published, true);
+  const again = await publish({ projects: [A], targetProject: A, previewId: safe.previewId, confirmed: true });
+  assert.deepEqual([again.messageId, again.duplicate], [sent.messageId, true]);
+  const posted = (await messagesIn(owner.token, A)).filter(m => m.messageId === sent.messageId);
+  assert.equal(posted.length, 1);
+  assert.equal((await messagesIn(owner.token, A)).length, groupBefore[0] + 1, "sent exactly once");
+  assert.equal(posted[0].author.participantId, agentId);
+  assert.equal(posted[0].text, safe.text);
+  assert.ok((await messagesIn(dev.token, A)).some(m => m.messageId === sent.messageId), "the group member receives it");
+  assert.ok(!(await call(guest.token, `/api/messages?project=${encodeURIComponent(A)}&limit=100`)).text.includes(sent.messageId),
+    "someone outside the target cannot read it");
+  console.log("The safe re-selection publishes once as the secretary, with no other project's content");
+
+  // A card target reaches the card's project group and links to the card.
+  const onCard = await preview({ projects: [A], targetCardId: anchor.cardId });
+  assert.deepEqual(onCard.target, { project: A, cardId: anchor.cardId });
+  const commented = await publish({ projects: [A], targetCardId: anchor.cardId, previewId: onCard.previewId, confirmed: true });
+  assert.equal(commented.published, true);
+  const detail = await api(owner.token, `/api/cards/${anchor.cardId}`);
+  assert.ok(JSON.stringify(detail).includes(commented.messageId));
+
+  // Recipients change after the preview: Beta's group gains a member who cannot see Alpha.
+  const toBeta = await preview({ projects: [A], targetProject: B });
+  assert.equal(toBeta.publishable, false, "Guest is in Beta but not Alpha");
+  await membership(guestId, [A, B]);
+  const ready = await preview({ projects: [A], targetProject: B });
+  assert.equal(ready.publishable, true);
+  await membership(guestId, [A]);
+  const outsider = await api(null, "/api/join", "POST", { name: "Late", role: "PG" });
+  await membership(outsider.participant.participantId, [B]);
+  const stale = await publish({ projects: [A], targetProject: B, previewId: ready.previewId, confirmed: true });
+  assert.equal(stale.error, "PREVIEW_STALE");
+  assert.deepEqual(stale.sections, [{ project: A, status: "blocked", reason: "recipients_cannot_see_source", recipientsWithoutAccess: 1 }]);
+  assert.equal((await messagesIn(owner.token, B)).length, groupBefore[1]);
+  await membership(outsider.participant.participantId, [A, B]);
+  const rejudged = await publish({ projects: [A], targetProject: B, previewId: ready.previewId, confirmed: true });
+  assert.equal(rejudged.published, true, "once everyone can see the source, the same preview may go out");
+  assert.equal((await messagesIn(owner.token, B)).length, groupBefore[1] + 1);
+  console.log("A membership change after the preview is judged again at publish");
+
+  // Content that changed since the preview is not published under the old confirmation.
+  const before = await preview({ projects: [A], targetProject: A });
+  const card = await api(owner.token, `/api/cards/${alphaBlocked.cardId}`);
+  await api(owner.token, `/api/cards/${alphaBlocked.cardId}`, "PATCH", { blocker: "Vendor replied", version: card.version });
+  assert.equal((await publish({ projects: [A], targetProject: A, previewId: before.previewId, confirmed: true })).error, "PREVIEW_STALE");
+
+  // RBAC: read-only in the target leaves the secretary an Observer there.
+  await api(admin.token, "/api/members/matrix", "PUT", { changes: [{ id: ownerId, readOnlyIn: [B] }] });
+  assert.equal((await preview({ projects: [A], targetProject: B })).error, "TARGET_UNAVAILABLE");
+  await api(admin.token, "/api/members/matrix", "PUT", { changes: [{ id: ownerId, readOnlyIn: [] }] });
+
+  // Sharing policy: a project the workspace keeps from ChatGPT disappears as a source and a target.
+  await api(admin.token, "/api/workspace/external-sharing", "PUT", { enabled: true, services: ["chatgpt"], projects: [A],
+    categories: ["projects", "cards", "workflows", "messages", "knowledge", "documents"] });
+  const limited = await tool("aigile_cross_project_summary");
+  assert.deepEqual(limited.projects.map(p => p.project), [A]);
+  assert.ok(!JSON.stringify(limited).includes("Beta"));
+  assert.deepEqual((await preview({ projects: [B], targetProject: A })).sections, [{ project: B, status: "blocked", reason: "source_unavailable" }]);
+  assert.equal((await preview({ projects: [A], targetProject: B })).error, "TARGET_UNAVAILABLE");
+  console.log("Changed content, read-only targets and the sharing policy stop publication");
+
+  const activity = (await api(owner.token, `/api/my-ais/${agentId}/secretary/activity?limit=100`)).items;
+  const kinds = new Set(activity.map(i => `${i.action}:${i.result}`));
+  for (const k of ["secretary.cross_project.summary:allowed", "secretary.cross_project.preview:refused", "secretary.cross_project.preview:allowed",
+    "secretary.cross_project.publish:allowed", "secretary.cross_project.publish:duplicate", "secretary.cross_project.publish:refused"]) assert.ok(kinds.has(k), k);
+  assert.ok(!JSON.stringify(activity).includes("Waiting for vendor"), "activity keeps references, not content");
+  console.log("Every overview, preview and publication is in the secretary activity, including refusals");
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });

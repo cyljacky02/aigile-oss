@@ -10,6 +10,7 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
    ~~~text
    cards.read
    events.subscribe
+   cards.write
    ~~~
 
 3. Keep the plugin private. Continue to Aigile, verify the human owner, workspace, external agent and project. Only enter the test number on Aigile's consent page. Authorizing replaces any previous grant for this agent. Disconnect stops future access but cannot recall data already shared. The optional [event test](chatgpt-test-events.md) uses a separate synthetic identifier and does not send card data.
@@ -21,6 +22,12 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 The read-only tool aigile_project_summary needs only `cards.read`. The OAuth scope set is fixed at `cards.read`, `events.subscribe` (and later `cards.write`) because a plugin's scopes cannot be edited after creation; a new scope would force every plugin to be recreated. The consent page says that shareable cards, members, workflows and group messages of the selected project may be sent. The tool appears only while the external agent's delegation includes the summary action and the workspace and personal sharing settings allow the project.
 
 Each call returns cards with owner, claimer, workflow step executors and approvers, members, group messages, coverage per stream, lastUpdatedAt, gaps and nextCursor. Card numbers and message IDs can be checked in Aigile. complete is false when a stream is not shared or not read in full; blockedCount is null unless this call read the whole card baseline. Pass nextCursor back to continue an unfinished read or to receive only later changes. A card change during a resumed read restarts the card baseline and sets restarted. Reading does not acknowledge messages or change cards. Each read is listed in the secretary activity as secretary.summary, with an unknown source because a tool call does not show whether a person or a background run asked. One call reads at most five pages of 100 cards and five pages of 100 messages; larger projects need several calls with nextCursor.
+
+## Cross-project overview and sharing
+
+aigile_cross_project_summary (needs `cards.read`) returns one section per project that the external agent's delegation includes with the summary action and that the workspace and personal sharing settings release: open and blocked counts, blocked cards with blockers, cards waiting on the owner and open cards, each with card numbers and lastUpdatedAt. Counts are null when a project was not read in full. Projects outside the delegation or the sharing policy are left out entirely, including their names and how many there are. The result goes only to the owner's own connection; nothing is posted.
+
+With `cards.write`, aigile_cross_project_share_preview renders a message from Aigile's own card records for the chosen projects and one target: a project group or an exact card. It lists everyone who can read a new message in the target now and checks that each of them can see every chosen project. A project that someone cannot see, that is unknown or hidden, or whose cards are not shared is blocked with a reason, and only a fully publishable selection gets a previewId; remove the blocked projects and preview again. aigile_cross_project_share_publish repeats every check and compares the content with the preview. If membership, visibility, delegation or card content changed so that the preview no longer holds, nothing is sent. Otherwise the secretary posts the previewed text once; repeating the same preview returns the same message. The tools take no free text, so the owner's chat and other projects' content cannot be attached. The target must be a project where the secretary may comment and that the sharing settings release. Each overview, preview and publication is listed in the secretary activity as secretary.cross_project.summary, .preview or .publish, including refusals.
 
 ## Verification
 
