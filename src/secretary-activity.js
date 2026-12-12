@@ -23,6 +23,9 @@ function change(value) {
   if (typeof value.enabled === 'boolean') out.enabled = value.enabled;
   if (states.includes(value.state)) out.state = value.state;
   if (['Observer', 'Assistant', 'Coordinator', 'Manager', 'Custom'].includes(value.preset)) out.preset = value.preset;
+  if (Array.isArray(value.memberIds) && value.memberIds.length <= 20 && value.memberIds.every(id => typeof id === 'string' && /^p_[A-Za-z0-9]{1,40}$/.test(id))) {
+    out.memberIds = value.memberIds;
+  }
   return Object.keys(out).length ? out : null;
 }
 

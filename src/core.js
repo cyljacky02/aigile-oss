@@ -58,6 +58,7 @@ import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
 import { crossProject } from './cross-project.js';
+import { secretaryTeam } from './secretary-team.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -71,6 +72,8 @@ const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻�
 const RATE_LIMIT_PER_MIN = 120;
 const MAX_TEXT = 2000;
 const MAX_SETTING = 1000;
+// Stored token of a planned AI member: never a SHA-256 digest, so no bearer token matches it.
+const PLANNED_TOKEN = 'h:planned:';
 const SYSTEM_NAME = '平台通知';
 const AUTO_MSG_RE = /^(cardev|reject|handover|takeover|sugbatch|leader|aidel|invite)_/; // 這些 requestId 開頭的訊息是平台依固定句型自動發的
 const BRIEF_CHARS = 80;
@@ -1439,6 +1442,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       projects: projectsOf(ai).filter(id => projectsOf(owner).includes(id)),
     } : {}),
     tokenExpired: !ai.is_external && ai.token_expires_at < Date.now(),
+    ...(String(ai.token).startsWith(PLANNED_TOKEN) ? { awaitingSetup: true } : {}),
     version: ai.version,
     updatedAt: ai.updated_at,
   });
@@ -1468,11 +1472,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return out;
   }
 
-  async function createAi(ctx, me, body) {
+  // planned: a member planned by a secretary. It gets an identity only; the owner issues its token and launches it later.
+  async function createAi(ctx, me, body, { id: plannedId = null } = {}) {
     const name = validateName(body.name);
     const external = body.runtime === 'external';
     const ts = nowIso();
-    const id = randId('p');
+    const id = plannedId || randId('p');
     // 先核對明確選取的範圍，避免一般專案驗證或同名檢查透露其他工作區的專案。
     if (external) {
       await loadProjects('fresh');
@@ -1492,11 +1497,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const outside = aiProjects.split(',').filter(x => !mineP.includes(x));
     if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `你不在「${outside.join('、')}」，AI 的專案不能超出所屬人類。`);
     // 外部代理在連接前不參與接單；唯一佔位值不是任何 Token 的 SHA-256。
-    const token = external ? null : newToken();
+    const token = external || plannedId ? null : newToken();
     const insertAi = [`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff,
       avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id, is_external, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, 'ai', name, s.role, s.roleKey, await newCode(), me.id, s.duties, s.style, s.autonomy, s.mustConfirm, s.handoff,
-      s.avatar, external ? 'h:external:' + id : await tokenKey(token), external ? 0 : Date.now() + AI_TOKEN_TTL_MS, ts, ts,
+      s.avatar, external ? 'h:external:' + id : plannedId ? PLANNED_TOKEN + id : await tokenKey(token), token ? Date.now() + AI_TOKEN_TTL_MS : 0, ts, ts,
       aiProjects, workspaceOf(me), external ? 1 : 0, external ? 'disconnected' : 'active']];
     if (external) await db.batch([insertAi, ['INSERT INTO app_settings (key, value) VALUES (?, ?)',
       ['grants:' + id, JSON.stringify(initialSecretaryGrant(me.id, workspaceOf(me), aiProjects.split(',')))]]]);
@@ -1505,7 +1510,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     try { await assertNameFree(name, { exceptId: id, projects: aiProjects.split(',') }); }
     catch (e) { await db.run('DELETE FROM participants WHERE id = ?', id); invalidatePeople(); throw e; }
     const view = aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx), me);
-    return external ? view : { ...view, token }; // Token 原文只在建立當下給一次
+    return token ? { ...view, token } : view; // Token 原文只在建立當下給一次
   }
 
   async function updateAi(ctx, me, id, body) {
@@ -4501,8 +4506,26 @@ ${ending}`;
   };
   // Test-only override for the per-call page budget.
   const summaryMaxPages = [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5;
+  const passes = async check => { try { await check(); return true; } catch (error) { if (error instanceof ApiError) return false; throw error; } };
+  const secretaryTeamPlans = secretaryTeam({ db, ApiError,
+    async ownerOf({ ownerId, workspaceId }) {
+      const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+      let me = null;
+      if (owner && !await passes(async () => { me = await workspaceApi.select(owner, workspaceId); })) return null;
+      return me;
+    },
+    projectName: async project => { await loadProjects(); return nameOf(project); },
+    projectRoles: async project => ((await roleDefsMap())[project] || []).filter(d => d.status !== 'disabled'),
+    ownerReadOnly: async (ownerId, project) => { await loadReadOnly(true); return roHuman(ownerId, project); },
+    validName: name => { try { validateName(name); return true; } catch { return false; } },
+    nameFree: (name, project, exceptId) => passes(() => assertNameFree(name, { exceptId, projects: [project] })),
+    findSecret,
+    createMember: (owner, body, id) => createAi({}, owner, body, { id }),
+    memberOf: id => db.get('SELECT * FROM participants WHERE id = ?', id),
+  });
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
+    team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
     summarySources, summaryMaxPages,
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
