@@ -1,3 +1,5 @@
+import { canSecretary } from './secretary-authz.js';
+
 // The callback and signing secret are credentials. Seal them together and
 // keep the two independent diagnostic subscriptions on the grant itself.
 const maxTTL = 30 * 60 * 1000;
@@ -50,6 +52,8 @@ async function signedPost(eventFetch, id, { url, secret }, value) {
 
 export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, tokenKey, audit, allowed,
   requireHuman, myAi, workspaceOf, json, readJson }) {
+  const can = (g, action) => canSecretary(db, { agentId: g.ai_id, ownerId: g.owner_id,
+    workspaceId: g.workspace_id, project: g.project, action });
   const record = (g, action, detail) => audit({ id: g.ai_id, workspace_id: g.workspace_id },
     'chatgpt.test.' + action, g.ai_id, g.project, { owner: g.owner_id, ...detail });
   async function save(g, channel, sub) {
@@ -74,7 +78,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     const ttl = params.ttlMs ?? maxTTL;
     if (!Number.isSafeInteger(ttl) || ttl < 1 || delivery.mode !== 'webhook' || !secretBytes(delivery.secret)) return invalid;
     const active = current?.expires > Date.now();
-    if (active && current.id !== id) return denied;
+    if ((active && current.id !== id) || !await can(g, 'monitor')) return denied;
     let status;
     try {
       status = await signedPost(eventFetch, id, delivery, { type: 'verification', challenge: crypto.randomUUID() });
@@ -84,7 +88,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (status < 200 || status >= 300) return callbackError('challenge_failed');
     const expires = Math.min(Date.now() + Math.min(ttl, maxTTL), g.expires_at);
     const sealed = await encrypt(JSON.stringify({ url: delivery.url, secret: delivery.secret }));
-    if (!await allowed(g) || !await save(g, channel, { ...(active ? current : {}), id, expires, sealed })) return denied;
+    if (!await allowed(g) || !await can(g, 'monitor') || !await save(g, channel, { ...(active ? current : {}), id, expires, sealed })) return denied;
     const refreshBefore = new Date(expires).toISOString();
     await db.batch([record(g, active ? 'renew' : 'subscribe', { channel, id, status, refreshBefore })]);
     return { result: { id, refreshBefore, cursor: null, truncated: false } };
@@ -94,7 +98,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (!channel || Object.keys(args).some(k => !['channel', 'signal'].includes(k)) ||
       (args.signal != null && typeof args.signal !== 'string')) return null;
     const sub = JSON.parse(g.test_events)[channel];
-    if (!sub?.item || sub.expires <= Date.now()) return null;
+    if (!sub?.item || sub.expires <= Date.now() || !await can(g, 'read')) return null;
     const signal = !args.signal ? 'absent' : args.signal === sub.signal ? 'matched' : 'different';
     await db.batch([record(g, 'read', { channel, id: sub.id, eventId: sub.eventId, item: sub.item, signal })]);
     return sub.item;
@@ -107,7 +111,9 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (!channel) return json(400, { error: 'invalid_channel' });
     const g = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
       ai.id, me.id, workspaceOf(me));
-    if (!g?.access_hash || !g.scope.split(' ').includes('events.subscribe') || !await allowed(g)) return json(403, { error: 'access_denied' });
+    if (!g?.access_hash || !g.scope.split(' ').includes('events.subscribe') || !await allowed(g) || !await can(g, 'monitor')) {
+      return json(403, { error: 'access_denied' });
+    }
     const current = JSON.parse(g.test_events)[channel];
     if (!current || current.expires <= Date.now()) return json(409, { error: 'subscription_required' });
     if (current.item) return json(409, { error: 'already_sent' });

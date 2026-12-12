@@ -137,9 +137,22 @@ try {
   assert.equal(posts.length, before);
   assert.ok((await read({ channel: 'work' })).error);
   assert.ok((await subscribe()).result);
+  async function delegate(actions) {
+    const res = await request('/api/my-ais/' + ai + '/secretary', { preset: 'Custom', actions, projects: [project] }, owner, 'PUT');
+    assert.equal(res.status, 200);
+  }
+  await delegate(['read']);
+  assert.equal((await send()).status, 403);
+  assert.equal((await subscribe()).error.code, -32001);
+  assert.equal(posts.length, before + 1);
+  await delegate(['monitor', 'read']);
+  assert.ok((await send()).ok);
+  await delegate(['monitor']);
+  assert.ok((await read({ channel: 'work' })).error);
+  console.log('MCP events: recheck delegation on subscription, delivery and read');
   assert.equal((await request('/api/my-ais/' + ai + '/disconnect', {}, owner)).status, 200);
   assert.equal((await send()).status, 403);
-  assert.equal(posts.length, before + 1);
+  assert.equal(posts.length, before + 2);
   console.log('MCP events: no delivery after cancellation or disconnect');
 } finally {
   await db.close();
