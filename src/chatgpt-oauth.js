@@ -1,4 +1,5 @@
 import { NOTE } from './cards.js';
+import { chatGPTMcp } from './chatgpt-mcp.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -12,7 +13,7 @@ const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-  workspaceOf, select, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -37,7 +38,26 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     'WWW-Authenticate': 'Bearer resource_metadata="' + issuer + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
-  route('POST', MCP, () => issuer ? challenge() : unavailable(), open);
+  route('POST', MCP, async ({ req }) => {
+    if (!issuer) return unavailable();
+    const bearer = /^Bearer ([\w-]{43})$/i.exec(req.headers.get('authorization') || '');
+    if (!bearer) return challenge();
+    const hash = await tokenKey(bearer[1]);
+    const grant = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ?', hash);
+    if (!grant || grant.access_until <= Date.now()) return challenge();
+    limit(grant.ai_id);
+    if (!await allowed(grant)) return challenge();
+    const readCard = async () => {
+      const at = new Date().toISOString();
+      const [changed] = await db.batch([
+        ['UPDATE chatgpt_grants SET verified_at = ? WHERE access_hash = ? AND access_until > ? AND expires_at > ?', [at, hash, Date.now(), Date.now()]],
+        record(grant, 'read', 'ok'),
+      ]);
+      return changed ? grant.card_number : null;
+    };
+    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
+    return out ? json(200, out) : new Response(null, { status: 202 });
+  }, open);
 
   const bad = (error = 'invalid_request') => json(400, { error });
   const invalidGrant = () => bad('invalid_grant');
@@ -56,6 +76,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
     if (!owner) return false;
     try {
+      await checkActor(owner);
       const me = await select(owner, g.workspace_id);
       const ai = await myAi(me, g.ai_id, { allowExternal: true });
       if (!ai.is_external || ai.status !== 'disconnected' || !projectsOf(me).includes(g.project) || !projectsOf(ai).includes(g.project)) return false;
@@ -114,4 +135,19 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     if (!result.changes) return invalidGrant();
     return json(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: ACCESS_SECONDS, scope: g.scope });
   }, open);
+
+  async function decorate(items) {
+    for (const it of items.filter(item => item.external)) {
+      it.external.serverUrl = resource || null;
+      const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
+        it.participantId, it.ownerParticipantId, it.workspaceId);
+      if (!grant?.access_hash || !await allowed(grant)) continue;
+      it.external.connection = 'connected';
+      it.external.verifiedAt = grant.verified_at;
+      it.external.cardId = grant.card_number;
+      it.expiresAt = new Date(grant.expires_at).toISOString();
+      it.status = 'connected';
+    }
+  }
+  return { decorate };
 }

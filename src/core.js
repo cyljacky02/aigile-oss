@@ -780,13 +780,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
       throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
     }
-    const r = rate.get(p.id) || { windowStart: now, count: 0 };
-    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
-    r.count++;
-    rate.set(p.id, r);
-    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) { // 測試可用 RATE_LIMIT_PER_MIN 調高
-      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
-    }
+    limitActor(p.id, now);
     if (p.kind === 'human') p.token_expires_at = now + HUMAN_TOKEN_TTL_MS; // 人類使用中自動展延
     // 裝置展延和在線時間合成一次送出，減少 D1 寫入與來回
     // 人類前景分頁 60 秒、背景分頁（X-Aigile-Bg）5 分鐘才寫一次（原 20 秒，10 人約占免費寫入 43%）；AI 照舊 20 秒
@@ -4429,7 +4423,18 @@ ${ending}`;
 
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
 
+  function limitActor(id, now = Date.now()) {
+    const r = rate.get(id) || { windowStart: now, count: 0 };
+    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
+    r.count++;
+    rate.set(id, r);
+    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) {
+      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
+    }
+  }
+
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    limit: limitActor, checkActor: owner => directoryAccess.checkActor(owner, 'local'),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError });
 
@@ -4484,6 +4489,7 @@ ${ending}`;
       if (it.forceStop?.state) { it.standby = false; it.isOnline = false; }
     }
     await cloudApi.decorate(items); // 雲端 AI 的模型、每輪上限、今天用量、最近幾輪
+    await chatGPT.decorate(items);
     return { items, toolsOff: tools };
   });
   route('POST', '/api/my-ais', async ({ me, req, ctx }) => {

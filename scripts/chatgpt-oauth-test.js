@@ -69,6 +69,29 @@ try {
   assert.equal(grant.scope, query.scope);
   assert.equal((await exchange(code)).status, 400);
   console.log('ChatGPT: consent for one card, exact callback, one-time PKCE exchange');
+
+  const tool = { name: 'aigile_test_card', arguments: {} };
+  const read = token => rpc(token, 'tools/call', tool);
+  const token = grant.access_token;
+  assert.equal((await (await rpc(token, 'server/discover')).json()).error.code, -32601);
+  const init = await (await rpc(token, 'initialize', { protocolVersion: '2025-11-25' })).json();
+  assert.equal(init.result.protocolVersion, '2025-11-25');
+  const list = (await (await rpc(token, 'tools/list')).json()).result.tools;
+  assert.deepEqual(list.map(t => t.name), [tool.name]);
+  assert.equal(list[0].annotations.readOnlyHint, true);
+  for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
+    assert.equal((await (await rpc(token, 'tools/call', params)).json()).error.code, -32602);
+  }
+  assert.deepEqual((await (await read(token)).json()).result.content, [{ type: 'text', text: card.cardId }]);
+  assert.equal((await request('/api/me', undefined, token)).status, 401);
+  assert.equal((await read(owner.token)).status, 401);
+  const mine = async () => (await (await request('/api/my-ais', undefined, owner.token)).json()).items[0].external;
+  assert.equal((await mine()).connection, 'connected');
+  assert.ok((await mine()).verifiedAt);
+  const log = await (await request('/api/audit-log', undefined, owner.token)).json();
+  assert.ok(log.items.some(e => e.action === 'chatgpt.read' && e.actorId === ai.participantId && e.detail.result === 'ok'));
+  for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(log).includes(secret));
+  console.log('ChatGPT: only the approved number leaves the server; read receipt in My AI and audit log');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });
