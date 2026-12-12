@@ -299,6 +299,8 @@ window.AIGILE_EN = {
     "已清空群聊": "Project chat cleared",
     "私人": "Private",
     "所屬人類": "Owner",
+    "外部代理不支援此操作": "This action is unavailable for external agents",
+    "個人專案管理祕書": "Personal project management secretary",
     "工作區角色": "Workspace role",
     "平台角色": "Platform role",
     "琥珀": "Amber",

@@ -1413,15 +1413,20 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return { token, participant: publicParticipant(p, await peopleMap(ctx)), ...(cred ? { username: cred.username } : {}) };
   }
 
-  async function myAi(me, id) {
+  async function myAi(me, id, { allowExternal = false } = {}) {
     const ai = await db.get('SELECT * FROM participants WHERE id = ?', id);
     if (!ai || ai.kind !== 'ai' || ai.owner_id !== me.id || ai.status === 'deleted' || workspaceOf(ai) !== workspaceOf(me)) throw new ApiError(404, 'NOT_FOUND', '找不到此 AI');
+    if (ai.is_external && !allowExternal) throw new ApiError(409, 'EXTERNAL_AGENT', '外部代理不支援此操作');
     return ai;
   }
-  const aiView = (ai, people) => ({
+  const aiView = (ai, people, owner) => ({
     ...publicParticipant(ai, people),
     ...settingsOf(ai),
-    tokenExpired: ai.token_expires_at < Date.now(),
+    ...(ai.is_external ? {
+      external: { connection: 'disconnected' }, workspaceId: workspaceOf(ai), ownerName: owner.name, expiresAt: null,
+      projects: projectsOf(ai).filter(id => projectsOf(owner).includes(id)),
+    } : {}),
+    tokenExpired: !ai.is_external && ai.token_expires_at < Date.now(),
     version: ai.version,
     updatedAt: ai.updated_at,
   });
@@ -1453,27 +1458,39 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   async function createAi(ctx, me, body) {
     const name = validateName(body.name);
+    const external = body.runtime === 'external';
     const ts = nowIso();
     const id = randId('p');
+    // 先核對明確選取的範圍，避免一般專案驗證或同名檢查透露其他工作區的專案。
+    if (external) {
+      await loadProjects('fresh');
+      const eligible = new Set(projectsOf(me));
+      if (!Array.isArray(body.projects) || !body.projects.length) throw invalid('請至少選一個所屬專案');
+      if (body.projects.some(pj => !eligible.has(pj))) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
+      await loadReadOnly(true);
+    }
     // 新增 AI 必須選專案（至少一個）；沒帶時，所屬人類只有一個專案才自動帶入
     const mineP = projectsOf(me);
     const aiProjects = body.projects !== undefined ? readProjects(body.projects).join(',') : mineP.length === 1 ? mineP[0] : null;
     if (aiProjects === null) throw invalid(`projects 為必填：這位 AI 屬於哪些專案（至少一個，專案編號：${PROJECTS.join('、')}）`);
     await assertNameFree(name, { projects: aiProjects.split(',') });
-    const s = readSettings(body, null, await projRoleKeys(aiProjects.split(',')));
+    const s = external ? { role: '個人專案管理祕書', roleKey: 'custom', duties: '', style: '', autonomy: '', mustConfirm: '', handoff: '', avatar: '' }
+      : readSettings(body, null, await projRoleKeys(aiProjects.split(',')));
     await loadReadOnly(); { const bad = aiProjects.split(',').filter(pj => roHuman(me.id, pj)); if (bad.length) throw readOnlyError(me, bad[0]); }
     const outside = aiProjects.split(',').filter(x => !mineP.includes(x));
     if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `你不在「${outside.join('、')}」，AI 的專案不能超出所屬人類。`);
-    const token = newToken();
+    // 外部代理在連接前不參與接單；唯一佔位值不是任何 Token 的 SHA-256。
+    const token = external ? null : newToken();
     await db.run(`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff,
-      avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id, is_external, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, 'ai', name, s.role, s.roleKey, await newCode(), me.id, s.duties, s.style, s.autonomy, s.mustConfirm, s.handoff,
-      s.avatar, await tokenKey(token), Date.now() + AI_TOKEN_TTL_MS, ts, ts,
-      aiProjects, workspaceOf(me));
+      s.avatar, external ? 'h:external:' + id : await tokenKey(token), external ? 0 : Date.now() + AI_TOKEN_TTL_MS, ts, ts,
+      aiProjects, workspaceOf(me), external ? 1 : 0, external ? 'disconnected' : 'active');
     invalidatePeople();
     try { await assertNameFree(name, { exceptId: id, projects: aiProjects.split(',') }); }
     catch (e) { await db.run('DELETE FROM participants WHERE id = ?', id); invalidatePeople(); throw e; }
-    return { ...aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx)), token }; // Token 原文只在建立當下給一次
+    const view = aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx), me);
+    return external ? view : { ...view, token }; // Token 原文只在建立當下給一次
   }
 
   async function updateAi(ctx, me, id, body) {
@@ -1504,10 +1521,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   async function setAiStatus(ctx, me, id, status) {
-    const ai = await myAi(me, id);
+    const ai = await myAi(me, id, { allowExternal: true });
+    if (ai.is_external && status === 'active') status = 'disconnected';
     await db.run('UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), ai.id);
     invalidatePeople();
-    return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx));
+    return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
 
   async function reissueToken(ctx, me, id) {
@@ -2202,7 +2220,7 @@ ${ending}`;
   ];
   const ALWAYS_ASK = 'git commit（未開審查且流程未免核准時）、push、merge、正式資料庫遷移';
   const NEVER_GRANT = '刪除資料、對外發布、付費、上傳客戶個資、改別人的卡';
-  const grantable = ai => ai.kind === 'ai';
+  const grantable = ai => ai.kind === 'ai' && !ai.is_external;
   const noGrants = () => ({ items: [], until: null });
   function grantsView(g, ai) {
     if (!g || !grantable(ai) || (g.until && Date.parse(g.until) <= Date.now())) return noGrants();
@@ -4450,7 +4468,7 @@ ${ending}`;
     const waitingYou = new Map(asks.map(r => [r.author_id, Number(r.n)]));
     const reAt = new Map(reissued.map(r => [r.key.slice(9), new Date(Number(r.value)).toISOString()]));
     const now = Date.now();
-    const items = mine.map(p => ({ ...aiView(p, people), grants: grantsView(raws[p.id], p), grantable: grantable(p),
+    const items = mine.map(p => ({ ...aiView(p, people, me), grants: grantsView(raws[p.id], p), grantable: grantable(p),
       lastSeenAt: iso(p.last_seen_at), standby: !!p.standby_at && now - p.standby_at <= 20 * 60_000, skillsWaiting: waiting.get(p.id) || 0, tool: lastTool.get(p.id) || null,
       working: working.get(p.id) || null, waitingYou: waitingYou.get(p.id) || 0, reissuedAt: reAt.get(p.id) || null,
       pendingCount: pendingMap.get(p.id)?.count || 0, oldestPendingAt: pendingMap.get(p.id)?.oldestAt || null,
@@ -4476,7 +4494,7 @@ ${ending}`;
   route('POST', '/api/my-ais/:id/delete', async ({ me, req, params, ctx }) => {
     requireHuman(me);
     const body = await readJson(req);
-    const ai = await myAi(me, params.id);
+    const ai = await myAi(me, params.id, { allowExternal: true });
     if (String(body.confirmName ?? '').trim() !== ai.name) throw invalid('confirmName 必須和 AI 名稱完全相同');
     const at = nowIso();
     const cards = await db.all("SELECT seq, title, project, proj_no FROM cards WHERE owner_id = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') ORDER BY seq", ai.id);
@@ -5773,6 +5791,7 @@ ${ending}`;
     }
   }
   function scopedWorkspaceRoute(pattern) {
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
       '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',

@@ -102,7 +102,7 @@ export function registerLauncher({ assertToolOn, launchTransport, localLauncherP
     const waitingJob = j => j.status === 'pending' || (j.status === 'opened' && j.setup_claimed_at == null);
     const late = jobs.filter(j => waitingJob(j) && (j.status === 'pending' && j.detail === 'awaiting_local_confirmation' ? j.updated_at < now - 120000 : j.status === 'pending' && j.detail === 'local_confirmed' ? j.updated_at < now - JOB_TIMEOUT_MS : j.created_at < now - JOB_TIMEOUT_MS));
     if (late.length) { await expireOldJobs(me.id, now); for (const j of late) Object.assign(j, { status: 'timeout', detail: '電腦沒回應', finished_at: now }); }
-    const myAis = [...people.values()].filter(p => p.kind === 'ai' && p.owner_id === me.id && p.status !== 'deleted');
+    const myAis = [...people.values()].filter(p => p.kind === 'ai' && !p.is_external && p.owner_id === me.id && p.status !== 'deleted');
     const aiMap = new Map(myAis.map(a => [a.id, a]));
 
     const regByAi = new Map();
@@ -451,7 +451,7 @@ export function registerLauncher({ assertToolOn, launchTransport, localLauncherP
     requireHuman(me);
     const people = await peopleMap(ctx);
     const ai = people.get(params.id);
-    if (!ai || ai.kind !== 'ai' || ai.cloud_conn || ai.status === 'deleted') throw new ApiError(404, 'NOT_FOUND', '找不到這隻 AI');
+    if (!ai || ai.kind !== 'ai' || ai.cloud_conn || ai.is_external || ai.status === 'deleted') throw new ApiError(404, 'NOT_FOUND', '找不到這隻 AI');
     // 安全底線：只有這隻 AI 的主人本人能按「啟動」，管理員也不行
     if (ai.owner_id !== me.id) throw new ApiError(403, 'FORBIDDEN', '只有這隻 AI 的主人能按「啟動」');
     if (ai.status !== 'active') throw new ApiError(409, 'AI_DISABLED', '這隻 AI 已停用，請先重新啟用。');
@@ -636,7 +636,7 @@ export function registerLauncher({ assertToolOn, launchTransport, localLauncherP
     const ln = await requireLauncher(req);
     const people = await peopleMap(ctx);
     const ais = [...people.values()]
-      .filter(p => p.kind === 'ai' && p.owner_id === ln.owner_id && p.status !== 'deleted')
+      .filter(p => p.kind === 'ai' && !p.is_external && p.owner_id === ln.owner_id && p.status !== 'deleted')
       .map(p => ({ aiId: p.id, name: p.name, agent: agentDir(p), shortCode: p.code, role: p.role, status: p.status }));
     return { id: ln.id, name: ln.name, ownerId: ln.owner_id, ais };
   }, { open: true });
