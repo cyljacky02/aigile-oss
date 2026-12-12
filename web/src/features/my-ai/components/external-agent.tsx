@@ -6,9 +6,10 @@ import type { MyProjects } from '../../../shared/permissions/projects';
 import { Modal } from '../../../shared/ui/modal';
 import type { MyAiItem } from '../types';
 import type { SavedAi } from '../use-ai-form';
+import { useAiWrite, useMyAis } from '../queries';
 import { SecretaryPermissions } from './secretary-permissions';
 
-function Workspace({ id }: { id?: string }) {
+export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
     queryKey: ['workspaces', 'external-agent'],
     queryFn: () =>
@@ -126,6 +127,7 @@ interface RowProps {
 
 export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowProps) {
   const disabled = ai.status === 'disabled';
+  const connected = ai.external?.connection === 'connected';
   return (
     <div className={open ? 'ma-item open' : 'ma-item'} data-testid="ai-row" data-id={ai.participantId}>
       <button type="button" className="ma-row external-row" onClick={onToggle} aria-expanded={open}>
@@ -137,7 +139,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
             {t('所屬人類')}：{ai.ownerName}
           </span>
         </span>
-        <span>{disabled ? t('已停用') : t('未連接')}</span>
+        <span>{disabled ? t('已停用') : connected ? t('已連接') : t('未連接')}</span>
       </button>
       {open && (
         <div className="external-details stack">
@@ -147,6 +149,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
           <div>
             {t('專案')}：{ai.projects?.map(projects.name).join('、') || '—'}
           </div>
+          {!disabled && <ChatGPTConnection ai={ai} />}
           <div>
             <SecretaryPermissions id={ai.participantId} />{' '}
             <button
@@ -160,5 +163,58 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
         </div>
       )}
     </div>
+  );
+}
+
+function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
+  const write = useAiWrite();
+  const { reload } = useMyAis();
+  const info = ai.external;
+  if (!info?.serverUrl) return <p>{t('請先設定公開 HTTPS 的 APP_URL。')}</p>;
+  const connected = info.connection === 'connected';
+  return (
+    <>
+      <div>
+        <b>ChatGPT · OAuth</b> · {info.cardId ?? t('未連接')}
+      </div>
+      <div>
+        {t('唯讀查詢')}：{info.verifiedAt ? new Date(info.verifiedAt).toLocaleString() : t('尚未驗證')} ·{' '}
+        {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
+      </div>
+      <details open={!connected}>
+        <summary>{t('私人 Plugin 設定')}</summary>
+        <p>
+          Server URL: <code>{info.serverUrl}</code>
+        </p>
+        <p>{t('新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：')}</p>
+        <pre>cards.read{'\n'}events.subscribe</pre>
+        <p>{t('保留預設範圍。只連接自己的私人 Plugin，請勿分享或在對話中貼入憑證。')}</p>
+      </details>
+      <div className="row">
+        <a className="btn small" href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">
+          {t('連接 ChatGPT')}
+        </a>
+        <a
+          className="btn small"
+          href="https://chatgpt.com/settings/plugins-settings"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('重連或更新工具')}
+        </a>
+        <button className="btn small" onClick={() => void reload()}>
+          {t('重新整理')}
+        </button>
+        {connected && (
+          <button
+            className="btn small"
+            disabled={write.isPending}
+            onClick={() => write.mutate({ id: ai.participantId, path: 'disconnect' })}
+          >
+            {t('解除連接')}
+          </button>
+        )}
+      </div>
+    </>
   );
 }
