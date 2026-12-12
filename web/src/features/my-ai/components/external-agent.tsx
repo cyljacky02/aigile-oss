@@ -10,6 +10,7 @@ import { ExternalSharing } from './external-sharing';
 import { useAiWrite, useMyAis } from '../queries';
 import { SecretaryPermissions } from './secretary-permissions';
 import { SecretaryActivity } from './secretary-activity';
+import { SecretaryTracking } from './secretary-tracking';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -157,7 +158,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
           <div>
             {t('專案')}：{ai.projects?.map(projects.name).join('、') || '—'}
           </div>
-          {!disabled && <ChatGPTConnection ai={ai} />}
+          {!disabled && <ChatGPTConnection ai={ai} projects={projects} />}
           <div>
             <ExternalSharing id={ai.participantId} projects={projects} />{' '}
             <SecretaryPermissions id={ai.participantId} /> <SecretaryActivity ai={ai} projects={projects} />{' '}
@@ -175,7 +176,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
   );
 }
 
-function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
+function ChatGPTConnection({ ai, projects }: { ai: MyAiItem; projects: MyProjects }) {
   const write = useAiWrite();
   const { reload } = useMyAis();
   const info = ai.external;
@@ -189,9 +190,10 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
       </div>
       <div>
         {t('唯讀查詢')}：{info.verifiedAt ? new Date(info.verifiedAt).toLocaleString() : t('尚未驗證')} ·{' '}
-        {t('寫入：未驗證')} ·{' '}
-        {report?.eventTracking === 'not_ready' ? t('事件追蹤：未就緒') : t('背景追蹤：未驗證')}
+        {t('寫入：未驗證')}
+        {report?.eventTracking === 'not_ready' && <> · {t('事件追蹤：未就緒')}</>}
       </div>
+      {hasGrant && <SecretaryTracking id={ai.participantId} projects={projects} />}
       {info.tunnelId && (
         <div>
           <button
