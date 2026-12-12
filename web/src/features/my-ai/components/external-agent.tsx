@@ -6,6 +6,7 @@ import type { MyProjects } from '../../../shared/permissions/projects';
 import { Modal } from '../../../shared/ui/modal';
 import type { MyAiItem } from '../types';
 import type { SavedAi } from '../use-ai-form';
+import { SecretaryPermissions } from './secretary-permissions';
 
 function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -147,6 +148,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
             {t('專案')}：{ai.projects?.map(projects.name).join('、') || '—'}
           </div>
           <div>
+            <SecretaryPermissions id={ai.participantId} />{' '}
             <button
               className="btn small"
               type="button"
