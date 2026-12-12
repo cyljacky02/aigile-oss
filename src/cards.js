@@ -8,6 +8,7 @@ import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
 import * as cardState from './card-state.js';
+import { projectQuery, projectCards } from './project-query.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
@@ -342,8 +343,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
 
   // 卡片列表（合併搜尋 /api/search 也用；quota: false 由呼叫端算次數）
   async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false } = {}) {
-    await maybeArchive(ctx);
     const q = url.searchParams, limit = parseLimit(url, 100, 200); // 關鍵字搜尋不另設筆數上限：用 limit／offset 分頁往下抓
+    const query = !search && (q.has('scope') || q.has('cursor'))
+      ? await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'cards') : null;
+    if (!query) await maybeArchive(ctx);
     const offset = Math.max(0, Math.min(Number.parseInt(q.get('offset') || '0', 10) || 0, 100_000)); // 已封存分頁
     const canReadProject = `NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project AND (p.deleted_at IS NOT NULL
       OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))))`;
@@ -354,7 +357,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (column) where.push(`(status IN ('待確認','已完成') AND type != '${NOTE}' AND (status = '待確認' OR (verified_at IS NULL AND type != '決策')))`);
     else if (status === 'open') where.push(`status IN ${UNFINISHED_SQL}`);
     else if (status) { where.push('status = ?'); args.push(checkStatus(status)); }
-    else if (!q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
+    else if (!query && !q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
     if (q.get('owner')) { where.push('owner_id = ?'); args.push(q.get('owner')); }
     if (q.get('type')) { where.push('type = ?'); args.push(checkType(q.get('type'))); }
     else if (me.kind !== 'human') where.push("type != '人類紀錄'"); // AI 平常的列表、增量不含
@@ -367,7 +370,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     }
     // 讀取列數：有狀態或 since 時，專案條件寫成 (project || '')，不讓它搶走狀態／時間索引、把整個專案的卡都讀一遍（AI 每次增量同步都中）
     const PCOL = status || column || q.get('since') || q.get('include') !== 'archived' ? "(project || '')" : 'project';
-    const pf = projectFilter(q.get('project'), me, PCOL, false);
+    const pf = query ? { sql: 'project = ?', args: [query.project] } : projectFilter(q.get('project'), me, PCOL, false);
     if (pf) { where.push(pf.sql); args.push(...pf.args); }
     if (isolatedFrom(me)) { const mine = projectsOf(me); where.push(mine.length ? `${PCOL} IN (${mine.map(() => '?').join(',')})` : '1 = 0'); args.push(...mine); }
     if (q.has('parent')) {
@@ -403,11 +406,12 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const rankExact = !!exactMatch && !rawSince;
     const exactRank = c => Number(rankExact && (kwSeq !== null ? c.seq === kwSeq : c.project === numberProject && c.proj_no === number));
     const order = rawSince ? 'updated_at ASC, seq ASC' : (search ? "CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END, " : '') + 'updated_at DESC, seq DESC'; // 搜尋：沒結案的排前面（完整卡號仍最前）
-    const rows = small
+    const result = query && await projectCards({ db, ApiError, where, args, limit }, query);
+    const rows = result ? result.rows : small
       ? pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq)).slice(offset, offset + limit + 1)
       : await db.all(`SELECT * FROM cards ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
         ORDER BY ${rankExact ? `CASE WHEN ${exactMatch} THEN 0 ELSE 1 END, ` : ''}${order} LIMIT ? OFFSET ?`, ...args, ...(rankExact ? exactArgs : []), limit + 1, offset);
-    const hasMore = rows.length > limit;
+    const hasMore = result ? result.page.hasMore : rows.length > limit;
     const items = rows.slice(0, limit);
     const people = await peopleMap(ctx);
     const stale = await staleHints();
@@ -453,7 +457,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const parentInfo = await parents.summaries(out.filter(c => projectsOf(me).includes(c.project)));
     // 關鍵字搜尋回真正的總數（畫面顯示「共 N 張」，往下分頁看完）
     const total = kw ? (await db.get(`SELECT COUNT(*) AS n FROM cards WHERE ${where.join(' AND ')}`, ...args)).n : undefined;
-    return { ...(noFlow ? { flowWarning: noFlow } : {}), items: out.map(c => ({ ...withStale(view(c, people), c, stale), ...fields.get(c.seq), ...parentInfo.get(c.seq), lastActivityAt: maxAt(c.updated_at, msgTimes.get(c.seq), stale.get(c.seq)?.latestMessageAt), ...(flows.has(c.seq) ? { flow: flows.get(c.seq) } : {}), ...(sums.has(c.seq) ? { linkSum: sums.get(c.seq) } : {}), ...(claims.get(c.seq) ? { claim: mark(people, claims.get(c.seq).by, claims.get(c.seq).at) } : {}), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}), ...(noteMap ? { notes: noteMap.get(c.seq) || [] } : {}) })), hasMore, ...(total !== undefined ? { total } : {}), ...(counts ? { counts } : {}), nextSince };
+    return { ...(noFlow ? { flowWarning: noFlow } : {}), items: out.map(c => ({ ...withStale(view(c, people), c, stale), ...fields.get(c.seq), ...parentInfo.get(c.seq), lastActivityAt: maxAt(c.updated_at, msgTimes.get(c.seq), stale.get(c.seq)?.latestMessageAt), ...(flows.has(c.seq) ? { flow: flows.get(c.seq) } : {}), ...(sums.has(c.seq) ? { linkSum: sums.get(c.seq) } : {}), ...(claims.get(c.seq) ? { claim: mark(people, claims.get(c.seq).by, claims.get(c.seq).at) } : {}), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}), ...(noteMap ? { notes: noteMap.get(c.seq) || [] } : {}) })), hasMore, ...(total !== undefined ? { total } : {}), ...(counts ? { counts } : {}), ...(result ? result.page : { nextSince }) };
   }
   // brief=1 回給 AI 的精簡版（跟 MCP 同一份）；網頁不帶，照舊
   route('GET', '/api/cards', async args => (isBrief(args.url) ? slimCardList(await listCards(args)) : listCards(args)));
