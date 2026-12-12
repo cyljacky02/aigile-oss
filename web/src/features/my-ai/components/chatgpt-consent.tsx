@@ -1,0 +1,102 @@
+import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api } from '../../../shared/api/api';
+import { useProjects } from '../../../shared/api/queries';
+import { t } from '../../../shared/i18n';
+import { useMyAis } from '../queries';
+import { Workspace } from './external-agent';
+
+export function ChatGPTConsent({ owner }: { owner: string }) {
+  const { items, loaded, error } = useMyAis();
+  const projects = useProjects();
+  const agents = items.filter(a => a.external && a.status !== 'disabled');
+  const [agent, setAgent] = useState('');
+  const ai = agents.find(a => a.participantId === agent) ?? agents[0];
+  const choices = projects.data?.items.filter(p => ai?.projects?.includes(p.id)) ?? [];
+  const [selection, setSelection] = useState('');
+  const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
+  const [number, setNumber] = useState('');
+  const cardId = number.trim().toUpperCase();
+  const consent = useMutation({
+    mutationFn: (decision: 'allow' | 'deny') =>
+      api<{ redirect: string }>('/api/chatgpt/consent', {
+        method: 'POST',
+        body: { decision, query: location.search, aiId: ai?.participantId, project, cardId },
+      }),
+    onSuccess: result => location.replace(result.redirect),
+  });
+  return (
+    <main className="stack chatgpt-consent">
+      <h1>{t('連接 ChatGPT')}</h1>
+      <div>
+        {t('所屬人類')}：{owner} · <Workspace id={ai?.workspaceId} />
+      </div>
+      <p>{t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}</p>
+      <p>
+        {t(
+          '授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。',
+        )}
+      </p>
+      <p>
+        {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
+      </p>
+      {loaded && !ai && <a href="/my-ai">{t('請先在「我的 AI」建立或啟用外部代理。')}</a>}
+      {ai && (
+        <>
+          <label>
+            {t('外部代理')}
+            <select
+              value={ai.participantId}
+              onChange={e => {
+                setAgent(e.target.value);
+                setSelection('');
+                setNumber('');
+              }}
+            >
+              {agents.map(a => (
+                <option key={a.participantId} value={a.participantId}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('專案')}
+            <select
+              value={project ?? ''}
+              onChange={e => {
+                setSelection(e.target.value);
+                setNumber('');
+              }}
+            >
+              {choices.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('測試卡號')}
+            <input value={number} onChange={e => setNumber(e.target.value)} placeholder="MAIN-1" />
+          </label>
+        </>
+      )}
+      {(error || projects.error || consent.error) && (
+        <p role="alert">{t('無法授權，請確認代理、專案、卡號和連接設定。')}</p>
+      )}
+      <div className="row">
+        <button className="btn" disabled={consent.isPending} onClick={() => consent.mutate('deny')}>
+          {t('取消')}
+        </button>
+        <button
+          className="btn primary"
+          disabled={consent.isPending || !project || !cardId}
+          onClick={() => consent.mutate('allow')}
+        >
+          {t('同意並連接')}
+        </button>
+      </div>
+    </main>
+  );
+}
