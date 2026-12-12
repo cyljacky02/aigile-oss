@@ -1,7 +1,9 @@
 import { canSecretary } from "./secretary-authz.js";
 
-// A standing grant narrows the saved secretary preset. It never grants the
-// ability to assign work directly or to override an approval requirement.
+// A standing grant narrows the saved secretary preset. It lets the secretary
+// assign only new work of its project, work type and assignee without asking
+// each time (see standing-dispatch.js); it never overrides another approval
+// requirement, card rule or the owner's current rights.
 export async function eligibleTarget(db, { workspaceId, project, targetId }) {
   const row = await db.get(`SELECT p.projects, p.owner_id, h.projects AS owner_projects,
       (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers

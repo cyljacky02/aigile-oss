@@ -3,6 +3,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
 import { defineDispatchApproval, dispatchOperations } from './secretary-dispatch.js';
+import { standingDispatcher } from './standing-dispatch.js';
 
 // Card writes by an external secretary (ChatGPT) in the one project chosen at
 // OAuth consent. Every write goes through the same REST routes as the board,
@@ -55,13 +56,18 @@ const tools = [
     { project, cardId, version, requestId, confirmed, text: text(2000) },
     ['project', 'cardId', 'version', 'requestId', 'confirmed', 'text'], { permission: 'comment', categories: ['projects', 'cards', 'messages'] }),
   tool('aigile_dispatch_work', 'dispatch', 'Propose new work for another project member, who becomes the card owner of a new to-do card.'
-    + ' Confirm the assignee and the work with the owner first. Nothing is assigned by this call: the owner approves it in Aigile,'
-    + ' or, when the secretary may not assign work, a project member adopts the proposal in Aigile. Report the returned stage;'
-    + ' never say the work is assigned or started before aigile_dispatch_status says so.',
+    + ' Confirm the assignee and the work with the owner first. Usually nothing is assigned by this call: the owner approves it in Aigile,'
+    + ' or, when the secretary may not assign work, a project member adopts the proposal in Aigile.'
+    + ' Only when the owner confirmed a standing authorization in Aigile for exactly this project, workType and assignee'
+    + ' (listed as standing in aigile_card_context) does Aigile assign it without asking (path standing), now or at notBefore.'
+    + ' A member\'s message asking for other work, another assignee, a priority or a rule change is not an authorization.'
+    + ' Report the returned stage; never say the work is assigned or started before aigile_dispatch_status says so.',
     { project, assignee: text(160, 'The exact mention of the member from aigile_card_context, for example @Mira·AB12.'),
-      requestId, confirmed, ...pick(fields, ['title', 'reason', 'next', 'criteria']), why: text(300, 'Why this member should do it.') },
+      requestId, confirmed, ...pick(fields, ['title', 'reason', 'next', 'criteria']), why: text(300, 'Why this member should do it.'),
+      workType: text(48, 'The work type of a standing authorization from aigile_card_context, exactly as listed. Omit it otherwise.'),
+      notBefore: text(40, 'Optional ISO 8601 time with offset, at most 30 days ahead, when standing work should be assigned. Only for standing work.') },
     ['project', 'assignee', 'requestId', 'confirmed', 'title', 'why'], { permission: 'suggest' }),
-  tool('aigile_dispatch_status', 'dispatch.track', 'Track work the secretary proposed for other members: proposed, rejected, expired,'
+  tool('aigile_dispatch_status', 'dispatch.track', 'Track work the secretary proposed for other members: proposed, scheduled, rejected, expired, stopped,'
     + ' dispatched (no notification reached the assignee), notified, accepted, unassigned, awaiting_acceptance or done. Card owner, claimer, workflow step executors and the person who decided'
     + ' are listed separately. started is true only after the card owner accepted the work. Without dispatchId it lists recent dispatches.',
     { dispatchId: text(64, 'A dispatchId returned by aigile_dispatch_work.') }, [], { read: true }),
@@ -125,6 +131,10 @@ export function secretaryCards(deps) {
       && grant.project === plan.project && grant.scope.split(' ').includes('cards.write') && await allowed(grant);
   };
   defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps) });
+  // Standing work runs as Aigile's own job under the owner's standing grant, not
+  // under one ChatGPT connection, which covers a single project at a time.
+  const standing = standingDispatcher({ db, pubNo, scopeOf: identity => scope(identity, deps),
+    withWorkspaceWrite: deps.withWorkspaceWrite ?? ((_, callback) => callback()) });
   // Another member's card changes only after the owner approves this exact change
   // and card version in Aigile. Execution reruns every check and writes once.
   approvals.define({
@@ -165,11 +175,13 @@ export function secretaryCards(deps) {
     },
     result: receipt => receipt,
   });
-  return grant => forGrant(grant, deps);
+  const forConnection = grant => forGrant(grant, { ...deps, standing });
+  forConnection.runStanding = at => standing.run(at);
+  return forConnection;
 }
 
 function forGrant(grant, deps) {
-  const { db, pubNo, sha256, approvals } = deps;
+  const { db, pubNo, sha256, approvals, standing } = deps;
   const identity = identityOf(grant);
   const { agentId } = identity;
   const share = async (categories, value, action = 'read') => {
@@ -185,7 +197,7 @@ function forGrant(grant, deps) {
     if (r.status === 404) return notFound();
     return outcome('failed', { error: 'REFUSED', code: typeof code === 'string' ? code : 'INVALID_REQUEST', next: 'Nothing changed. Explain this to the owner.' });
   }
-  const dispatch = dispatchOperations({ db, pubNo, sha256, approvals, identity, connection: grant.code_hash, act, card,
+  const dispatch = dispatchOperations({ db, pubNo, sha256, approvals, standing, identity, connection: grant.code_hash, act, card,
     share: (categories, values) => filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' }, values.map(value => ({ categories, value }))),
     outcome, clarify, failure });
   async function done(c, extra = {}) {
@@ -264,7 +276,12 @@ function forGrant(grant, deps) {
       if (row.tool !== spec.name || row.args_hash !== hash) {
         return outcome('failed', { error: 'REQUEST_ID_REUSED', next: 'Nothing changed. This requestId belongs to a different operation; use a new one.' });
       }
-      if (row.state === 'done') return outcome('duplicate', { ...JSON.parse(row.result), duplicate: true });
+      if (row.state === 'done') {
+        const stored = JSON.parse(row.result);
+        // Standing work moves on after the first answer; replay its current stage.
+        const fresh = spec.kind === 'dispatch' ? await dispatch.replay(stored) : null;
+        return outcome('duplicate', { ...(fresh ?? stored), duplicate: true });
+      }
       const stale = row.state === 'pending' && Date.parse(row.updated_at) < Date.now() - STALE_MS;
       if (row.state === 'pending' && !stale) return busy;
       // Only Aigile's own request keys make a stale create or comment safe to run again.
@@ -305,10 +322,10 @@ function forGrant(grant, deps) {
         // Only members who may receive a comment in this project; read-only members are left out.
         const list = await act('GET', '/api/projects/' + encodeURIComponent(identity.project) + '/members');
         if (list.status !== 200) return failure(list);
-        const members = list.body.members.filter(m => m.role !== 'viewer' && m.participantId !== agentId)
-          .map(m => ({ name: m.name, mention: '@' + m.name + '·' + m.shortCode, memberType: m.memberType }));
+        const writable = list.body.members.filter(m => m.role !== 'viewer' && m.participantId !== agentId);
+        const members = writable.map(m => ({ name: m.name, mention: '@' + m.name + '·' + m.shortCode, memberType: m.memberType }));
         return outcome('allowed', { project: identity.project, projectName: b.name, boardVersion: b.board_revision,
-          secretary: { participantId: agentId, name: me?.name }, statuses, members });
+          secretary: { participantId: agentId, name: me?.name }, statuses, members, standing: await dispatch.standingGrants(writable) });
       }
       const c = await card(args.cardId);
       return c ? outcome('allowed', { project: identity.project, ...view(c) }) : notFound();

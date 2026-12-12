@@ -307,5 +307,6 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       it.status = connection;
     }
   }
-  return { decorate, forget, allowed, trackBlocked: tracking.kick, scanBlocked: tracking.scan };
+  return { decorate, forget, allowed, trackBlocked: tracking.kick, scanBlocked: tracking.scan,
+    runStanding: at => cardWrites.runStanding?.(at) ?? null };
 }

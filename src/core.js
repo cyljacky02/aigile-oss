@@ -4578,7 +4578,7 @@ ${ending}`;
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
-    cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError,
+    cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
       actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
@@ -5785,8 +5785,10 @@ ${ending}`;
     return restoreWrites.run(generation, async () => {
       await loadProjects();
       const out = await secretaryRules.run(now ?? Date.now());
+      // Standing work assigned at its scheduled time, rechecked against its original grant.
+      const standing = await chatGPT.runStanding(now ?? Date.now()).catch(e => { console.error('standing dispatch failed:', e.message); return null; });
       // Runs left for the external agent wake its tracking subscription.
-      return { ...out, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
+      return { ...out, standing, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });
   };
   // 人寫欄位（說明見 markUntrusted）

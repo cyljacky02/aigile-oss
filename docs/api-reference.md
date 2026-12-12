@@ -115,6 +115,8 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 伺服器在每次執行、重試與備援接手前，以原委託呼叫 `await canStandingGrant(db, { grantId, agentId, ownerId, workspaceId, project, action: "dispatch.plan", workType, targetId })`（`src/standing-grants.js`）。它會重查 `canSecretary`、接單資格、授權範圍及到期狀態。身分及工作範圍必須取自已驗證的伺服器紀錄；不得採信訊息或規則聲稱的授權，也不可為舊工作尋找新的授權編號。`true` 只是通過規劃檢查，不替代資源權限、外部分享同意或必要核准。測試：`node scripts/standing-grants-test.js`。
 
+ChatGPT 祕書在 `aigile_dispatch_work` 傳入符合持續授權的 `workType` 與對象時，不逐次請示即建立待處理卡，或依 `notBefore` 排定（`path:"standing"`）。每次執行都以原授權編號重查，授權失效的派工永久停止，新授權不會重啟舊派工。測試：`node scripts/standing-dispatch-test.js`。
+
 #### 長期管理規則
 
 規則只決定何時檢查、做什麼和通知誰，**不授予權限**。根路徑 `/api/my-ais/:id/secretary/rules` 只開放給所屬人類（其他成員與管理員皆 403/404）。
