@@ -16,7 +16,7 @@ export const EXPORT_TABLES = ['workspaces', 'projects', 'project_statuses', 'pro
   'decision_resolutions', 'cards', 'card_log', 'card_msgs', 'card_links', 'suggestions', 'avatars', 'avatar_proposals',
   'skills', 'skill_allows', 'skill_installs', 'skill_syncs', 'skill_uses', 'join_requests', 'doc_folders', 'docs', 'card_attachments', 'files', 'file_audit', 'file_chunks',
   'kb_chunks', 'kb_pages', 'human_intro_fields', 'human_intro_suggestions', 'human_intro_notices', 'human_intro_profile_notices', 'card_reviews', 'review_change_sets', 'ai_models', 'model_connections', 'cloud_agents', 'approvals', 'card_steps', 'batches', 'batch_versions', 'card_exceptions',
-  'card_flows', 'card_step_events', 'card_sizes'];
+  'card_flows', 'card_step_events', 'card_sizes', 'secretary_work'];
 // 不匯出：登入用的（Token、密碼雜湊、裝置、登入碼、邀請、救援連結、登入通知、失敗次數）
 // schema_migrations：每個站自己套過哪些資料庫升級，不跟著備份搬
 // Review manifests are durable. Keep the expiring source-code cache out of backups.
