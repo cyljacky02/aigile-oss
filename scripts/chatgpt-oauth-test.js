@@ -82,10 +82,10 @@ try {
   const list = (await (await rpc(token, 'tools/list')).json()).result.tools;
   assert.deepEqual(init.result.capabilities.events, {});
   const events = (await (await rpc(token, 'events/list')).json()).result.events;
-  assert.deepEqual(events.map(e => e.name), ['aigile.test']);
+  assert.deepEqual(events.map(e => e.name), ['aigile.test', 'aigile.blocked_cards']);
   assert.deepEqual(events[0].delivery, ['webhook']);
   // The project summary needs only cards.read; the secretary delegation decides whether it appears.
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_project_summary', 'aigile_cross_project_summary']);
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_project_summary', 'aigile_cross_project_summary']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {

@@ -4509,7 +4509,7 @@ ${ending}`;
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
-    audit: (...args) => recovery.event(...args), ApiError });
+    audit: (...args) => recovery.event(...args), ApiError, trackingReady: async () => !await backup.restoring() });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
@@ -5694,7 +5694,8 @@ ${ending}`;
     flowTimeouts: !flowRemind ? 0 : await flowV2Api.remindTimeouts().catch(e => { console.error('flow timeouts failed:', e.message); return 0; }),
     flowRuns: await flowExt.tick().catch(e => { console.error('flow runs failed:', e.message); return 0; }),
     flowQa: !flowRemind ? 0 : await flowV2Api.remindQa().catch(e => { console.error('flow qa failed:', e.message); return 0; }),
-    cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }) }; // 卡住或排定重試的雲端 AI
+    cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }), // 卡住或排定重試的雲端 AI
+    blockedReminders: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });
   };
   // 人寫欄位（說明見 markUntrusted）
@@ -5867,6 +5868,8 @@ ${ending}`;
           out = req.method !== 'GET' && !r.pattern.startsWith('/api/admin/restore/')
             ? await restoreWrites.run(restoreGeneration, work, restoring?.record) : await work();
         } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
+        // A write may have blocked or unblocked a tracked card; the scan rereads the board itself.
+        if (req.method !== 'GET') background(chatGPT.trackBlocked());
         if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
         if (live && r.method !== 'GET' && out && typeof out === 'object' && !(out instanceof Response) && typeof out.cardId === 'string' && out.project) await liveCard(ctx, out.cardId, out.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
         timing.mark('route');
