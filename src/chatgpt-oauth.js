@@ -5,6 +5,7 @@ import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -74,9 +75,11 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       }
       // Recheck after reading: a revocation during the read must not release the result.
       const current = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
-      if (!await allowed(current) || !await summaryAccess(db, current)) return null;
-      await db.batch([record(grant, 'summary', 'ok')]);
-      return { data };
+      const released = await allowed(current) && !!await summaryAccess(db, current);
+      // A tool call does not say whether a person or a background run asked for it.
+      await recordSecretaryActivity(db, { workspaceId: grant.workspace_id, ownerId: grant.owner_id, agentId: grant.ai_id,
+        project: grant.project, action: 'summary', result: released ? 'allowed' : 'refused', basis: 'consent', source: 'unknown' });
+      return released ? { data } : null;
     });
     const msg = await readJson(req, 256 * 1024);
     const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;

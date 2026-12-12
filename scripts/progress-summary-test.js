@@ -75,7 +75,15 @@ try {
   assert.equal((await rpc({})).error.message, "Invalid tool or arguments");
   await api(owner.token, secretary, "PUT", { preset: "Observer", projects: [project, hidden] });
   assert.ok(await tool());
-  console.log("Secretary RBAC gates the summary tool");
+  const activity = `/api/my-ais/${agent.participantId}/secretary/activity`;
+  await api(owner.token, activity + "/pause", "POST", {});
+  assert.equal((await call(token, endpoint, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name, arguments: {} } })).status, 401);
+  await api(owner.token, activity + "/resume", "POST", {});
+  assert.ok(await tool());
+  const read = (await api(owner.token, activity)).items.find(i => i.action === "secretary.summary");
+  assert.deepEqual([read.result, read.project, read.executorId, read.source], ["allowed", project, agent.participantId, "unknown"]);
+  console.log("Secretary RBAC and pause gate the summary tool; reads appear in secretary activity");
 
   // Different owners, an unassigned card, a claim by someone other than the owner and a decision.
   const worker = await api(owner.token, "/api/my-ais", "POST", { name: "Worker", projects: [project], roleKey: "PG",
