@@ -454,9 +454,8 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
         fromName: from?.name ?? null, toId: member.participantId, toName: member.name, cardVersion: full.version };
       const plan = await approvals.request({ ...identity, project }, { action: REASSIGN, connection: grant.code_hash,
         requestId: args.requestId, payload, version: args.version });
-      const released = (await share(identity, project, ['projects', 'cards'], [plan]))[0];
-      const refused = !!plan.error;
-      return { result: refused ? 'refused' : 'allowed', project, value: released ?? { error: 'ACCESS_DENIED' }, approvalId: plan.id ?? plan.current?.id };
+      const visible = (await share(identity, project, ['projects', 'cards'], [plan]))[0];
+      return { result: plan.error ? 'refused' : 'allowed', project, value: visible ?? { error: 'ACCESS_DENIED' }, approvalId: plan.id ?? plan.current?.id };
     }
 
     const runs = { aigile_improvement_suggestions: ['improvement.suggest', overview], aigile_improvement_share_preview: ['improvement.preview', preview],
