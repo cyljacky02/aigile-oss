@@ -69,7 +69,7 @@ try {
   const { owner, token, ai } = await connect('Tester');
   const sub = { name: 'aigile.test', arguments: { channel: 'work' }, delivery };
   const subscribe = changes => rpc(token, 'events/subscribe', { ...sub, ...changes });
-  for (const bad of ['http://connectors.api.openai.com', 'https://127.0.0.1', url + '#fragment',
+  for (const bad of ['http://connectors.api.openai.com', 'https://127.0.0.1', url + '#fragment', 'blob:' + url,
     'https://connectors.api.openai.com.example', 'https://user@connectors.api.openai.com', 'https://connectors.api.openai.com:8443']) {
     assert.equal((await subscribe({ delivery: { ...delivery, url: bad } })).error.code, -32602);
   }
@@ -78,6 +78,8 @@ try {
   }
   assert.equal(posts.length, 0);
   assert.equal((await subscribe()).error.code, -32015);
+  const logAfterError = (await (await request('/api/audit-log', undefined, owner)).json()).items;
+  assert.ok(logAfterError.some(e => e.action === 'chatgpt.test.verification' && e.detail.reason === 'challenge_failed'));
   echo = true;
   const { result } = await subscribe({ ttlMs: 300000 });
   assert.equal(result.resultType, 'complete');

@@ -1,5 +1,21 @@
 import { canSecretary } from './secretary-authz.js';
 
+const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
+const channel = { type: 'string', enum: ['work', 'dot'] };
+const signal = { type: 'string', description: 'Optional diagnostic marker from the wake-up, if available.' };
+const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
+const event = {
+  name: 'aigile.test', description: 'Isolated Aigile wake-up test for Web Work or a dot. No project content.',
+  delivery: ['webhook'], inputSchema: schema({ channel }, ['channel']), payloadSchema: schema({ signal }, ['signal']),
+};
+const pending = {
+  name: 'aigile_test_pending',
+  description: 'Read the pending synthetic test identifier for the subscribed channel, even without event data.',
+  inputSchema: schema({ channel, signal }, ['channel']),
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+  securitySchemes, _meta: { securitySchemes },
+};
+
 // The callback and signing secret are credentials. Seal them together and
 // keep the two independent diagnostic subscriptions on the grant itself.
 const maxTTL = 30 * 60 * 1000;
@@ -13,7 +29,7 @@ function safeURL(value) {
   if (typeof value !== 'string' || value.length > 4096 || value.includes('#')) return false;
   try {
     const url = new URL(value);
-    return url.origin === 'https://connectors.api.openai.com' && !url.username && !url.password;
+    return url.protocol === 'https:' && url.host === 'connectors.api.openai.com' && !url.username && !url.password;
   } catch { return false; }
 }
 
@@ -65,7 +81,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
 
   async function subscription(g, method, params) {
     const args = params?.arguments, channel = channelOf(args), delivery = params?.delivery;
-    if (!channel || Object.keys(args).length !== 1 || params.name !== 'aigile.test' || !safeURL(delivery?.url)) return invalid;
+    if (!channel || Object.keys(args).length !== 1 || params.name !== event.name || !safeURL(delivery?.url)) return invalid;
     const id = 'sub_' + (await tokenKey(JSON.stringify([g.code_hash, params.name, channel, delivery.url]))).slice(2, 34);
     const current = JSON.parse(g.test_events)[channel];
     if (method === 'events/unsubscribe') {
@@ -79,13 +95,16 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (!Number.isSafeInteger(ttl) || ttl < 1 || delivery.mode !== 'webhook' || !secretBytes(delivery.secret)) return invalid;
     const active = current?.expires > Date.now();
     if ((active && current.id !== id) || !await can(g, 'monitor')) return denied;
-    let status;
+    let status = null, reason = 'challenge_failed';
     try {
       status = await signedPost(eventFetch, id, delivery, { type: 'verification', challenge: crypto.randomUUID() });
     } catch (error) {
-      return callbackError(error.name === 'TimeoutError' ? 'timeout' : 'challenge_failed');
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') reason = 'timeout';
     }
-    if (status < 200 || status >= 300) return callbackError('challenge_failed');
+    if (status < 200 || status >= 300) {
+      await db.batch([record(g, 'verification', { channel, id, reason })]);
+      return callbackError(reason);
+    }
     const expires = Math.min(Date.now() + Math.min(ttl, maxTTL), g.expires_at);
     const sealed = await encrypt(JSON.stringify({ url: delivery.url, secret: delivery.secret }));
     if (!await allowed(g) || !await can(g, 'monitor') || !await save(g, channel, { ...(active ? current : {}), id, expires, sealed })) return denied;
@@ -127,11 +146,11 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     let status = null;
     try {
       status = await signedPost(eventFetch, sub.id, destination,
-        { eventId, name: 'aigile.test', timestamp, data: { signal }, cursor: null });
+        { eventId, name: event.name, timestamp, data: { signal }, cursor: null });
     } catch { /* Never log URLs, secrets, or raw receiver errors. */ }
     const receipt = { ...detail, status, accepted: status >= 200 && status < 300 };
     await db.batch([record(g, 'callback', receipt)]);
     return receipt;
   });
-  return { subscription, read };
+  return { event, pending, subscription, read };
 }
