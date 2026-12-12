@@ -2,18 +2,54 @@
 // a credential or permission to send data outside the workspace.
 const Observer = ['read', 'summary', 'monitor'];
 const Assistant = [...Observer, 'card.create', 'comment', 'suggest'];
-const presets = { Observer, Assistant };
+const Coordinator = [...Assistant, 'dispatch.plan', 'remind', 'coordinate'];
+const management = ['project.plan', 'workflow.plan', 'team.plan'];
+const Manager = [...Coordinator, ...management];
+const presets = { Observer, Assistant, Coordinator, Manager };
 const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const ids = raw => typeof raw === 'string' ? raw.split(',').filter(Boolean) : [];
-const actions = grant => record(grant) && Object.hasOwn(presets, grant.preset) ? presets[grant.preset] : [];
+function scopeOf(grant) {
+  if (!record(grant) || typeof grant.preset !== 'string') return null;
+  const { preset, actions } = grant;
+  if (preset === 'Custom') {
+    if (!Array.isArray(actions) || actions.some(a => !Manager.includes(a))) return null;
+    return { preset, actions: [...new Set(actions)] };
+  }
+  return Object.hasOwn(presets, preset) ? { preset } : null;
+}
 
 export function initialSecretaryGrant(ownerId, workspaceId, projects) {
-  return { ownerId, workspaceId, preset: 'Assistant', projects, overrides: {} };
+  return { ownerId, workspaceId, preset: 'Assistant', projects, overrides: {}, includeFuture: false };
+}
+
+// Enrol explicitly opted-in agents in the same transaction that creates the
+// project. Later changes to a member list cannot widen a snapshot delegation.
+export async function enrollSecretaries(db, workspaceId, project, owners, at) {
+  const agents = await db.all(`SELECT ai.id, ai.owner_id, ai.projects, g.value FROM participants ai
+    JOIN app_settings g ON g.key = 'grants:' || ai.id
+    WHERE ai.is_external = 1 AND ai.workspace_id = ? AND ai.status IN ('active', 'disconnected')`, workspaceId);
+  const changes = [];
+  for (const agent of agents) {
+    if (!owners.has(agent.owner_id)) continue;
+    let grant;
+    try { grant = JSON.parse(agent.value); } catch { continue; }
+    if (grant?.includeFuture !== true || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
+    grant.projects.push(project);
+    // Compare the grant to avoid overwriting a concurrent change or revocation.
+    changes.push(['UPDATE app_settings SET value = ? WHERE key = ? AND value = ?', [JSON.stringify(grant), 'grants:' + agent.id, agent.value]],
+      [`UPDATE participants SET projects = ?, updated_at = ? WHERE id = ? AND projects = ?
+        AND EXISTS (SELECT 1 FROM app_settings WHERE key = ? AND value = ?)`,
+      [[...ids(agent.projects), project].join(','), at, agent.id, agent.projects, 'grants:' + agent.id, JSON.stringify(grant)]]);
+  }
+  return changes;
 }
 
 async function snapshot(db, { agentId, ownerId, workspaceId }) {
   const agent = await db.get(`SELECT ai.*, h.projects AS owner_projects, g.value AS delegation,
-      (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers
+      (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers,
+      (SELECT value FROM app_settings WHERE key = 'project_leaders') AS leaders,
+      h.is_admin AS owner_admin, h.platform_role, w.create_projects, w.secretary_enabled,
+      (SELECT role FROM workspace_members m WHERE m.workspace_id = w.id AND m.participant_id = h.id) AS member_role
     FROM participants ai JOIN participants h ON h.id = ai.owner_id
     JOIN workspaces w ON w.id = ai.workspace_id
     LEFT JOIN app_settings g ON g.key = 'grants:' || ai.id
@@ -29,15 +65,23 @@ async function snapshot(db, { agentId, ownerId, workspaceId }) {
     AND deleted_at IS NULL ORDER BY created_at, id`, workspaceId)).filter(p => mine.has(p.id));
   const grant = JSON.parse(agent.delegation ?? 'null');
   const viewers = JSON.parse(agent.viewers ?? '{}');
+  const leaders = JSON.parse(agent.leaders ?? '{}');
+  const admin = workspaceId === 'default' ? agent.owner_admin === 1 || agent.platform_role === 'admin' : agent.member_role === 'admin';
   const valid = grant?.ownerId === ownerId && grant.workspaceId === workspaceId && Array.isArray(grant.projects)
-    && record(grant.overrides) && record(viewers);
+    && scopeOf(grant) && record(grant.overrides) && record(viewers) && record(leaders);
   const selected = projects.map(p => p.id).filter(id => valid && grant.projects.includes(id) && ids(agent.projects).includes(id));
   const effective = {};
   for (const id of selected) {
-    const scope = Object.hasOwn(grant.overrides, id) ? grant.overrides[id] : grant;
+    const scope = scopeOf(Object.hasOwn(grant.overrides, id) ? grant.overrides[id] : grant);
     const ro = Object.hasOwn(viewers, id) ? viewers[id] : [];
-    effective[id] = ['active', 'disconnected'].includes(agent.status) && Array.isArray(ro)
-      ? actions(scope).filter(action => !ro.includes(ownerId) || Observer.includes(action)) : [];
+    const manager = admin || (Array.isArray(leaders[id]) && leaders[id].includes(ownerId));
+    effective[id] = [];
+    if (!scope || agent.secretary_enabled !== 1 || !['active', 'disconnected'].includes(agent.status) || !Array.isArray(ro)) continue;
+    effective[id] = (scope.actions ?? presets[scope.preset]).filter(action => {
+      if (ro.includes(ownerId)) return Observer.includes(action);
+      if (action === 'project.plan') return admin || ['members', 'approval'].includes(agent.create_projects);
+      return !management.includes(action) || manager;
+    });
   }
   return { agent, grant: valid ? grant : null, selected, projects, effective };
 }
@@ -47,12 +91,27 @@ async function snapshot(db, { agentId, ownerId, workspaceId }) {
 export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action }) {
   if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return false;
   const state = await snapshot(db, { agentId, ownerId, workspaceId });
-  return state?.effective[project]?.includes?.(action) === true;
+  return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action);
 }
 
-export function registerSecretary({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, createCard }) {
+export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, createCard,
+  assertNameFree, invalidatePeople, nowIso }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
+  const policyUrl = '/api/workspace/secretary-policy';
+  route('GET', policyUrl, async ({ me }) => {
+    requireHuman(me);
+    const row = await db.get('SELECT secretary_enabled FROM workspaces WHERE id = ?', workspaceOf(me));
+    return { enabled: row?.secretary_enabled === 1 };
+  });
+  route('PUT', policyUrl, async ({ me, ctx, req }) => {
+    requireHuman(me);
+    await requireAdmin(ctx, me, '管理祕書權限');
+    const enabled = (await readJson(req))?.enabled;
+    if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
+    await db.run('UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', enabled ? 1 : 0, workspaceOf(me));
+    return { enabled };
+  });
   async function owned({ me, params }) {
     requireHuman(me);
     const agent = await myAi(me, params.id, { allowExternal: true });
@@ -63,24 +122,37 @@ export function registerSecretary({ db, route, requireHuman, myAi, workspaceOf, 
     const state = await snapshot(db, identity);
     if (!state) throw denied();
     const { grant, projects, selected, effective } = state;
-    return { preset: grant?.preset ?? 'Assistant', projects: selected, available: projects, effective,
+    return { ...(scopeOf(grant) ?? { preset: 'Assistant' }), projects: selected, available: projects, effective, enabled: state.agent.secretary_enabled === 1,
+      includeFuture: grant?.includeFuture === true,
       overrides: Object.fromEntries(Object.entries(grant?.overrides ?? {}).filter(([id]) => selected.includes(id))) };
   }
   route('GET', url, async args => view(await owned(args)));
   route('PUT', url, async args => {
     const identity = await owned(args);
     const body = await readJson(args.req);
-    const { available } = await view(identity);
-    if (!actions(body).length || !Array.isArray(body.projects) || !record(body.overrides ?? {})) throw invalid('祕書委託設定錯誤');
-    if (body.projects.some(id => !available.some(p => p.id === id))) throw denied();
+    const state = await snapshot(db, identity);
+    if (!state) throw denied();
+    const available = state.projects.map(p => p.id);
+    const scope = scopeOf(body);
+    if (!scope || (body.projects !== 'all' && !Array.isArray(body.projects)) || !record(body.overrides ?? {})
+      || (body.includeFuture !== undefined && typeof body.includeFuture !== 'boolean')) throw invalid('祕書委託設定錯誤');
+    const projects = body.projects === 'all' ? available : [...new Set(body.projects)];
+    if (projects.some(id => !available.includes(id))) throw denied();
     const overrides = {};
-    for (const [id, scope] of Object.entries(body.overrides ?? {})) {
-      if (!body.projects.includes(id) || !actions(scope).length) throw invalid('祕書委託設定錯誤');
-      overrides[id] = { preset: scope.preset };
+    for (const [id, override] of Object.entries(body.overrides ?? {})) {
+      if (!projects.includes(id) || !scopeOf(override)) throw invalid('祕書委託設定錯誤');
+      overrides[id] = scopeOf(override);
     }
-    const grant = { ownerId: identity.ownerId, workspaceId: identity.workspaceId, preset: body.preset, projects: body.projects, overrides };
-    await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      'grants:' + identity.agentId, JSON.stringify(grant));
+    const { agentId, ownerId, workspaceId } = identity;
+    if (projects.length) await assertNameFree(state.agent.name, { exceptId: agentId, projects });
+    const grant = { ownerId, workspaceId, ...scope, projects, overrides, includeFuture: body.includeFuture === true };
+    await db.batch([
+      ['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND owner_id = ? AND workspace_id = ? AND is_external = 1',
+        [projects.join(','), nowIso(), agentId, ownerId, workspaceId]],
+      ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        ['grants:' + agentId, JSON.stringify(grant)]],
+    ]);
+    invalidatePeople();
     return view(identity);
   });
   // An explicit owner-initiated board action. No local AI token or external

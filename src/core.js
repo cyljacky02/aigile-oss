@@ -22,7 +22,7 @@ import { registerReleaseBatches } from './release-batches.js';
 //   run(sql, ...args) → { changes }       batch([[sql, args], ...]) → 原子執行
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } from './cards.js';
-import { initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
+import { enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -2947,10 +2947,13 @@ ${ending}`;
     stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('slug', ?, ?)", [slug, id]]);
     if (code) stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('code', ?, ?)", [code, id]]);
     // 新專案只含建立者＋目前的跨專案角色（不一定是 PO、SM，可在成員與權限開關）；其他人由管理員在專案成員勾選加入
+    const owners = new Set();
     for (const p of (await peopleMap(ctx)).values()) {
       if (p.kind === 'system' || p.status !== 'active' || !(p.id === me.id || (workspaceOf(me) === 'default' && visibility !== 'private' && crossRole(p)))) continue;
+      if (p.kind === 'human') owners.add(p.id);
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
     }
+    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at));
     if (approval || !workspaceAdmin(me)) {
       const leaders = await loadLeaders(true);
       stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -5275,7 +5278,8 @@ ${ending}`;
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
-  registerSecretary({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, createCard: cardsApi.createCard });
+  registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, createCard: cardsApi.createCard,
+    assertNameFree, invalidatePeople, nowIso });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5796,7 +5800,7 @@ ${ending}`;
     }
   }
   function scopedWorkspaceRoute(pattern) {
-    if (['/api/my-ais/:id/secretary', '/api/my-ais/:id/secretary/cards'].includes(pattern)) return true;
+    if (['/api/my-ais/:id/secretary', '/api/my-ais/:id/secretary/cards', '/api/workspace/secretary-policy'].includes(pattern)) return true;
     if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',

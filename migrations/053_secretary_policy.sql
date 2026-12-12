@@ -1,0 +1,1 @@
+ALTER TABLE workspaces ADD COLUMN secretary_enabled INTEGER NOT NULL DEFAULT 1;
