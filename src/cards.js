@@ -9,7 +9,9 @@ import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
 import * as cardState from './card-state.js';
 import { projectQuery, projectCards } from './project-query.js';
-import { canPropose, standingGuard } from "./standing-grants.js";
+import { canPropose, eligibleTarget, standingGuard } from "./standing-grants.js";
+import { canSecretary } from './secretary-authz.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
@@ -710,7 +712,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       }
     }
     const owner = await validPerson(people, body.ownerId, '負責人');
-    if (me.kind === 'ai' && owner && owner !== me.id) {
+    // New work for another member that the secretary's owner approved in Aigile for exactly this person and project.
+    const dispatched = me.kind === 'ai' && Number(me.is_external) === 1 && !!owner
+      && ctx?.secretaryApproval?.dispatch?.ownerId === owner && ctx.secretaryApproval.dispatch.project === project;
+    if (me.kind === 'ai' && owner && owner !== me.id && !dispatched) {
       throw new ApiError(403, 'ASSIGN_OTHERS', 'AI 不能直接把卡片指派給別人；負責人請留空或填自己，並在 next 寫清楚要誰接手。');
     }
     const defaultStatus = type === '阻塞' ? '受阻' : type === '決策' ? '待確認' : type === NOTE ? '進行中' : '待整理';
@@ -736,7 +741,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (type !== '決策') sameProject(people, waitFor, project, '等誰');
     if (type === NOTE) humansOnly(people, [owner, waitFor]);
     // AI 30 分鐘內在同專案建同標題、還沒結案的卡＝多半是兩個對話各建一次（requestId 不同）→ 回原卡、不重建
-    if (me.kind === 'ai') {
+    if (me.kind === 'ai' && !dispatched) {
       const since = new Date(Date.now() - 30 * 60_000).toISOString();
       const twin = await db.get("SELECT * FROM cards WHERE created_by = ? AND title = ? AND project = ? AND created_at > ? AND status NOT IN ('已完成', '已封存') ORDER BY created_at DESC LIMIT 1", me.id, title, project, since);
       if (twin) return { __status: 200, ...view(twin, people), duplicate: true, warnings: [`30 分鐘內你已建過同標題的卡 ${pub(twin)}，回傳原卡、沒有重建；真的要另一張請改標題。`] };
@@ -1556,11 +1561,30 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   });
 
   const humanOnly = me => { if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '只有人類成員能採用或略過建議。'); };
+  const notPending = () => new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
   async function claim(r, me, at, resultSeq = null, state = 'applied') {
     const proposal = JSON.parse(r.payload);
     if (proposal.grantId && proposal.principal !== me.id) throw proposalDenied();
     const res = await db.run("UPDATE suggestions SET state = ?, resolved_by = ?, resolved_at = ?, result_card_seq = ? WHERE id = ? AND state = 'pending'", state, me.id, at, resultSeq, r.id);
-    if (!res.changes) throw new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
+    if (!res.changes) throw notPending();
+    const secretary = state === 'skipped' && r.kind === 'create' && !proposal.grantId && await secretaryOf(r);
+    if (secretary) await recordSecretaryActivity(db, { ...secretary, project: proposal.project, executorId: me.id, action: 'dispatch.reject',
+      result: 'refused', basis: 'consent', approval: 'refused', source: 'interactive' });
+  }
+  // New work an external secretary proposed for someone else. Only a member who
+  // may edit the project adopts it, and only while the secretary may still
+  // propose work there and the assignee may still take it.
+  async function secretaryOf(r) {
+    const ai = await db.get("SELECT id, owner_id, workspace_id FROM participants WHERE id = ? AND kind = 'ai' AND is_external = 1", r.from_id);
+    return ai && { agentId: ai.id, ownerId: ai.owner_id, workspaceId: ai.workspace_id };
+  }
+  async function secretaryAdoption(secretary, me, project, ownerId) {
+    await assertWritable(me, project);
+    if (await canSecretary(db, { ...secretary, project, action: 'suggest' }) && ownerId
+      && await eligibleTarget(db, { workspaceId: secretary.workspaceId, project, targetId: ownerId })) return;
+    await recordSecretaryActivity(db, { ...secretary, project, executorId: me.id, action: 'dispatch.adopt', result: 'refused',
+      basis: 'consent', approval: 'refused', source: 'interactive' });
+    throw new ApiError(409, 'EXPIRED', '祕書或被指派的成員已無此權限，建議已失效，只能略過。');
   }
 
   route('POST', '/api/suggestions/:id/apply', async ({ ctx, me, req, params }) => {
@@ -1606,17 +1630,21 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const status = f.type === '阻塞' ? '受阻' : '待處理';
     const uid = randId('card');
     const project = f.project || PROJECTS[0];
+    const secretary = !job && await secretaryOf(r);
+    if (secretary) await secretaryAdoption(secretary, me, project, f.ownerId);
     const flowLock = await createFlowLock(project, f.type, undefined, me, uid, at);
     const when = job && standingGuard(job);
+    // The suggestion's own request key admits one card, even when two people adopt it at once.
     const [inserted] = await db.batch([
       cardState.insert({
         uid, type: f.type, title: f.title, reason: f.reason ?? '', owner_id: f.ownerId ?? null, status, next: f.next ?? '', blocker: f.blocker ?? '',
         wait_for_id: f.waitForId ?? null, criteria: f.criteria ?? '', created_by: r.from_id, request_id: `sug_${r.id}`, created_at: at, updated_at: at, project,
-      }, { when: when && [` WHERE ${when[0]} AND EXISTS (SELECT 1 FROM suggestions WHERE id = ? AND state = 'pending')`, [...when[1], r.id]] }),
+      }, { when: [` WHERE ${when ? when[0] : '1 = 1'} AND EXISTS (SELECT 1 FROM suggestions WHERE id = ? AND state = 'pending')`, [...(when ? when[1] : []), r.id]],
+      tail: ' ON CONFLICT (created_by, request_id) DO NOTHING' }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
     ]);
-    if (job && !inserted) throw proposalDenied();
+    if (!inserted) throw job && (await db.get('SELECT state FROM suggestions WHERE id = ?', r.id))?.state === 'pending' ? proposalDenied() : notPending();
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
     await db.batch([
       ...logStmt(c.seq, me, [`採用 ${aiName} 的建議建立卡片（類型：${f.type}）`], at),
@@ -1624,7 +1652,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     ]);
     await claim(r, me, at, c.seq);
     invalidatePeople();
-    if (!flowLock?.manual) await note(c, [job ? null : r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
+    if (secretary) await recordSecretaryActivity(db, { ...secretary, project, executorId: me.id, action: 'dispatch.adopt', result: 'allowed',
+      basis: 'consent', approval: 'approved', source: 'interactive', after: { cardId: pub(c), version: c.version } });
+    // An external secretary has no Aigile inbox; it tracks the result through its own tools.
+    if (!flowLock?.manual) await note(c, [job || secretary ? null : r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
     return { __status: 201, ...view(c, people) };
   }
 

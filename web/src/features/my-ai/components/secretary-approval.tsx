@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { t } from '../../../shared/i18n';
+import { DispatchPlan, type DispatchChange } from './dispatch-plan';
 
 interface Approval {
   id: string;
@@ -9,7 +10,12 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string; cardId?: string; version?: number; change?: Record<string, string> };
+  change: {
+    title?: string;
+    cardId?: string;
+    version?: number;
+    change?: Record<string, string>;
+  } & Partial<DispatchChange>;
   expiresAt: string;
   result?: { cardId?: string };
 }
@@ -17,6 +23,7 @@ interface Approval {
 const ACTIONS: Record<string, string> = {
   'card.create': '建立未指派工作卡',
   'card.update': '修改其他成員的卡片',
+  'card.dispatch': '派新工作給成員',
 };
 // Field labels for a change to an existing card, in board order.
 const FIELDS: [string, string][] = [
@@ -80,7 +87,9 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
-          {p.change.change ? (
+          {p.action === 'card.dispatch' && p.change.assignee ? (
+            <DispatchPlan change={p.change as DispatchChange} />
+          ) : p.change.change ? (
             <>
               <div>
                 <dt>{t('卡號')}</dt>

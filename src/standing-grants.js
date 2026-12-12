@@ -2,7 +2,7 @@ import { canSecretary } from "./secretary-authz.js";
 
 // A standing grant narrows the saved secretary preset. It never grants the
 // ability to assign work directly or to override an approval requirement.
-async function eligibleTarget(db, { workspaceId, project, targetId }) {
+export async function eligibleTarget(db, { workspaceId, project, targetId }) {
   const row = await db.get(`SELECT p.projects, p.owner_id, h.projects AS owner_projects,
       (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers
     FROM participants p JOIN participants h ON h.id = COALESCE(p.owner_id, p.id)
