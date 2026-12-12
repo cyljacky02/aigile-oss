@@ -68,6 +68,19 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - 只要數字：`GET /api/notifications/count` → `{ "pending": 3 }`。
 - 主人可對自己的本機 AI 呼叫 `POST /api/my-ais/:id/force-stop` 與 `POST /api/my-ais/:id/resume`。停止時接入程式的未讀數回 `pending: 0` 和 `stop`，接入程式以 `POST /api/me/force-stop/ack` 確認。
 
+### 外部代理的祕書委託
+
+以下 `/api/my-ais/:id/secretary` 操作只接受所屬人類的登入身分，限目前工作區。它們不提供外部服務憑證，也不對外分享資料。
+
+- `GET` 讀取 `preset`、`projects`、`includeFuture`、`overrides`、可選的 `available` 與各案已生效的 `effective` 操作。停用時有效操作為空。
+- `PUT` 完整取代委託。例如 `{"preset":"Assistant","projects":["a","b"],"overrides":{"b":{"preset":"Observer"}}}`。`projects:"all"` 只選當下所屬專案；只有 `includeFuture:true` 才在建立新專案時加入所屬人類同時加入的專案。`projects:[]` 且未勾選未來專案可清空委託。
+- `GET …/secretary/cards?project=a` 以祕書權限列出單一專案的卡號、標題、狀態，支援 `limit`、`cursor`。`POST …/secretary/cards` 僅接受 `{project,title,requestId}`，以祕書身分開未指派的工作卡，不接受核准、派工或流程參數。
+- `GET /api/workspace/secretary-policy` 讀取工作區政策，工作區管理員可 `PUT` `{enabled:false}` 停用祕書。
+
+伺服器每次執行前呼叫 `await canSecretary(db, { agentId, ownerId, workspaceId, project, action })`（`src/secretary-authz.js`）。身分與工作區須來自已驗證的委託、專案須從目標資源確認。只有 `true` 才通過專案權限檢查；錯誤一律停止。另須檢查資源存取、連線、分享範圍及必要核准。此檢查不代表已連線；主人可在未連接時在站內驗證委託。
+
+`Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
+
 ### 3.7 `POST /api/notifications/ack`
 `{ "notificationIds": ["notif_…"], "cursor": "<選填 nextCursor>" }` → `{ "confirmedIds": [...] }`。**只傳收件匣拿到的 `notificationId`，絕不傳 messageId。** 工作記憶游標順便往前推。沒有通知時只帶 `cursor`（`notificationIds` 不帶或 `[]`）＝只存游標；兩個都沒帶回 400。
 
