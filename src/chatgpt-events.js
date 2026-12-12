@@ -25,7 +25,7 @@ const denied = { error: { code: -32001, message: 'Access denied' } };
 const callbackError = reason => ({ error: { code: -32015, message: 'CallbackEndpointError', data: { reason } } });
 const enc = new TextEncoder();
 
-function safeURL(value) {
+export function safeURL(value) {
   if (typeof value !== 'string' || value.length > 4096 || value.includes('#')) return false;
   try {
     const url = new URL(value);
@@ -33,7 +33,7 @@ function safeURL(value) {
   } catch { return false; }
 }
 
-function secretBytes(value) {
+export function secretBytes(value) {
   if (typeof value !== 'string' || !/^whsec_[A-Za-z0-9+/]{32,86}={0,2}$/.test(value)) return null;
   try {
     const raw = atob(value.slice(6));
@@ -49,7 +49,7 @@ function matches(challenge, echo) {
   return diff === 0;
 }
 
-async function signedPost(eventFetch, id, { url, secret }, value) {
+export async function signedPost(eventFetch, id, { url, secret }, value) {
   if (!safeURL(url) || !eventFetch) throw new Error('Callback unavailable');
   const webhook = value.eventId || crypto.randomUUID();
   const stamp = String(Math.floor(Date.now() / 1000));

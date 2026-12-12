@@ -7,6 +7,7 @@ import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
+import { registerBlockedTracking } from './secretary-tracking.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
@@ -26,7 +27,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, cardOperations }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, cardOperations, trackingReady }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -120,7 +121,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
     const ruleTools = ruleOperations?.(grant);
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant), grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
@@ -138,6 +139,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
   const testEvents = registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
     eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
+  const tracking = registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
+    audit, allowed, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
 
   async function sharedNumber(g) {
     const [number] = await filterExternalSharing(db, {
@@ -295,5 +298,5 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       it.status = connection;
     }
   }
-  return { decorate, forget, allowed };
+  return { decorate, forget, allowed, trackBlocked: tracking.kick, scanBlocked: tracking.scan };
 }

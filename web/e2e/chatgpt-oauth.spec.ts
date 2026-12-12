@@ -53,6 +53,10 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
   await page.goto(server.url + '/my-ai');
   await open();
   await expect(page.getByTestId('ai-row')).toContainText('已連接');
+  // Lookup and tracking are shown separately; a working lookup is not tracking.
+  const tracking = page.getByTestId('secretary-tracking');
+  await expect(tracking).toContainText('查詢能力：可查詢');
+  await expect(tracking).toContainText('追蹤能力：事件追蹤：尚未訂閱');
   await page.getByRole('button', { name: '解除連接' }).click();
   await expect(page.getByTestId('ai-row')).toContainText('未連接');
 });

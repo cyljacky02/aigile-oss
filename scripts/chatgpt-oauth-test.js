@@ -82,13 +82,13 @@ try {
   const list = (await (await rpc(token, 'tools/list')).json()).result.tools;
   assert.deepEqual(init.result.capabilities.events, {});
   const events = (await (await rpc(token, 'events/list')).json()).result.events;
-  assert.deepEqual(events.map(e => e.name), ['aigile.test']);
+  assert.deepEqual(events.map(e => e.name), ['aigile.test', 'aigile.blocked_cards']);
   assert.deepEqual(events[0].delivery, ['webhook']);
   // The project summary needs only cards.read; the secretary delegation decides whether it appears.
   // Standing-rule tools ride on the same read scope; writing a rule needs cards.write.
   // Improvement suggestions are a read; forwarding them or a follow-up needs cards.write.
   const ruleReads = ['aigile_rule_preview', 'aigile_rules', 'aigile_rule_runs'];
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
     'aigile_improvement_suggestions']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
