@@ -1,5 +1,7 @@
 # Private ChatGPT test connection
 
+For an intranet Node deployment, use the [Secure MCP Tunnel runbook](chatgpt-secure-tunnel.md) instead of publishing an MCP URL. The public HTTPS instructions below require no tunnel.
+
 Use a disposable station with synthetic data only. Configure APP_URL as its public HTTPS origin. On Node behind a trusted TLS terminator set TRUST_PROXY=1 and ensure the proxy replaces forwarded headers. No model key, shared service or plugin publication is needed.
 
 1. In the same browser, sign in to Aigile. In an isolated project create an ordinary test card yourself and note its full number. In My AI create an external agent for that project. Expand its row for the server URL.
