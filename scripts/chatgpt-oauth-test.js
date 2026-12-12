@@ -88,7 +88,7 @@ try {
   // Standing-rule tools ride on the same read scope; writing a rule needs cards.write.
   // Improvement suggestions are a read; forwarding them or a follow-up needs cards.write.
   const ruleReads = ['aigile_rule_preview', 'aigile_rules', 'aigile_rule_runs'];
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_blocked_card_update', 'aigile_project_summary', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
     'aigile_improvement_suggestions']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);

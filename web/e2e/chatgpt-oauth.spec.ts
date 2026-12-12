@@ -57,6 +57,60 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
   const tracking = page.getByTestId('secretary-tracking');
   await expect(tracking).toContainText('查詢能力：可查詢');
   await expect(tracking).toContainText('追蹤能力：事件追蹤：尚未訂閱');
+  // Web Work and a dot share one task but are reminded and read separately. The shape is the
+  // server's (scripts/shared-tasks-test.js); ChatGPT callbacks cannot be reached from this test.
+  const at = new Date().toISOString();
+  await page.route('**/secretary/tracking', async route => {
+    const live = await (await route.fetch()).json();
+    const sub = (id: string, surface: string) => ({
+      id,
+      surface,
+      event: 'aigile.blocked_cards',
+      projects: [project],
+      state: 'active',
+      endReason: null,
+      startedAt: at,
+      renewedAt: at,
+      refreshBefore: at,
+      endedAt: null,
+      lastSentAt: at,
+      lastStatus: 200,
+    });
+    await route.fulfill({
+      json: {
+        ...live,
+        tracking: { ...live.tracking, active: 2 },
+        subscriptions: [sub('sub_w', 'work'), sub('sub_d', 'dot')],
+        alerts: [
+          {
+            alertId: 'alert-1',
+            project,
+            cardId: card.cardId,
+            state: 'processed',
+            blockedSince: at,
+            acceptedAt: at,
+            readAt: at,
+            resolvedAt: null,
+            task: { state: 'in_progress', surface: 'dot' },
+            surfaces: [
+              { subscriptionId: 'sub_w', surface: 'work', delivery: 'notified', readAt: at },
+              { subscriptionId: 'sub_d', surface: 'dot', delivery: 'failed', readAt: null },
+            ],
+          },
+        ],
+      },
+    });
+  });
+  await page.reload();
+  await open();
+  await expect(page.getByTestId('tracking-subscription')).toHaveCount(2);
+  await expect(page.getByTestId('tracking-subscription').first()).toContainText('Web Work');
+  await expect(page.getByTestId('tracking-subscription').last()).toContainText('dots');
+  const alert = page.getByTestId('tracking-alert');
+  await expect(alert).toContainText('任務：處理中（dots）');
+  await expect(alert).toContainText('Web Work：已通知、已讀');
+  await expect(alert).toContainText('dots：通知失敗');
+  await page.unroute('**/secretary/tracking');
   await page.getByRole('button', { name: '解除連接' }).click();
   await expect(page.getByTestId('ai-row')).toContainText('未連接');
 });

@@ -7,7 +7,7 @@ import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
-import { registerBlockedTracking } from './secretary-tracking.js';
+import { registerBlockedTracking, surfaceHint } from './secretary-tracking.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
@@ -119,9 +119,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const writes = proposing ? cardWrites(grant) : null;
     const cards = writes && { names: writes.names, tools: writes.tools,
       call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
-    const ruleTools = ruleOperations?.(grant);
+    // Client hints label the execution surface in activity and read progress; they never authorize.
+    const meta = msg?.params?._meta;
+    const hints = { userAgent: req.headers.get('user-agent'), session: meta && typeof meta === 'object' ? meta['openai/session'] : undefined };
+    const ruleTools = ruleOperations?.(grant, { surface: surfaceHint(hints.userAgent) });
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant), grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant, hints), grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });

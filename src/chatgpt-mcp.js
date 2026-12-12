@@ -58,6 +58,11 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
         const data = await cross.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
       }
+      if (tracking && tracking.tools.some(tool => tool.name === msg.params?.name)) {
+        const data = await tracking.call(msg.params.name, args);
+        if (!data) return fail(-32602, 'Invalid tool or arguments');
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], ...(data.error ? { isError: true } : {}) });
+      }
       if (workflows?.names.includes(msg.params?.name)) {
         const data = await workflows.call(msg.params.name, args);
         if (!data) return fail(-32602, 'Invalid tool or arguments');
@@ -66,11 +71,6 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
       if (improve && improve.names.includes(msg.params?.name) && (await improve.tools()).length) {
         const data = await improve.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (tracking && tracking.tools.some(tool => tool.name === msg.params?.name)) {
-        const data = await tracking.call(msg.params.name, args);
-        if (!data) return fail(-32602, 'Invalid tool or arguments');
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
       }
       if (events && msg.params?.name === events.pending.name) {
         const item = await events.read(grant, args);

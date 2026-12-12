@@ -126,6 +126,14 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - 執行狀態：`pending`、`delivered`（已寫入主人的 Aigile 收件匣）、`completed`/`failed`（外部代理回報結果）、`timed_out`、`missed`、`resolved`（條件已解除，不再催辦）、`stopped`。交給外部代理的執行只有收到結果才算完成；連線中斷或逾時不會標示送達或完成，逾時後的晚到結果被拒。
 - ChatGPT（同一 OAuth 授權專案）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
 
+#### 受阻卡追蹤
+
+ChatGPT 以 `events.subscribe` 訂閱 MCP 事件 `aigile.blocked_cards`（參數 `projects` 選填，限已委託 `monitor` 且卡片可外送的專案；不填＝目前全部，不含日後新增）。Aigile 在寫入後與排程時自行偵測訂閱開始後的新受阻卡，不看是否點名祕書。事件只帶 `alerts[{alertId,project,cardId,reason,waitingFor,blockedAt}]`、`ruleRuns[{runId}]`（待外部代理處理的規則執行）與 `more`；喚醒後須以唯讀工具 `aigile_blocked_cards` 讀回最新狀態，`resolved` 列出已解除、不再催辦的卡。同一次受阻只提醒一次；投遞與讀取每次重查連線、委託、暫停及分享設定。撤銷某專案的 `monitor` 會永久移出該訂閱；暫停或收緊分享只暫緩投遞。
+
+- Web Work 與 dots 是同一位祕書的兩個執行端，共用同一個 OAuth 連線與任務，但分開提醒與讀取：每個訂閱各自投遞尚未處理的提醒，一端讀取或回呼成功不會讓另一端漏掉；新訂閱（例如重新連接後）會補收仍待處理的提醒。任務狀態只有一份：`pending`、`in_progress`（認領，15 分鐘後未更新即重新開放）、`awaiting_owner`、`completed`、`failed`，只能以 `aigile_blocked_card_update`（`alertId`、`state`、`taskVersion`，選填 `note`、`eventId`）依版本更新；版本過期回 `TASK_CHANGED` 並附目前任務，已有結果回 `TASK_CLOSED`，重送同一請求回 `duplicate: true`，兩端同時送出只有一筆生效，活動紀錄 `secretary.tracking.task` 皆留下允許、重複或拒絕。讀取位置：帶本站投遞過的 `eventId` 時算該訂閱；否則依 `_meta.openai/session` 各自一個位置，皆無時共用一個未歸屬位置。`User-Agent`（Work 為 `openai-mcp/… (Codex)`）只用來標示執行端，未知即標 `unknown`，不作為授權或讀取位置依據。`aigile_rule_run_complete` 同理：另一端已記錄相同結果回 `duplicate`，不同結果回 `RUN_CLOSED`。
+- `GET /api/my-ais/:id/secretary/tracking`（僅所屬人類）：`query`（查詢能力）與 `tracking`（追蹤能力）分開；`subscriptions[{id,surface:work|dot|unknown,projects,state:active|expired|ended,endReason,refreshBefore,lastSentAt,lastStatus}]`；`alerts[{alertId,project,cardId,state,blockedSince,acceptedAt,readAt,resolvedAt,task,surfaces,otherReads}]`，`state` 為各端彙總：`pending`、`failed`、`delivered`（回呼已接受，祕書尚未讀回）、`processed`（已有一端讀回）、`resolved` 或 `stopped`；`task{state,version,surface,at,note}` 是共用任務狀態；`surfaces[{subscriptionId,surface,delivery:pending|sending|notified|failed,deliveredAt,readAt}]` 是各訂閱的通知與讀取；`otherReads[{surface,position:session|unattributed,readAt}]` 是未歸屬訂閱的讀取。
+- `DELETE /api/my-ais/:id/secretary/tracking/:subId`：主人停止該訂閱；ChatGPT 之後的續期被拒。解除連線則結束該連線的所有訂閱。測試：`node scripts/blocked-tracking-test.js`。
+
 #### 跨專案改善建議
 
 祕書只讀取已委託、具 `monitor` 權限且外部分享設定放行的專案，找出重複工作、無人負責的工作（角色缺口）、多張卡等待同一人（瓶頸）及工作量不均。建議預設只給主人，**不會更動任何專案**。
@@ -133,13 +141,6 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - 監控設定：`GET`／`PUT /api/my-ais/:id/secretary/improvement-monitors`，只開放給所屬人類。`PUT` 傳部分設定 `{monitors:{duplicateWork:{enabled,minSimilarity 0.5～1}, roleGap:{enabled,minUnassigned 1～50,minAgeHours 0～720}, bottleneck:{enabled,minWaiting 2～50}, loadImbalance:{enabled,minOpen 2～100,ratio 1.5～10}}}`；未知欄位或超出範圍回 400。
 - ChatGPT：`cards.read` 提供 `aigile_improvement_suggestions`（`days` 1～90，預設 14）。每項建議附 `sources`（專案與卡片更新時間）、`observationWindow`、`affectedWork`（卡號）、`dataGaps` 及 `confidence`（`supported`／`uncertain`）。`conclusion` 為 `suggestions`、`no_findings`（全部讀完才會出現）、`insufficient_evidence` 或 `monitors_off`。沒有自己負責的卡不等於閒置：這些成員列為 `no_observed_work`，不會被當成可接手的人。
 - `cards.write` 另提供 `aigile_improvement_share_preview`／`_publish`：轉發前重查目標群組或卡片目前每位收件人能否看到每個來源專案，只送一次。`aigile_improvement_followup` 只能把建議點名的一張卡改派給同專案成員；需該專案的 `resource.plan`（Manager 且主人是專案負責人或管理員），只建立待核准計畫，主人在 Aigile 核准後以 `aigile_resume_approval` 執行（以主人自己的看板權限修改）。撤權、改卡或拒絕都使計畫失效。測試：`node scripts/improvement-suggestions-test.js`。
-
-#### 受阻卡追蹤
-
-ChatGPT 以 `events.subscribe` 訂閱 MCP 事件 `aigile.blocked_cards`（參數 `projects` 選填，限已委託 `monitor` 且卡片可外送的專案；不填＝目前全部，不含日後新增）。Aigile 在寫入後與排程時自行偵測訂閱開始後的新受阻卡，不看是否點名祕書。事件只帶 `alerts[{alertId,project,cardId,reason,waitingFor,blockedAt}]`、`ruleRuns[{runId}]`（待外部代理處理的規則執行）與 `more`；喚醒後須以唯讀工具 `aigile_blocked_cards` 讀回最新狀態，`resolved` 列出已解除、不再催辦的卡。同一次受阻只提醒一次；投遞與讀取每次重查連線、委託、暫停及分享設定。撤銷某專案的 `monitor` 會永久移出該訂閱；暫停或收緊分享只暫緩投遞。
-
-- `GET /api/my-ais/:id/secretary/tracking`（僅所屬人類）：`query`（查詢能力）與 `tracking`（追蹤能力）分開；`subscriptions[{id,projects,state:active|expired|ended,endReason,refreshBefore,lastSentAt,lastStatus}]`；`alerts[{alertId,project,cardId,state,blockedSince,acceptedAt,readAt,resolvedAt}]`，`state` 為 `pending`、`failed`、`delivered`（回呼已接受，祕書尚未讀回）、`processed`（祕書已讀回）、`resolved` 或 `stopped`。
-- `DELETE /api/my-ais/:id/secretary/tracking/:subId`：主人停止該訂閱；ChatGPT 之後的續期被拒。解除連線則結束該連線的所有訂閱。測試：`node scripts/blocked-tracking-test.js`。
 
 ### 祕書操作的本人核准
 

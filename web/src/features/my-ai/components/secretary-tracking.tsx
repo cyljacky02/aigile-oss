@@ -4,8 +4,10 @@ import { keys } from '../../../shared/api/keys';
 import { t } from '../../../shared/i18n';
 import type { MyProjects } from '../../../shared/permissions/projects';
 
+type Surface = 'work' | 'dot' | 'unknown';
 interface Subscription {
   id: string;
+  surface: Surface;
   projects: string[];
   state: 'active' | 'expired' | 'ended';
   endReason: string | null;
@@ -24,6 +26,16 @@ interface Alert {
   acceptedAt: string | null;
   readAt: string | null;
   resolvedAt: string | null;
+  task: {
+    state: 'pending' | 'in_progress' | 'awaiting_owner' | 'completed' | 'failed';
+    surface: Surface | null;
+  };
+  surfaces: {
+    subscriptionId: string;
+    surface: Surface;
+    delivery: 'pending' | 'sending' | 'notified' | 'failed';
+    readAt: string | null;
+  }[];
 }
 interface Tracking {
   query: { available: boolean; verifiedAt: string | null };
@@ -50,6 +62,21 @@ const alertState = {
   processed: '祕書已查回最新狀態',
   resolved: '已解除，不再催辦',
   stopped: '已停止追蹤',
+};
+// Labels from client hints only; an unknown surface stays unknown.
+const surfaceName = { work: 'Web Work', dot: 'dots', unknown: '未知執行端' };
+const taskState = {
+  pending: '待處理',
+  in_progress: '處理中',
+  awaiting_owner: '待你決定',
+  completed: '已完成',
+  failed: '處理失敗',
+};
+const deliveryState = {
+  pending: '待通知',
+  sending: '通知中',
+  notified: '已通知',
+  failed: '通知失敗',
 };
 const time = (at: string | null) => (at ? new Date(at).toLocaleString() : '—');
 
@@ -93,7 +120,8 @@ export function SecretaryTracking({ id, projects }: { id: string; projects: MyPr
         <ul className="plain-list">
           {data.subscriptions.map(s => (
             <li key={s.id} data-testid="tracking-subscription">
-              {t('受阻卡追蹤')} · {names(s.projects)} · {t(subState[s.state])}
+              {t('受阻卡追蹤')} · {t(surfaceName[s.surface] ?? surfaceName.unknown)} · {names(s.projects)} ·{' '}
+              {t(subState[s.state])}
               {s.state === 'ended' && s.endReason && endReasons[s.endReason]
                 ? `（${t(endReasons[s.endReason])}）`
                 : ''}
@@ -126,7 +154,15 @@ export function SecretaryTracking({ id, projects }: { id: string; projects: MyPr
           {data.alerts.slice(0, 10).map(a => (
             <li key={a.alertId} data-testid="tracking-alert">
               {a.cardId} · {projects.name(a.project)} · {t('受阻於')} {time(a.blockedSince)} ·{' '}
-              {t(alertState[a.state])}
+              {t(alertState[a.state])} · {t('任務')}：{t(taskState[a.task.state])}
+              {a.task.surface ? `（${t(surfaceName[a.task.surface])}）` : ''}
+              {a.surfaces.map(s => (
+                <span key={s.subscriptionId} data-testid="tracking-surface">
+                  {' '}
+                  · {t(surfaceName[s.surface] ?? surfaceName.unknown)}：{t(deliveryState[s.delivery])}
+                  {s.readAt ? `、${t('已讀')}` : ''}
+                </span>
+              ))}
             </li>
           ))}
         </ul>
