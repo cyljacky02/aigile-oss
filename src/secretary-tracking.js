@@ -33,7 +33,7 @@ export const blockedEvent = {
   name: NAME,
   description: 'Wakes the secretary when a card in a tracked Aigile project becomes blocked, even when nobody mentions the secretary. '
     + `This is only a reminder and the payload may be missing: always call ${READ} to read the latest state before acting or notifying the owner, `
-    + 'and never chase a card it lists as resolved. When ruleRuns is not empty, standing-rule runs are waiting: list them with aigile_rule_runs '
+    + 'and never chase a card it lists as resolved. The same alertId arriving again means Aigile found it still unhandled after the time limit. When ruleRuns is not empty, standing-rule runs are waiting: list them with aigile_rule_runs '
     + 'and record each result with aigile_rule_run_complete.',
   delivery: ['webhook'],
   inputSchema: { type: 'object', properties: { projects: projectList }, additionalProperties: false },
@@ -239,21 +239,27 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
   // Standing-rule runs left for the agent on the connection's own project. The
   // runner lists them with aigile_rule_runs; the event carries only run ids.
   // Each subscription is reminded on its own until that subscription accepted it.
-  const undelivered = `(d.item_id IS NULL OR (d.accepted_at IS NULL AND d.attempts < ? AND (d.sent_at IS NULL OR d.sent_at < ?)))`;
+  // A catch-up re-notification raises the item's wake round and reminds every subscription once more.
+  const undelivered = item => `(d.item_id IS NULL OR d.wake_round < ${item}.wake_round
+    OR (d.accepted_at IS NULL AND d.attempts < ? AND (d.sent_at IS NULL OR d.sent_at < ?)))`;
   async function ruleRuns(who, g, subId) {
     const project = g.project;
     if (!await canSecretary(db, { ...who, project, action: 'read' }) || !await shareable(who, project)) return [];
-    return db.all(`SELECT r.id FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
+    return db.all(`SELECT r.id, r.wake_round FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
       LEFT JOIN secretary_deliveries d ON d.subscription_id = ? AND d.item_id = r.id
       WHERE s.workspace_id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.project = ? AND s.status = 'active' AND r.state = 'pending'
-        AND s.notify LIKE ? AND r.due_at > ? AND ${undelivered}
+        AND s.notify LIKE ? AND r.due_at > ? AND ${undelivered('r')}
       ORDER BY r.created_at, r.id`, subId, who.workspaceId, who.agentId, who.ownerId, project, '%"agent"%', iso(), MAX_ATTEMPTS, iso(Date.now() - LEASE_MS));
   }
-  const take = (subId, itemId, kind, eventId, sentAt, lease) => db.run(`INSERT INTO secretary_deliveries
-      (subscription_id, item_id, kind, event_id, attempts, sent_at) VALUES (?,?,?,?,1,?)
-    ON CONFLICT(subscription_id, item_id) DO UPDATE SET event_id = excluded.event_id, attempts = secretary_deliveries.attempts + 1, sent_at = excluded.sent_at
-    WHERE secretary_deliveries.accepted_at IS NULL AND secretary_deliveries.attempts < ? AND (secretary_deliveries.sent_at IS NULL OR secretary_deliveries.sent_at < ?)`,
-  subId, itemId, kind, eventId, sentAt, MAX_ATTEMPTS, lease);
+  // A new wake round starts a fresh set of attempts; the first acceptance is kept.
+  const take = (subId, itemId, kind, eventId, sentAt, lease, round) => db.run(`INSERT INTO secretary_deliveries
+      (subscription_id, item_id, kind, event_id, attempts, sent_at, wake_round) VALUES (?,?,?,?,1,?,?)
+    ON CONFLICT(subscription_id, item_id) DO UPDATE SET event_id = excluded.event_id, sent_at = excluded.sent_at, accepted_at = NULL,
+      attempts = CASE WHEN secretary_deliveries.wake_round < excluded.wake_round THEN 1 ELSE secretary_deliveries.attempts + 1 END,
+      wake_round = excluded.wake_round
+    WHERE secretary_deliveries.wake_round < excluded.wake_round OR (secretary_deliveries.accepted_at IS NULL
+      AND secretary_deliveries.attempts < ? AND (secretary_deliveries.sent_at IS NULL OR secretary_deliveries.sent_at < ?))`,
+  subId, itemId, kind, eventId, sentAt, Number(round ?? 0), MAX_ATTEMPTS, lease);
 
   async function deliver(entry) {
     const { sub, auth, grant } = entry, who = identity(sub);
@@ -264,17 +270,17 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       LEFT JOIN secretary_deliveries d ON d.subscription_id = ? AND d.item_id = a.id
       WHERE a.workspace_id = ? AND a.agent_id = ? AND a.owner_id = ? AND a.resolved_at IS NULL
         AND (a.task_state = 'pending' OR (a.task_state = 'in_progress' AND a.claim_until <= ?))
-        AND ${undelivered} AND a.project IN (SELECT value FROM json_each(?))
+        AND ${undelivered('a')} AND a.project IN (SELECT value FROM json_each(?))
       ORDER BY a.detected_at, a.id`, sub.id, who.workspaceId, who.agentId, who.ownerId, now, MAX_ATTEMPTS, lease, JSON.stringify(auth.projects)) : [];
     const runs = await ruleRuns(who, grant, sub.id);
     if (!rows.length && !runs.length) return 0;
     const eventId = crypto.randomUUID(), sentAt = iso();
     const claimed = [], claimedRuns = [];
     for (const a of rows.filter(r => r.status === BLOCKED).slice(0, PER_EVENT)) {
-      if ((await take(sub.id, a.id, 'alert', eventId, sentAt, lease)).changes) claimed.push(a);
+      if ((await take(sub.id, a.id, 'alert', eventId, sentAt, lease, a.wake_round)).changes) claimed.push(a);
     }
     for (const r of runs.slice(0, PER_EVENT)) {
-      if ((await take(sub.id, r.id, 'rule_run', eventId, sentAt, lease)).changes) claimedRuns.push(r.id);
+      if ((await take(sub.id, r.id, 'rule_run', eventId, sentAt, lease, r.wake_round)).changes) claimedRuns.push(r.id);
     }
     if (!claimed.length && !claimedRuns.length) return 0;
     const names = new Map((await db.all('SELECT id, name FROM participants WHERE id IN (SELECT value FROM json_each(?))',
@@ -313,7 +319,8 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const ids = JSON.stringify([...sent, ...claimedRuns]);
     await db.batch([
       accepted
-        ? ['UPDATE secretary_deliveries SET accepted_at = ?, last_status = ? WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))', [at, status, sub.id, eventId, ids]]
+        ? [`UPDATE secretary_deliveries SET accepted_at = ?, first_accepted_at = COALESCE(first_accepted_at, ?), last_status = ?
+          WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [at, at, status, sub.id, eventId, ids]]
         : ['UPDATE secretary_deliveries SET sent_at = NULL, last_status = ? WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))', [status, sub.id, eventId, ids]],
       ['UPDATE secretary_subscriptions SET last_sent_at = ?, last_status = ? WHERE id = ?', [at, status, sub.id]],
       record(sub, 'callback', { id: sub.id, eventId, alerts: [...sent], ruleRuns: claimedRuns, status, accepted }),
@@ -335,7 +342,9 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       + (await db.run(`DELETE FROM secretary_subscriptions WHERE ended_at IS NOT NULL AND ended_at < ?`, iso(now - KEEP_MS))).changes;
     if (gone) {
       await db.run('DELETE FROM secretary_deliveries WHERE subscription_id NOT IN (SELECT id FROM secretary_subscriptions)');
-      await db.run('DELETE FROM secretary_reads WHERE item_id NOT IN (SELECT id FROM secretary_alerts)');
+      await db.run(`DELETE FROM secretary_reads WHERE item_id NOT IN (SELECT id FROM secretary_alerts)
+        AND item_id NOT IN (SELECT id FROM secretary_rule_runs)`);
+      await db.run('DELETE FROM secretary_followups WHERE item_id NOT IN (SELECT id FROM secretary_alerts)');
     }
     const live = await sweep();
     const agents = new Map();

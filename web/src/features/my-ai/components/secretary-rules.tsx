@@ -16,7 +16,7 @@ interface RuleFields {
   action: 'summary' | 'blocked';
   notify: ('owner' | 'agent')[];
   timeoutMinutes: number;
-  onTimeout: 'notify_owner' | 'expire';
+  onTimeout: 'notify_owner' | 'renotify' | 'expire';
 }
 interface Run {
   runId: string;
@@ -53,7 +53,11 @@ interface Preview {
 const weekdays = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
 const actions = { summary: '進度摘要', blocked: '受阻檢查' };
 const targets = { owner: '通知我（Aigile）', agent: '交給外部代理' };
-const dispositions = { notify_owner: '逾時通知我', expire: '逾時直接結束' };
+const dispositions = {
+  notify_owner: '逾時通知我',
+  renotify: '逾時再通知祕書一次，仍未處理再通知我',
+  expire: '逾時直接結束',
+};
 const statuses = { active: '生效中', paused: '已暫停', suspended: '已停用（權限不足）' };
 const runStates: Record<string, string> = {
   pending: '待處理',

@@ -28,6 +28,7 @@ import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecreta
 import { registerSecretaryActivity } from './secretary-activity.js';
 import { endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerSecretaryRules } from './secretary-rules.js';
+import { registerSecretaryRecovery } from './secretary-recovery.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -5442,6 +5443,8 @@ ${ending}`;
   registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
   const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
     cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady });
+  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.allowed(g),
+    withWorkspaceWrite, secondaryWritesReady });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5784,7 +5787,9 @@ ${ending}`;
     if (await backup.restoring()) return { skipped: 'restore-in-progress' };
     return restoreWrites.run(generation, async () => {
       await loadProjects();
-      const out = await secretaryRules.run(now ?? Date.now());
+      // Catch-up first, so a result recorded on a reminder closes the rule's run before the rule times it out.
+      const recovery = await secretaryRecovery.run(now ?? Date.now()).catch(e => { console.error('secretary recovery failed:', e.message); return null; });
+      const out = { ...await secretaryRules.run(now ?? Date.now()), recovery };
       // Runs left for the external agent wake its tracking subscription.
       return { ...out, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });

@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS secretary_rule_runs (
   notified_at TEXT,
   closed_at TEXT,
   cleared_at TEXT,
+  wake_round INTEGER NOT NULL DEFAULT 0,
   UNIQUE (rule_id, slot)
 );
 CREATE INDEX IF NOT EXISTS idx_rule_runs_state ON secretary_rule_runs (rule_id, state);
@@ -1247,7 +1248,8 @@ CREATE TABLE IF NOT EXISTS secretary_alerts (
   task_position TEXT,
   task_note TEXT,
   task_at TEXT,
-  claim_until TEXT
+  claim_until TEXT,
+  wake_round INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_alerts_open ON secretary_alerts (agent_id, card_uid) WHERE resolved_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_secretary_alerts_agent ON secretary_alerts (workspace_id, agent_id, owner_id, detected_at);
@@ -1269,6 +1271,8 @@ CREATE TABLE IF NOT EXISTS secretary_deliveries (
   sent_at TEXT,
   accepted_at TEXT,
   last_status INTEGER,
+  wake_round INTEGER NOT NULL DEFAULT 0,
+  first_accepted_at TEXT,
   PRIMARY KEY (subscription_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_event ON secretary_deliveries (event_id);
@@ -1280,6 +1284,22 @@ CREATE TABLE IF NOT EXISTS secretary_reads (
   read_at TEXT NOT NULL,
   PRIMARY KEY (item_id, position)
 );
+-- Catch-up: Aigile's clock and the chase per reminder; a re-notification is a new wake round.
+CREATE TABLE IF NOT EXISTS secretary_followups (
+  item_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  since TEXT NOT NULL,
+  state TEXT NOT NULL,
+  reason TEXT,
+  evidence TEXT,
+  owner_reminded_at TEXT,
+  closed_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_followups_agent ON secretary_followups (workspace_id, agent_id, owner_id, closed_at);
 
 CREATE VIEW IF NOT EXISTS pending_response_messages AS
 SELECT n.id AS notification_id, n.recipient_id, n.message_id, m.project, m.workspace_id, m.created_at
