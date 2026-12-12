@@ -1,3 +1,5 @@
+import { panelTool, panelAccess, panelResource, validPanelArgs, PANEL_TOOL } from './chatgpt-panel.js';
+
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const testCard = {
   name: 'aigile_test_card',
@@ -19,8 +21,9 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, cards }) {
-  const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, cards, panel }) {
+  // The panel's template holds no data, so it is listed for every connection.
+  const info = { capabilities: { tools: {}, resources: {}, ...(events ? { events: {} } : {}) }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
@@ -31,6 +34,12 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
     case 'initialize':
       return reply({ protocolVersion: '2025-11-25', ...info });
     case 'ping': return reply({});
+    case 'resources/list': return reply({ resources: [panelResource(panel?.issuer).listing] });
+    case 'resources/templates/list': return reply({ resourceTemplates: [] });
+    case 'resources/read': {
+      const resource = panelResource(panel?.issuer);
+      return msg.params?.uri === resource.listing.uri ? reply({ contents: resource.contents }) : fail(-32002, 'Resource not found');
+    }
     case 'events/list': return reply({ events: [events.event], nextCursor: null });
     case 'events/subscribe':
     case 'events/unsubscribe': {
@@ -38,10 +47,16 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
       return error ? { jsonrpc: '2.0', id: msg.id, error } : reply(result);
     }
     case 'tools/list':
-      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool] : []),
-        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []), ...(cards ? await cards.tools() : [])] });
+      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool, ...(panel ? [panelTool] : [])] : []),
+        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []), ...(cards ? await cards.tools() : [])]
+        .map(panelAccess) });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (readSummary && panel && msg.params?.name === PANEL_TOOL) {
+        if (!validPanelArgs(args)) return fail(-32602, 'Invalid tool or arguments');
+        const data = await panel.call(args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
       if (cards && cards.names.includes(msg.params?.name)) {
         const data = await cards.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });

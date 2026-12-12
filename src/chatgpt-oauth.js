@@ -7,6 +7,7 @@ import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
+import { projectPanel } from './chatgpt-panel.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -102,7 +103,11 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
     const ruleTools = ruleOperations?.(grant);
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    // The panel reads through the summary and card tools above; it has no data path of its own.
+    const panel = { issuer, call: args => projectPanel({ issuer, args, readSummary,
+      context: cards && (() => cards.call('aigile_card_context', {})),
+      tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, cards, panel, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
