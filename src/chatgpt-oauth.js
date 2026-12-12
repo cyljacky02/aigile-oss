@@ -1,5 +1,6 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
+import { registerCardApprovals } from './secretary-approvals.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -8,18 +9,20 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'cards.propose'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError, withWorkspaceWrite, cardGuard, createCard }) {
   let issuer;
   try {
     const url = new URL(appUrl);
     if (url.protocol === 'https:') issuer = url.origin;
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
   const resource = issuer && issuer + MCP;
+  const approvals = registerCardApprovals({ route, db, issuer, allowed, requireHuman, workspaceOf, readJson, myAi,
+    ApiError, audit, cardGuard, createCard, pubNo });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -55,7 +58,9 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       ]);
       return changed ? grant.card_number : null;
     };
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
+    const approval = grant.scope.split(' ').includes('cards.propose')
+      ? (name, args) => withWorkspaceWrite(grant.workspace_id, () => approvals(grant, name, args)) : null;
+    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, approval });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 

@@ -25,7 +25,7 @@ try {
   const prm = await (await request(metadata)).json();
   assert.equal(prm.resource, resource);
   assert.deepEqual(prm.authorization_servers, [issuer]);
-  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe']);
+  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe', 'cards.propose']);
   assert.deepEqual(await (await request('/.well-known/oauth-protected-resource')).json(), prm);
   const as = await (await request('/.well-known/oauth-authorization-server')).json();
   assert.equal(as.issuer, issuer);
