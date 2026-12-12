@@ -3,6 +3,7 @@ import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
+import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
@@ -17,6 +18,7 @@ const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
+  eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
@@ -76,7 +78,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       await db.batch([record(grant, 'summary', 'ok')]);
       return { data };
     });
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, readSummary });
+    const msg = await readJson(req, 256 * 1024);
+    const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
+    if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
+      return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
+    }
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -89,6 +96,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   };
   const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
+  const testEvents = registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
+    eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
 
   async function sharedNumber(g) {
     const [number] = await filterExternalSharing(db, {

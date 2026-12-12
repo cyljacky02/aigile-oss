@@ -112,6 +112,7 @@ const handle = createApp({
     rateLimitPerMin: process.env.RATE_LIMIT_PER_MIN, // 只給本機測試用；正式環境固定每分鐘 120
     aiTokenTtlHours: process.env.AI_TOKEN_TTL_HOURS,
     cloudFetch: nodeModelFetch({ hosted: false }),
+    eventFetch: nodeModelFetch({ hosted: true, stream: true }),
     flowNet,
     flowTestOrigin,
     flowFetch: nodeModelFetch({ hosted: flowNet !== 'lan', stream: true }),

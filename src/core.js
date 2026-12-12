@@ -4456,6 +4456,7 @@ ${ending}`;
 
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel,
+    eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
     summarySources: {
       cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }),
       // History reads never move anyone's read position or notifications.
