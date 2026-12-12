@@ -202,7 +202,7 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
                 <div>{new Date(report.checkedAt).toLocaleString()}</div>
                 <div>{report.tunnel === 'polling' ? t('隧道：輪詢正常') : t('隧道：未偵測到輪詢')}</div>
                 <div>
-                  {report.oauth === 'reachable' ? t('OAuth：授權服務可達') : t('OAuth：無法取得授權服務資訊')}
+                  {report.oauth === 'reachable' ? t('OAuth：授權服務可達') : t('OAuth：無法驗證授權服務')}
                 </div>
                 <div>
                   {

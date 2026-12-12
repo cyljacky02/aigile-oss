@@ -27,7 +27,7 @@ test('My AI distinguishes a tunnel from a public URL and shows each failed check
   await expect(row).not.toContainText('Server URL:');
   await row.getByRole('button', { name: '檢查隧道連線' }).click();
   await expect(row).toContainText('隧道：未偵測到輪詢');
-  await expect(row).toContainText('OAuth：無法取得授權服務資訊');
+  await expect(row).toContainText('OAuth：無法驗證授權服務');
   await expect(row).toContainText('對外 HTTPS 回呼：無法連線');
   await expect(row).toContainText('事件追蹤：未就緒');
   await expect(row).not.toContainText('已連接');

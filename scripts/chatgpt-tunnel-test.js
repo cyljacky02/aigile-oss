@@ -35,7 +35,7 @@ console.log('Tunnel: loopback profile, public issuer, environment reference only
 const pki = createTestPki('aigile-tunnel-');
 assert.ok(pki, 'OpenSSL is required for the local HTTPS test');
 const kids = [];
-let polling = true, oauthUp = true, callback = 'echo', base;
+let polling = true, oauthUp = true, tokenUp = true, callback = 'echo', base;
 const health = http.createServer((req, res) => {
   assert.equal(req.url, '/health?details=true');
   res.end(JSON.stringify({ schema_version: 1, ready: true, components: { 'control-plane': {
@@ -55,6 +55,12 @@ const edge = https.createServer(pki.ipCert, async (req, res) => {
     return res.end(JSON.stringify({ challenge: callback === 'echo' ? challenge : 'wrong' }));
   }
   if (!oauthUp) return req.socket.destroy();
+  if (req.url === '/api/chatgpt/token') {
+    if (!tokenUp) return res.writeHead(503).end();
+    assert.equal(req.method, 'POST');
+    const response = await fetch(base + req.url, { method: 'POST', body: '' });
+    return res.writeHead(response.status).end(await response.text());
+  }
   assert.equal(req.url, '/.well-known/oauth-authorization-server');
   res.end(await (await fetch(base + req.url)).text());
 });
@@ -139,6 +145,10 @@ try {
   assert.equal(outage.oauth, 'unreachable');
   assert.equal((await mine()).connection, 'unavailable');
   oauthUp = true;
+  tokenUp = false;
+  assert.equal((await check()).oauth, 'unreachable');
+  assert.equal((await mine()).connection, 'unavailable');
+  tokenUp = true;
   console.log('Tunnel: polling and HTTPS OAuth are independent; neither grants access');
   for (callback of ['refuse', 'wrong_challenge']) {
     const report = await check();

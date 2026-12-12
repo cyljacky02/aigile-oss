@@ -314,7 +314,7 @@ window.AIGILE_EN = {
     "隧道：輪詢正常": "Tunnel: polling",
     "隧道：未偵測到輪詢": "Tunnel: no recent successful poll",
     "OAuth：授權服務可達": "OAuth: authorization server reachable",
-    "OAuth：無法取得授權服務資訊": "OAuth: authorization server metadata unavailable",
+    "OAuth：無法驗證授權服務": "OAuth: could not verify discovery and token endpoints",
     "對外 HTTPS 回呼：驗證成功，不代表 dots 已執行": "Outbound HTTPS callback: verified; this does not confirm dots ran",
     "對外 HTTPS 回呼：遭拒或驗證失敗": "Outbound HTTPS callback: refused or verification failed",
     "對外 HTTPS 回呼：無法連線": "Outbound HTTPS callback: unreachable",

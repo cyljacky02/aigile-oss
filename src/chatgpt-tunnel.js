@@ -22,9 +22,9 @@ export function tunnelSettings(env, port) {
 
 // Only deployment settings select the destinations. Never forward end-user headers,
 // follow redirects, or expose response bodies or transport errors to the caller.
-async function probe(url, init) {
+async function probe(url, init, expected = 200) {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(4000), redirect: 'error' });
-  if (!response.ok) {
+  if (response.status !== expected) {
     await response.body?.cancel();
     return null;
   }
@@ -39,8 +39,13 @@ async function polling({ health }) {
 }
 
 async function discovery({ issuer }) {
-  const as = await probe(issuer + '/.well-known/oauth-authorization-server');
-  return as?.issuer === issuer && as.authorization_endpoint === issuer + '/chatgpt/authorize' &&
+  // A proxy can publish discovery but block token requests. An empty request
+  // must reach our issuer and fail before any grant is touched.
+  const [as, token] = await Promise.all([
+    probe(issuer + '/.well-known/oauth-authorization-server'),
+    probe(issuer + '/api/chatgpt/token', { method: 'POST', body: new URLSearchParams() }, 400),
+  ]);
+  return token?.error === 'invalid_client' && as?.issuer === issuer && as.authorization_endpoint === issuer + '/chatgpt/authorize' &&
     as.token_endpoint === issuer + '/api/chatgpt/token' && as.code_challenge_methods_supported?.includes('S256');
 }
 
