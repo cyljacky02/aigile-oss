@@ -1,4 +1,4 @@
-import { recordSecretaryActivity } from './secretary-activity.js';
+import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 
 // Delegation narrows project membership. It never grants a human role, approval,
 // a credential or permission to send data outside the workspace.
@@ -94,10 +94,11 @@ async function snapshot(db, { agentId, ownerId, workspaceId, project }) {
 
 // Pass only server-authenticated identities. Recheck at execution; do not cache
 // a settings preview. Callers still enforce resource ACLs and external consent.
-export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action }) {
+export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action, workId }) {
   if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return false;
   const state = await snapshot(db, { agentId, ownerId, workspaceId, project });
-  return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action);
+  return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action)
+    && await secretaryRunning(db, { workspaceId, agentId, ownerId, project, workId });
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
@@ -133,9 +134,9 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       overrides: Object.fromEntries(Object.entries(grant?.overrides ?? {}).filter(([id]) => selected.includes(id))) };
   }
   route('GET', url, async args => view(await owned(args)));
-  route('PUT', url, async args => {
+  async function saveDelegation(args, revoke = false) {
     const identity = await owned(args);
-    const body = await readJson(args.req);
+    const body = revoke ? { projects: [], preset: 'Assistant' } : await readJson(args.req);
     const state = await snapshot(db, identity);
     if (!state) throw denied();
     const available = state.projects.map(p => p.id);
@@ -152,22 +153,30 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const { agentId, ownerId, workspaceId } = identity;
     if (projects.length) await assertNameFree(state.agent.name, { exceptId: agentId, projects });
     const grant = { ownerId, workspaceId, ...scope, projects, overrides, includeFuture: body.includeFuture === true };
-    await db.batch([
+    const event = { ...identity, action: revoke ? 'revoke' : 'delegate', executorId: ownerId, source: 'interactive',
+      basis: 'owner', result: 'allowed', before: { preset: state.grant?.preset, enabled: !!state.selected.length },
+      after: { preset: grant.preset, enabled: !!projects.length } };
+    await recordSecretaryActivity(db, event, [
       ['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND owner_id = ? AND workspace_id = ? AND is_external = 1',
         [projects.join(','), nowIso(), agentId, ownerId, workspaceId]],
       ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         ['grants:' + agentId, JSON.stringify(grant)]],
+      [`UPDATE secretary_work SET state = 'stopped', updated_at = ? WHERE agent_id = ? AND owner_id = ? AND workspace_id = ?
+        AND project IS NOT NULL AND project NOT IN (SELECT value FROM json_each(?)) AND state NOT IN ('completed','stopped')`,
+      [nowIso(), agentId, ownerId, workspaceId, JSON.stringify(projects)]],
     ]);
     invalidatePeople();
     return view(identity);
-  });
+  }
+  route('PUT', url, args => saveDelegation(args));
+  route('POST', url + '/activity/revoke', args => saveDelegation(args, true));
   // Only the owner may run these board actions. No local AI token or external
   // connection is created, and the board still sees the AI as the author.
   async function board(args, action) {
     const identity = await owned(args);
     const body = action === 'read' ? { project: args.url.searchParams.get('project') } : await readJson(args.req.clone());
     // Do not persist arbitrary client strings as project identifiers, even on refusal.
-    const project = typeof body?.project === 'string' && (await db.get('SELECT id FROM projects WHERE id = ? AND workspace_id = ?', body.project, identity.workspaceId))?.id;
+    const project = ids(args.me.projects).includes(body?.project) && (await db.get('SELECT id FROM projects WHERE id = ? AND workspace_id = ?', body.project, identity.workspaceId))?.id;
     const event = { ...identity, action, project: project || null, source: 'interactive' };
     const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
     let response;
