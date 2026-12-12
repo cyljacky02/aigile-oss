@@ -141,6 +141,24 @@ try {
   assert.equal((await card(vendor.cardId)).status, "受阻", "reading changes nothing");
   console.log("A blocked card whose owner only commented 'resolved' is reported with both sources; hidden projects stay out");
 
+  // ---------- a standing rule decides when the secretary looks ----------
+  const rules = `/api/my-ais/${agentId}/secretary/rules`;
+  const check = { project: A, name: "Anomaly sweep", trigger: { type: "schedule", days: "daily", time: "09:00" }, timezone: "UTC",
+    action: "anomalies", notify: ["owner", "agent"] };
+  const rulePreview = await api(owner.token, rules + "/preview", "POST", check);
+  assert.deepEqual([rulePreview.needsClarification, rulePreview.allowed], [false, true]);
+  const rule = await api(owner.token, rules, "POST", { ...check, previewId: rulePreview.previewId });
+  await app.runRules({ now: Date.parse(rule.nextRuns[0].at) + 60_000 });
+  const sweep = (await api(owner.token, "/api/notifications")).items.filter(x => x.sender?.system && x.preview.startsWith("[規則] 「Anomaly sweep」"));
+  assert.equal(sweep.length, 1);
+  for (const id of [vendor.cardId, migration.cardId, handed.cardId]) assert.ok(sweep[0].preview.includes(id), sweep[0].preview);
+  assert.ok(sweep[0].preview.includes("資訊矛盾") && !sweep[0].preview.includes(stuck.cardId), "only the rule's project");
+  const [ruleRun] = (await tool("aigile_rule_runs")).items;
+  assert.deepEqual(ruleRun.digest.anomalies.contradiction, [vendor.cardId]);
+  assert.ok(!JSON.stringify(ruleRun).includes("已解除"), "a digest carries card numbers, not message text");
+  await api(owner.token, `${rules}/${rule.id}`, "DELETE");
+  console.log("An anomaly-check rule reports card numbers per monitor to the owner and leaves a run for the agent");
+
   // ---------- asking needs a coordination delegation and cards.write ----------
   assert.ok(first.anomalies.every(a => a.canAsk === false && a.cannotAsk === "not_delegated"), "Assistant may not ask anyone");
   token = await authorize("cards.read cards.write");

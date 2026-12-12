@@ -417,9 +417,10 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
   // A compact digest for standing rules: card numbers per monitor, never text.
   async function ruleDigest(identity, project) {
     const settings = await monitorSettings(db, identity);
-    const { anomalies } = await detectProject(identity, project, settings, Date.now());
-    const by = Object.fromEntries(ANOMALY_MONITORS.map(m => [m, anomalies.filter(a => a.monitor === m).map(a => pubNo(a.card)).slice(0, 20)]));
-    return { anomalies: by, anomalyCount: anomalies.length };
+    const { anomalies, gaps } = await detectProject(identity, project, settings, Date.now());
+    const by = Object.fromEntries(ANOMALY_MONITORS.filter(m => settings[m].enabled)
+      .map(m => [m, anomalies.filter(a => a.monitor === m).map(a => pubNo(a.card)).slice(0, 20)]));
+    return { anomalies: by, anomalyCount: anomalies.length, complete: !gaps.length };
   }
 
   // ---------- ChatGPT tools ----------
