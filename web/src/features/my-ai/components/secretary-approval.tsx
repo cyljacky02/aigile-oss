@@ -83,7 +83,7 @@ export function SecretaryApproval() {
           {p.change.change ? (
             <>
               <div>
-                <dt>{t('卡片')}</dt>
+                <dt>{t('卡號')}</dt>
                 <dd>{p.change.cardId}</dd>
               </div>
               <div>
