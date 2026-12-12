@@ -166,6 +166,15 @@ try {
   const rejudged = await publish({ projects: [A], targetProject: B, previewId: ready.previewId, confirmed: true });
   assert.equal(rejudged.published, true, "once everyone can see the source, the same preview may go out");
   assert.equal((await messagesIn(owner.token, B)).length, groupBefore[1] + 1);
+  // Cross-check through the board itself: whoever can read the publication can open its source card.
+  let readers = 0;
+  for (const person of [admin, owner, dev, guest, insider, outsider]) {
+    const seen = await call(person.token, `/api/messages?project=${encodeURIComponent(B)}&limit=100`);
+    if (!seen.text.includes(rejudged.messageId)) continue;
+    readers++;
+    assert.equal((await call(person.token, `/api/cards/${alphaBlocked.cardId}`)).status, 200, person.participant.name);
+  }
+  assert.equal(readers, 3, "admin, owner and the late member read it; dev, guest and the insider do not");
   console.log("A membership change after the preview is judged again at publish");
 
   // Content that changed since the preview is not published under the old confirmation.
