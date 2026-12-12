@@ -1,7 +1,7 @@
 // Cloudflare Workers 入口：/api/* 交給 core，其餘由靜態資源（public/）提供。
 import { createApp } from './src/core.js';
 import { dohGuard } from './src/cloud-ai.js'; // 雲端 AI：連線前查 DNS，指到內網或 metadata 就不連
-import { PAGE_HEADERS } from './src/security-headers.js';
+import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { wrapD1 } from './src/db-d1.js';
 import { hyperdriveDb, withPg } from './src/db-pg-hyperdrive.js'; // 有綁 HYPERDRIVE 才用 Postgres
 import { dbStorage } from './src/storage-db.js';
@@ -83,7 +83,7 @@ const worker = {
       if (!(res.headers.get('content-type') || '').includes('text/html')) return res;
       const h = new Headers(res.headers);
       h.delete('content-length'); h.delete('etag'); h.set('cache-control', 'no-cache');
-      for (const [k, v] of Object.entries(PAGE_HEADERS)) h.set(k, v); // CSP 等安全標頭（靜態檔的見 public/_headers）
+      for (const [k, v] of Object.entries(pageHeaders(url.pathname))) h.set(k, v);
       return new Response(await app(env).pageHtml(await res.text(), url.origin, await assetVersions(env.ASSETS, url.origin)), { status: res.status, headers: h });
     }
     return app(env)(request, url.origin, ctx); // 門鈴用這次請求自己的 waitUntil

@@ -8,7 +8,7 @@ import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連�
 import { openNodeDb } from './src/db-node.js';
 import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
-import { PAGE_HEADERS } from './src/security-headers.js';
+import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
 import { createStaticCache, staticResponse, bufferEntry } from './src/static-files.js';
 import { dbStorage } from './src/storage-db.js';
@@ -175,7 +175,7 @@ function serveStatic(req, res, pathname, origin, v = null) {
     return res.end('Not found');
   }
   const ext = path.extname(file).toLowerCase();
-  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: PAGE_HEADERS };
+  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: pageHeaders(pathname) };
   if (ext === '.html') { // 跟正式環境一樣：換上群組名與連結預覽
     return handle.pageHtml(fs.readFileSync(file, 'utf8'), origin, assetVersions()).then(html => sendStatic(res, staticResponse({ ...base, contentType: MIME['.html'], entry: bufferEntry(Buffer.from(html)) })));
   }
