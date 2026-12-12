@@ -393,6 +393,7 @@ window.AIGILE_EN = {
     "只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。": "Allow ChatGPT to read only the number of one isolated test card you created. Titles, content, attachments and private messages are excluded.",
     "授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。": "Access can refresh automatically for 30 days. Reauthorizing replaces the previous connection. Disconnecting cannot guarantee removal of data retained by the external service.",
     "請先在「我的 AI」建立或啟用外部代理。": "Create or enable an external agent in My AI first.",
+    "授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。": "Allow ChatGPT to read the test card number and a progress summary for the selected project, including shareable cards, members, workflows and group messages.",
     "測試卡號": "Test card number",
     "無法授權，請確認代理、專案、卡號和連接設定。": "Authorization failed. Check the agent, project, card number and connection settings.",
     "同意並連接": "Allow and connect",

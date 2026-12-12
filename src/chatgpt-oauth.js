@@ -4,6 +4,8 @@ import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { registerTestEvents } from './chatgpt-events.js';
+import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -12,11 +14,11 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'project.summary'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf,
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
@@ -60,12 +62,31 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       ]);
       return changed ? sharedNumber(grant) : null;
     };
+    const access = grant.scope.split(' ').includes('project.summary') && await summaryAccess(db, grant);
+    const readSummary = access && (async cursor => {
+      const agent = await db.get('SELECT * FROM participants WHERE id = ?', grant.ai_id);
+      let data;
+      try {
+        data = await projectSummary({ db, grant, agent, pubNo, access, cursor, maxPages: summaryMaxPages, ...summarySources });
+      } catch (error) {
+        if (error instanceof SummaryCursorError) return { invalid: true };
+        if (error instanceof ApiError) return null;
+        throw error;
+      }
+      // Recheck after reading: a revocation during the read must not release the result.
+      const current = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
+      const released = await allowed(current) && !!await summaryAccess(db, current);
+      // A tool call does not say whether a person or a background run asked for it.
+      await recordSecretaryActivity(db, { workspaceId: grant.workspace_id, ownerId: grant.owner_id, agentId: grant.ai_id,
+        project: grant.project, action: 'summary', result: released ? 'allowed' : 'refused', basis: 'consent', source: 'unknown' });
+      return released ? { data } : null;
+    });
     const msg = await readJson(req, 256 * 1024);
     const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const out = await chatGPTMcp(msg, { events, grant, readCard, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -127,7 +148,9 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
     const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: body.project,
       card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
-    if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
+    if (!card || !await allowed(g) || (requested.includes('project.summary') && !await summaryAccess(db, g))) {
+      return json(403, { error: 'access_denied' });
+    }
     const code = newToken();
     await db.batch([
       forget(g.ai_id),
