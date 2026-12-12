@@ -9,7 +9,6 @@ import { useMyAis } from '../queries';
 import { Workspace } from './external-agent';
 
 export function ChatGPTConsent({ owner }: { owner: string }) {
-  const writes = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const { items, loaded, error } = useMyAis();
   const projects = useProjects();
   const agents = items.filter(a => a.external && a.status !== 'disabled');
@@ -30,6 +29,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
   const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
   const [number, setNumber] = useState('');
   const cardId = number.trim().toUpperCase();
+  const propose = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const consent = useMutation({
     mutationFn: (decision: 'allow' | 'deny') =>
       api<{ redirect: string }>('/api/chatgpt/consent', {
@@ -47,10 +47,15 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <p>{t('授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。')}</p>
       <p>
         {t(
+          '祕書委託的其他專案若允許分享，ChatGPT 也能讀取其卡片摘要，作為只給你看的跨專案總覽；轉發到群組或卡片前會重查每位收件人的權限。',
+        )}
+      </p>
+      <p>
+        {t(
           '授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。',
         )}
       </p>
-      {writes && (
+      {propose && (
         <p>
           {t('祕書也能保存你確認過的長期管理規則。規則不授予權限，可在「我的 AI」查看、修改、暫停或刪除。')}
         </p>
@@ -58,6 +63,13 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <p>
         {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
       </p>
+      {propose && (
+        <p>
+          {t(
+            '另允許 ChatGPT 依祕書權限提出專案變更。需要本人核准的變更，只有你在 Aigile 確認後才會執行，並回傳專案識別、變更內容、核准結果和新卡號。',
+          )}
+        </p>
+      )}
       {loaded && !ai && <a href="/my-ai">{t('請先在「我的 AI」建立或啟用外部代理。')}</a>}
       {ai && (
         <>
