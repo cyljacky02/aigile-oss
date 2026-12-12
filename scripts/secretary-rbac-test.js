@@ -26,6 +26,7 @@ try {
   const get = async () => (await call(owner.token, url)).body;
   const put = body => call(owner.token, url, "PUT", body);
   const card = (project, title, extra = {}) => call(owner.token, url + "/cards", "POST", { project, requestId: title, title, ...extra });
+  const read = project => call(owner.token, url + '/cards?project=' + encodeURIComponent(project));
   const initial = await get();
   assert.equal(initial.preset, "Assistant");
   assert.equal((await put({ preset: "Assistant", projects: [a, b], overrides: { [b]: { preset: "Observer" } } })).status, 200);
@@ -37,6 +38,12 @@ try {
   const result = await card(a, "Delegated");
   assert.equal(result.status, 201, result.text);
   assert.equal((await card(b, "Forbidden")).status, 403);
+  const observed = await call(admin.token, '/api/cards', 'POST', { project: b, title: 'Observed', requestId: 'visible' });
+  assert.equal(observed.status, 201);
+  const list = await read(b);
+  assert.equal(list.status, 200, list.text);
+  assert.deepEqual(list.body.items.map(item => item.title), ['Observed']);
+  assert.ok(!list.text.includes('Delegated'));
   const board = await call(admin.token, `/api/cards/${result.body.cardId}`);
   assert.equal(board.body.project, a);
   assert.equal(board.body.createdBy.participantId, ai);
@@ -74,6 +81,7 @@ try {
   assert.ok(!JSON.stringify(await get()).includes(a));
   assert.equal((await card(b, 'Delegated')).status, 403, 'replay cannot reveal a card in a lost project');
   assert.equal((await card(a, 'Removed')).status, 403);
+  assert.equal((await read(a)).status, 403);
   assert.equal((await put(manager)).status, 403);
   console.log('Owner, membership, role, identity and Custom limits apply at execution');
 
@@ -82,6 +90,7 @@ try {
   assert.equal((await policy(admin.token, false)).status, 200);
   assert.equal((await put({ ...manager, projects: [b] })).status, 200);
   assert.deepEqual((await get()).effective[b], []);
+  assert.equal((await read(b)).status, 403);
   assert.equal((await card(b, 'Policy denied')).status, 403);
   assert.equal((await policy(admin.token, true)).status, 200);
   assert.equal((await card(b, 'Policy allowed')).status, 201);

@@ -8,6 +8,9 @@ const Manager = [...Coordinator, ...management];
 const presets = { Observer, Assistant, Coordinator, Manager };
 const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const ids = raw => typeof raw === 'string' ? raw.split(',').filter(Boolean) : [];
+function setting(raw) {
+  try { return JSON.parse(raw); } catch { return null; }
+}
 function scopeOf(grant) {
   if (!record(grant) || typeof grant.preset !== 'string') return null;
   const { preset, actions } = grant;
@@ -31,8 +34,7 @@ export async function enrollSecretaries(db, workspaceId, project, owners, at) {
   const changes = [];
   for (const agent of agents) {
     if (!owners.has(agent.owner_id)) continue;
-    let grant;
-    try { grant = JSON.parse(agent.value); } catch { continue; }
+    const grant = setting(agent.value);
     if (grant?.includeFuture !== true || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
     grant.projects.push(project);
     // Compare the grant to avoid overwriting a concurrent change or revocation.
@@ -44,8 +46,8 @@ export async function enrollSecretaries(db, workspaceId, project, owners, at) {
   return changes;
 }
 
-async function snapshot(db, { agentId, ownerId, workspaceId }) {
-  const agent = await db.get(`SELECT ai.*, h.projects AS owner_projects, g.value AS delegation,
+async function snapshot(db, { agentId, ownerId, workspaceId, project }) {
+  const agent = await db.get(`SELECT ai.name, ai.projects, ai.status, h.projects AS owner_projects, g.value AS delegation,
       (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers,
       (SELECT value FROM app_settings WHERE key = 'project_leaders') AS leaders,
       h.is_admin AS owner_admin, h.platform_role, w.create_projects, w.secretary_enabled,
@@ -61,15 +63,17 @@ async function snapshot(db, { agentId, ownerId, workspaceId }) {
     agentId, workspaceId, ownerId);
   if (!agent) return null;
   const mine = new Set(ids(agent.owner_projects));
-  const projects = (await db.all(`SELECT id, name FROM projects WHERE workspace_id = ? AND archived = 0
-    AND deleted_at IS NULL ORDER BY created_at, id`, workspaceId)).filter(p => mine.has(p.id));
-  const grant = JSON.parse(agent.delegation ?? 'null');
-  const viewers = JSON.parse(agent.viewers ?? '{}');
-  const leaders = JSON.parse(agent.leaders ?? '{}');
+  const projects = (await db.all(`SELECT ${project ? 'id' : 'id, name'} FROM projects WHERE workspace_id = ? AND archived = 0
+    AND deleted_at IS NULL ${project ? 'AND id = ?' : 'ORDER BY created_at, id'}`, workspaceId, ...(project ? [project] : [])))
+    .filter(p => mine.has(p.id));
+  const grant = setting(agent.delegation);
+  const viewers = setting(agent.viewers ?? '{}');
+  const leaders = setting(agent.leaders ?? '{}');
   const admin = workspaceId === 'default' ? agent.owner_admin === 1 || agent.platform_role === 'admin' : agent.member_role === 'admin';
   const valid = grant?.ownerId === ownerId && grant.workspaceId === workspaceId && Array.isArray(grant.projects)
     && scopeOf(grant) && record(grant.overrides) && record(viewers) && record(leaders);
-  const selected = projects.map(p => p.id).filter(id => valid && grant.projects.includes(id) && ids(agent.projects).includes(id));
+  const delegated = new Set(valid ? grant.projects : []), member = new Set(ids(agent.projects));
+  const selected = projects.map(p => p.id).filter(id => delegated.has(id) && member.has(id));
   const effective = {};
   for (const id of selected) {
     const scope = scopeOf(Object.hasOwn(grant.overrides, id) ? grant.overrides[id] : grant);
@@ -90,11 +94,11 @@ async function snapshot(db, { agentId, ownerId, workspaceId }) {
 // a settings preview. Callers still enforce resource ACLs and external consent.
 export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action }) {
   if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return false;
-  const state = await snapshot(db, { agentId, ownerId, workspaceId });
+  const state = await snapshot(db, { agentId, ownerId, workspaceId, project });
   return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action);
 }
 
-export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, createCard,
+export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
   assertNameFree, invalidatePeople, nowIso }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
@@ -155,8 +159,19 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     invalidatePeople();
     return view(identity);
   });
-  // An explicit owner-initiated board action. No local AI token or external
+  // Only the owner may run these board actions. No local AI token or external
   // connection is created, and the board still sees the AI as the author.
+  route('GET', url + '/cards', async args => {
+    const identity = await owned(args);
+    const project = args.url.searchParams.get('project');
+    if (!await canSecretary(db, { ...identity, project, action: 'read' })) throw denied();
+    const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
+    const query = new URL(args.url);
+    query.searchParams.set('scope', 'project');
+    const page = await cardsApi.listCards({ ctx: { ...args.ctx, viewer: agent }, me: agent, url: query });
+    const items = page.items.map(({ cardId, title, status }) => ({ cardId, title, status }));
+    return { items, hasMore: page.hasMore, nextCursor: page.nextCursor };
+  });
   route('POST', url + '/cards', async args => {
     const identity = await owned(args);
     const body = await readJson(args.req.clone());
@@ -164,6 +179,7 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
     if (!await canSecretary(db, { ...identity, project: body.project, action: 'card.create' })) throw denied();
     await cardGuard('/api/cards', { me: agent, req: args.req });
-    return createCard({ ...args.ctx, viewer: agent }, agent, body);
+    const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
+    return { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
   });
 }
