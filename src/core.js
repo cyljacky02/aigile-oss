@@ -27,6 +27,7 @@ import { registerExternalSharing } from './external-sharing.js';
 import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
 import { registerSecretaryActivity } from './secretary-activity.js';
 import { endStanding, registerStandingGrants } from "./standing-grants.js";
+import { registerSecretaryRules } from './secretary-rules.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -4477,6 +4478,7 @@ ${ending}`;
         .filter(p => projectsOf(p).includes(project))
         .map(p => ({ participantId: p.id, name: p.name, kind: p.kind, role: p.role || null, status: p.status, ...(p.owner_id ? { ownerId: p.owner_id } : {}) })),
     },
+    ruleOperations: grant => secretaryRules.forGrant(grant),
     // Test-only override for the per-call page budget.
     summaryMaxPages: [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5,
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
@@ -5335,6 +5337,8 @@ ${ending}`;
   const secretary = registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
     assertNameFree, invalidatePeople, nowIso, endStanding });
   registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
+  const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
+    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5669,6 +5673,16 @@ ${ending}`;
     cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }) }; // 卡住或排定重試的雲端 AI
     });
   };
+  // Standing rules run beside the ten-minute jobs on their own short tick, so a
+  // rule's wall-clock time does not depend on the heavier scheduler.
+  handle.runRules = async ({ now } = {}) => {
+    const generation = await restoreWrites.snapshot();
+    if (await backup.restoring()) return { skipped: 'restore-in-progress' };
+    return restoreWrites.run(generation, async () => {
+      await loadProjects();
+      return secretaryRules.run(now ?? Date.now());
+    });
+  };
   // 人寫欄位（說明見 markUntrusted）
   const UNTRUSTED_KEYS = ['text', 'preview', 'title', 'reason', 'next', 'note', 'why', 'detail', 'description', 'question', 'recommendation', 'options', 'impact', 'afterNext', 'statusNote', 'progress', 'changes', 'nextStep', 'caution', 'notes', 'completionText', 'skipText', 'questions', 'points', 'answers', 'flowText', 'lastError', 'notRun', 'duty']; // flowText 是平台寫的，裡面的名稱是人填的； 題目、答案、整理的重點；流程步驟說明、自己寫的條件
   const UNTRUSTED_SET = new Set(UNTRUSTED_KEYS);
@@ -5852,7 +5866,7 @@ ${ending}`;
         e = new ApiError(500, 'INTERNAL', detail ? `伺服器錯誤：${detail}` : '伺服器錯誤');
       }
       const headers = { 'Server-Timing': timing.header(), ...(e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : {}) };
-      return json(e.status, { error: { code: e.code, message: e.message, ...(e.extra.captchaRequired ? { captchaRequired: true } : {}), ...(e.extra.suggestion ? { suggestion: e.extra.suggestion } : {}), ...(e.extra.field ? { field: e.extra.field } : {}), ...(e.extra.candidates ? { candidates: e.extra.candidates } : {}), ...(e.extra.problems ? { problems: e.extra.problems } : {}), ...(e.extra.job ? { job: e.extra.job } : {}) } }, headers);
+      return json(e.status, { error: { code: e.code, message: e.message, ...(e.extra.captchaRequired ? { captchaRequired: true } : {}), ...(e.extra.suggestion ? { suggestion: e.extra.suggestion } : {}), ...(e.extra.field ? { field: e.extra.field } : {}), ...(e.extra.candidates ? { candidates: e.extra.candidates } : {}), ...(e.extra.problems ? { problems: e.extra.problems } : {}), ...(e.extra.job ? { job: e.extra.job } : {}), ...(e.extra.questions ? { questions: e.extra.questions } : {}) } }, headers);
     }
   }
   function scopedWorkspaceRoute(pattern) {

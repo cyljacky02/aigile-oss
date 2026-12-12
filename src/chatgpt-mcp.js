@@ -19,7 +19,7 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant }) {
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, rules }) {
   const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
@@ -38,9 +38,14 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
       return error ? { jsonrpc: '2.0', id: msg.id, error } : reply(result);
     }
     case 'tools/list':
-      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool] : [])] });
+      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool] : []),
+        ...(rules ? await rules.tools() : [])] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (rules && rules.names.includes(msg.params?.name)) {
+        const data = await rules.call(msg.params.name, args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
       if (events && msg.params?.name === events.pending.name) {
         const item = await events.read(grant, args);
         return item ? reply({ content: [{ type: 'text', text: item }] }) : fail(-32001, 'No authorized test item');

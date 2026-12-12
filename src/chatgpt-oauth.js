@@ -15,11 +15,11 @@ const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
 // Frozen: a ChatGPT plugin's scopes cannot be edited after creation, so a new scope forces plugin recreation.
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
@@ -88,7 +88,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
+    const rules = ruleOperations?.(grant);
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, rules, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 

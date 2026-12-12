@@ -25,7 +25,7 @@ try {
   const prm = await (await request(metadata)).json();
   assert.equal(prm.resource, resource);
   assert.deepEqual(prm.authorization_servers, [issuer]);
-  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe']);
+  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe', 'cards.write']);
   assert.deepEqual(await (await request('/.well-known/oauth-protected-resource')).json(), prm);
   const as = await (await request('/.well-known/oauth-authorization-server')).json();
   assert.equal(as.issuer, issuer);
@@ -85,7 +85,9 @@ try {
   assert.deepEqual(events.map(e => e.name), ['aigile.test']);
   assert.deepEqual(events[0].delivery, ['webhook']);
   // The project summary needs only cards.read; the secretary delegation decides whether it appears.
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_project_summary']);
+  // Standing-rule tools ride on the same read scope; writing a rule needs cards.write.
+  const ruleReads = ['aigile_rule_preview', 'aigile_rules', 'aigile_rule_runs'];
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_project_summary', ...ruleReads]);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
@@ -162,7 +164,7 @@ try {
   const basic = new URL((await (await consent(owner, {}, { scope: 'cards.read' })).json()).redirect);
   const limited = (await (await exchange(basic.searchParams.get('code'))).json()).access_token;
   assert.equal((await rpc(limited, 'events/list')).status, 403);
-  assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name, 'aigile_project_summary']);
+  assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name, 'aigile_project_summary', ...ruleReads]);
   console.log('ChatGPT: reconnect, revoke, owner disconnect and disable invalidate old grants');
 } finally {
   await db.close();
