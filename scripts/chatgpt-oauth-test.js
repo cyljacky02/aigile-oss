@@ -87,9 +87,10 @@ try {
   // The project summary needs only cards.read; the secretary delegation decides whether it appears.
   // Standing-rule tools ride on the same read scope; writing a rule needs cards.write.
   // Improvement suggestions are a read; forwarding them or a follow-up needs cards.write.
+  // Anomalies are a read; asking a member about one needs cards.write.
   const ruleReads = ['aigile_rule_preview', 'aigile_rules', 'aigile_rule_runs'];
   assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_blocked_cards', 'aigile_blocked_card_update', 'aigile_project_summary', 'aigile_project_panel', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
-    'aigile_improvement_suggestions']);
+    'aigile_improvement_suggestions', 'aigile_anomalies']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
@@ -167,7 +168,7 @@ try {
   const limited = (await (await exchange(basic.searchParams.get('code'))).json()).access_token;
   assert.equal((await rpc(limited, 'events/list')).status, 403);
   assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name, 'aigile_project_summary', 'aigile_project_panel', 'aigile_cross_project_summary', ...ruleReads, 'aigile_workflow_read',
-    'aigile_improvement_suggestions']);
+    'aigile_improvement_suggestions', 'aigile_anomalies']);
   console.log('ChatGPT: reconnect, revoke, owner disconnect and disable invalidate old grants');
 } finally {
   await db.close();
