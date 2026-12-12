@@ -150,6 +150,12 @@ try {
   // Fresh unowned cards are not a role gap until they are older than the owner's threshold (72 hours by default).
   assert.equal(of(result, "roleGap").length, 0);
   assert.equal(result.conclusion, "suggestions");
+  // Cross-check every cited card against the board itself, read as the owner.
+  for (const s of result.suggestions) for (const c of s.affectedWork) {
+    const card = await api(owner.token, `/api/cards/${c.cardId}`);
+    assert.deepEqual([card.project, card.status, card.title, card.owner?.participantId ?? null], [c.project, c.status, c.title, c.ownerId], c.cardId);
+    assert.ok(s.sources.some(x => x.project === card.project), `${c.cardId} is covered by a listed source`);
+  }
   console.log("A person many cards wait on is a bottleneck; young unowned work is not yet a role gap");
 
   // ---------- monitors: adjusted or turned off separately, by the owner only ----------
