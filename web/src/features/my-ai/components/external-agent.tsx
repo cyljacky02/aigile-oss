@@ -126,7 +126,13 @@ interface RowProps {
 
 export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowProps) {
   const disabled = ai.status === 'disabled';
-  const connected = ai.external?.connection === 'connected';
+  const connection = ai.external?.connection;
+  const status = {
+    connected: t('已連接'),
+    disconnected: t('未連接'),
+    unavailable: t('連線異常'),
+    unverified: t('連線待檢查'),
+  };
   return (
     <div className={open ? 'ma-item open' : 'ma-item'} data-testid="ai-row" data-id={ai.participantId}>
       <button type="button" className="ma-row external-row" onClick={onToggle} aria-expanded={open}>
@@ -138,7 +144,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
             {t('所屬人類')}：{ai.ownerName}
           </span>
         </span>
-        <span>{disabled ? t('已停用') : connected ? t('已連接') : t('未連接')}</span>
+        <span>{disabled ? t('已停用') : status[connection ?? 'disconnected']}</span>
       </button>
       {open && (
         <div className="external-details stack">
@@ -169,7 +175,8 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
   const { reload } = useMyAis();
   const info = ai.external;
   if (!info?.serverUrl) return <p>{t('請先設定公開 HTTPS 的 APP_URL。')}</p>;
-  const connected = info.connection === 'connected';
+  const hasGrant = info.connection !== 'disconnected';
+  const report = info.diagnostics;
   return (
     <>
       <div>
@@ -177,12 +184,57 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
       </div>
       <div>
         {t('唯讀查詢')}：{info.verifiedAt ? new Date(info.verifiedAt).toLocaleString() : t('尚未驗證')} ·{' '}
-        {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
+        {t('寫入：未驗證')} ·{' '}
+        {report?.eventTracking === 'not_ready' ? t('事件追蹤：未就緒') : t('背景追蹤：未驗證')}
       </div>
-      <details open={!connected}>
+      {info.tunnelId && (
+        <div>
+          <button
+            className="btn small"
+            disabled={write.isPending}
+            onClick={() => write.mutate({ id: ai.participantId, path: 'tunnel-check' })}
+          >
+            {t('檢查隧道連線')}
+          </button>
+          <div role="status">
+            {report && (
+              <>
+                <div>{new Date(report.checkedAt).toLocaleString()}</div>
+                <div>{report.tunnel === 'polling' ? t('隧道：輪詢正常') : t('隧道：未偵測到輪詢')}</div>
+                <div>
+                  {report.oauth === 'reachable' ? t('OAuth：授權服務可達') : t('OAuth：無法取得授權服務資訊')}
+                </div>
+                <div>
+                  {
+                    {
+                      verified: t('對外 HTTPS 回呼：驗證成功，不代表 dots 已執行'),
+                      refused: t('對外 HTTPS 回呼：遭拒或驗證失敗'),
+                      unreachable: t('對外 HTTPS 回呼：無法連線'),
+                      not_configured: t('對外 HTTPS 回呼：未設定診斷端點'),
+                    }[report.callback]
+                  }
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      <details open={!hasGrant}>
         <summary>{t('私人 Plugin 設定')}</summary>
+        {info.tunnelId && (
+          <>
+            <p>
+              Tunnel ID: <code>{info.tunnelId}</code>
+            </p>
+            <p>
+              {t(
+                '選擇 Tunnel。請維運者確認 Platform 組織已關聯此 ChatGPT 工作區。隧道執行金鑰只供 tunnel-client 使用，不是模型金鑰。',
+              )}
+            </p>
+          </>
+        )}
         <p>
-          Server URL: <code>{info.serverUrl}</code>
+          {info.tunnelId ? 'Resource' : 'Server URL'}: <code>{info.serverUrl}</code>
         </p>
         <p>{t('新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：')}</p>
         <pre>cards.read{'\n'}events.subscribe</pre>
@@ -203,7 +255,7 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
         <button className="btn small" onClick={() => void reload()}>
           {t('重新整理')}
         </button>
-        {connected && (
+        {hasGrant && (
           <button
             className="btn small"
             disabled={write.isPending}

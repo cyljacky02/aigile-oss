@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import http from 'node:http';
+import https from 'node:https';
+import { once } from 'node:events';
 import { startServer } from './browser-kit.js';
 import { createTestPki } from './test-ldap-server.js';
-import { removeBrowserFixture, stopChild } from './test-process.js';
+import { removeBrowserFixture, stopChild, stopServer } from './test-process.js';
 
 const id = 'tunnel_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const issuer = 'https://issuer.example';
@@ -32,9 +35,36 @@ console.log('Tunnel: loopback profile, public issuer, environment reference only
 const pki = createTestPki('aigile-tunnel-');
 assert.ok(pki, 'OpenSSL is required for the local HTTPS test');
 const kids = [];
+let polling = true, oauthUp = true, callback = 'echo', base;
+const health = http.createServer((req, res) => {
+  assert.equal(req.url, '/health?details=true');
+  res.end(JSON.stringify({ schema_version: 1, ready: true, components: { 'control-plane': {
+    status: 'ok', details: { last_success: polling ? new Date().toISOString() : null },
+  } } }));
+});
+const edge = https.createServer(pki.ipCert, async (req, res) => {
+  assert.ok(!req.headers.authorization && !req.headers.cookie);
+  if (req.url === '/diagnostic') {
+    assert.equal(req.method, 'POST');
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    const { challenge } = JSON.parse(text);
+    assert.deepEqual(JSON.parse(text), { type: 'verification', challenge });
+    assert.ok(challenge.length >= 32);
+    if (callback === 'refuse') return res.writeHead(403).end(secret);
+    return res.end(JSON.stringify({ challenge: callback === 'echo' ? challenge : 'wrong' }));
+  }
+  if (!oauthUp) return req.socket.destroy();
+  assert.equal(req.url, '/.well-known/oauth-authorization-server');
+  res.end(await (await fetch(base + req.url)).text());
+});
 try {
-  const base = await startServer(kids, path.join(pki.dir, 'data'), {
+  await Promise.all([health, edge].map(s => once(s.listen(0, '127.0.0.1'), 'listening')));
+  const issuer = 'https://127.0.0.1:' + edge.address().port;
+  base = await startServer(kids, path.join(pki.dir, 'data'), {
     HOST: '127.0.0.1', APP_URL: issuer, CHATGPT_TUNNEL_ID: id, CONTROL_PLANE_API_KEY: secret,
+    CHATGPT_TUNNEL_HEALTH_PORT: String(health.address().port), NODE_EXTRA_CA_CERTS: pki.trustedCa,
+    CHATGPT_DIAGNOSTIC_CALLBACK: issuer + '/diagnostic',
   });
   const request = (url, body, bearer) => fetch(new URL(url, base), {
     method: body ? 'POST' : 'GET', headers: bearer ? { Authorization: 'Bearer ' + bearer } : {},
@@ -84,12 +114,49 @@ try {
   assert.equal((await rpc(token)).status, 401);
   assert.equal((await rpc(next)).status, 200);
   const aiPath = '/api/my-ais/' + ai.participantId;
+  const check = async () => {
+    const response = await request(aiPath + '/tunnel-check', {}, owner.token);
+    assert.equal(response.status, 200);
+    const report = await response.json();
+    assert.ok(!JSON.stringify(report).includes(secret));
+    return report;
+  };
+  assert.equal((await request(aiPath + '/tunnel-check', {}, peer.token)).status, 404);
+  assert.equal((await mine()).connection, 'unverified');
+  const good = await check();
+  assert.equal(good.tunnel, 'polling');
+  assert.equal(good.oauth, 'reachable');
+  assert.equal(good.callback, 'verified');
+  assert.equal(good.eventTracking, 'unverified');
+  assert.equal((await mine()).connection, 'connected');
+  polling = false;
+  assert.equal((await check()).tunnel, 'not_ready');
+  assert.equal((await mine()).connection, 'unavailable');
+  polling = true;
+  oauthUp = false;
+  const outage = await check();
+  assert.equal(outage.tunnel, 'polling');
+  assert.equal(outage.oauth, 'unreachable');
+  assert.equal((await mine()).connection, 'unavailable');
+  oauthUp = true;
+  console.log('Tunnel: polling and HTTPS OAuth are independent; neither grants access');
+  for (callback of ['refuse', 'wrong_challenge']) {
+    const report = await check();
+    assert.equal(report.callback, 'refused');
+    assert.equal(report.eventTracking, 'not_ready');
+    const info = await mine();
+    assert.deepEqual(info.diagnostics, report);
+    assert.equal(info.connection, 'connected');
+    assert.deepEqual((await (await rpc(next)).json()).result.content, [{ type: 'text', text: card.cardId }]);
+  }
+  console.log('Tunnel: refusal or failed challenge leaves reads available, tracking not ready');
   assert.equal((await request(aiPath + '/disconnect', {}, owner.token)).status, 200);
   assert.equal((await rpc(next)).status, 401);
   assert.equal((await mine()).connection, 'disconnected');
   assert.ok(!kids[0].tail.includes(secret));
   console.log('Tunnel: gateway audience, private read, owner-only grant, reconnect and revoke');
 } finally {
+  await Promise.all([stopServer(edge), stopServer(health)]);
   for (const child of kids) await stopChild(child);
   await removeBrowserFixture(pki.dir);
 }

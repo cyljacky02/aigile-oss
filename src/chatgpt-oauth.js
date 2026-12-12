@@ -1,5 +1,6 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
+import { checkTunnel } from './chatgpt-tunnel.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -188,18 +189,32 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     return rotate(g);
   }, open);
 
+  // Connectivity belongs to the deployment; it never creates or revokes a grant.
+  let diagnostics;
+  if (tunnel) route('POST', '/api/my-ais/:id/tunnel-check', async ({ me, params }) => {
+    requireHuman(me);
+    const ai = await myAi(me, params.id, { allowExternal: true });
+    if (!ai.is_external || ai.status === 'disabled') return bad();
+    diagnostics = await checkTunnel(tunnel);
+    return diagnostics;
+  });
+
   async function decorate(items) {
+    const report = diagnostics && Date.now() - Date.parse(diagnostics.checkedAt) < 300_000 ? diagnostics : null;
     for (const it of items.filter(item => item.external)) {
       it.external.serverUrl = resource || null;
-      if (tunnel) it.external.tunnelId = tunnel.id;
+      if (tunnel) Object.assign(it.external, { tunnelId: tunnel.id, diagnostics: report });
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
         it.participantId, it.ownerParticipantId, it.workspaceId);
       if (!grant?.access_hash || !await allowed(grant)) continue;
-      it.external.connection = 'connected';
+      let connection = 'connected';
+      if (tunnel && !report) connection = 'unverified';
+      else if (report && (report.oauth !== 'reachable' || report.tunnel !== 'polling')) connection = 'unavailable';
+      it.external.connection = connection;
       it.external.verifiedAt = grant.verified_at;
       it.external.cardId = grant.card_number;
       it.expiresAt = new Date(grant.expires_at).toISOString();
-      it.status = 'connected';
+      it.status = connection;
     }
   }
   return { decorate, forget };

@@ -5819,7 +5819,7 @@ ${ending}`;
   }
   function scopedWorkspaceRoute(pattern) {
     if (pattern.startsWith('/api/chatgpt/')) return true;
-    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect'].includes(pattern)) return true;
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect', '/api/my-ais/:id/tunnel-check'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
       '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',

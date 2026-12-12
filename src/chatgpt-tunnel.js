@@ -10,5 +10,54 @@ export function tunnelSettings(env, port) {
   if (url?.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw new Error('Tunnel requires an HTTPS origin in APP_URL');
   }
-  return { id, issuer: url.origin, local: `http://127.0.0.1:${port}`, health: `127.0.0.1:${Number(health)}` };
+  const callback = env.CHATGPT_DIAGNOSTIC_CALLBACK;
+  if (callback) {
+    const dest = URL.parse(callback);
+    if (dest?.protocol !== 'https:' || dest.username || dest.password || dest.hash) {
+      throw new Error('Invalid CHATGPT_DIAGNOSTIC_CALLBACK');
+    }
+  }
+  return { id, issuer: url.origin, local: `http://127.0.0.1:${port}`, health: `127.0.0.1:${Number(health)}`, callback };
+}
+
+// Only deployment settings select the destinations. Never forward end-user headers,
+// follow redirects, or expose response bodies or transport errors to the caller.
+async function probe(url, init) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(4000), redirect: 'error' });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  return response.json();
+}
+
+async function polling({ health }) {
+  const snapshot = await probe(`http://${health}/health?details=true`);
+  const plane = snapshot?.components?.['control-plane'];
+  const age = Date.now() - Date.parse(plane?.details?.last_success);
+  return snapshot?.schema_version === 1 && snapshot.ready === true && plane?.status === 'ok' && age >= 0 && age < 90_000;
+}
+
+async function discovery({ issuer }) {
+  const as = await probe(issuer + '/.well-known/oauth-authorization-server');
+  return as?.issuer === issuer && as.authorization_endpoint === issuer + '/chatgpt/authorize' &&
+    as.token_endpoint === issuer + '/api/chatgpt/token' && as.code_challenge_methods_supported?.includes('S256');
+}
+
+async function verify({ callback }) {
+  if (!callback) return 'not_configured';
+  const challenge = crypto.randomUUID();
+  const reply = await probe(callback, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Aigile-Tunnel-Diagnostic/1' },
+    body: JSON.stringify({ type: 'verification', challenge }),
+  });
+  return reply?.challenge === challenge ? 'verified' : 'refused';
+}
+
+export async function checkTunnel(settings) {
+  const [poll, oauth, callback] = await Promise.all([
+    polling(settings).catch(() => false), discovery(settings).catch(() => false), verify(settings).catch(() => 'unreachable'),
+  ]);
+  return { checkedAt: new Date().toISOString(), tunnel: poll ? 'polling' : 'not_ready',
+    oauth: oauth ? 'reachable' : 'unreachable', callback, eventTracking: callback === 'verified' ? 'unverified' : 'not_ready' };
 }
