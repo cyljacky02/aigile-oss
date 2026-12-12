@@ -651,12 +651,13 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     };
   }
 
-  route('POST', '/api/cards', async ({ ctx, me, req }) => {
-    const body = await readJson(req);
+  route('POST', '/api/cards', async ({ ctx, me, req }) => createCard(ctx, me, await readJson(req)));
+  async function createCard(ctx, me, body) {
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
     const people = await peopleMap(ctx);
     const dup = await db.get('SELECT * FROM cards WHERE created_by = ? AND request_id = ?', me.id, requestId);
+    if (dup && me.is_external && dup.project !== body.project) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
     if (dup) return { __status: 200, ...view(dup, people), ...(me.kind === 'ai' ? { flowText: (await workflowOf(dup, ctx, me))?.flowText } : {}), duplicate: true };
 
     const mine = projectsOf(me);
@@ -773,7 +774,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       ...(tplCheck ? { templateCheck: { passed: tplCheck.passed, total: tplCheck.total, failed: tplCheck.failed.map(f => ({ section: f.section, label: f.label, detail: f.detail })) } } : {}),
       ...((w => (w.length ? { warnings: w } : {}))([...tplWarnings, ...(me.kind === 'ai' ? typoWarnings(title, reasonVal, text(body, 'next'), text(body, 'blocker'), criteriaVal, text(body, 'question'), text(body, 'recommendation'), text(body, 'impact')) : [])])),
     };
-  });
+  }
 
   function statusReason(body) {
     const reason = body.statusReason;
@@ -1668,5 +1669,5 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { listCards, projectTimeline, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { listCards, projectTimeline, createCard, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

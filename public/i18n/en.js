@@ -300,6 +300,8 @@ window.AIGILE_EN = {
     "私人": "Private",
     "所屬人類": "Owner",
     "外部代理不支援此操作": "This action is unavailable for external agents",
+    "祕書沒有此操作權限": "The secretary is not allowed to perform this action",
+    "祕書委託設定錯誤": "Invalid secretary delegation",
     "個人專案管理祕書": "Personal project management secretary",
     "外部代理": "External agent",
     "由外部服務執行。建立身分不會連接服務或傳送資料。": "Runs through an external service. Creating an identity does not connect or send data.",
