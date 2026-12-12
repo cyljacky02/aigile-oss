@@ -163,6 +163,13 @@ try {
   assert.equal((await request(aiPath + '/disconnect', {}, owner.token)).status, 200);
   assert.equal((await rpc(next)).status, 401);
   assert.equal((await mine()).connection, 'disconnected');
+  const restricted = await connect();
+  const policy = await fetch(base + '/api/workspace/secretary-policy', {
+    method: 'PUT', headers: { Authorization: 'Bearer ' + owner.token }, body: JSON.stringify({ enabled: false }),
+  });
+  assert.equal(policy.status, 200);
+  assert.equal((await rpc(restricted)).status, 401);
+  assert.equal((await consent(owner, resource)).status, 403);
   assert.ok(!kids[0].tail.includes(secret));
   console.log('Tunnel: gateway audience, private read, owner-only grant, reconnect and revoke');
 } finally {

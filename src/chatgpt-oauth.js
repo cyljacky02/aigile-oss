@@ -1,6 +1,7 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
+import { canSecretary } from './secretary-authz.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -74,6 +75,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // by title, a reused project number or a client-supplied workspace header.
   async function allowed(g) {
     if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return false;
+    if (!await canSecretary(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project, action: 'read' })) return false;
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
     if (!owner) return false;
     try {
