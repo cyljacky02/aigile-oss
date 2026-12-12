@@ -17,7 +17,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
   const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
   const [number, setNumber] = useState('');
   const cardId = number.trim().toUpperCase();
-  const propose = new URLSearchParams(location.search).get("scope")?.split(" ").includes("cards.propose");
+  const propose = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.propose');
   const consent = useMutation({
     mutationFn: (decision: 'allow' | 'deny') =>
       api<{ redirect: string }>('/api/chatgpt/consent', {
@@ -41,7 +41,13 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <p>
         {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
       </p>
-      {propose && <p>{t("另允許 ChatGPT 在所選專案提議建立未指派工作卡。每次需在 Aigile 本人核准，並回傳專案識別、提案、核准結果和新卡號。")}</p>}
+      {propose && (
+        <p>
+          {t(
+            '另允許 ChatGPT 在所選專案提議建立未指派工作卡。每次需在 Aigile 本人核准，並回傳專案識別、提案、核准結果和新卡號。',
+          )}
+        </p>
+      )}
       {loaded && !ai && <a href="/my-ai">{t('請先在「我的 AI」建立或啟用外部代理。')}</a>}
       {ai && (
         <>

@@ -81,6 +81,16 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 `Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
 
+### 祕書操作的本人核准
+
+需要本人核准的祕書操作先建立預覽，只有所屬人類在 Aigile 登入後明確核准該版本，才會執行。一般登入、開啟連結、對話文字、模型參數或 ChatGPT 的「允許」提示都不算核准。
+
+- `GET /api/secretary/approvals/:id` 只回給所屬人類（目前工作區），內容為祕書、專案、動作、變更內容、`version`、`state`、期限及完成後的 `result`。開啟連結不會改變狀態。
+- `POST /api/secretary/approvals/:id` 只接受 `{decision:"approve"|"reject", version}`。版本不符、已決定或已過期時回 409。核准前會重新檢查權限；不通過回 403，該次同意立即失效。AI Token 與 ChatGPT 存取憑證都不能決定。
+- `state`：`pending` → `approved`／`rejected`；`approved` 只能執行一次，完成後為 `completed`。`expired`、`invalidated`（權限、連線或委託改變）都不能再使用，必須重新預覽。修改內容會產生新版本並取消舊版本的同意。
+
+伺服器端以 `registerSecretaryApprovals`（`src/secretary-approvals.js`）提供 `define`、`request`、`resume`。每種操作以 `define({ action, authorize, execute, result })` 登記：`authorize(plan)` 每次重新檢查所屬人類、祕書、連線及資源權限；`execute(plan)` 須以方案 ID 保持冪等。
+
 ### 3.7 `POST /api/notifications/ack`
 `{ "notificationIds": ["notif_…"], "cursor": "<選填 nextCursor>" }` → `{ "confirmedIds": [...] }`。**只傳收件匣拿到的 `notificationId`，絕不傳 messageId。** 工作記憶游標順便往前推。沒有通知時只帶 `cursor`（`notificationIds` 不帶或 `[]`）＝只存游標；兩個都沒帶回 400。
 

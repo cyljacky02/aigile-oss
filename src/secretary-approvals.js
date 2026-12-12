@@ -1,79 +1,179 @@
-import { canSecretary } from "./secretary-authz.js";
-import { CARD_LIMITS } from "./cards.js";
+// Verified human approval for one secretary operation and one plan version.
+//
+// request → decide → resume. A plan is bound to its agent, owner, workspace,
+// project, connection, action and an immutable payload per version. Only the
+// owner's authenticated Aigile session can decide; a chat message, a client tool
+// confirmation, a model argument or a login is never a decision. Every step calls
+// the action's authorize() again with current rights. A failed check, a content
+// change, an expiry or a new connection ends the old consent for good.
+// execute() runs once per approved version and must be idempotent for the plan
+// id, so crash recovery and concurrent resumes cannot repeat the change.
+const TTL_MS = 30 * 60_000;
+const CLAIM_MS = 60_000;
+const OPEN = ['pending', 'approved', 'executing'];
+const DONE = ['completed', 'rejected', 'expired', 'invalidated'];
+const now = () => new Date(Date.now()).toISOString();
+const later = ms => new Date(Date.now() + ms).toISOString();
 
-const ttl = 5 * 60_000;
-const valid = (args, keys) => args && typeof args === "object" && !Array.isArray(args) && Object.keys(args).every(k => keys.includes(k));
-const identity = g => ({ agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project });
+export function registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl, audit }) {
+  const kinds = new Map();
+  let base = '';
+  try { base = new URL(appUrl).origin; } catch { /* The review link stays relative. */ }
+  const missing = () => new ApiError(404, 'NOT_FOUND', '找不到這項核准');
+  const changed = () => new ApiError(409, 'APPROVAL_CHANGED', '核准已失效，請重新預覽。');
+  const record = (plan, actor, name, result) => db.batch([audit({ id: actor, workspace_id: plan.workspace_id },
+    'secretary.approval.' + name, plan.agent_id, plan.project,
+    { owner: plan.owner_id, approvalId: plan.id, version: plan.version, operation: plan.action, result })]);
+  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN) => {
+    const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, updated_at = ?${set}
+      WHERE id = ? AND version = ? AND state IN (${from.map(() => '?').join(',')})`, state, now(), ...args, plan.id, plan.version, ...from);
+    if (changes) await record(plan, actor, name, state);
+    return changes > 0;
+  };
 
-export function secretaryApprovals(db, { requireHuman, workspaceOf }) {
-  async function request({ workspaceId, project, ownerId, agentId, grantId, action, requestId, payload }) {
-    const content = JSON.stringify(payload);
-    const expires = new Date(Date.now() + ttl).toISOString();
-    await db.run(`INSERT INTO secretary_approvals (id, workspace_id, project, owner_id, agent_id, grant_id,
-      action, request_id, payload, version, state, expires_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?)
-      ON CONFLICT(grant_id, action, request_id) DO NOTHING`, crypto.randomUUID(), workspaceId, project, ownerId,
-    agentId, grantId, action, requestId, content, "pending", expires);
-    const row = await db.get(`SELECT * FROM secretary_approvals WHERE grant_id = ? AND action = ? AND request_id = ?`, grantId, action, requestId);
-    return row?.payload === content ? row : null;
-  }
-  async function verify(me, plan, version, decision) {
-    requireHuman(me);
-    if (me.id !== plan.owner_id || workspaceOf(me) !== plan.workspace_id || !["approve", "reject"].includes(decision)) return false;
-    const now = new Date(Date.now()).toISOString();
-    return !!await db.run(`UPDATE secretary_approvals SET state = ?, decided_by = ?, decided_at = ?
-      WHERE id = ? AND action = ? AND version = ? AND state = ? AND expires_at > ?`,
-    decision === "approve" ? "approved" : "rejected", me.id, now, plan.id, plan.action, version, "pending", now);
-  }
-  return { request, verify };
-}
-
-export function registerCardApprovals({ db, issuer, cardGuard, myAi, route, requireHuman, workspaceOf, allowed, ApiError, readJson }) {
-  const plans = secretaryApprovals(db, { requireHuman, workspaceOf });
-  const action = "card.create";
-  const denied = () => new ApiError(403, "SECRETARY_FORBIDDEN", "祕書沒有此操作權限");
-  const conflict = () => new ApiError(409, "APPROVAL_CHANGED", "核准已失效，請重新預覽。");
-  function view(plan) {
-    const { id, version, state, project } = plan;
-    const query = new URLSearchParams({ id, version, workspace: plan.workspace_id });
-    return { id, version, state, action, project, ...JSON.parse(plan.payload), expiresAt: plan.expires_at, reviewUrl: `${issuer}/chatgpt/approval?${query}` };
-  }
-  async function review({ me, params, url }) {
-    requireHuman(me);
-    const plan = await db.get(`SELECT * FROM secretary_approvals WHERE id = ? AND action = ? AND owner_id = ? AND workspace_id = ?`,
-      params.id, action, me.id, workspaceOf(me));
-    if (!plan) throw denied();
-    const grant = await db.get("SELECT * FROM chatgpt_grants WHERE code_hash = ?", plan.grant_id);
-    if (!await allowed(grant) || !await canSecretary(db, { ...identity(grant), action })) throw denied();
-    if (String(plan.version) !== url.searchParams.get("version")) throw conflict();
+  // Close a plan whose deadline passed. Terminal states never reopen.
+  async function load(where, ...args) {
+    const plan = await db.get(`SELECT * FROM secretary_approvals WHERE ${where}`, ...args);
+    if (plan && ['pending', 'approved'].includes(plan.state) && plan.expires_at <= now()) {
+      await transition(plan, plan.agent_id, 'expire', 'expired', '', [], ['pending', 'approved']);
+      return load(where, ...args);
+    }
     return plan;
   }
-  const path = "/api/chatgpt/approvals/:id";
-  route("GET", path, async args => view(await review(args)));
-  route("POST", path, async args => {
-    const plan = await review(args);
-    const body = await readJson(args.req);
-    if (!valid(body, ["version", "decision"]) || !["approve", "reject"].includes(body.decision)) {
-      throw new ApiError(400, "INVALID_REQUEST", "核准已失效，請重新預覽。");
-    }
-    if (plan.version !== body.version || !await plans.verify(args.me, plan, body.version, body.decision)) throw conflict();
-    return view(await review(args));
-  });
-  return async (grant, tool, args) => {
-    const actor = identity(grant);
-    if (!await canSecretary(db, { ...actor, action })) return null;
-    if (tool === "aigile_resume_approval") {
-      if (!valid(args, ["id", "version"]) || typeof args.id !== "string" || !Number.isSafeInteger(args.version)) return null;
-      const plan = await db.get("SELECT * FROM secretary_approvals WHERE id = ? AND version = ? AND grant_id = ? AND action = ?",
-        args.id, args.version, grant.code_hash, action);
-      return plan ? view(plan) : null;
-    }
-    if (tool !== "aigile_propose_card" || !valid(args, ["requestId", "title"]) || typeof args.title !== "string" ||
-      !args.title.trim() || args.title.length > CARD_LIMITS.title || typeof args.requestId !== "string" || !/^[\w-]{1,80}$/.test(args.requestId)) return null;
-    const me = await myAi({ id: actor.ownerId, workspace_id: actor.workspaceId }, actor.agentId, { allowExternal: true });
-    const payload = { title: args.title.trim() };
-    const req = new Request(issuer, { method: "POST", body: JSON.stringify({ project: actor.project, ...payload }) });
-    await cardGuard("/api/cards", { me, req });
-    const plan = await plans.request({ ...actor, action, grantId: grant.code_hash, requestId: args.requestId, payload });
-    return plan ? view(plan) : null;
+  const invalidate = async (plan, actor) => {
+    await transition(plan, actor, 'invalidate', 'invalidated');
+    return load('id = ?', plan.id);
   };
+  const authorized = (plan, kind) => kind.authorize(plan).catch(error => {
+    if (error instanceof ApiError) return false;
+    throw error;
+  });
+
+  // What an agent may see: the plan it asked for, the Aigile locator and the receipt.
+  function agentView(plan) {
+    const out = { id: plan.id, version: plan.version, state: plan.state, action: plan.action, project: plan.project,
+      change: JSON.parse(plan.payload), expiresAt: plan.expires_at };
+    if (plan.state === 'pending') Object.assign(out, {
+      reviewUrl: `${base}/secretary/approval?` + new URLSearchParams({ id: plan.id, version: plan.version }),
+      next: 'This is not approved. Show this exact change to the owner, who must approve or reject it at reviewUrl in Aigile. Then resume with this id and version.',
+    });
+    if (plan.state === 'approved' || plan.state === 'executing') out.next = 'Resume with this id and version.';
+    if (plan.state === 'completed') out.result = kinds.get(plan.action).result(JSON.parse(plan.receipt));
+    if (plan.state === 'rejected') out.next = 'The owner rejected this change. Do not retry it.';
+    if (plan.state === 'expired' || plan.state === 'invalidated') out.next = 'This consent can no longer be used. Preview the change again.';
+    return out;
+  }
+  const failure = (error, next, plan) => ({ error, next, ...(plan ? { current: agentView(plan) } : {}) });
+
+  /**
+   * Record or revise a preview. identity: { workspaceId, project, ownerId, agentId } from the server.
+   * The same requestId and payload return the same plan. A different payload needs the current
+   * version and creates version + 1 with no consent. Re-previewing after an expiry, an invalidation
+   * or a reconnect also creates a new version.
+   */
+  async function request(identity, { action, connection, requestId, payload, version }) {
+    const kind = kinds.get(action);
+    if (!kind || typeof requestId !== 'string' || !/^[\w-]{1,80}$/.test(requestId) || !connection) throw new TypeError('Invalid approval request');
+    const content = JSON.stringify(payload);
+    const key = ['agent_id = ? AND action = ? AND request_id = ?', identity.agentId, action, requestId];
+    let plan = await load(...key);
+    if (plan && (plan.owner_id !== identity.ownerId || plan.workspace_id !== identity.workspaceId || plan.project !== identity.project
+      || (plan.state === 'completed' && plan.payload !== content))) return failure('REQUEST_ID_IN_USE', 'Use a new requestId for a different change.');
+    const same = plan && plan.payload === content && plan.connection_id === connection;
+    if ((same && !['expired', 'invalidated'].includes(plan.state)) || plan?.state === 'executing') return agentView(plan);
+    if (plan && plan.payload !== content && version !== plan.version) {
+      return failure('APPROVAL_CHANGED', 'Show the latest preview to the owner. Revise it only with its current version.', plan);
+    }
+    const draft = { workspace_id: identity.workspaceId, project: identity.project, owner_id: identity.ownerId,
+      agent_id: identity.agentId, connection_id: connection, action, payload: content };
+    if (!await authorized(draft, kind)) return failure('ACCESS_DENIED', 'The owner or the secretary cannot make this change now.');
+    const at = now(), expires = later(TTL_MS);
+    if (!plan) {
+      await db.run(`INSERT INTO secretary_approvals (id, workspace_id, project, owner_id, agent_id, connection_id, request_id, action,
+        payload, version, state, expires_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,'pending',?,?,?)
+        ON CONFLICT(agent_id, action, request_id) DO NOTHING`, crypto.randomUUID(), identity.workspaceId, identity.project,
+      identity.ownerId, identity.agentId, connection, requestId, action, content, expires, at, at);
+    } else {
+      await db.run(`UPDATE secretary_approvals SET payload = ?, connection_id = ?, version = version + 1, state = 'pending',
+        expires_at = ?, decided_by = NULL, decided_at = NULL, updated_at = ? WHERE id = ? AND version = ? AND state <> 'executing'`,
+      content, connection, expires, at, plan.id, plan.version);
+    }
+    plan = await load(...key);
+    if (plan.payload !== content || plan.state !== 'pending') return failure('APPROVAL_CHANGED', 'Preview the change again.', plan);
+    await record(plan, identity.agentId, 'request', 'pending');
+    return agentView(plan);
+  }
+
+  /** Continue the same plan. Executes at most once and only after the owner's recorded approval. */
+  async function resume(identity, { connection, id, version }) {
+    const plan = await load('id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?', id, identity.agentId, identity.ownerId, identity.workspaceId);
+    if (!plan || plan.version !== version || plan.connection_id !== connection) {
+      return failure('APPROVAL_CHANGED', 'This version is not the current plan. Preview the change again.');
+    }
+    const kind = kinds.get(plan.action);
+    if (DONE.includes(plan.state)) return agentView(plan);
+    if (!await authorized(plan, kind)) return agentView(await invalidate(plan, identity.agentId));
+    if (plan.state === 'pending') return agentView(plan);
+    const at = now();
+    const { changes } = await db.run(`UPDATE secretary_approvals SET state = 'executing', updated_at = ? WHERE id = ? AND version = ?
+      AND ((state = 'approved' AND expires_at > ?) OR (state = 'executing' AND updated_at <= ?))`,
+    at, plan.id, plan.version, at, new Date(Date.now() - CLAIM_MS).toISOString());
+    if (!changes) return agentView(await load('id = ?', plan.id));
+    let receipt;
+    try {
+      receipt = await kind.execute(plan);
+    } catch (error) {
+      if (error instanceof ApiError) return agentView(await invalidate(plan, identity.agentId));
+      await record(plan, identity.agentId, 'execute', 'failed');
+      throw error;
+    }
+    await transition(plan, identity.agentId, 'execute', 'completed', ', receipt = ?', [JSON.stringify(receipt)], ['executing']);
+    return agentView(await load('id = ?', plan.id));
+  }
+
+  // The link only locates a plan. Opening it shows the saved preview to its owner;
+  // only this authenticated POST with the exact version records a decision.
+  async function owned({ me, params }) {
+    requireHuman(me);
+    const plan = await load('id = ? AND owner_id = ? AND workspace_id = ?', params.id, me.id, workspaceOf(me));
+    if (!plan) throw missing();
+    return plan;
+  }
+  async function humanView(plan) {
+    const agent = await db.get('SELECT name FROM participants WHERE id = ?', plan.agent_id);
+    const project = await db.get('SELECT name FROM projects WHERE id = ?', plan.project);
+    return { id: plan.id, version: plan.version, state: plan.state, action: plan.action, agent: agent?.name ?? '',
+      project: plan.project, projectName: project?.name ?? plan.project, change: JSON.parse(plan.payload),
+      expiresAt: plan.expires_at, decidedAt: plan.decided_at,
+      ...(plan.state === 'completed' ? { result: kinds.get(plan.action).result(JSON.parse(plan.receipt)) } : {}) };
+  }
+  const path = '/api/secretary/approvals/:id';
+  route('GET', path, async args => humanView(await owned(args)));
+  route('POST', path, async args => {
+    const plan = await owned(args);
+    const body = await readJson(args.req, 4096);
+    if (!body || typeof body !== 'object' || Object.keys(body).some(k => !['version', 'decision'].includes(k))
+      || !['approve', 'reject'].includes(body.decision) || !Number.isSafeInteger(body.version)) {
+      throw new ApiError(400, 'INVALID_REQUEST', '請選擇核准或拒絕');
+    }
+    if (plan.state !== 'pending' || plan.version !== body.version) throw changed();
+    if (body.decision === 'approve' && !await authorized(plan, kinds.get(plan.action))) {
+      await invalidate(plan, args.me.id);
+      throw new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書或你目前沒有此操作權限，核准已失效。');
+    }
+    const state = body.decision === 'approve' ? 'approved' : 'rejected';
+    const at = now();
+    const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, decided_by = ?, decided_at = ?, updated_at = ?
+      WHERE id = ? AND version = ? AND state = 'pending' AND expires_at > ?`, state, args.me.id, at, at, plan.id, plan.version, at);
+    if (!changes) throw changed();
+    await record(plan, args.me.id, body.decision, state);
+    return humanView(await load('id = ?', plan.id));
+  });
+
+  /**
+   * define({ action, authorize(plan) → boolean, execute(plan) → receipt, result(receipt) → agent-safe object })
+   * authorize must recheck the owner's, the agent's and the connection's current rights.
+   */
+  const define = kind => { kinds.set(kind.action, kind); };
+  return { define, request, resume };
 }

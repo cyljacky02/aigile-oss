@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS secretary_approvals (
   project TEXT NOT NULL,
   owner_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
-  grant_id TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
   request_id TEXT NOT NULL,
   action TEXT NOT NULL,
   payload TEXT NOT NULL,
@@ -14,5 +14,8 @@ CREATE TABLE IF NOT EXISTS secretary_approvals (
   decided_by TEXT,
   decided_at TEXT,
   receipt TEXT,
-  UNIQUE (grant_id, action, request_id)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (agent_id, action, request_id)
 );
+CREATE INDEX IF NOT EXISTS idx_secretary_approvals_owner ON secretary_approvals (workspace_id, owner_id, state);

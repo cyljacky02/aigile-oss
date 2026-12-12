@@ -1,6 +1,8 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
-import { registerCardApprovals } from './secretary-approvals.js';
+import { checkTunnel } from './chatgpt-tunnel.js';
+import { canSecretary } from './secretary-authz.js';
+import { chatGPTProposals } from './chatgpt-proposals.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -13,16 +15,16 @@ const permissions = ['cards.read', 'events.subscribe', 'cards.propose'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError, withWorkspaceWrite, cardGuard, createCard }) {
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf,
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
+  withWorkspaceWrite, approvals, cardGuard, createCard }) {
   let issuer;
   try {
     const url = new URL(appUrl);
     if (url.protocol === 'https:') issuer = url.origin;
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
-  const resource = issuer && issuer + MCP;
-  const approvals = registerCardApprovals({ route, db, issuer, allowed, requireHuman, workspaceOf, readJson, myAi,
-    ApiError, audit, cardGuard, createCard, pubNo });
+  const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
+  const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -38,7 +40,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'], scopes_supported: scopes,
   }) : unavailable(), open);
   const challenge = () => json(401, { error: 'invalid_token' }, {
-    'WWW-Authenticate': 'Bearer resource_metadata="' + issuer + PRM + MCP + '", scope="cards.read", error="invalid_token"',
+    'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
   route('POST', MCP, async ({ req }) => {
@@ -58,9 +60,9 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       ]);
       return changed ? grant.card_number : null;
     };
-    const approval = grant.scope.split(' ').includes('cards.propose')
-      ? (name, args) => withWorkspaceWrite(grant.workspace_id, () => approvals(grant, name, args)) : null;
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, approval });
+    const proposing = grant.scope.split(' ').includes('cards.propose') ? proposals(grant) : null;
+    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, approvals: proposing && {
+      tools: proposing.tools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -78,6 +80,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
   // by title, a reused project number or a client-supplied workspace header.
   async function allowed(g) {
     if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return false;
+    if (!await canSecretary(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project, action: 'read' })) return false;
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
     if (!owner) return false;
     try {
@@ -193,17 +196,32 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     return rotate(g);
   }, open);
 
+  // Connectivity belongs to the deployment; it never creates or revokes a grant.
+  let diagnostics;
+  if (tunnel) route('POST', '/api/my-ais/:id/tunnel-check', async ({ me, params }) => {
+    requireHuman(me);
+    const ai = await myAi(me, params.id, { allowExternal: true });
+    if (!ai.is_external || ai.status === 'disabled') return bad();
+    diagnostics = await checkTunnel(tunnel);
+    return diagnostics;
+  });
+
   async function decorate(items) {
+    const report = diagnostics && Date.now() - Date.parse(diagnostics.checkedAt) < 300_000 ? diagnostics : null;
     for (const it of items.filter(item => item.external)) {
       it.external.serverUrl = resource || null;
+      if (tunnel) Object.assign(it.external, { tunnelId: tunnel.id, diagnostics: report });
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
         it.participantId, it.ownerParticipantId, it.workspaceId);
       if (!grant?.access_hash || !await allowed(grant)) continue;
-      it.external.connection = 'connected';
+      let connection = 'connected';
+      if (tunnel && !report) connection = 'unverified';
+      else if (report && (report.oauth !== 'reachable' || report.tunnel !== 'polling')) connection = 'unavailable';
+      it.external.connection = connection;
       it.external.verifiedAt = grant.verified_at;
       it.external.cardId = grant.card_number;
       it.expiresAt = new Date(grant.expires_at).toISOString();
-      it.status = 'connected';
+      it.status = connection;
     }
   }
   return { decorate, forget };

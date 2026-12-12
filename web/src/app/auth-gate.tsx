@@ -30,6 +30,7 @@ import { HelpPage, ReleasesPage } from '../features/help';
 import { MessagesScreen } from './messages-screen';
 import { MyAiScreen } from './my-ai-screen';
 import { ChatGPTConsent } from '../features/my-ai/components/chatgpt-consent';
+import { SecretaryApproval } from '../features/my-ai/components/secretary-approval';
 import { AppShell } from './installed/app-shell';
 import { APP_MODE } from './installed/mode';
 import { ChatsScreen } from './mobile/chats-screen';
@@ -411,6 +412,8 @@ export function AuthGate() {
       <ReauthHost directory={data.loginProvider === 'directory'} />
       {location.pathname === '/chatgpt/authorize' ? (
         <ChatGPTConsent owner={data.name} />
+      ) : location.pathname === '/secretary/approval' ? (
+        <SecretaryApproval />
       ) : (
         <AuthenticatedApp me={data} />
       )}
