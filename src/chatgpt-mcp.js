@@ -1,4 +1,12 @@
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read'] }];
+const eventSecurity = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
+const channel = { type: 'string', enum: ['work', 'dot'] };
+const signal = { type: 'string', description: 'Optional diagnostic marker from the wake-up, if available.' };
+const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
+const event = {
+  name: 'aigile.test', description: 'Isolated Aigile wake-up test for Web Work or a dot. No project content.',
+  delivery: ['webhook'], inputSchema: schema({ channel }, ['channel']), payloadSchema: schema({ signal }, ['signal']),
+};
 const testCard = {
   name: 'aigile_test_card',
   description: 'Read the number of the single Aigile test card authorized by the owner.',
@@ -7,17 +15,28 @@ const testCard = {
   securitySchemes, _meta: { securitySchemes },
 };
 
+const pending = {
+  name: 'aigile_test_pending',
+  description: 'Read the pending synthetic test identifier for the subscribed channel, even without event data.',
+  inputSchema: schema({ channel, signal }, ['channel']), annotations: testCard.annotations,
+  securitySchemes: eventSecurity, _meta: { securitySchemes: eventSecurity },
+};
+
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard }) {
-  const reply = result => ({ jsonrpc: '2.0', id: msg.id, result });
+export async function chatGPTMcp(msg, { readCard, modern, events }) {
+  const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
+  const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
   if (msg.id == null) return null;
   switch (msg.method) {
+    case 'server/discover':
+      return reply({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
     case 'initialize':
-      return reply({ protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'aigile', version: '1' } });
+      return reply({ protocolVersion: '2025-11-25', ...info });
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: [testCard] });
+    case 'events/list': return reply({ events: [event], nextCursor: null });
+    case 'tools/list': return reply({ tools: events ? [testCard, pending] : [testCard] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
       if (msg.params?.name !== testCard.name || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {

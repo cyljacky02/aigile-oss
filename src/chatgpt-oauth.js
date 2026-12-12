@@ -55,7 +55,12 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       ]);
       return changed ? grant.card_number : null;
     };
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
+    const msg = await readJson(req, 256 * 1024);
+    const events = grant.scope.split(' ').includes('events.subscribe');
+    if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
+      return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
+    }
+    const out = await chatGPTMcp(msg, { events, readCard, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
