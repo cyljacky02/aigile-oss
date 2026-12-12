@@ -16,8 +16,12 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 4. In a new chat mention the plugin and ask it to call aigile_test_card once and return only the number. Do not supply the number in the prompt. Compare the result to the original card. Refresh My AI to check the read time; the workspace audit log should contain chatgpt.consent and chatgpt.read, not credentials.
 5. Use ChatGPT plugin settings to refresh tools or reconnect. Use My AI → Disconnect to revoke at the server, even if the plugin is still installed. Access tokens last ten minutes; refresh rotates within a 30-day grant. A fresh Aigile database requires new consent.
 
+## Card writes
+
+Add a third Base scope line, cards.write, to let the secretary create cards, update its own cards and comment in the consented project. Tools: aigile_card_context (read), aigile_card_create, aigile_card_update (destructive) and aigile_card_comment. Each write needs the connected project, the current board or card version from aigile_card_context, a requestId and owner confirmation. Writes run as the external agent through the board API, so Observer, read-only, sharing and card ownership limits apply. Another member's card returns APPROVAL_REQUIRED until verified approval exists; nothing changes. An identical retry replays the stored result. A stale version returns VERSION_CONFLICT with the latest state. Comments go to the project group; only members listed by the context tool can be mentioned. Every attempt appears in My AI activity. Check results on the Aigile board, not in the chat.
+
 ## Verification
 
-Run node scripts/chatgpt-oauth-test.js for local discovery, PKCE, expiry, cancellation, token rotation, revocation and denial checks. The browser test web/e2e/chatgpt-oauth.spec.ts intercepts the external callback; it does not access ChatGPT.
+Run node scripts/chatgpt-card-writes-test.js for writes, retries, conflicts, refusals and activity. Run node scripts/chatgpt-oauth-test.js for local discovery, PKCE, expiry, cancellation, token rotation, revocation and denial checks. The browser test web/e2e/chatgpt-oauth.spec.ts intercepts the external callback; it does not access ChatGPT.
 
 On 2026-12-12 UTC, a separate live ChatGPT Web test on build 876855a used a private custom plugin and synthetic project. Lockdown mode was off. The server recorded consent at 19:44:19 for both scopes and a successful read at 19:45:34. The approved card and ChatGPT result were ZZA-1. At 19:45:51 the same MCP tool request using the human session instead of the OAuth grant returned HTTP 401 invalid_token with no number. Writes and background execution were not tested.

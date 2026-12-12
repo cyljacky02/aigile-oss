@@ -375,7 +375,7 @@ window.AIGILE_EN = {
     "唯讀查詢": "Read-only lookup",
     "尚未驗證": "Not verified yet",
     "寫入：未驗證": "Writes: not verified",
-    "授權 ChatGPT 讀取所選專案的名稱、卡號、狀態與版本，依祕書權限建卡、修改自己的卡及發表專案群組留言。留言不是私訊。": "Allow ChatGPT to read the selected project name, card numbers, statuses and versions. Within delegated permissions it can create cards, edit its own cards and post project group comments. Comments are not private messages.",
+    "授權 ChatGPT 讀取所選專案的名稱、可提及的成員、卡號、標題、狀態與版本，並以祕書身分在權限內建卡、修改祕書自己的卡及發表專案群組留言。留言不是私訊；改別人的卡須另經核准。": "Allow ChatGPT to read the selected project name, members who can be mentioned, card numbers, titles, statuses and versions. As the secretary, within its permissions, it can create cards, edit its own cards and post project group comments. Comments are not private messages; changing another member's card needs separate approval.",
     "要授權祕書建卡、改卡及留言，請另加一行 cards.write 並重新授權。": "To allow card creation, edits and comments, add cards.write on a separate line and authorize again.",
     "背景追蹤：未驗證": "Background monitoring: not verified",
     "私人 Plugin 設定": "Private plugin settings",

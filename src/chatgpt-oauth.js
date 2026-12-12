@@ -43,7 +43,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
-  route('POST', MCP, async ({ req }) => {
+  route('POST', MCP, async ({ req, base }) => {
     if (!issuer) return unavailable();
     const bearer = /^Bearer ([\w-]{43})$/i.exec(req.headers.get('authorization') || '');
     if (!bearer) return challenge();
@@ -65,7 +65,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const cards = grant.scope.split(' ').includes('cards.write') ? cardOperations(grant) : null;
+    const cards = grant.scope.split(' ').includes('cards.write') ? cardOperations(grant, base) : null;
     const out = await chatGPTMcp(msg, { events, grant, readCard, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
