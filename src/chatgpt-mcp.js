@@ -19,7 +19,7 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross }) {
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules }) {
   const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
@@ -39,9 +39,13 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
     }
     case 'tools/list':
       return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool] : []),
-        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : [])] });
+        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : [])] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (rules && rules.names.includes(msg.params?.name)) {
+        const data = await rules.call(msg.params.name, args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
       if (cross && cross.names.includes(msg.params?.name) && (await cross.tools()).length) {
         const data = await cross.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
