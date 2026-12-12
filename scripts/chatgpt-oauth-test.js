@@ -25,7 +25,7 @@ try {
   const prm = await (await request(metadata)).json();
   assert.equal(prm.resource, resource);
   assert.deepEqual(prm.authorization_servers, [issuer]);
-  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe', 'project.summary']);
+  assert.deepEqual(prm.scopes_supported, ['cards.read', 'events.subscribe']);
   assert.deepEqual(await (await request('/.well-known/oauth-protected-resource')).json(), prm);
   const as = await (await request('/.well-known/oauth-authorization-server')).json();
   assert.equal(as.issuer, issuer);
@@ -84,7 +84,8 @@ try {
   const events = (await (await rpc(token, 'events/list')).json()).result.events;
   assert.deepEqual(events.map(e => e.name), ['aigile.test']);
   assert.deepEqual(events[0].delivery, ['webhook']);
-  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending']);
+  // The project summary needs only cards.read; the secretary delegation decides whether it appears.
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending', 'aigile_project_summary']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
@@ -161,7 +162,7 @@ try {
   const basic = new URL((await (await consent(owner, {}, { scope: 'cards.read' })).json()).redirect);
   const limited = (await (await exchange(basic.searchParams.get('code'))).json()).access_token;
   assert.equal((await rpc(limited, 'events/list')).status, 403);
-  assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name]);
+  assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name, 'aigile_project_summary']);
   console.log('ChatGPT: reconnect, revoke, owner disconnect and disable invalidate old grants');
 } finally {
   await db.close();

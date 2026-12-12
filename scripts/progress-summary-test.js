@@ -32,14 +32,13 @@ try {
   const agent = await api(owner.token, "/api/my-ais", "POST", { runtime: "external", name: "Planner", projects: [project, hidden] });
   const create = (title, fields) => api(owner.token, "/api/cards", "POST", { project, title, requestId: title, ...fields });
   const blocked = await create("Old blocker", { status: "受阻", blocker: "Needs a decision", ownerId });
+  const params = { client_id: "https://chatgpt.com/oauth/client.json", resource: issuer + endpoint,
+    redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect" };
+  const consentBody = scope => ({ decision: "allow", aiId: agent.participantId, project, cardId: blocked.cardId,
+    query: new URLSearchParams({ ...params, scope, response_type: "code", state: "random",
+      code_challenge_method: "S256", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }).toString() });
   const authorize = async scope => {
-    const params = { client_id: "https://chatgpt.com/oauth/client.json", resource: issuer + endpoint,
-      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect" };
-    const query = new URLSearchParams({ ...params, scope, response_type: "code", state: "random",
-      code_challenge_method: "S256", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" });
-    const consent = await api(owner.token, "/api/chatgpt/consent", "POST", {
-      query: query.toString(), decision: "allow", aiId: agent.participantId, project, cardId: blocked.cardId,
-    });
+    const consent = await api(owner.token, "/api/chatgpt/consent", "POST", consentBody(scope));
     const code = new URL(consent.redirect).searchParams.get("code");
     return (await api(null, "/api/chatgpt/token", "POST", new URLSearchParams({ ...params, code,
       grant_type: "authorization_code", code_verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" }), true)).access_token;
@@ -53,9 +52,10 @@ try {
     assert.ok(!out.error, out.error?.message);
     return JSON.parse(out.result.content[0].text);
   };
-  assert.equal(await tool(), undefined);
-  assert.ok((await rpc({})).error);
-  token = await authorize("cards.read project.summary");
+  // The scope set is frozen, so the summary needs no scope of its own.
+  const extra = await call(owner.token, "/api/chatgpt/consent", "POST", consentBody("cards.read project.summary"));
+  assert.deepEqual([extra.status, extra.body], [400, { error: "invalid_scope" }]);
+  assert.deepEqual((await tool()).securitySchemes, [{ type: "oauth2", scopes: ["cards.read"] }]);
   assert.equal((await tool()).annotations.readOnlyHint, true);
   assert.ok((await rpc({ project: hidden })).error);
   assert.equal((await rpc({ cursor: "not-a-cursor" })).error.message, "Invalid cursor");

@@ -14,7 +14,8 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe', 'project.summary'];
+// Frozen: a ChatGPT plugin's scopes cannot be edited after creation, so a new scope forces plugin recreation.
+const permissions = ['cards.read', 'events.subscribe'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
@@ -62,7 +63,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       ]);
       return changed ? sharedNumber(grant) : null;
     };
-    const access = grant.scope.split(' ').includes('project.summary') && await summaryAccess(db, grant);
+    // The summary rides on cards.read; the secretary delegation and sharing settings decide per project.
+    const access = grant.scope.split(' ').includes('cards.read') && await summaryAccess(db, grant);
     const readSummary = access && (async cursor => {
       const agent = await db.get('SELECT * FROM participants WHERE id = ?', grant.ai_id);
       let data;
@@ -148,9 +150,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
     const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: body.project,
       card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
-    if (!card || !await allowed(g) || (requested.includes('project.summary') && !await summaryAccess(db, g))) {
-      return json(403, { error: 'access_denied' });
-    }
+    if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
     const code = newToken();
     await db.batch([
       forget(g.ai_id),
