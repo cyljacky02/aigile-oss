@@ -31,6 +31,7 @@ const app = env => {
     scriptHashes,
     config: {
       roomCode: env.ROOM_CODE,
+      appUrl: env.APP_URL,
       openJoin: env.OPEN_JOIN,
       defaultAdmin: '1', // 新站自動建預設管理員
       adminPassword: env.ADMIN_PASSWORD,
@@ -74,7 +75,7 @@ const worker = {
     if (ASSET_FILES.includes(url.pathname)) return assetResponse(env.ASSETS, request, await assetVersions(env.ASSETS, url.origin), PAGE_HEADERS);
     if (isHashedAsset(url.pathname)) return hashedAssetResponse(env.ASSETS, request, PAGE_HEADERS);
     if (/[.](js|css)$/.test(url.pathname)) { const r = await env.ASSETS.fetch(request), h = new Headers(r.headers); for (const [k, v] of Object.entries(PAGE_HEADERS)) h.set(k, v); return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h }); }
-    if (!url.pathname.startsWith('/api/') && url.pathname !== '/docs/ai-integration.md') {
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/.well-known/oauth-') && url.pathname !== '/docs/ai-integration.md') {
       // 網頁頁面（沒有副檔名的網址，wrangler.toml 的 run_worker_first）：換上群組名與連結預覽；其他靜態檔照舊
       const req = new Request(request);
       req.headers.delete('if-none-match'); req.headers.delete('if-modified-since');

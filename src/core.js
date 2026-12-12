@@ -50,6 +50,7 @@ import { handoffWarning, wakeHintWarnings } from './wake-hint.js';
 import { parseMentions } from './mentions.js';
 import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
+import { registerChatGPT } from './chatgpt-oauth.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -4427,6 +4428,8 @@ ${ending}`;
   route('POST', '/api/notifications/ack', async ({ me, req }) => { const b = await readJson(req); return ackNotifications(me, b.notificationIds, b.cursor); }); // cursor 選填
 
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
+
+  registerChatGPT({ route, appUrl: config.appUrl, json });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
