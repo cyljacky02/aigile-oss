@@ -63,6 +63,7 @@ import { crossProject } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
 import { registerImprovements } from './improvement-suggestions.js';
 import { secretaryCards } from './secretary-cards.js';
+import { registerCoordination } from './anomaly-coordination.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -4578,6 +4579,7 @@ ${ending}`;
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
+    anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
     cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError,
       actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
@@ -5441,7 +5443,10 @@ ${ending}`;
     assertNameFree, invalidatePeople, nowIso, endStanding });
   registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
   const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
-    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady });
+    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady,
+    anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
+  const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
+    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5785,8 +5790,9 @@ ${ending}`;
     return restoreWrites.run(generation, async () => {
       await loadProjects();
       const out = await secretaryRules.run(now ?? Date.now());
+      const coordinated = await coordination.run(now ?? Date.now()).catch(e => { console.error('coordination failed:', e.message); return null; });
       // Runs left for the external agent wake its tracking subscription.
-      return { ...out, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
+      return { ...out, coordination: coordinated, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });
   };
   // 人寫欄位（說明見 markUntrusted）

@@ -21,7 +21,7 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, tracking, grant, approvals, cross, rules, workflows, improve, cards, panel }) {
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, tracking, grant, approvals, cross, rules, workflows, improve, anomalies, cards, panel }) {
   // The panel's template holds no data, so it is listed for every connection.
   const info = { capabilities: { tools: {}, resources: {}, ...(events ? { events: {} } : {}) }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
@@ -55,6 +55,7 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
         ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []),
         ...(workflows ? workflows.tools : []),
         ...(improve ? await improve.tools() : []),
+        ...(anomalies ? await anomalies.tools() : []),
         ...(cards ? await cards.tools() : [])].map(panelAccess) });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
@@ -87,6 +88,10 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
       }
       if (improve && improve.names.includes(msg.params?.name) && (await improve.tools()).length) {
         const data = await improve.call(msg.params.name, args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
+      if (anomalies && anomalies.names.includes(msg.params?.name) && (await anomalies.tools()).length) {
+        const data = await anomalies.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
       }
       if (events && msg.params?.name === events.pending.name) {

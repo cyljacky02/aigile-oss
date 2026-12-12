@@ -8,12 +8,39 @@ import { Modal } from '../../../shared/ui/modal';
 type Monitor = { enabled: boolean } & Record<string, number | boolean>;
 type Monitors = Record<string, Monitor>;
 
-// Order, names and editable thresholds of the improvement monitors.
+const reply = { key: 'replyHours', label: '詢問後幾小時沒有回應就提醒我', min: 1, max: 168, step: 1 };
+// Order, names and editable thresholds of the anomaly and improvement monitors.
+// An anomaly monitor may also let the secretary ask the responsible person.
 const monitors: {
   key: string;
   name: string;
+  ask?: boolean;
   fields: { key: string; label: string; min: number; max: number; step: number }[];
 }[] = [
+  {
+    key: 'notAccepted',
+    name: '未接單',
+    ask: true,
+    fields: [{ key: 'minHours', label: '指派後超過幾小時未接單', min: 0, max: 720, step: 1 }, reply],
+  },
+  {
+    key: 'blocked',
+    name: '受阻',
+    ask: true,
+    fields: [{ key: 'minHours', label: '受阻超過幾小時', min: 0, max: 720, step: 1 }, reply],
+  },
+  {
+    key: 'decisionStall',
+    name: '決策停滯',
+    ask: true,
+    fields: [{ key: 'minHours', label: '等待決定超過幾小時', min: 0, max: 720, step: 1 }, reply],
+  },
+  {
+    key: 'contradiction',
+    name: '資訊矛盾（卡片仍受阻，留言卻說已解除）',
+    ask: true,
+    fields: [reply],
+  },
   {
     key: 'duplicateWork',
     name: '重複工作',
@@ -76,7 +103,7 @@ function Editor({ id, close }: { id: string; close: () => void }) {
     );
   return (
     <Modal
-      title={t('改善建議監控')}
+      title={t('異常與改善監控')}
       size="form"
       onClose={close}
       foot={
@@ -97,7 +124,9 @@ function Editor({ id, close }: { id: string; close: () => void }) {
       }
     >
       <p className="muted small">
-        {t('祕書只依可讀且可分享的專案提出附依據的建議，不會自行更動專案；關閉的監控不再產生建議。')}
+        {t(
+          '祕書只依可讀且可分享的專案提出附依據的異常與建議，不會自行更動專案；關閉的監控不再產生提醒，也停止相關的詢問。',
+        )}
       </p>
       {(error || save.error) && (
         <p role="alert" className="error">
@@ -117,6 +146,17 @@ function Editor({ id, close }: { id: string; close: () => void }) {
                 />{' '}
                 {t(m.name)}
               </label>
+              {m.ask && (
+                <label className="chk">
+                  <input
+                    type="checkbox"
+                    checked={current[m.key].ask === true}
+                    disabled={!current[m.key].enabled}
+                    onChange={e => change(m.key, 'ask', e.target.checked)}
+                  />{' '}
+                  {t('允許祕書詢問負責人（需有協調委託）')}
+                </label>
+              )}
               {m.fields.map(f => (
                 <label className="field" key={f.key}>
                   <span className="field-label">
@@ -146,7 +186,7 @@ export function SecretaryMonitors({ id }: { id: string }) {
   return (
     <>
       <button className="btn small" type="button" onClick={() => setOpen(true)}>
-        {t('改善建議監控')}
+        {t('異常與改善監控')}
       </button>
       {open && <Editor id={id} close={() => setOpen(false)} />}
     </>
