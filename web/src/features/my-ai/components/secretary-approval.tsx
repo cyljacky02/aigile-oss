@@ -9,12 +9,15 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string };
+  change: { title?: string; cardId?: string; fromName?: string | null; toName?: string };
   expiresAt: string;
   result?: { cardId?: string };
 }
 
-const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡' };
+const ACTIONS: Record<string, string> = {
+  'card.create': '建立未指派工作卡',
+  'improvement.reassign': '改派工作卡（改善建議的後續）',
+};
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -68,10 +71,24 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
+          {p.change.cardId && (
+            <div>
+              <dt>{t('卡號')}</dt>
+              <dd>{p.change.cardId}</dd>
+            </div>
+          )}
           <div>
             <dt>{t('標題')}</dt>
             <dd>{p.change.title}</dd>
           </div>
+          {p.change.toName && (
+            <div>
+              <dt>{t('負責人')}</dt>
+              <dd>
+                {p.change.fromName ?? t('未指派')} → {p.change.toName}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{t('版本')}</dt>
             <dd>{p.version}</dd>

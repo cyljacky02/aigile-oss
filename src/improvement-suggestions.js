@@ -443,13 +443,15 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
         return { result: 'refused', project, value: { error: 'MANAGEMENT_AUTHORIZATION_REQUIRED',
           next: 'Nothing changed. Moving work needs the owner to delegate resource management for this project in Aigile; the suggestion stays a suggestion.' } };
       }
-      const member = state.projects.find(p => p.project === project)?.members.find(m => m.participantId === args.toId);
-      const full = state.projects.find(p => p.project === project)?.cards.find(c => c.cardId === card.cardId);
+      const read = state.projects.find(p => p.project === project);
+      const member = read?.members.find(m => m.participantId === args.toId);
+      const full = read?.cards.find(c => c.cardId === card.cardId);
+      const from = read?.members.find(m => m.participantId === card.ownerId);
       if (!member || member.participantId === identity.agentId || !full || args.toId === (card.ownerId ?? null)) {
         return { result: 'refused', project, value: { error: 'INVALID_TARGET', next: 'Nothing changed. Choose another member of the card\'s project.' } };
       }
       const payload = { suggestionId: s.suggestionId, monitor: s.monitor, cardId: card.cardId, title: card.title, fromId: card.ownerId ?? null,
-        toId: member.participantId, toName: member.name, cardVersion: full.version };
+        fromName: from?.name ?? null, toId: member.participantId, toName: member.name, cardVersion: full.version };
       const plan = await approvals.request({ ...identity, project }, { action: REASSIGN, connection: grant.code_hash,
         requestId: args.requestId, payload, version: args.version });
       const released = (await share(identity, project, ['projects', 'cards'], [plan]))[0];
