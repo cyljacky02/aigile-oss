@@ -460,6 +460,7 @@ window.AIGILE_EN = {
     "最近投遞": "last delivery",
     "停止追蹤": "Stop tracking",
     "受阻於": "blocked at",
+    "找不到此追蹤": "Tracking subscription not found",
     "私人 Plugin 設定": "Private plugin settings",
     "新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：": "Add a custom MCP server, select OAuth and ChatGPT client metadata. Enter one Base scope per line:",
     "保留預設範圍。只連接自己的私人 Plugin，請勿分享或在對話中貼入憑證。": "Keep the default scopes. Connect only your own private plugin. Do not share it or paste credentials into chat.",
