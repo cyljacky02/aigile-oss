@@ -76,7 +76,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
     if (!owner) return false;
     try {
-      await checkActor(owner);
+      await checkActor(owner, g.provider);
       const me = await select(owner, g.workspace_id);
       const ai = await myAi(me, g.ai_id, { allowExternal: true });
       if (!ai.is_external || ai.status !== 'disconnected' || !projectsOf(me).includes(g.project) || !projectsOf(ai).includes(g.project)) return false;
@@ -104,36 +104,88 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     if (body.decision !== 'allow' || ![body.aiId, body.project, body.cardId].every(v => typeof v === 'string' && v)) return bad();
     const seq = await seqOfCardId(body.cardId);
     const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
-    const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), project: body.project,
+    const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: body.project,
       card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
     if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
     const code = newToken();
     await db.batch([
-      ['DELETE FROM chatgpt_grants WHERE ai_id = ?', [g.ai_id]],
-      [`INSERT INTO chatgpt_grants (ai_id, owner_id, workspace_id, project, card_uid, card_number, resource, scope, challenge, code_hash, code_until, expires_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [g.ai_id, g.owner_id, g.workspace_id, g.project, g.card_uid, g.card_number,
+      forget(g.ai_id),
+      [`INSERT INTO chatgpt_grants (ai_id, owner_id, workspace_id, provider, project, card_uid, card_number, resource, scope, challenge, code_hash, code_until, expires_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [g.ai_id, g.owner_id, g.workspace_id, g.provider, g.project, g.card_uid, g.card_number,
         resource, g.scope, q.code_challenge, await tokenKey(code), Date.now() + 120000, g.expires_at]],
       record(g, 'consent', 'allowed', me.id),
     ]);
     return redirect({ code });
   });
 
+  const forget = id => ['DELETE FROM chatgpt_grants WHERE ai_id = ?', [id]];
+  async function revoke(g, reason) {
+    if (g) await db.batch([
+      ['DELETE FROM chatgpt_grants WHERE code_hash = ?', [g.code_hash]],
+      record(g, 'disconnect', reason),
+    ]);
+  }
+  route('POST', '/api/my-ais/:id/disconnect', async ({ me, params }) => {
+    requireHuman(me);
+    const ai = await myAi(me, params.id, { allowExternal: true });
+    if (!ai.is_external) return bad();
+    await revoke(await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ?', ai.id), 'owner');
+    return { connection: 'disconnected' };
+  });
+  route('POST', '/api/chatgpt/revoke', async ({ req }) => {
+    const q = params(await req.text());
+    if (q.client_id !== CLIENT) return bad('invalid_client');
+    if (!q.token) return bad();
+    const hash = await tokenKey(q.token);
+    await revoke(await db.get('SELECT * FROM chatgpt_grants WHERE refresh_hash = ? OR access_hash = ?', hash, hash), 'client');
+    return json(200, {});
+  }, open);
+
+  async function rotate(g, previous) {
+    if (!await allowed(g)) return invalidGrant();
+    const access = newToken(), refresh = newToken();
+    const until = Math.min(Date.now() + ACCESS_SECONDS * 1000, g.expires_at);
+    // Retain the code digest as a grant identifier. Only the first exchange can set access_hash.
+    const guard = previous ? 'refresh_hash = ?' : 'access_hash IS NULL AND code_until > ?';
+    const [changed] = await db.batch([
+      [`UPDATE chatgpt_grants SET access_hash = ?, refresh_hash = ?, access_until = ?
+        WHERE code_hash = ? AND expires_at > ? AND ${guard}`,
+      [await tokenKey(access), await tokenKey(refresh), until, g.code_hash, Date.now(), previous || Date.now()]],
+      ...(previous ? [
+        ['DELETE FROM chatgpt_used_refresh WHERE expires_at <= ?', [Date.now()]],
+        ['INSERT INTO chatgpt_used_refresh (token_hash, grant_hash, expires_at) VALUES (?,?,?) ON CONFLICT(token_hash) DO NOTHING', [previous, g.code_hash, g.expires_at]],
+      ] : []),
+    ]);
+    if (!changed) {
+      if (previous) await revoke(g, 'refresh_reuse');
+      return invalidGrant();
+    }
+    return json(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer',
+      expires_in: Math.ceil((until - Date.now()) / 1000), scope: g.scope });
+  }
+
   route('POST', '/api/chatgpt/token', async ({ req }) => {
     if (!issuer) return unavailable();
     const q = params(await req.text());
     if (q.client_id !== CLIENT) return bad('invalid_client');
     if (q.resource !== resource) return bad('invalid_target');
+    if (q.grant_type === 'refresh_token' && q.refresh_token) {
+      const hash = await tokenKey(q.refresh_token);
+      const g = await db.get('SELECT * FROM chatgpt_grants WHERE refresh_hash = ?', hash);
+      if (!g) {
+        await revoke(await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = (SELECT grant_hash FROM chatgpt_used_refresh WHERE token_hash = ?)', hash), 'refresh_reuse');
+        return invalidGrant();
+      }
+      if (q.scope && q.scope !== g.scope) return bad('invalid_scope');
+      return rotate(g, hash);
+    }
     if (q.grant_type !== 'authorization_code') return bad('unsupported_grant_type');
     if (!q.code || q.redirect_uri !== CALLBACK || !/^[A-Za-z0-9._~-]{43,128}$/.test(q.code_verifier)) return invalidGrant();
     const hash = await tokenKey(q.code);
     const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', hash);
     const proof = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(q.code_verifier));
-    if (!g || g.code_until <= Date.now() || g.challenge !== b64url(new Uint8Array(proof)) || !await allowed(g)) return invalidGrant();
-    const access = newToken(), refresh = newToken();
-    const result = await db.run(`UPDATE chatgpt_grants SET code_hash = NULL, access_hash = ?, refresh_hash = ?, access_until = ?
-      WHERE code_hash = ? AND code_until > ?`, await tokenKey(access), await tokenKey(refresh), Date.now() + ACCESS_SECONDS * 1000, hash, Date.now());
-    if (!result.changes) return invalidGrant();
-    return json(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: ACCESS_SECONDS, scope: g.scope });
+    if (!g || g.access_hash || g.code_until <= Date.now() || g.challenge !== b64url(new Uint8Array(proof))) return invalidGrant();
+    return rotate(g);
   }, open);
 
   async function decorate(items) {
@@ -149,5 +201,5 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       it.status = 'connected';
     }
   }
-  return { decorate };
+  return { decorate, forget };
 }

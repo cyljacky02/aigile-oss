@@ -299,6 +299,7 @@ CREATE TABLE IF NOT EXISTS chatgpt_grants (
   project TEXT NOT NULL,
   card_uid TEXT NOT NULL,
   card_number TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'local',
   resource TEXT NOT NULL,
   scope TEXT NOT NULL,
   challenge TEXT NOT NULL,
@@ -310,6 +311,12 @@ CREATE TABLE IF NOT EXISTS chatgpt_grants (
   expires_at BIGINT NOT NULL,
   verified_at TEXT
 );
+CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
+  token_hash TEXT PRIMARY KEY,
+  grant_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chatgpt_refresh_expiry ON chatgpt_used_refresh (expires_at);
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id TEXT NOT NULL,
   participant_id TEXT NOT NULL,

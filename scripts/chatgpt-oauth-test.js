@@ -92,6 +92,58 @@ try {
   assert.ok(log.items.some(e => e.action === 'chatgpt.read' && e.actorId === ai.participantId && e.detail.result === 'ok'));
   for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(log).includes(secret));
   console.log('ChatGPT: only the approved number leaves the server; read receipt in My AI and audit log');
+
+  const peer = await join('Other');
+  assert.equal((await consent(peer)).status, 403);
+  assert.equal((await consent(owner, { project: '第二專案' })).status, 403);
+  for (const changes of [{ client_id: 'other' }, { code_challenge_method: 'plain' }, { redirect_uri: redirect_uri + '/extra' },
+    { resource: issuer }, { scope: 'cards.write' }, { state: '' }]) assert.equal((await consent(owner, {}, changes)).status, 400);
+  const denied = new URL((await (await consent(owner, { decision: 'deny' })).json()).redirect).searchParams;
+  assert.equal(denied.get('error'), 'access_denied');
+  assert.equal(denied.get('iss'), issuer);
+  assert.ok(!denied.has('code'));
+  const now = Date.now;
+  const later = async (ms, fn) => {
+    Date.now = () => now() + ms;
+    try { return await fn(); } finally { Date.now = now; }
+  };
+  const refresh = (value, changes = {}) => request(as.token_endpoint, new URLSearchParams({
+    client_id, grant_type: 'refresh_token', refresh_token: value, resource, ...changes,
+  }));
+  assert.equal((await later(610000, () => read(token))).status, 401);
+  assert.equal((await refresh(grant.refresh_token, { resource: issuer })).status, 400);
+  const next = await (await later(610000, () => refresh(grant.refresh_token))).json();
+  assert.ok(next.refresh_token && next.refresh_token !== grant.refresh_token);
+  assert.equal((await read(token)).status, 401);
+  assert.equal((await read(next.access_token)).status, 200);
+  assert.equal((await refresh(grant.refresh_token)).status, 400);
+  assert.equal((await read(next.access_token)).status, 401);
+  console.log('ChatGPT: other principals, cancellation, expired access and refresh reuse blocked');
+
+  const pending = await authorize();
+  for (const fields of [{ code_verifier: 'a'.repeat(43) }, { resource: issuer }, { client_id: 'other' }, { redirect_uri: issuer }]) {
+    assert.equal((await exchange(pending, fields)).status, 400);
+  }
+  assert.equal((await later(121000, () => exchange(pending))).status, 400);
+  const connect = async () => (await exchange(await authorize())).json();
+  const revoked = await connect();
+  assert.equal((await request(as.revocation_endpoint, new URLSearchParams({ client_id, token: revoked.refresh_token }))).status, 200);
+  assert.equal((await read(revoked.access_token)).status, 401);
+  const a = await connect();
+  const b = await connect();
+  assert.equal((await read(a.access_token)).status, 401);
+  const path = '/api/my-ais/' + ai.participantId;
+  const disconnect = user => request(path + '/disconnect', {}, user.token);
+  assert.equal((await disconnect(peer)).status, 404);
+  assert.equal((await read(b.access_token)).status, 200);
+  assert.equal((await disconnect(owner)).status, 200);
+  assert.equal((await read(b.access_token)).status, 401);
+  assert.equal((await refresh(b.refresh_token)).status, 400);
+  assert.equal((await mine()).connection, 'disconnected');
+  const c = await connect();
+  for (const op of ['disable', 'enable']) assert.equal((await request(path + '/' + op, {}, owner.token)).status, 200);
+  assert.equal((await read(c.access_token)).status, 401);
+  console.log('ChatGPT: reconnect, revoke, owner disconnect and disable invalidate old grants');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });

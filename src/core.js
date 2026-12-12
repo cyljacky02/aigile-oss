@@ -1518,7 +1518,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function setAiStatus(ctx, me, id, status) {
     const ai = await myAi(me, id, { allowExternal: true });
     if (ai.is_external && status === 'active') status = 'disconnected';
-    await db.run('UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), ai.id);
+    await db.batch([
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), ai.id]],
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
+    ]);
     invalidatePeople();
     return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
@@ -4434,7 +4437,7 @@ ${ending}`;
   }
 
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-    limit: limitActor, checkActor: owner => directoryAccess.checkActor(owner, 'local'),
+    limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError });
 
@@ -4513,6 +4516,7 @@ ${ending}`;
       ["UPDATE participants SET status = 'deleted', token = ?, token_expires_at = 0, updated_at = ? WHERE id = ?", ['deleted_' + ai.id, at, ai.id]],
       ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE recipient_id = ? AND status = 'pending'", [at, ai.id]],
       ['DELETE FROM ai_state WHERE participant_id = ?', [ai.id]],
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
     ];
     for (const c of cards) {
       const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `負責 AI「${ai.name}」已刪除，改為未指派（狀態改為待處理）` },
@@ -5803,7 +5807,7 @@ ${ending}`;
   }
   function scopedWorkspaceRoute(pattern) {
     if (pattern.startsWith('/api/chatgpt/')) return true;
-    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
       '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',
