@@ -1129,6 +1129,28 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_person ON push_subscriptions (participant_id);
 
+CREATE TABLE IF NOT EXISTS secretary_approvals (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT,
+  receipt TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (agent_id, action, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_approvals_owner ON secretary_approvals (workspace_id, owner_id, state);
+
 CREATE VIEW IF NOT EXISTS pending_response_messages AS
 SELECT n.id AS notification_id, n.recipient_id, n.message_id, m.project, m.workspace_id, m.created_at
 FROM notifications n

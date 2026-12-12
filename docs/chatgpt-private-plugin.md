@@ -9,8 +9,11 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
    ~~~text
    cards.read
+   cards.write
    events.subscribe
    ~~~
+
+   Scopes cannot be edited after creation; include cards.write now if you may test writes or approvals later.
 
 3. Keep the plugin private. Continue to Aigile, verify the human owner, workspace, external agent and project. Only enter the test number on Aigile's consent page. Authorizing replaces any previous grant for this agent. Disconnect stops future access but cannot recall data already shared. The optional [event test](chatgpt-test-events.md) uses a separate synthetic identifier and does not send card data.
 4. In a new chat mention the plugin and ask it to call aigile_test_card once and return only the number. Do not supply the number in the prompt. Compare the result to the original card. Refresh My AI to check the read time; the workspace audit log should contain chatgpt.consent and chatgpt.read, not credentials.
@@ -18,12 +21,16 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
 ## Project progress summary
 
-The read-only tool aigile_project_summary needs only `cards.read`. The OAuth scope set is fixed at `cards.read`, `events.subscribe` (and later `cards.write`) because a plugin's scopes cannot be edited after creation; a new scope would force every plugin to be recreated. The consent page says that shareable cards, members, workflows and group messages of the selected project may be sent. The tool appears only while the external agent's delegation includes the summary action and the workspace and personal sharing settings allow the project.
+The read-only tool aigile_project_summary needs only `cards.read`. The OAuth scope set is fixed at `cards.read`, `cards.write` and `events.subscribe` because a plugin's scopes cannot be edited after creation; a new scope would force every plugin to be recreated. The consent page says that shareable cards, members, workflows and group messages of the selected project may be sent. The tool appears only while the external agent's delegation includes the summary action and the workspace and personal sharing settings allow the project.
 
 Each call returns cards with owner, claimer, workflow step executors and approvers, members, group messages, coverage per stream, lastUpdatedAt, gaps and nextCursor. Card numbers and message IDs can be checked in Aigile. complete is false when a stream is not shared or not read in full; blockedCount is null unless this call read the whole card baseline. Pass nextCursor back to continue an unfinished read or to receive only later changes. A card change during a resumed read restarts the card baseline and sets restarted. Reading does not acknowledge messages or change cards. Each read is listed in the secretary activity as secretary.summary, with an unknown source because a tool call does not show whether a person or a background run asked. One call reads at most five pages of 100 cards and five pages of 100 messages; larger projects need several calls with nextCursor.
 
+## Approval flow (optional)
+
+With the cards.write scope and a secretary allowed to create cards, ChatGPT gets aigile_propose_card and aigile_resume_approval. A proposal only stores a preview of one unassigned card in the connected project and returns a reviewUrl. Open it while signed in to Aigile as the owner and choose Approve or Reject. ChatGPT's Allow prompt and any chat message are not approval. Then ask ChatGPT to resume the same id and version; the card is created once, by the secretary. Changing the title creates a new version that needs a new decision. A preview expires after 30 minutes. Downgrading the secretary or owner, disconnecting or reconnecting voids existing consent.
+
 ## Verification
 
-Run node scripts/chatgpt-oauth-test.js for local discovery, PKCE, expiry, cancellation, token rotation, revocation and denial checks. The browser test web/e2e/chatgpt-oauth.spec.ts intercepts the external callback; it does not access ChatGPT.
+Run node scripts/chatgpt-oauth-test.js for local discovery, PKCE, expiry, cancellation, token rotation, revocation and denial checks, and node scripts/secretary-approval-test.js for the approval flow. web/e2e/secretary-approval.spec.ts covers the Aigile approval page. The browser test web/e2e/chatgpt-oauth.spec.ts intercepts the external callback; it does not access ChatGPT.
 
 On 2026-12-12 UTC, a separate live ChatGPT Web test on build 876855a used a private custom plugin and synthetic project. Lockdown mode was off. The server recorded consent at 19:44:19 for both scopes and a successful read at 19:45:34. The approved card and ChatGPT result were ZZA-1. At 19:45:51 the same MCP tool request using the human session instead of the OAuth grant returned HTTP 401 invalid_token with no number. Writes and background execution were not tested.
