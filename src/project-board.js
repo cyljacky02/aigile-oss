@@ -1,5 +1,6 @@
 // Display columns are separate from the system status used by workflows.
 // The source feature is from cyljacky02/aigile-oss v1.1.0, MIT.
+import * as cardState from './card-state.js';
 const categories = ['待整理', '待處理', '進行中', '受阻', '待確認', '已完成'];
 const required = ['待處理', '進行中', '已完成'];
 const colors = ['gray', 'indigo', 'blue', 'green', 'amber', 'orange', 'red', 'violet'];
@@ -143,8 +144,7 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     const target = body.moveTo == null ? null : find(remaining, body.moveTo);
     if (target && target.category !== old.category) throw invalid('目的欄位須為同一類別');
     if (count && !target) throw new ApiError(409, 'STATUS_NOT_EMPTY', '請先移走此欄位的卡片');
-    const statements = target ? [[`UPDATE cards SET status_id = ?, updated_at = ?, version = version + 1 WHERE ${condition}`,
-      [target.id, nowIso(), ...values]]] : [];
+    const statements = target ? [cardState.moveColumn(target.id, nowIso(), [condition, values])] : [];
     statements.push(['DELETE FROM project_statuses WHERE project = ? AND id = ?', [current.project, old.id]]);
     const result = await save(current, args.me.id, `移除看板欄位「${old.name}」`, statements, [`NOT EXISTS (SELECT 1 FROM cards WHERE ${condition})`, values]);
     return { ...result, moved: count };
@@ -166,9 +166,9 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     if (!column || column.category !== card.status) throw invalid('只能選擇同專案、同類別的看板欄位');
     const [, changes] = await db.batch([
       ['UPDATE projects SET board_revision = board_revision WHERE id = ?', [card.project]],
-      [`UPDATE cards SET status_id = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND version = ?
+      cardState.moveColumn(Number(column.id), nowIso(), [`seq = ? AND version = ?
         AND EXISTS (SELECT 1 FROM project_statuses WHERE id = ? AND project = cards.project AND category = cards.status)`,
-      [Number(column.id), nowIso(), card.seq, card.version, Number(column.id)]],
+      [card.seq, card.version, Number(column.id)]]),
     ]);
     if (!changes) throw conflict();
     return { statusId: Number(column.id), statusName: column.name };

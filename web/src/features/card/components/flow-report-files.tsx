@@ -1,7 +1,7 @@
 import { L } from '../../../shared/i18n';
 import { ImageLink } from '../../../shared/attachments/image-link';
 import type { FlowReportDocument } from '../types';
-import { downloadCardFile } from './card-files-section';
+import { CardFileDownload } from './card-file-download';
 
 export function FlowReportFiles({ project, docs }: { project: string; docs: FlowReportDocument[] }) {
   const url = (doc: FlowReportDocument) =>
@@ -17,14 +17,7 @@ export function FlowReportFiles({ project, docs }: { project: string; docs: Flow
             name={L(`放大 ${doc.name}`, `Enlarge ${doc.name}`)}
           />
         ) : (
-          <button
-            key={doc.docId}
-            className="btn small doc-ref"
-            type="button"
-            onClick={() => void downloadCardFile({ name: doc.name, downloadUrl: url(doc) })}
-          >
-            {doc.name}
-          </button>
+          <CardFileDownload key={doc.docId} docId={doc.docId} name={doc.name} url={url(doc)} />
         ),
       )}
     </div>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { L, lang, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { toast } from '../../../shared/ui/toast';
 
 interface ApprovalRule {
@@ -311,7 +311,7 @@ function ApprovalRulesForm({
           config.history.map((entry, i) => (
             <li key={i}>
               {L(`第 ${entry.revision} 版`, `Revision ${entry.revision}`)} · {entry.by} ·{' '}
-              {new Date(entry.at).toLocaleString(lang() === 'en' ? 'en' : 'zh-TW')}
+              {formatDateTime(entry.at)}
             </li>
           ))
         ) : (

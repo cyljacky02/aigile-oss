@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../../shared/api/api';
 import { useProjects } from '../../../../shared/api/queries';
-import { L, lang, t } from '../../../../shared/i18n';
+import { formatShortTime, L, t } from '../../../../shared/i18n';
 import { toast } from '../../../../shared/ui/toast';
 import { DelegationForm } from './delegation-form';
 import { scopeLabels, type Delegation, type DelegationData } from './delegation-model';
@@ -17,15 +17,7 @@ interface HistoryItem {
 const KEY = ['my-delegation'] as const;
 const PATH = '/api/me/delegation';
 
-const formatted = (value?: string) =>
-  value
-    ? new Date(value).toLocaleString(lang() === 'en' ? 'en' : 'zh-TW', {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: 'numeric',
-      })
-    : '—';
+const formatted = (value?: string) => (value ? formatShortTime(value) : '—');
 
 export function DelegationSection() {
   const qc = useQueryClient();

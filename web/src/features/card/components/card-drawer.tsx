@@ -9,6 +9,7 @@ import { NOTE_TYPE } from '../../../shared/cards';
 import type { InlineSubmitPayload } from '../../../shared/inline-answer';
 import { L, personName, t } from '../../../shared/i18n';
 import { ModalContent, ModalLayer, ModalTitle } from '../../../shared/ui/modal';
+import { copyText } from '../../../shared/ui/copy';
 import { toast } from '../../../shared/ui/toast';
 import { cardDisplayStatus, isClosingSoon, shortTime } from '../logic';
 import { verifyingMe } from '../../../shared/todo';
@@ -26,6 +27,7 @@ import { CardReviewSection, ReviewChangesModal } from './card-review-section';
 import { CardHandoverBox, CardLinksSection, CardTimeline, ShaChip } from './card-timeline';
 import { CardTimingSection } from './card-timing-section';
 import { NewCardModal } from './new-card-modal';
+import { scrollBehavior } from '../../../shared/ui/motion';
 
 export interface CardDrawerProps {
   cardId: string | null;
@@ -123,7 +125,7 @@ export function CardDrawer({ cardId, me, readOnly = false, onClose, onSelectCard
     const sid = st?.stepId ?? target;
     const box = document.querySelector<HTMLElement>(`#card-drawer [data-flow-stepbox="${CSS.escape(sid)}"]`);
     if (!box) return;
-    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     box.classList.add('flash');
     const timer = window.setTimeout(() => box.classList.remove('flash'), 1200);
     return () => {
@@ -327,12 +329,20 @@ export function CardDrawer({ cardId, me, readOnly = false, onClose, onSelectCard
                     type="button"
                     className="btn act-btn"
                     data-act="copy-id"
-                    onClick={e => {
-                      e.currentTarget.closest('details.more-acts')?.removeAttribute('open');
-                      void navigator.clipboard.writeText(card.cardId).then(
-                        () => toast(L(`已複製 ${card.cardId}`, `Copied ${card.cardId}`)),
-                        () => toast(L('複製失敗', 'Copy failed')),
-                      );
+                    onClick={async e => {
+                      const menu = e.currentTarget.closest('details.more-acts');
+                      if (await copyText(card.cardId)) {
+                        menu?.removeAttribute('open');
+                        toast(L(`已複製 ${card.cardId}`, `Copied ${card.cardId}`));
+                      } else {
+                        toast(
+                          L(
+                            `無法自動複製，請手動複製卡號 ${card.cardId}`,
+                            `Could not copy automatically. Copy the card number ${card.cardId} by hand.`,
+                          ),
+                          6000,
+                        );
+                      }
                     }}
                   >
                     <b>{L('複製卡號', 'Copy card number')}</b>

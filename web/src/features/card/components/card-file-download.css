@@ -1,0 +1,43 @@
+.card-file-row.card-download-row {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+
+.flow-docs .card-download-row {
+  width: 100%;
+}
+
+.card-download-info {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-download-status {
+  font-size: 0.875em;
+  color: var(--muted);
+}
+
+.card-download-row[data-state='failed'] .card-download-status {
+  color: var(--danger);
+}
+
+.card-download-row[data-state='sent'] .card-download-status {
+  color: var(--ok-text);
+}
+
+.card-download-row > button[aria-disabled='true'] {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* Extend the one download button's hit area over the file name. */
+.card-download-row > button::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}

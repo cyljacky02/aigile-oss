@@ -69,6 +69,7 @@ export function CloudPanel({
       {runs.length ? (
         <div className="cl-runs">
           <table>
+            <caption className="sr-only">{L('執行紀錄', 'Run history')}</caption>
             <thead>
               <tr>
                 <th scope="col">{t('時間')}</th>

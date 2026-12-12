@@ -1,8 +1,9 @@
 // 「我的電腦」：配對過的電腦和登記的資料夾（舊版 devicesBar）
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../../shared/api/api';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
+import { usePrompt } from '../../../shared/ui/prompt-modal';
 import { toast } from '../../../shared/ui/toast';
 import { folderName, oldComputers, platformName, seenText } from '../computers';
 import { folderTime } from '../when';
@@ -22,18 +23,32 @@ function FolderRow({ device, folder, onUnregister, onWithdraw }: FolderProps) {
   const usage = device.folderUsage?.find(row => row.folder === folder);
   const last = usage?.lastUsedAt;
   const removal = usage?.removalId;
+  const code = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState<'' | 'ok' | 'fail'>('');
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(''), 5000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   async function copyPath() {
     try {
       await navigator.clipboard.writeText(folder);
-    } catch (e) {
-      toast((e as Error).message);
+      setCopied('ok');
+    } catch {
+      // 瀏覽器不讓寫剪貼簿：把畫面上的路徑選起來，讓人直接按複製
+      setCopied('fail');
+      const range = document.createRange();
+      if (code.current) range.selectNodeContents(code.current);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
     }
   }
   return (
     <div className="ma-folder-row">
       <div>
         <b>{folderName(folder)}</b>
-        <code>{folder}</code>
+        <code ref={code}>{folder}</code>
         {users.length
           ? users.map(a => (
               <span key={a.aiId} className={`pill-tag ${a.running ? 'green' : 'blue'}`}>
@@ -58,6 +73,14 @@ function FolderRow({ device, folder, onUnregister, onWithdraw }: FolderProps) {
         >
           {t(removal ? '撤回取消登記' : '取消登記…')}
         </button>
+        <span className={`ma-copy-note${copied === 'fail' ? ' bad' : ''}`} role="status">
+          {copied === 'ok' && L('✓ 已複製路徑', '✓ Path copied')}
+          {copied === 'fail' &&
+            L(
+              '⚠ 沒能複製。路徑已選取，請按 Ctrl／⌘＋C 手動複製。',
+              '⚠ Could not copy. The path is selected: press Ctrl/⌘+C to copy it.',
+            )}
+        </span>
       </details>
     </div>
   );
@@ -70,6 +93,7 @@ interface Props {
 
 export function ComputersSection({ launchers, reload }: Props) {
   const [managing, setManaging] = useState(false);
+  const [ask, promptNode] = usePrompt();
   const [unregister, setUnregister] = useState<{ device: Computer; folder: string } | null>(null);
   const [removingOld, setRemovingOld] = useState(false);
   if (!launchers.length) return null;
@@ -84,10 +108,10 @@ export function ComputersSection({ launchers, reload }: Props) {
       toast((e as Error).message);
     }
   }
-  function rename(c: Computer) {
-    const name = window.prompt(t('電腦名稱'), c.name);
-    if (!name || name.trim() === c.name) return;
-    void run(() => api(route(c), { method: 'PATCH', body: { name } }));
+  async function rename(c: Computer) {
+    const name = await ask({ title: t('電腦改名'), label: t('電腦名稱'), value: c.name, max: 80 });
+    if (!name || name === c.name) return;
+    await run(() => api(route(c), { method: 'PATCH', body: { name } }));
   }
   async function remove(c: Computer) {
     const ok = await confirmDialog({
@@ -123,7 +147,7 @@ export function ComputersSection({ launchers, reload }: Props) {
           </small>
         </div>
         <div className="ma-computer-actions">
-          <button type="button" className="btn small" onClick={() => rename(c)}>
+          <button type="button" className="btn small" onClick={() => void rename(c)}>
             {t('改名')}
           </button>
           <button type="button" className="btn small" onClick={() => void remove(c)}>
@@ -153,6 +177,7 @@ export function ComputersSection({ launchers, reload }: Props) {
 
   return (
     <div className="ma-devices">
+      {promptNode}
       <div className="ma-computers-head">
         <strong>{t('我的電腦')}</strong>
         <button

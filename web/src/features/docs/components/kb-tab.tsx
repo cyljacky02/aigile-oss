@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { L, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
 import { toast } from '../../../shared/ui/toast';
@@ -664,8 +664,8 @@ function KbPageView({
           <span>
             ⚠{' '}
             {L(
-              `來源已移出知識庫：${outMatch[1]}（${outMatch[2]}${p.staleAt ? ` · ${new Date(p.staleAt).toLocaleString('zh-TW')}` : ''}）。這頁不會再更新。`,
-              `Source removed from knowledge base: ${outMatch[1]} (${outMatch[2]}${p.staleAt ? ` · ${new Date(p.staleAt).toLocaleString('en-US')}` : ''}). This page won't be updated.`,
+              `來源已移出知識庫：${outMatch[1]}（${outMatch[2]}${p.staleAt ? ` · ${formatDateTime(p.staleAt)}` : ''}）。這頁不會再更新。`,
+              `Source removed from knowledge base: ${outMatch[1]} (${outMatch[2]}${p.staleAt ? ` · ${formatDateTime(p.staleAt)}` : ''}). This page won't be updated.`,
             )}
           </span>
           {p.canManage && (

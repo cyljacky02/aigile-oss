@@ -1,7 +1,7 @@
 // 看板乙純函式：狀態顯示、流程步驟分欄、範本欄位檢查、建卡／編輯送出資料整理
 import { NOTE_TYPE, cardColumn } from '../../shared/cards/logic.ts';
 import type { Card } from '../../shared/cards/types.ts';
-import { L } from '../../shared/i18n/index.ts';
+import { formatShortTime, L } from '../../shared/i18n/index.ts';
 import type { CardTemplate, FlowStep, TemplateCheckFailure } from './types.ts';
 
 export { canVerifyDone, doneWaiting } from '../../shared/cards/logic.ts';
@@ -21,10 +21,7 @@ export const ARCHIVE_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 export function shortTime(iso?: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatShortTime(iso);
 }
 
 export function plainName(text: string | undefined | null): string {

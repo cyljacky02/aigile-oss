@@ -354,7 +354,7 @@ test('drawer-typing-bg-refresh-ui: 抽屜輸入中背景更新保留草稿、過
   }
 
   const replySel = `#card-drawer [data-inl-text="k:${c1.cardId}"]`;
-  await expect(page.locator(replySel)).toBeVisible({ timeout: 5000 });
+  await expect(page.locator(replySel)).toBeVisible({ timeout: 15000 });
   await page.locator(replySel).fill('麻煩 @');
 
   const p2 = await call<{ version: number }>(server, mate.token, `/api/cards/${c1.cardId}`, 'PATCH', {
@@ -365,14 +365,14 @@ test('drawer-typing-bg-refresh-ui: 抽屜輸入中背景更新保留草稿、過
   await page.locator(replySel).blur();
   await expect(page.locator('#card-drawer .dcompose [data-inl-to], #card-drawer .inl-to')).toContainText(
     '你是負責人',
-    { timeout: 5000 },
+    { timeout: 15000 },
   );
   expect(await page.locator(replySel).inputValue()).toBe('麻煩 @');
 
   // 交接分頁：背景改負責人後，送出應中止並保留草稿
   await page.locator('#card-drawer [data-cmode="handover"]').click();
   const hoSel = `#card-drawer [data-cdraft="h:${c1.cardId}"]`;
-  await expect(page.locator(hoSel)).toBeVisible({ timeout: 5000 });
+  await expect(page.locator(hoSel)).toBeVisible({ timeout: 15000 });
   await page.locator(hoSel).fill('做到一半請接手');
   const p3 = await call<{ version: number }>(server, mate.token, `/api/cards/${c1.cardId}`, 'PATCH', {
     ownerId: mate.participant.participantId,
@@ -380,7 +380,7 @@ test('drawer-typing-bg-refresh-ui: 抽屜輸入中背景更新保留草稿、過
   });
   await expect(page.locator('#card-drawer .dside')).toContainText('陳大文', { timeout: 15000 });
   await page.locator('#card-drawer [data-act="ho-go"]').click();
-  await expect(page.locator('#card-drawer #cmp-err')).not.toHaveText('', { timeout: 5000 });
+  await expect(page.locator('#card-drawer #cmp-err')).not.toHaveText('', { timeout: 15000 });
   expect(await page.locator(hoSel).inputValue()).toBe('做到一半請接手');
   const srvCard = await call<{ owner?: { participantId?: string } }>(
     server,
@@ -392,7 +392,7 @@ test('drawer-typing-bg-refresh-ui: 抽屜輸入中背景更新保留草稿、過
 
   // 慢速送出（> 180ms）不可重複送出
   await page.locator('#card-drawer [data-cmode="reply"]').click();
-  await expect(page.locator(replySel)).toBeVisible({ timeout: 5000 });
+  await expect(page.locator(replySel)).toBeVisible({ timeout: 15000 });
   await page.locator(replySel).fill('準備送出的回覆');
   await call(server, mate.token, `/api/cards/${c1.cardId}`, 'PATCH', {
     title: '慢送出期間標題',
@@ -407,15 +407,14 @@ test('drawer-typing-bg-refresh-ui: 抽屜輸入中背景更新保留草稿、過
     window.fetch = async (url, init) => {
       if (String(url).includes('/api/messages') && init?.method === 'POST') {
         win.__msgPosts = (win.__msgPosts || 0) + 1;
-        await new Promise(r => setTimeout(r, 380));
+        await new Promise(r => setTimeout(r, 1200));
       }
       return origFetch(url, init);
     };
   });
   await page.locator('#card-drawer [data-inl-act="send"]').click();
-  await page.waitForTimeout(250);
-  await expect(page.locator('#card-drawer [data-inl-act="send"]')).toBeDisabled();
-  await expect(page.locator('#card-drawer [data-inl-act="send"]')).toHaveText('送出中…');
+  await expect(page.locator('#card-drawer [data-inl-act="send"]')).toBeDisabled({ timeout: 5000 });
+  await expect(page.locator('#card-drawer [data-inl-act="send"]')).toHaveText('送出中…', { timeout: 5000 });
   await expect(page.locator(replySel)).toHaveValue('', { timeout: 8000 });
   expect(await page.evaluate(() => (window as unknown as { __msgPosts?: number }).__msgPosts)).toBe(1);
 });

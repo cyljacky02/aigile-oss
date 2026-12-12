@@ -1,0 +1,50 @@
+.change-patch col.cc-number {
+  width: 3.5rem;
+}
+
+.change-patch th {
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font:
+    600 12px/1.5 system-ui,
+    sans-serif;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.change-patch .cc-line-number {
+  white-space: nowrap;
+}
+
+.cc-line-mark {
+  margin-inline-start: 0.3em;
+  font-weight: 700;
+}
+
+.cc-files summary:focus,
+.change-patch:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+@media (max-width: 600px) {
+  .change-modal .change-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .change-layout nav {
+    max-height: 10rem;
+    overflow: auto;
+  }
+
+  .cc-tools {
+    flex-wrap: wrap;
+  }
+
+  .cc-files summary code {
+    overflow-wrap: anywhere;
+  }
+}

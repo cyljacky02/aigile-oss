@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { L, t } from '../../../shared/i18n';
+import { formatShortTime, L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { groupName } from '../../../shared/ui/group-name';
 import { Select } from '../../../shared/ui/select';
@@ -32,13 +32,7 @@ interface AiToolsRes {
   tools: AiToolItem[];
 }
 
-const localTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+const localTime = (iso: string) => formatShortTime(iso);
 
 export function AdminGroupSection() {
   const qc = useQueryClient();

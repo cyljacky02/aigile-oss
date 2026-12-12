@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.0.14",
+      "at": "2026-12-12T10:00:00.000Z",
+      "title": "附件下載有狀態提示並可重試；程式差異表補欄首與增刪記號；改名改用小視窗、複製有結果提示；卡片狀態只由單一模組寫入 · File downloads show their status and can be retried; code diff tables get column headers and add/remove marks; rename dialogs replace browser prompts and copying reports its result; card status is written in one place"
+    },
+    {
       "version": "2.0.13",
       "at": "2026-12-11T14:00:00.000Z",
       "title": "「要你處理」分成要回答、要驗收、要同意三類；卡片多一格「上線版本」，跟母卡分開；鍵盤操作改善 · To-dos are grouped into answer, verify and approve; cards get a target release field separate from the parent card; better keyboard support"

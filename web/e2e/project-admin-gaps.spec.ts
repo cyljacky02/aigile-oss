@@ -42,10 +42,27 @@ test('project-admin-gaps: 描述、代號、封存還原、負責人選單、唯
   const row = page.locator('.pm-prow', { hasText: 'testing' });
   const menu = async () => row.locator('.pm-more').click();
 
-  page.once('dialog', d => void d.accept('一句話說明'));
   await menu();
   await page.locator('[data-pp=description]').click();
+  const dialog = page.getByRole('dialog', { name: '一句描述' });
+  await expect(dialog.locator('.pn-count')).toHaveText('0 / 40');
+  await page.locator('#pn-input').fill('一句話說明');
+  await expect(dialog.locator('.pn-count')).toHaveText('5 / 40');
+  await page.locator('#pn-input').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(row.locator('.pm-more')).toBeFocused();
   await expect.poll(async () => (await project()).description).toBe('一句話說明');
+
+  await menu();
+  await page.getByRole('menuitem', { name: '改名', exact: true }).click();
+  await expect(page.locator('#pn-input')).toHaveValue('testing');
+  await page.locator('#pn-input').fill('testing2');
+  await page.locator('[data-pn="1"]').click();
+  await expect.poll(async () => (await project()).name).toBe('testing2');
+  await menu();
+  await page.getByRole('menuitem', { name: '改名', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#pn-input')).toHaveCount(0);
 
   await menu();
   await page.locator('[data-pp=code]').click();

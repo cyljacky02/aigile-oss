@@ -36,6 +36,7 @@ import {
 } from './view-helpers';
 import type { MsgItem } from './types';
 import { store } from '../../shared/auth/store';
+import { scrollBehavior } from '../../shared/ui/motion';
 
 const ONLY_MINE_KEY = 'aigile-switch-only-mine';
 type Scope = 'all' | 'mine' | 'related';
@@ -925,7 +926,7 @@ export function MessagesPage({
             )}
             onClick={() => {
               const el = listRef.current;
-              if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: scrollBehavior() });
               markLatestSeen();
               resetNew();
               setShowJumpLatest(false);
@@ -949,7 +950,7 @@ export function MessagesPage({
               className="btn small jump-latest"
               onClick={() => {
                 const el = listRef.current;
-                if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+                if (el) el.scrollTo({ top: el.scrollHeight, behavior: scrollBehavior() });
                 markLatestSeen();
                 setShowJumpLatest(false);
               }}

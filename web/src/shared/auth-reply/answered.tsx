@@ -1,8 +1,9 @@
 // 回覆之後看到的：已回覆列、同意進度、打字不算的提醒、流程結果
-import { L, t } from '../i18n';
+import { formatShortTime, L, t } from '../i18n';
 import { parseQuestions } from './logic';
 import { answerPicks, earlyIds, grantReplyShort, PROXY_RE, typedIgnoredIds, voidedBatch } from './status';
 import type { Approval, AuthMessage, FlowNote } from './types';
+import { scrollBehavior } from '../ui/motion';
 
 const STEP: Record<string, [string, string]> = {
   commit: ['提交', 'Commit'],
@@ -17,15 +18,7 @@ const ACT: Record<string, [string, string]> = {
   migrate: ['正式庫遷移', 'migration'],
 };
 const pick = (map: Record<string, [string, string]>, key: string) => (map[key] ? L(...map[key]) : key);
-const time = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString([], {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '';
+const time = (iso?: string) => formatShortTime(iso);
 const oneLine = (text: string, max: number) => {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > max ? line.slice(0, max) + '…' : line;
@@ -176,7 +169,7 @@ export function Answered({ message, reply }: { message: AuthMessage; reply: Auth
   const jump = () =>
     document
       .getElementById(`msg-${reply.messageId}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      ?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   return (
     <div className={`auth-row sent answered${tone}`} data-answer-of={reply.messageId}>
       <button type="button" className="ans-jump" title={t('跳到這則回覆')} onClick={jump}>

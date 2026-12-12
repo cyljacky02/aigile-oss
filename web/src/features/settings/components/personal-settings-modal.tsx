@@ -10,6 +10,7 @@ import { logout } from '../../../shared/auth/session';
 import { applyTheme, rememberStyle, store, STYLE_KEY, THEME_KEY } from '../../../shared/auth/store';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
+import { copyText } from '../../../shared/ui/copy';
 import { Modal } from '../../../shared/ui/modal';
 import { Select } from '../../../shared/ui/select';
 import { toast } from '../../../shared/ui/toast';
@@ -593,9 +594,25 @@ export function InviteModal({ projects, onClose }: { projects: Project[]; onClos
             <button
               type="button"
               className="btn small"
-              onClick={() => {
-                void navigator.clipboard?.writeText(result.url);
-                toast(L('已複製邀請連結', 'Invite link copied'));
+              onClick={async e => {
+                const field = e.currentTarget.parentElement?.querySelector('code') ?? null;
+                if (await copyText(result.url)) {
+                  toast(L('已複製邀請連結', 'Invite link copied'));
+                  return;
+                }
+                toast(
+                  L(
+                    '無法自動複製，請手動複製下面的連結',
+                    'Could not copy automatically. Copy the link below by hand.',
+                  ),
+                  6000,
+                );
+                if (!field) return;
+                const range = document.createRange();
+                range.selectNodeContents(field);
+                const selection = getSelection();
+                selection?.removeAllRanges();
+                selection?.addRange(range);
               }}
             >
               {L('複製', 'Copy')}

@@ -3,29 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ImageLink } from '../../../shared/attachments/image-link';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { store, TOKEN_KEY, workspaceHeaders } from '../../../shared/auth/store';
 import { L, t } from '../../../shared/i18n';
 import { toast } from '../../../shared/ui/toast';
 import type { CardAttachment, CardDetail } from '../types';
-
-export async function downloadCardFile(f: Pick<CardAttachment, 'downloadUrl' | 'name'>) {
-  const token = store.get(TOKEN_KEY);
-  const res = await fetch(f.downloadUrl, {
-    headers: {
-      ...workspaceHeaders(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  if (!res.ok) return;
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = f.name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+import { CardFileDownload } from './card-file-download';
 
 export function CardFilesSection({ card }: { card: CardDetail }) {
   const qc = useQueryClient();
@@ -75,21 +56,18 @@ export function CardFilesSection({ card }: { card: CardDetail }) {
         </div>
       )}
       {others.map(f => (
-        <div key={f.docId} className="card-file-row">
-          <b>{f.ext.toUpperCase()}</b>
-          <button
-            type="button"
-            className="link"
-            data-card-download={f.docId}
-            data-nt
-            onClick={() => void downloadCardFile(f)}
-          >
-            {f.name}
-          </button>
-          <small>
-            {Math.ceil((f.size || 0) / 1024)} KB · {f.uploader?.name || ''}
-          </small>
-        </div>
+        <CardFileDownload
+          key={f.docId}
+          docId={f.docId}
+          name={f.name}
+          url={f.downloadUrl}
+          metadata={
+            <small>
+              {Math.ceil((f.size || 0) / 1024)} KB
+              {f.uploader?.name && ` · ${f.uploader.name}`}
+            </small>
+          }
+        />
       ))}
     </section>
   );

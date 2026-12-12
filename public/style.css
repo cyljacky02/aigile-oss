@@ -299,7 +299,16 @@ code.block { display: block; padding: 10px; white-space: pre-wrap; }
 .toast {
   position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 20;
   background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; max-width: calc(100% - 32px);
+  display: inline-flex; align-items: center; gap: 8px;
 }
+.toast.is-empty {
+  opacity: 0; pointer-events: none; padding: 0; overflow: hidden; width: 1px; height: 1px;
+}
+.toast-close {
+  background: none; border: 0; color: inherit; cursor: pointer; font: inherit;
+  font-size: 1.1rem; line-height: 1; padding: 0 2px; opacity: .8;
+}
+.toast-close:hover, .toast-close:focus-visible { opacity: 1; }
 
 .stack { display: grid; gap: 12px; }
 .section-title { font-weight: 700; margin-top: 4px; }
@@ -662,6 +671,7 @@ hr { border: 0; border-top: 1px solid var(--border); width: 100%; margin: 4px 0;
 .group-title { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-top: 4px; }
 .group-title.flush { margin-top: 0; color: var(--text); font-size: 14px; }
 .field-hint { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.pn-count { text-align: right; }
 .field { display: grid; gap: 6px; }
 .field-label { font-weight: 600; }
 .warn-box { background: #fffbeb; border: 1px solid #f5d27a; color: #92400e; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
@@ -2665,6 +2675,11 @@ html:not(.gn-ready) [data-group-name] { visibility: hidden; }
 .rp-txt.open { display: block; overflow: visible; }
 .rp-more { justify-self: start; }
 .rp-sec textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.6; resize: none; overflow: hidden; min-height: 3.4em; }
+/* 瀏覽器支援 field-sizing 時，文字欄自己長高（最多約 8 行，超過才捲）；不支援的由程式量高度 */
+@supports (field-sizing: content) {
+  .rp-sec textarea { field-sizing: content; max-height: 13em; overflow-y: auto; }
+  .repo-url-input { field-sizing: content; min-height: 2.4em; max-height: 13em; overflow-y: auto; }
+}
 .rp-cnt { justify-self: end; font-size: 11.5px; color: var(--muted); }
 .rp-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-left: 6px; vertical-align: middle; }
 .rp-modal .modal-actions:empty { display: none; }
@@ -5214,6 +5229,9 @@ body.viewer-open .confirm-root:not(.under-viewer) .overlay { z-index: 1001; } /*
 .ma-folder-row { display:flex; justify-content:space-between; align-items:start; gap:1rem; padding:.75rem; border-top:1px solid var(--border); }
 .ma-folder-row > div { min-width:0; }
 .ma-folder-row code,.ma-folder-row small { display:block; overflow-wrap:anywhere; color:var(--muted); }
+.ma-copy-note { display:block; margin:.35rem 0 0; font-size:.85rem; color:var(--ok-text,#15803d); overflow-wrap:anywhere; }
+.ma-copy-note:empty { display:none; }
+.ma-copy-note.bad { color:var(--danger,#dc2626); }
 .ma-folder-row summary { cursor:pointer; }
 .ma-folder-row summary { list-style:none; }
 .ma-folder-row summary::-webkit-details-marker { display:none; }
@@ -6220,9 +6238,21 @@ button.ma-tag { border: 0; cursor: pointer; font: inherit; font-size: 11px; font
 :root[data-theme="dark"] .flow-stepbox.others { background:#22262c }
 .flow-stepbox .flow-turn-badge { display:inline-block; margin:0 8px; padding:0 8px; border-radius:999px; border:1px solid currentColor; font-size:12px; font-weight:600 }
 .flow-stepbox.others .flow-stepbox-acts .btn.primary { background:transparent; color:inherit }
+/* 減少動態：跳轉高亮改成固定底色停一下就收，手機抽屜不滑入 */
+@media (prefers-reduced-motion: reduce) {
+  .msg.flash, .attention-item.flash, .dcard.flash, .sugg-row.flash, .flow-line.flash,
+  .msg.need-me.flash, .ctile.flash, .crow.flash, .wpanel-item.flash, .focus-item.flash {
+    animation: none;
+    box-shadow: 0 0 0 4px var(--primary);
+    background-image: linear-gradient(color-mix(in srgb, var(--primary) 14%, transparent), color-mix(in srgb, var(--primary) 14%, transparent));
+  }
+  .drawer { animation: none !important; }
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .flow-stepbox.mine { background:#3a2f12; border-color:#a77a1c }
   :root:not([data-theme="light"]) .flow-stepbox.others { background:#22262c }
+}
 /* 手機英文文件頁：分頁列太長把整頁撐寬，按鈕和說明被切掉（PLAT-714 #15） */
 @media (max-width: 640px) {
   .files-mobile-tools { min-width: 0; max-width: 100%; }

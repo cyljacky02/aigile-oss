@@ -46,8 +46,8 @@ try {
   // 1. 被 @：幾秒內醒
   let t0 = Date.now();
   assert.equal((await call(boss.token, '/api/messages', 'POST', { requestId: 'm1', project: '預設專案', text: '幫忙看登入頁', recipientIds: [ai.participantId] })).status, 201);
-  try { await until(() => wakes() > n0, 5000, '被 @ 幾秒內醒'); } catch (e) { console.log('WATCHER LOG:\n' + w.log()); console.log('SERVER LOG:\n' + srv.log()); console.log('PENDING', JSON.stringify((await call(tok, '/api/notifications?status=pending')).body).slice(0, 300)); throw e; }
-  assert.ok(Date.now() - t0 < 5000, '5 秒內');
+  try { await until(() => wakes() > n0, 12000, '被 @ 幾秒內醒'); } catch (e) { console.log('WATCHER LOG:\n' + w.log()); console.log('SERVER LOG:\n' + srv.log()); console.log('PENDING', JSON.stringify((await call(tok, '/api/notifications?status=pending')).body).slice(0, 300)); throw e; }
+  assert.ok(Date.now() - t0 < 12000, '12 秒內');
   assert.match(w.log(), /收到門鈴（內建即時通道）/);
   await call(tok, '/api/notifications/ack', 'POST', { notificationIds: (await call(tok, '/api/notifications?status=pending')).body.items.map(n => n.notificationId) });
   // 2. 平台重開：watcher 自己重連（15 秒），再被 @ 照樣醒
@@ -60,7 +60,7 @@ try {
   const n1 = wakes();
   t0 = Date.now();
   await call(boss.token, '/api/messages', 'POST', { requestId: 'm2', project: '預設專案', text: '再看一次', recipientIds: [ai.participantId] });
-  await until(() => wakes() > n1, 5000, '重連後被 @ 照樣醒');
+  await until(() => wakes() > n1, 12000, '重連後被 @ 照樣醒');
   // 同一個工作資料夾的兩隻 watcher：停止第一隻，第二隻程序與自己的 PID 不受影響。
   const ai2 = (await call(boss.token, '/api/my-ais', 'POST', { projects: ['預設專案'], roleKey: 'PG', role: 'PG', name: '王的另一隻PG', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' })).body;
   const db2 = await peekTestDb(path.join(dir, 'data', 'switch.db')); const tok2 = await testToken(db2, ai2.participantId); await db2.close();

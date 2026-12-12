@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import '../../../../../public/card-timing.js';
 import { api } from '../../../shared/api/api';
 import { useCardsCache } from '../../../shared/cards';
-import { L, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { Select } from '../../../shared/ui/select';
 import type { CardDetail } from '../types';
 
@@ -89,7 +89,7 @@ function formatDuration(ms: number | null | undefined): string {
 
 function formatStamp(iso: string | number | null | undefined): string {
   if (iso == null) return '—';
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  return formatDateTime(iso) || '—';
 }
 
 export function CardTimingSection({ card }: { card: CardDetail }) {
@@ -132,6 +132,7 @@ export function CardTimingSection({ card }: { card: CardDetail }) {
         <PhaseTrack elapsed={elapsed} phases={phases} />
         <div className="ct-table">
           <table>
+            <caption className="sr-only">{L('卡片各階段時間', 'Card stage timings')}</caption>
             <thead>
               <tr>
                 <th scope="col">{L('階段', 'Stage')}</th>
@@ -329,6 +330,9 @@ export function ProjectTimingReport({
           {data.current.stages.length > 0 && (
             <div className="ct-table">
               <table>
+                <caption className="sr-only">
+                  {L('專案各階段時間統計', 'Project stage timing statistics')}
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col">{L('階段', 'Stage')}</th>
@@ -474,6 +478,9 @@ export function MemberTimingReport({
           {data.current.stages.length > 0 && (
             <div className="ct-table">
               <table>
+                <caption className="sr-only">
+                  {L('專案各階段時間統計', 'Project stage timing statistics')}
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col">{L('階段', 'Stage')}</th>

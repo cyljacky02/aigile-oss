@@ -5,6 +5,7 @@
 //   - 匯出、匯入都分批（每次一小段），不超過 Workers 的時間與 D1 的單次限制；網頁負責組成一個檔、再分批送回
 //   - 匯入只在空站可用（只有你一位人類、沒有 AI、訊息、卡片、技能、文件）；先預覽數量再確認
 //   - 匯入後你的登入（密碼、這台裝置）改掛到備份裡的管理員身上；其他人要你在「邀請」發重設登入連結，AI 要主人重發 Token
+import * as cardState from './card-state.js';
 import { APP_VERSION, cmpVersion } from './version.js';
 import { RESTORED_DOC_PREFIX } from './restore-doc-storage.js';
 
@@ -228,7 +229,8 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       }
       const cols = Object.keys(row);
       if (!cols.length) continue;
-      stmts.push([`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})${t === 'app_settings' ? ' ON CONFLICT(key) DO UPDATE SET value = excluded.value' : ' ON CONFLICT DO NOTHING'}`, cols.map(c => row[c])]);
+      stmts.push(t === 'cards' ? cardState.insert(row, { tail: ' ON CONFLICT DO NOTHING' })
+        : [`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})${t === 'app_settings' ? ' ON CONFLICT(key) DO UPDATE SET value = excluded.value' : ' ON CONFLICT DO NOTHING'}`, cols.map(c => row[c])]);
     }
     try {
       for (let i = 0; i < stmts.length; i += 98) await db.batch([reserveRestoreRow, requirePhase(state), ...stmts.slice(i, i + 98)]);

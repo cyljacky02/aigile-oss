@@ -13,11 +13,14 @@ import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.j
 //   每次 runner 使用自己的 schema 前綴，跑完只清這次建立的 schema
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都擋繞過 card-state.js 的狀態寫入
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-run-')); // 這次全套專用的暫存資料夾：測試的暫存檔都放這裡，跑完找殘留程序只認這個資料夾（不會停到別人同時在跑的測試）
 const PG_URL = process.env.AIGILE_TEST_PG_URL;
+const BYPASS_REPORT = path.join(RUN_TMP, 'card-state-bypass.txt');
+process.env.AIGILE_CARD_STATE_REPORT = BYPASS_REPORT;
 const HOME_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-home-')); // 接入檢查會寫 ~/.aigile/，測試用暫存的家目錄
 const CODEX_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-codexhome-')); // Codex 版會改 ~/.codex/config.toml，測試用暫存的
 const GEMINI_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-geminihome-')); // Antigravity CLI 的 ~/.gemini 也隔離
@@ -96,10 +99,12 @@ if (JOBS > 1) { const first = new Set(SLOW_FIRST); queue.sort((a, b) => first.ha
 await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, async () => {
   while (queue.length) await oneLocked(queue.shift());
 }));
+const bypass = fs.existsSync(BYPASS_REPORT) ? [...new Set(fs.readFileSync(BYPASS_REPORT, 'utf8').trim().split('\n'))] : [];
+for (const line of bypass) console.log(`  ✗ ${line}`);
 const left = await sweepLeftovers(t0);
 console.log(`\n${files.length - failed.length - flaky.length}/${files.length} 通過，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒${skippedBrowser.length ? `；略過 ${skippedBrowser.length} 支畫面測試（找不到 Chrome／Edge）` : ''}${failed.length ? `；沒過：${failed.join('、')}` : ''}${flaky.length ? `；偶發（重跑才過）：${flaky.join('、')}` : ''}${left}`);
 if (PG_URL) await dropTestSchemas();
-process.exitCode = failed.length || flaky.length ? 1 : 0;
+process.exitCode = failed.length || flaky.length || bypass.length ? 1 : 0;
 
 // 全套期間開出來卻沒關掉的程序：從程序樹核對得出是這次全套開的才用 PID 停掉，停完再確認；
 // 對不上來源、但指令帶這次暫存資料夾的只列出不停（可能是別人同時在跑的東西）

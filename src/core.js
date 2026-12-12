@@ -4,6 +4,7 @@ import { registerWorkflow } from './workflow.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { registerForceStop } from './force-stop.js';
+import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
 import { registerApprovals } from './approvals.js';
 import { collectResponseItems, legacyApprovalOwner, messageResponseItem, responseItem } from './response-items.js';
@@ -2324,8 +2325,9 @@ ${ending}`;
     for (const x of plan) {
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [x.next.join(','), at, x.target.id]]);
       for (const c of x.cards) {
-        stmts.push(["UPDATE cards SET owner_id = NULL, status = '待處理', status_id = NULL, updated_at = ?, version = version + 1 WHERE seq = ?", [at, c.seq]]);
-        stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [c.seq, at, me.id, '網頁', `${x.target.name} 已移出「${nameOf(c.project)}」，改為未指派（狀態改為待處理）`]]);
+        const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `${x.target.name} 已移出「${nameOf(c.project)}」，改為未指派（狀態改為待處理）` },
+          { at, set: { owner_id: null } });
+        stmts.push(update, log);
       }
       for (const pj of x.added) stmts.push(projEvent(pj, me.id, `${who(pj)} 加入 ${x.target.name}`, at));
       for (const pj of x.removed) {
@@ -2551,8 +2553,9 @@ ${ending}`;
       for (const c of roChanges) {
         stmts.push(projEvent(c.project, me.id, `${me.name} 把 ${c.name} 設為${c.readOnly ? '唯讀' : '一般成員'}${c.returnedCards.length ? `（${c.returnedCards.length} 張卡退回待處理）` : ''}`, at));
         for (const seq of c.seqs) {
-          stmts.push(["UPDATE cards SET owner_id = NULL, status = '待處理', status_id = NULL, updated_at = ?, version = version + 1 WHERE seq = ?", [at, seq]]);
-          stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [seq, at, me.id, '網頁', `${c.name} 在「${nameOf(c.project)}」改為唯讀，改為未指派（狀態改為待處理）`]]);
+          const { update, log } = cardState.transition({ seq }, '待處理', { by: me.id, via: '網頁', text: `${c.name} 在「${nameOf(c.project)}」改為唯讀，改為未指派（狀態改為待處理）` },
+            { at, set: { owner_id: null } });
+          stmts.push(update, log);
         }
       }
       await db.batch(stmts);
@@ -4371,10 +4374,9 @@ ${ending}`;
     let cardStarted = false;
     if (card && !r.duplicate && card.owner_id === me.id && ['待整理', '待處理'].includes(card.status) && card.type !== '決策' && isClaimTag && !await approvalsApi.flowManaged(card)) {
       const at = nowIso();
-      await db.batch([
-        ["UPDATE cards SET status = '進行中', status_id = NULL, version = version + 1, updated_at = ? WHERE seq = ? AND status IN ('待整理', '待處理')", [at, card.seq]],
-        ['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [card.seq, at, me.id, me.kind === 'human' ? '網頁' : 'API', `${me.name} 發了 ${/\[進度\]/.test(body.text) ? '[進度]' : '[接單]'}：狀態 ${card.status} → 進行中`]],
-      ]);
+      const { update, log } = cardState.transition(card, '進行中', { by: me.id, via: me.kind === 'human' ? '網頁' : 'API', text: `${me.name} 發了 ${/\[進度\]/.test(body.text) ? '[進度]' : '[接單]'}：狀態 ${card.status} → 進行中` },
+        { at, where: ["seq = ? AND status IN ('待整理', '待處理')", [card.seq]] });
+      await db.batch([update, log]);
       teamCache = { at: 0, data: null };
       cardStarted = true;
     }
@@ -4484,8 +4486,9 @@ ${ending}`;
       ['DELETE FROM ai_state WHERE participant_id = ?', [ai.id]],
     ];
     for (const c of cards) {
-      stmts.push(["UPDATE cards SET owner_id = NULL, status = '待處理', status_id = NULL, wait_for_id = CASE WHEN wait_for_id = ? THEN NULL ELSE wait_for_id END, updated_at = ?, version = version + 1 WHERE seq = ?", [ai.id, at, c.seq]]);
-      stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [c.seq, at, me.id, '網頁', `負責 AI「${ai.name}」已刪除，改為未指派（狀態改為待處理）`]]);
+      const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `負責 AI「${ai.name}」已刪除，改為未指派（狀態改為待處理）` },
+        { at, set: { owner_id: null }, setSql: [['wait_for_id = CASE WHEN wait_for_id = ? THEN NULL ELSE wait_for_id END', [ai.id]]] });
+      stmts.push(update, log);
     }
     await db.batch(stmts);
     invalidatePeople();

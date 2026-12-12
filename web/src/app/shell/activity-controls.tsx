@@ -5,7 +5,7 @@ import { toast } from '../../shared/ui/toast';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Me, Project } from '../../shared/api/types';
-import { L } from '../../shared/i18n';
+import { formatDateTime, L } from '../../shared/i18n';
 import { useTodo } from '../../shared/todo';
 import { Modal } from '../../shared/ui/modal';
 import { routePath } from './logic';
@@ -67,7 +67,7 @@ export function ActivityControls({
               <ul className="unans-list">
                 {entries.map(item => (
                   <li key={item.messageId}>
-                    <span>{new Date(item.since).toLocaleString()}</span>{' '}
+                    <span>{formatDateTime(item.since)}</span>{' '}
                     <button type="button" className="link" onClick={() => void openMessage(item.messageId)}>
                       {L('查看訊息', 'View message')}
                     </button>

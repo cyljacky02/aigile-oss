@@ -40,12 +40,14 @@ const clean = rows => { for (const r of rows) if ('rowid' in r) delete r.rowid; 
 // 包成跟 db-node.js 一樣的非同步介面（get／all／run／batch）。pool 只要有 query、connect、end
 export function pgAdapter(pool) {
   const q = (client, sql, args) => client.query(toQuery(sql, args));
+  const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.(sql); // 只有測試會裝檢查器
   return {
     kind: 'postgres',
-    async get(sql, ...args) { return clean((await q(pool, sql, args)).rows)[0] ?? null; },
-    async all(sql, ...args) { return clean((await q(pool, sql, args)).rows); },
-    async run(sql, ...args) { return { changes: (await q(pool, sql, args)).rowCount ?? 0 }; },
+    async get(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows)[0] ?? null; },
+    async all(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows); },
+    async run(sql, ...args) { check(sql); return { changes: (await q(pool, sql, args)).rowCount ?? 0 }; },
     async batch(stmts, { restoreLock } = {}) {
+      for (const [sql] of stmts) check(sql);
       const c = await pool.connect();
       try {
         await c.query(restoreLock ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN');

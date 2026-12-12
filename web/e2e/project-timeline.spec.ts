@@ -78,43 +78,18 @@ test('timeline packs close release labels and remembers the card sort', async ({
   await tokenLogin(page, server, token, '/p/main/work');
   await page.getByTestId('nav-timeline').click();
   const chart = page.getByTestId('timeline-page');
-  const openRow = chart
-    .locator('.timeline-row')
-    .filter({ has: page.getByRole('button', { name: /進行中母卡/ }) });
-  await expect(openRow.locator('[data-timeline-unscheduled]')).toHaveText('未排版本');
-  await expect(openRow.locator('[data-timeline-unscheduled]')).toBeInViewport();
-  await expect(
-    chart
-      .locator('.timeline-row')
-      .filter({ has: page.getByRole('button', { name: /2\.0\.11 上版/ }) })
-      .locator('[data-timeline-unscheduled]'),
-  ).toHaveCount(0);
-  if (process.env.PLAT834_SHOTS) {
-    await page.screenshot({
-      path: path.join(process.env.PLAT834_SHOTS, 'after.png'),
-      animations: 'disabled',
-    });
-  }
-  const labels = chart.locator('[data-timeline-release-label]');
-  await expect(labels.filter({ hasText: '4 個版本' })).toHaveCount(1);
-  await expect(labels.filter({ hasText: '4 個版本' }).locator('title')).toContainText(
-    '2.0.9 上版｜功能與修正',
-  );
-  await expect(labels.getByText('2.0.10', { exact: true })).toHaveCount(1);
-  const bounds = await labels.locator('rect').evaluateAll(nodes =>
-    nodes.map(node => {
-      const { left, right, top, bottom } = node.getBoundingClientRect();
-      return { left, right, top, bottom };
-    }),
-  );
-  expect(new Set(bounds.map(box => box.top)).size).toBeGreaterThan(1);
-  for (const [i, a] of bounds.entries()) {
-    expect(
-      bounds
-        .slice(i + 1)
-        .some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
-    ).toBe(false);
-  }
+  await chart.getByRole('button', { name: '近 2 週' }).click();
+  await expect(chart.locator('.timeline-row').filter({ hasText: '未排版本' })).toHaveCount(1);
+  await expect(chart.locator('[data-timeline-unscheduled]')).toHaveCount(0);
+  const clusterBtn = chart.locator('.timeline-cluster-btn').first();
+  await expect(clusterBtn).toBeVisible();
+  await expect(clusterBtn).toContainText('個版本');
+  await clusterBtn.click();
+  const clusterMenu = chart.locator('.timeline-cluster-menu');
+  await expect(clusterMenu).toBeVisible();
+  await expect(clusterMenu).toContainText('2.0.9');
+  await page.keyboard.press('Escape');
+  await expect(clusterMenu).toHaveCount(0);
   expect(await noHScroll(page)).toBe(true);
   const archiveToggle = chart.getByRole('checkbox', { name: '顯示封存' });
   const sort = chart.getByRole('combobox', { name: '排序' });
@@ -222,17 +197,16 @@ test('timeline shows releases and submission waits, exports PNG, and is desktop-
   await page.getByTestId('nav-timeline').click();
   const chart = page.getByTestId('timeline-page');
   await expect(chart.getByRole('button', { name: /正在開發的卡/ })).toBeVisible();
-  await expect(chart.getByText('2.0.11', { exact: true })).toBeVisible();
+  await expect(
+    chart.locator('[data-timeline-release-label]').getByText('2.0.11', { exact: true }),
+  ).toBeVisible();
   expect(await noHScroll(page)).toBe(true);
-  await chart.getByRole('button', { name: '展開子卡' }).click();
+  await chart.getByRole('button', { name: /2\.0\.11 已上線/ }).click();
   await expect(chart.getByRole('button', { name: /已提交子卡/ })).toBeVisible();
-  await expect(chart.locator('[stroke-dasharray="4 3"]')).toHaveCount(2);
-  if (process.env.PLAT824_SHOTS) {
-    await page.screenshot({
-      path: path.join(process.env.PLAT824_SHOTS, 'after.png'),
-      animations: 'disabled',
-    });
-  }
+  await expect(chart.locator('[stroke-dasharray="2 3"]')).toHaveCount(1);
+  await chart.getByRole('button', { name: '文字', exact: true }).click();
+  await expect(chart.getByTestId('timeline-text-view')).toContainText('正在開發的卡');
+  await chart.getByRole('button', { name: '圖', exact: true }).click();
   const download = page.waitForEvent('download');
   await chart.getByRole('button', { name: '匯出圖片' }).click();
   const artifact = await download;

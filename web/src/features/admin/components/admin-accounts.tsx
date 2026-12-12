@@ -208,13 +208,13 @@ export function AdminAccountsSection({
     const cross = isCross(p);
     return (
       <tr key={p.participantId} className="pm-tr">
-        <td className="c-name">
+        <th scope="row" className="c-name">
           <b>{p.name}</b>
           {isAdm && <span className="pill-tag blue">{L('管理員', 'Admin')}</span>}
           {self && <span className="pill-tag">{L('你', 'You')}</span>}
           {p.needsLogin && <span className="pill-tag red">{L('要重設登入', 'Needs login reset')}</span>}
           <span className="pm-sub"> · {p.memberType === 'ai' ? 'AI' : L('人類', 'Human')}</span>
-        </td>
+        </th>
         <td className="c-cross">
           <button
             type="button"
@@ -298,6 +298,7 @@ export function AdminAccountsSection({
           </span>
         </div>
         <table className="pm-table adm-acc">
+          <caption className="sr-only">{L('帳號管理', 'Accounts')}</caption>
           <thead>
             <tr>
               <th scope="col">{L('成員', 'Member')}</th>

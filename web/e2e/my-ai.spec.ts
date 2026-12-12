@@ -381,6 +381,97 @@ test('六隻以上才有搜尋；打字篩、清除還原', async ({ page, serve
   await expect(page.getByTestId('ai-row')).toHaveCount(6);
 });
 
+test('清除篩選看實際條件，清完焦點回搜尋欄', async ({ page, server }) => {
+  await open(page, server, ['甲', '乙', '丙', '丁', '戊', '小幫手']);
+  const rows = page.getByTestId('ai-row');
+  const clear = page.getByRole('button', { name: '清除篩選' });
+  await expect(clear).toHaveCount(0);
+  // 條件剛好符合全部：筆數不變，清除還是要有
+  await page.locator('input.fb-q').fill('甲');
+  await expect(rows).toHaveCount(1);
+  await page.locator('input.fb-q').fill('');
+  await expect(clear).toHaveCount(0);
+  const role = page.locator('select.fb-sel[aria-label="角色"]');
+  const values = await role.locator('option').evaluateAll(os => os.map(o => (o as HTMLOptionElement).value));
+  await role.selectOption(values.find(Boolean)!);
+  await expect(rows).toHaveCount(6);
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(role).toHaveValue('');
+  await expect(clear).toHaveCount(0);
+  await expect(page.locator('input.fb-q')).toBeFocused();
+});
+
+test('我的電腦：複製路徑顯示結果，被拒絕時選起路徑', async ({ page, server, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const computer = {
+    id: 'lc_1',
+    name: '測試電腦',
+    platform: 'win32',
+    online: true,
+    folders: ['/work/demo'],
+    folderUsage: [{ folder: '/work/demo', generation: 'gen_1', lastUsedAt: null }],
+    openSessions: [],
+    ais: [],
+  };
+  await page.route('**/api/launcher', route =>
+    route.fulfill({ json: { ais: {}, launchers: [computer], logs: [] } }),
+  );
+  await open(page, server, ['小幫手']);
+  await page.getByRole('button', { name: '管理', exact: true }).click();
+  await page.locator('.ma-folder-row summary').click();
+  const note = page.locator('.ma-copy-note');
+  await page.getByRole('button', { name: '複製路徑' }).click();
+  await expect(note).toHaveText('✓ 已複製路徑');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('/work/demo');
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+      configurable: true,
+    });
+  });
+  await page.getByRole('button', { name: '複製路徑' }).click();
+  await expect(note).toContainText('沒能複製');
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('/work/demo');
+});
+
+test('我的電腦：改名用小視窗，確定才送出、取消不送', async ({ page, server }) => {
+  const computer = {
+    id: 'lc_1',
+    name: '測試電腦',
+    platform: 'win32',
+    online: true,
+    folders: [],
+    folderUsage: [],
+    openSessions: [],
+    ais: [],
+  };
+  const patches: unknown[] = [];
+  await page.route('**/api/launcher', route =>
+    route.fulfill({ json: { ais: {}, launchers: [computer], logs: [] } }),
+  );
+  await page.route('**/api/launchers/lc_1', route => {
+    patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open(page, server, ['小幫手']);
+  await page.getByRole('button', { name: '管理', exact: true }).click();
+  const rename = page.getByRole('button', { name: '改名', exact: true });
+  await rename.click();
+  const dialog = page.getByRole('dialog', { name: '電腦改名' });
+  await expect(page.locator('#pn-input')).toHaveValue('測試電腦');
+  await expect(dialog.locator('.pn-count')).toHaveText('4 / 80');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(rename).toBeFocused();
+  expect(patches).toEqual([]);
+  await rename.click();
+  await page.locator('#pn-input').fill('書房電腦');
+  await page.locator('[data-pn="1"]').click();
+  await expect.poll(() => patches).toEqual([{ name: '書房電腦' }]);
+});
+
 test('雲端分頁：每輪上限和再跑一輪送對內容', async ({ page, server }) => {
   const cloud = {
     state: 'ok',

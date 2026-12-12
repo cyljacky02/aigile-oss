@@ -1,5 +1,6 @@
 // 每人同意紀錄與每卡流程進度
 // 同意由伺服器算：所屬／符合資格的人類回覆請示才記；同一人回幾次都只算 1 位；綁動作、程式庫、SHA。AI 不能代人同意。
+import * as cardState from './card-state.js';
 import { afterSteps, askFirst, byProtect, flowText, notReadyText } from './flow-guide.js';
 import { BUILTIN_COMPLETION, ownersOf, WRITTEN } from './workflow.js';
 import { actionNext } from './flow-qa.js';
@@ -870,12 +871,14 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
       const w = await db.run("UPDATE card_flows SET state = ? WHERE card_seq = ? AND COALESCE(state, '') = ?", json, c.seq, lock.state || '');
       if (w.changes) {
         const was = c.status, end = to === '已完成', by = end ? hand?.by || st.doneBy || c.owner_id || 'system' : null;
-        const n = autoClose
-          ? await db.run("UPDATE cards SET status = ?, status_id = NULL, done_by = ?, done_at = ?, verified_by = 'system', verified_at = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND status = ? AND verified_at IS NULL", to, by, st.doneAt || c.done_at || at, at, at, c.seq, was)
-          : was === to ? await db.run('UPDATE cards SET updated_at = ?, version = version + 1 WHERE seq = ?', at, c.seq)
-          : await db.run(`UPDATE cards SET status = ?, status_id = NULL, done_by = ?, done_at = ?, updated_at = ?, version = version + 1${end ? '' : ', verified_by = NULL, verified_at = NULL'} WHERE seq = ? AND status = ?`, to, by, end ? st.doneAt || at : null, at, c.seq, was);
+        const change = cardState.transition(c, to, { by: 'system', via: '系統', text: autoClose ? '流程走完自動結案' : `狀態 ${was} → ${to}（流程）` }, autoClose
+          ? { at, set: { done_by: by, done_at: st.doneAt || c.done_at || at, verified_by: 'system', verified_at: at }, where: ['seq = ? AND status = ? AND verified_at IS NULL', [c.seq, was]] }
+          : { at, set: { done_by: by, done_at: end ? st.doneAt || at : null, ...(end ? {} : { verified_by: null, verified_at: null }) }, where: ['seq = ? AND status = ?', [c.seq, was]] });
+        const n = !autoClose && was === to
+          ? await db.run('UPDATE cards SET updated_at = ?, version = version + 1 WHERE seq = ?', at, c.seq)
+          : await db.run(change.update[0], ...change.update[1]);
         if (n.changes && (was !== to || autoClose)) {
-          await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', c.seq, at, 'system', '系統', autoClose ? '流程走完自動結案' : `狀態 ${was} → ${to}（流程）`);
+          await db.run(change.log[0], ...change.log[1]);
           Object.assign(c, { status: to, done_by: by, done_at: end ? st.doneAt || c.done_at || at : null, ...(autoClose ? { verified_by: 'system', verified_at: at } : end ? {} : { verified_by: null, verified_at: null }) });
           await v2hooks?.closed?.(ctx, me, c, was, to, autoClose ? { flowOnly: true } : hand?.childSelection);
           const back = end && c.created_by && c.created_by !== c.owner_id && f.people.get(c.created_by)?.status === 'active' && projectsOf(f.people.get(c.created_by)).includes(c.project) ? c.created_by : null; // 流程走完，負責人回到開卡的人

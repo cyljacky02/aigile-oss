@@ -65,6 +65,7 @@ export function ProjectMembers(props: Props) {
         onChange={onFind}
       />
       <table className="pm-table">
+        <caption className="sr-only">{L('專案成員權限表', 'Project members and permissions')}</caption>
         <TableHead first={L('成員', 'Member')} />
         <tbody>
           {find.kind !== 'ai' && (

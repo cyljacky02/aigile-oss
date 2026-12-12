@@ -25,8 +25,8 @@ export function FilterPopup({ column, title, chosen, children }: PopupProps) {
         type="button"
         className={chosen.length ? 'flt-pill wf-btn on' : 'flt-pill wf-btn'}
         data-wf-open={column}
-        aria-haspopup="true"
         aria-expanded={open}
+        aria-controls={`wf-pop-${column}`}
         onClick={() => setWorkState({ wfOpen: open ? '' : column })}
       >
         <span>{title + suffix}</span>
@@ -34,7 +34,14 @@ export function FilterPopup({ column, title, chosen, children }: PopupProps) {
           ▾
         </span>
       </button>
-      <div className="wf-pop" data-wf-pop={column} role="group" aria-label={title} hidden={!open}>
+      <div
+        id={`wf-pop-${column}`}
+        className="wf-pop"
+        data-wf-pop={column}
+        role="group"
+        aria-label={title}
+        hidden={!open}
+      >
         {children}
       </div>
     </div>

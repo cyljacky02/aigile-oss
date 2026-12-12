@@ -1,7 +1,7 @@
 import { normalizeOptions } from '../../../../src/questions.js';
 import type { Participant } from '../../shared/api/types';
 import { parseQuestions } from '../../shared/auth-reply/logic';
-import { L } from '../../shared/i18n';
+import { formatShortTime, formatTimeOnly, L } from '../../shared/i18n';
 import { extractCardIds, parseMessageTag } from './logic';
 import type { MsgItem } from './types';
 
@@ -12,12 +12,7 @@ export function seenStorageKey(view: string): string {
 }
 
 export function tOnly(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+  return formatTimeOnly(iso);
 }
 
 export function dayKey(iso?: string): string {
@@ -29,10 +24,7 @@ export function dayKey(iso?: string): string {
 
 /** 月/日 時:分（舊版 hm） */
 export function dayTime(iso?: string): string {
-  const time = tOnly(iso);
-  if (!time) return '';
-  const d = new Date(iso!);
-  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${time}`;
+  return formatShortTime(iso);
 }
 
 export function dayLabel(iso?: string): string {

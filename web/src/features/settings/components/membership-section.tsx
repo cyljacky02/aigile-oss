@@ -155,6 +155,8 @@ export function SettingsMembershipSection({
 
   // 移除先劃線留列，按儲存才真的移出；新加入的直接顯現在對應分組
   const visibleMembers = people.filter(p => memberIn(p, projectId) || selected(p).included);
+  const nameCounts = new Map<string, number>();
+  for (const m of visibleMembers) nameCounts.set(m.name, (nameCounts.get(m.name) ?? 0) + 1);
   const humanMembers = visibleMembers.filter(p => p.memberType === 'human');
   const aiMembers = visibleMembers.filter(p => p.memberType !== 'human');
   const choices = people.filter(p => !selected(p).included);
@@ -202,6 +204,10 @@ export function SettingsMembershipSection({
               : (lang() === 'en' ? p.builtinRoleEn || p.role : p.role) || '';
             const lock = lockReason(p);
             const onlyHereAi = !lock && !canRemove(p);
+            const memberLabel =
+              (nameCounts.get(p.name) ?? 0) > 1 && role
+                ? L(`${p.name}（${role}）`, `${p.name} (${role})`)
+                : p.name;
             const rowClass = `sm-row${pendingRemove ? ' is-removed' : pendingChange ? ' is-changed' : ''}`;
 
             return (
@@ -220,7 +226,11 @@ export function SettingsMembershipSection({
                 <div className="sm-access">
                   {isHuman ? (
                     editable ? (
-                      <div className="sm-seg" role="group" aria-label={L('權限', 'Access')}>
+                      <div
+                        className="sm-seg"
+                        role="group"
+                        aria-label={L(`${memberLabel} 的權限`, `${memberLabel} access`)}
+                      >
                         <button
                           type="button"
                           className={`sm-seg-btn${!ro ? ' active-std' : ''}`}
@@ -254,6 +264,7 @@ export function SettingsMembershipSection({
                       <button
                         type="button"
                         className="sm-undo"
+                        aria-label={L(`還原成員 ${memberLabel}`, `Undo removal of ${memberLabel}`)}
                         disabled={saving}
                         onClick={() => change(p, { included: true, readOnly: roOf(p, projectId) })}
                       >
@@ -277,6 +288,7 @@ export function SettingsMembershipSection({
                         <button
                           type="button"
                           className="btn small danger-outline"
+                          aria-label={L(`移除成員 ${memberLabel}`, `Remove member ${memberLabel}`)}
                           disabled={saving}
                           onClick={() => change(p, { included: false, readOnly: false })}
                         >

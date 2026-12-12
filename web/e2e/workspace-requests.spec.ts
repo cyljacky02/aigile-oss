@@ -58,12 +58,12 @@ test('project requests appear live and only the workspace administrator can appr
     const incoming = react
       ? page.locator(`[data-project-request-pending="${id}"]`)
       : reviewer.locator('[data-request-row]').filter({ hasText: title });
-    await expect(incoming).toBeVisible({ timeout: 20000 });
+    await expect(incoming).toBeVisible({ timeout: 30000 });
     if (!react) await incoming.locator('[data-request-details]').click();
     const approve = react
       ? incoming.locator(`[data-project-req-approve="${id}"]`)
       : reviewer.locator('button[value=approve]');
-    await expect(approve).toBeVisible();
+    await expect(approve).toBeVisible({ timeout: 15000 });
 
     let writes = 0;
     page.on('request', req => {

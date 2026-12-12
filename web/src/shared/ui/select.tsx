@@ -65,6 +65,7 @@ function Options({
     else if (e.key === 'Home' && !typing) go(0);
     else if (e.key === 'End' && !typing) go(buttons.length - 1);
     else if (e.key === 'Enter' && typing) {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       buttons[0]!.click();
     }

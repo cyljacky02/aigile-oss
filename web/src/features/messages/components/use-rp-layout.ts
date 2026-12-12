@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { hasFieldSizing } from '../../../shared/ui/field-sizing';
 import type { RpField } from '../types';
 
 /**
@@ -37,9 +38,11 @@ export function useRpLayout(editing: boolean) {
     const title = head.current;
     if (!content || !title) return;
     if (editing) {
-      for (const area of content.querySelectorAll('textarea')) {
-        area.style.height = 'auto';
-        area.style.height = `${area.scrollHeight + 2}px`;
+      if (!hasFieldSizing) {
+        for (const area of content.querySelectorAll('textarea')) {
+          area.style.height = 'auto';
+          area.style.height = `${area.scrollHeight + 2}px`;
+        }
       }
       const pad =
         parseFloat(getComputedStyle(content).paddingRight) + content.offsetWidth - content.clientWidth;

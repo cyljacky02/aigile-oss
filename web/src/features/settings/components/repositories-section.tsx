@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { L, t } from '../../../shared/i18n';
+import { hasFieldSizing } from '../../../shared/ui/field-sizing';
 import { toast } from '../../../shared/ui/toast';
 
 export interface RepoItem {
@@ -256,7 +257,7 @@ export function SettingsRepositoriesSection({
                     placeholder="https://github.com/org/repo"
                     value={item.url}
                     ref={el => {
-                      if (!el) return;
+                      if (!el || hasFieldSizing) return;
                       el.style.height = 'auto';
                       el.style.height = `${el.scrollHeight}px`;
                     }}

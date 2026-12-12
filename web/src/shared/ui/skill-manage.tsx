@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/api';
-import { L, lang, t } from '../i18n';
+import { formatDateTime, L, lang, t } from '../i18n';
 import { confirmDialog } from './confirm';
 import { useSkillLibrary } from './skill-publish';
 import { SkillTarget } from './skill-target';
@@ -22,7 +22,7 @@ const INSTALL: Record<string, [string, string]> = {
   waiting: ['wait', '等主人允許'],
   not_synced: ['', '還沒同步'],
 };
-const when = (iso: string) => new Date(iso).toLocaleString();
+const when = (iso: string) => formatDateTime(iso);
 
 export function SkillManage({ skillId, skill: s, reload, onClose, onPublish }: Props) {
   const client = useQueryClient();

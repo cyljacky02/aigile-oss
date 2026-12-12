@@ -1,4 +1,5 @@
 // 篩選的按鈕、搜尋框、已套用標籤
+import { useEffect, useRef } from 'react';
 import { L, t } from '../../../../shared/i18n';
 import { useWork } from '../../work/context';
 import { clearAllFilters, clearFilter, setFilters, setWorkState } from '../../work/store';
@@ -19,6 +20,12 @@ const FilterIcon = () => (
     <path d="M2 3h12L9.5 8.5V13l-3-1.5V8.5L2 3z" />
   </svg>
 );
+
+/** 目前版面看得到的那顆「篩選」入口（上方列或窄版頁面裡） */
+function focusFilterEntry() {
+  const entries = document.querySelectorAll<HTMLElement>('[data-tb-filter], [data-flt-toggle]');
+  (Array.from(entries).find(el => el.offsetParent !== null) ?? entries[0])?.focus();
+}
 
 /** top＝上方列那顆；沒帶是窄版頁面裡那顆 */
 export function FilterButton({ top = false }: { top?: boolean }) {
@@ -61,12 +68,23 @@ export function AppliedChips() {
   const { state } = useWork();
   const chips = useChips();
   const on = !state.fltOpen && chips.length > 0;
+  // 移除後焦點接續：中間的標籤 → 下一個標籤的 ×；最後一個或全部清除 → 「篩選」入口
+  const next = useRef<number | null>(null);
+  const list = chips.map(chip => chip.key).join('\n');
+  useEffect(() => {
+    if (next.current === null) return;
+    const at = next.current;
+    next.current = null;
+    const buttons = document.querySelectorAll<HTMLElement>('#work-flt-applied [data-flt-rm]');
+    if (at >= 0 && buttons[at]) buttons[at].focus();
+    else focusFilterEntry();
+  }, [list]);
   return (
     <div id="work-flt-applied" className="flt-applied" aria-label={t('已套用篩選')} hidden={!on}>
       {on && (
         <>
           <span className="flt-app-lbl">{t('已套用')}</span>
-          {chips.map(({ key, name: [zh, en], value }) => (
+          {chips.map(({ key, name: [zh, en], value }, i) => (
             <span className="flt-chip" key={key}>
               <span className="flt-chip-k">{L(`${zh}：`, `${en}: `)}</span>
               <span>{value}</span>
@@ -75,13 +93,24 @@ export function AppliedChips() {
                 className="flt-chip-x"
                 data-flt-rm={key}
                 aria-label={L(`移除 ${zh} 篩選`, `Remove ${en} filter`)}
-                onClick={() => clearFilter(key)}
+                onClick={() => {
+                  next.current = i < chips.length - 1 ? i : -1;
+                  clearFilter(key);
+                }}
               >
                 ×
               </button>
             </span>
           ))}
-          <button type="button" className="btn small" data-flt-clear onClick={clearAllFilters}>
+          <button
+            type="button"
+            className="btn small"
+            data-flt-clear
+            onClick={() => {
+              next.current = -1;
+              clearAllFilters();
+            }}
+          >
             {L('全部清除', 'Clear all')}
           </button>
         </>

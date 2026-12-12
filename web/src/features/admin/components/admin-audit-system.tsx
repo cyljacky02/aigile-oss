@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { useProjects } from '../../../shared/api/queries';
-import { L, lang, t } from '../../../shared/i18n';
+import { formatDateTime, L, lang, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Select } from '../../../shared/ui/select';
 import { toast } from '../../../shared/ui/toast';
@@ -196,7 +196,7 @@ export function AdminAuditSection({
               <ul className="docs-log">
                 {ttl.log.map((x, idx) => (
                   <li key={idx}>
-                    {new Date(x.at).toLocaleString()}{' '}
+                    {formatDateTime(x.at)}{' '}
                     {x.text ||
                       L(
                         `${x.byName || x.by || ''} 把保存時間從 ${x.from ?? 24} 小時 改成 ${x.to} 小時`,
@@ -239,20 +239,21 @@ export function AdminAuditSection({
         {a.items.length ? (
           <div className="table-scroll">
             <table className="audit-table">
+              <caption className="sr-only">{L('全站稽核紀錄', 'Site-wide file audit log')}</caption>
               <thead>
                 <tr>
-                  <th>{L('時間', 'Time')}</th>
-                  <th>{L('動作', 'Action')}</th>
-                  <th>{L('操作者', 'Actor')}</th>
-                  <th>{L('檔名', 'File')}</th>
-                  <th>{L('大小', 'Size')}</th>
-                  <th>SHA-256</th>
+                  <th scope="col">{L('時間', 'Time')}</th>
+                  <th scope="col">{L('動作', 'Action')}</th>
+                  <th scope="col">{L('操作者', 'Actor')}</th>
+                  <th scope="col">{L('檔名', 'File')}</th>
+                  <th scope="col">{L('大小', 'Size')}</th>
+                  <th scope="col">SHA-256</th>
                 </tr>
               </thead>
               <tbody>
                 {a.items.map((x, idx) => (
                   <tr key={idx}>
-                    <td>{new Date(x.at).toLocaleString()}</td>
+                    <td>{formatDateTime(x.at)}</td>
                     <td>{x.action}</td>
                     <td>{x.actor.name || x.actor.participantId || ''}</td>
                     <td>{x.name || ''}</td>

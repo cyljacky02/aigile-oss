@@ -230,6 +230,7 @@ function ChangeLog({ data }: { data: ProjectModelsRes }) {
       {log.length ? (
         <>
           <table className="pm-table mc-log mc-wide">
+            <caption className="sr-only">{t('變更紀錄')}</caption>
             <thead>
               <tr>
                 <th scope="col">{t('時間')}</th>

@@ -781,7 +781,8 @@ export function AskAiStyleModal({ onClose, onGoMyAi, onSaved }: Props) {
                     onChange={e => setName(e.target.value)}
                     onBlur={() => setEditingName(false)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') setEditingName(false);
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229)
+                        setEditingName(false);
                     }}
                   />
                 ) : (

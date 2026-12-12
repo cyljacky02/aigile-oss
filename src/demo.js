@@ -4,6 +4,7 @@
 // 標記：建了什麼記在 app_settings 的 demo_data；訊息與卡片的 request_id 一律以 demo: 開頭
 // 清除只刪這些（含它們的通知、收件人、卡片紀錄、審查紀錄、附件與專案設定）；示範專案裡如果有你們自己發的訊息或建的卡，專案保留、只刪示範的部分
 // 內容是虛構的通用情境（活動報名網站），不含任何真實人名或客戶資料；示範成員不能登入（沒有密碼、登入碼已過期）
+import * as cardState from './card-state.js';
 export const DEMO_KEY = 'demo_data';
 const TAG = 'demo:';
 // 1x1 透明灰階 PNG 示意圖（不放真實專案圖片或外部檔案）
@@ -152,12 +153,14 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
     const dec = card({ ...T.dec, type: '決策', status: '待確認', waitFor: me.id, up: iso(10 * M), proposer: dev.id });
     card({ ...T.portalCard, project: pj2, owner: dev2.id, status: '進行中', up: iso(25 * M) });
     for (const c of cards) {
-      stmts.push([`INSERT INTO cards (uid, type, title, owner_id, status, next, blocker, wait_for_id, criteria, created_by, request_id, done_by, done_at, decider_id, proposer_id, question, recommendation, options, impact, after_next, project, proj_no, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [c.uid, c.type, c.title, c.owner, c.status, c.next, c.blocker, c.waitFor, c.criteria, po.id, TAG + c.uid,
-        c.status === '已完成' || (c.status === '待確認' && c.type !== '決策') ? c.owner : null,
-        c.status === '已完成' || (c.status === '待確認' && c.type !== '決策') ? c.up : null,
-        c.type === '決策' ? me.id : null, c.proposer || null,
-        c.question || '', c.recommendation || '', c.options ? JSON.stringify(c.options) : '', c.impact || '', c.afterNext || '', c.project, c.no, c.at, c.up]]);
+      const finished = c.status === '已完成' || (c.status === '待確認' && c.type !== '決策');
+      stmts.push(cardState.insert({
+        uid: c.uid, type: c.type, title: c.title, owner_id: c.owner, status: c.status, next: c.next, blocker: c.blocker, wait_for_id: c.waitFor,
+        criteria: c.criteria, created_by: po.id, request_id: TAG + c.uid, done_by: finished ? c.owner : null, done_at: finished ? c.up : null,
+        decider_id: c.type === '決策' ? me.id : null, proposer_id: c.proposer || null, question: c.question || '', recommendation: c.recommendation || '',
+        options: c.options ? JSON.stringify(c.options) : '', impact: c.impact || '', after_next: c.afterNext || '', project: c.project, proj_no: c.no,
+        created_at: c.at, updated_at: c.up,
+      }));
       stmts.push([`INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq, ?, ?, 'API', ? FROM cards WHERE uid = ?`, [c.at, po.id, T.created(c.type), c.uid]]);
     }
     stmts.push(['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(app_settings.value AS INTEGER) THEN excluded.value ELSE app_settings.value END', [`pnomax:${pj}`, String(no)]]);

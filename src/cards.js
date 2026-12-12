@@ -7,6 +7,7 @@ import { isBrief, slimCard, slimCardList } from './slim.js';
 import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
+import * as cardState from './card-state.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
@@ -57,8 +58,9 @@ export async function autoArchive(db, now = Date.now()) {
   if (!rows.length) return 0;
   const at = new Date(now).toISOString(), stmts = [];
   for (const r of rows) {
-    stmts.push(["UPDATE cards SET status = '已封存', status_id = NULL, updated_at = ?, version = version + 1 WHERE seq = ? AND status = '已完成'", [at, r.seq]]);
-    stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [r.seq, at, 'system', '系統', `系統自動封存（完成滿 ${ARCHIVE_DAYS} 天）`]]);
+    const { update, log } = cardState.transition(r, '已封存', { by: 'system', via: '系統', text: `系統自動封存（完成滿 ${ARCHIVE_DAYS} 天）` },
+      { at, where: ["seq = ? AND status = '已完成'", [r.seq]] });
+    stmts.push(update, log);
   }
   await db.batch(stmts);
   return rows.length;
@@ -260,11 +262,8 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     return { sets, logs };
   }
   async function save(c, sets, logs, me, at, dropNotes = false) {
-    if ((sets.status && sets.status !== c.status) || (sets.project && sets.project !== c.project)) sets = { ...sets, status_id: null };
-    const keys = Object.keys(sets);
-    const sql = `UPDATE cards SET ${keys.map(k => `${k} = ?`).join(', ')}${keys.length ? ', ' : ''}updated_at = ?, version = version + 1 WHERE seq = ? AND version = ?`;
     // 版本相符才更新；D1／SQLite 都用同一條語句，失敗（0 筆）代表同時有人改過
-    const args = [...keys.map(k => sets[k]), at, c.seq, c.version];
+    const [sql, args] = cardState.edit(c, sets, at);
     let r;
     if (dropNotes) {
       // Lock the matching card before cleanup. A stale version skips every write.
@@ -747,11 +746,11 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const family = parents.createParts(parent, at, me, uid);
     await db.batch([
       ...family.before,
-      [`INSERT INTO cards (uid, type, title, reason, owner_id, status, next, blocker, wait_for_id, criteria, created_by, request_id, created_at, updated_at,
-      decider_id, proposer_id, question, recommendation, options, impact, after_next, project, parent_seq)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${family.where}`, [uid, type, title, reasonVal, owner, status, text(body, 'next') ?? '', text(body, 'blocker') ?? '',
-        waitFor, criteriaVal, me.id, requestId, at, at,
-        dec.decider_id, dec.proposer_id, dec.question, dec.recommendation, dec.options, dec.impact, dec.after_next, project, parent?.seq ?? null, ...family.args]],
+      cardState.insert({
+        uid, type, title, reason: reasonVal, owner_id: owner, status, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
+        wait_for_id: waitFor, criteria: criteriaVal, created_by: me.id, request_id: requestId, created_at: at, updated_at: at,
+        ...dec, project, parent_seq: parent?.seq ?? null,
+      }, { when: [family.where, family.args] }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
       ...[createLogText, ...(type === '決策' ? [`等 ${people.get(dec.decider_id)?.name} 決定`] : [])]
@@ -1582,9 +1581,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const project = f.project || PROJECTS[0];
     const flowLock = await createFlowLock(project, f.type, undefined, me, uid, at);
     await db.batch([
-      [`INSERT INTO cards (uid, type, title, reason, owner_id, status, next, blocker, wait_for_id, criteria, created_by, request_id, created_at, updated_at, project)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [uid, f.type, f.title, f.reason ?? '', f.ownerId ?? null, status, f.next ?? '', f.blocker ?? '',
-        f.waitForId ?? null, f.criteria ?? '', r.from_id, `sug_${r.id}`, at, at, project]],
+      cardState.insert({
+        uid, type: f.type, title: f.title, reason: f.reason ?? '', owner_id: f.ownerId ?? null, status, next: f.next ?? '', blocker: f.blocker ?? '',
+        wait_for_id: f.waitForId ?? null, criteria: f.criteria ?? '', created_by: r.from_id, request_id: `sug_${r.id}`, created_at: at, updated_at: at, project,
+      }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
     ]);
@@ -1638,12 +1638,15 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   // 伺服器代開工作卡（知識庫整理卡）：負責人直接是指定的 AI、狀態待處理；建立者記 me（按的人或上傳的人）
   async function createCardBy(me, { project, title, reason = '', next = '', criteria = '', ownerId, requestId, initialFlow }) {
     const at = nowIso(), uid = randId('card');
+    const row = {
+      uid, type: '工作', title: title.slice(0, CARD_LIMITS.title), reason: reason.slice(0, CARD_LIMITS.reason), owner_id: ownerId || null,
+      status: '待處理', next: next.slice(0, CARD_LIMITS.next), blocker: '', wait_for_id: null, criteria: criteria.slice(0, CARD_LIMITS.criteria),
+      created_by: me.id, request_id: requestId || null, created_at: at, updated_at: at, project,
+    };
     if (initialFlow) {
       const { flow, revision } = initialFlow;
       const [added] = await db.batch([
-        [`INSERT INTO cards (uid, type, title, reason, owner_id, status, next, blocker, wait_for_id, criteria, created_by, request_id, created_at, updated_at, project)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (created_by, request_id) DO NOTHING`, [uid, '工作', title.slice(0, CARD_LIMITS.title),
-          reason.slice(0, CARD_LIMITS.reason), ownerId || null, '待處理', next.slice(0, CARD_LIMITS.next), '', null, criteria.slice(0, CARD_LIMITS.criteria), me.id, requestId, at, at, project]],
+        cardState.insert({ ...row, request_id: requestId }, { tail: ' ON CONFLICT (created_by, request_id) DO NOTHING' }),
         [ASSIGN_PROJ_NO_SQL, [uid]],
         [`INSERT INTO card_flows (card_seq, flow_id, revision, snapshot, from_step, set_by, at)
           SELECT seq,?,?,?,?,?,? FROM cards WHERE uid = ?`, [flow.id, revision, JSON.stringify(flow), null, 'system', at, uid]],
@@ -1656,9 +1659,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     }
     const flowLock = await createFlowLock(project, '工作', undefined, me, uid, at);
     await db.batch([
-      [`INSERT INTO cards (uid, type, title, reason, owner_id, status, next, blocker, wait_for_id, criteria, created_by, request_id, created_at, updated_at, project)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [uid, '工作', title.slice(0, CARD_LIMITS.title), reason.slice(0, CARD_LIMITS.reason), ownerId, '待處理',
-        next.slice(0, CARD_LIMITS.next), '', null, criteria.slice(0, CARD_LIMITS.criteria), me.id, requestId || null, at, at, project]],
+      cardState.insert({ ...row, owner_id: ownerId }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
     ]);

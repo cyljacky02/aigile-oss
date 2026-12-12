@@ -56,12 +56,13 @@ export function FlowTemplatesTab({ endpoint, own, templates, editing, onEditing,
   const platform = own === 'platform';
   const table = (items: FlowTemplate[]) => (
     <table>
+      <caption className="sr-only">{L('外部觸發範本', 'External trigger templates')}</caption>
       <thead>
         <tr>
-          <th>{L('範本', 'Template')}</th>
-          <th>{L('驗證方式', 'Authentication')}</th>
-          <th>{L('用在', 'Used by')}</th>
-          <th className="fa-acts">
+          <th scope="col">{L('範本', 'Template')}</th>
+          <th scope="col">{L('驗證方式', 'Authentication')}</th>
+          <th scope="col">{L('用在', 'Used by')}</th>
+          <th scope="col" className="fa-acts">
             <span className={platform ? undefined : 'sr-only'}>{L('操作', 'Actions')}</span>
           </th>
         </tr>

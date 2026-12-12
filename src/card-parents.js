@@ -1,3 +1,4 @@
+import * as cardState from './card-state.js';
 const CLOSED = "('已完成', '已封存', '已取消')";
 // 已完成的卡還是要能掛到版本母卡上（做完才決定上哪一版）；封存、取消的不再掛
 const NO_ATTACH = "('已封存', '已取消')";
@@ -190,8 +191,8 @@ export function createCardParents({ db, nowIso, ApiError, invalid, load, pub, pr
         SELECT seq, '__flow__', 'manualStatus', ?, ?, ?, ? FROM cards
         WHERE ${guard}${chosen} AND EXISTS (SELECT 1 FROM card_flows WHERE card_seq = cards.seq AND flow_id <> '')`,
         [...tree, JSON.stringify({ status: '已完成', parent: pub(row) }), trigger, me.id, at, ...picked]]] : []),
-      [`${DESCENDANTS} UPDATE cards SET status = '已完成', status_id = NULL, done_by = ?, done_at = ?, verified_by = ?, verified_at = ?,
-        updated_at = ?, version = version + 1 WHERE ${guard}${chosen}`, [...tree, me.id, at, me.id, at, at, ...picked]],
+      cardState.transition(null, '已完成', null, { at, set: { done_by: me.id, done_at: at, verified_by: me.id, verified_at: at },
+        prefix: [`${DESCENDANTS} `, tree], where: [`${guard}${chosen}`, picked] }).update,
       ...dropped,
     ]);
     if (selection.flowOnly) {

@@ -25,12 +25,16 @@ export function openNodeDb(file, { legacyProjects = true, exclusive = false } = 
   if (legacyProjects) db.exec("INSERT OR IGNORE INTO projects (id, name, archived, created_at) VALUES ('預設專案', '預設專案', 0, '2026-01-01T00:00:00.000Z'); INSERT OR IGNORE INTO projects (id, name, archived, created_at) VALUES ('第二專案', '第二專案', 0, '2026-01-01T00:00:01.000Z');");
   startupFixes(db);
 
+  // 只有測試會裝檢查器（scripts/card-state-guard.mjs）
+  const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.(sql);
+
   return {
     get exclusive() { return exclusive && !closed; },
-    async get(sql, ...args) { return db.prepare(sql).get(...args) ?? null; },
-    async all(sql, ...args) { return db.prepare(sql).all(...args); },
-    async run(sql, ...args) { return { changes: Number(db.prepare(sql).run(...args).changes) }; },
+    async get(sql, ...args) { check(sql); return db.prepare(sql).get(...args) ?? null; },
+    async all(sql, ...args) { check(sql); return db.prepare(sql).all(...args); },
+    async run(sql, ...args) { check(sql); return { changes: Number(db.prepare(sql).run(...args).changes) }; },
     async batch(stmts) {
+      for (const [sql] of stmts) check(sql);
       db.exec('BEGIN');
       try {
         const changes = stmts.map(([sql, args]) => db.prepare(sql).run(...args).changes);

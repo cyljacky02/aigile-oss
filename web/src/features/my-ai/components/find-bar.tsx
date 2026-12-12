@@ -25,6 +25,8 @@ export function FindBar(props: Props) {
   };
   const [open, setOpen] = useState(false);
   const on = !!(filter.role || filter.proj);
+  // 有沒有條件看實際的搜尋文字、角色、專案，不看顯示幾筆（條件剛好符合全部時也要能清）
+  const filtering = on || !!text.trim();
   return (
     <div className={open ? 'fb open' : 'fb'}>
       <SearchInput
@@ -80,13 +82,14 @@ export function FindBar(props: Props) {
           ? L(`${total} 個`, `${total}`)
           : L(`顯示 ${shown}／${total}`, `Showing ${shown}/${total}`)}
       </span>
-      {shown !== total && (
+      {filtering && (
         <button
           type="button"
           className="link small fb-clear"
           onClick={() => {
             change('');
             onFilter({ role: '', proj: '' });
+            document.getElementById('fb-q-myai')?.focus(); // 按鈕清完就消失，焦點接回搜尋欄
           }}
         >
           {t('清除篩選')}

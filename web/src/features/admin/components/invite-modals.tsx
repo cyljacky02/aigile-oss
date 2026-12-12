@@ -437,6 +437,7 @@ export function AdminInvitesSection({
         </div>
         {items.length ? (
           <table className="pm-table pm-itable">
+            <caption className="sr-only">{L('邀請列表', 'Invitations')}</caption>
             <thead>
               <tr>
                 <th scope="col">{L('名字', 'Name')}</th>

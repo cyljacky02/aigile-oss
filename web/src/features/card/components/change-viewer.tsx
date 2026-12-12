@@ -1,8 +1,9 @@
 // 「程式變更」視窗的檔案區：左側檔案清單、全部展開／收起、單欄／左右對照、多程式庫分頁、紅綠底色與行號
 import { useRef, useState } from 'react';
 import { L } from '../../../shared/i18n';
-import { counts, defaultOpen, meterGreen, patchRows, type PatchRow } from '../change-patch';
+import { counts, defaultOpen, meterGreen, patchRows, type Cell, type LineKind } from '../change-patch';
 import type { ChangeManifest, ChangeManifestFile } from '../types';
+import './change-viewer.css';
 
 const nameOf = (f: ChangeManifestFile) => f.name || f.path || '';
 const keyOf = (f: ChangeManifestFile, i: number) => `${f.origin || ''}:${nameOf(f) || i}`;
@@ -31,11 +32,21 @@ function Status({ status }: { status?: string }) {
 }
 
 function Patch({ file, split }: { file: ChangeManifestFile; split: boolean }) {
-  const rows: PatchRow[] = patchRows(file.lines ?? [], split);
-  const cell = (c: { number: number; text: string; type: string } | null) =>
+  const rows = patchRows(file.lines ?? [], split);
+  const cell = (c: (Cell & { type: LineKind }) | null) =>
     c ? (
       <>
-        <td className={`change-${c.type}`}>{c.number}</td>
+        <td className={`change-${c.type} cc-line-number`}>
+          {c.number}
+          {c.type !== 'context' && (
+            <>
+              <span className="cc-line-mark" aria-hidden="true">
+                {c.type === 'add' ? '+' : '−'}
+              </span>
+              <span className="sr-only">{c.type === 'add' ? L('新增', 'Added') : L('刪除', 'Removed')}</span>
+            </>
+          )}
+        </td>
         <td className={`change-${c.type}`}>
           <pre data-nt="">{c.text}</pre>
         </td>
@@ -47,7 +58,15 @@ function Patch({ file, split }: { file: ChangeManifestFile; split: boolean }) {
       </>
     );
   return (
-    <table className="change-patch" data-split={String(split)}>
+    <table
+      className="change-patch"
+      data-split={String(split)}
+      tabIndex={0}
+      aria-label={split ? L('左右對照', 'Side-by-side diff') : L('單欄差異', 'Unified diff')}
+    >
+      <caption className="sr-only">
+        {split ? L('左右對照', 'Side-by-side diff') : L('單欄差異', 'Unified diff')}
+      </caption>
       <colgroup>
         <col className="cc-number" />
         {split ? (
@@ -64,6 +83,25 @@ function Patch({ file, split }: { file: ChangeManifestFile; split: boolean }) {
           </>
         )}
       </colgroup>
+      <thead>
+        {split ? (
+          <tr>
+            <th scope="col">{L('行號', 'Line')}</th>
+            <th scope="col">{L('修改前', 'Before')}</th>
+            <th scope="col">{L('行號', 'Line')}</th>
+            <th scope="col">{L('修改後', 'After')}</th>
+          </tr>
+        ) : (
+          <tr>
+            <th scope="col">{L('舊行號', 'Old')}</th>
+            <th scope="col">{L('新行號', 'New')}</th>
+            <th scope="col">
+              <span className="sr-only">{L('增刪', 'Change')}</span>
+            </th>
+            <th scope="col">{L('內容', 'Code')}</th>
+          </tr>
+        )}
+      </thead>
       <tbody>
         {rows.map((r, i) =>
           r.kind === 'hunk' ? (
@@ -180,7 +218,9 @@ export function ChangeViewer({ manifest }: { manifest: ChangeManifest }) {
                   data-testid="change-file-row"
                   onClick={() => {
                     setOpen(o => ({ ...o, [key]: true }));
-                    requestAnimationFrame(() => boxes.current.get(key)?.scrollIntoView({ block: 'nearest' }));
+                    const summary = boxes.current.get(key)?.querySelector('summary');
+                    summary?.focus({ preventScroll: true });
+                    summary?.scrollIntoView({ block: 'nearest' });
                   }}
                 >
                   {content}

@@ -1,5 +1,5 @@
 // 技能庫的一張卡
-import { L, t } from '../../../shared/i18n';
+import { formatMonthDay, L, t } from '../../../shared/i18n';
 import { SkillIcon, skillStatus } from '../../../shared/ui/skill-bits';
 import type { SkillItem, SkillsLibraryResponse } from '../types';
 
@@ -107,10 +107,7 @@ function Foot({ skill: s }: { skill: SkillItem }) {
   );
 }
 
-const monthDay = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
-};
+const monthDay = (iso: string) => formatMonthDay(iso);
 
 interface Props {
   skill: SkillItem;

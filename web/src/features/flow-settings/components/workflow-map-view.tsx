@@ -16,6 +16,7 @@ import { ownerLabel, ownerTitle } from '../owner-options';
 import type { WorkflowStepConfig } from '../types';
 import type { FlowAutomationResponse } from './automation/types';
 import { stepNotificationLines } from './workflow-step-notifications';
+import { scrollBehavior } from '../../../shared/ui/motion';
 
 interface RectBox {
   l: number;
@@ -509,7 +510,7 @@ export function WorkflowMapView({
                   aria-label={L('往左', 'Scroll left')}
                   onClick={() => {
                     const m = mapRef.current;
-                    if (m) m.scrollBy({ left: -m.clientWidth * 0.7, behavior: 'smooth' });
+                    if (m) m.scrollBy({ left: -m.clientWidth * 0.7, behavior: scrollBehavior() });
                   }}
                 >
                   ‹
@@ -520,7 +521,7 @@ export function WorkflowMapView({
                   aria-label={L('往右', 'Scroll right')}
                   onClick={() => {
                     const m = mapRef.current;
-                    if (m) m.scrollBy({ left: m.clientWidth * 0.7, behavior: 'smooth' });
+                    if (m) m.scrollBy({ left: m.clientWidth * 0.7, behavior: scrollBehavior() });
                   }}
                 >
                   ›

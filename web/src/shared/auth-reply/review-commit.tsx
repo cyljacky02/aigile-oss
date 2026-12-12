@@ -1,7 +1,7 @@
 // 請示 commit 時附上卡片的審查結果；版本對不上就先建議退回（舊版 rvCommitBox）
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/api';
-import { L, t } from '../i18n';
+import { formatDateTime, L, t } from '../i18n';
 import type { AuthMessage } from './types';
 
 interface Review {
@@ -55,7 +55,7 @@ export function ReviewBox({ info }: { info: ReviewCommit }) {
           `${passed.by?.name ?? ''} 通過 ${short(passed.version)}`,
           `${passed.by?.name ?? ''} passed ${short(passed.version)}`,
         )}
-        {passed.at ? ` · ${new Date(passed.at).toLocaleString()}` : ''}
+        {passed.at ? ` · ${formatDateTime(passed.at)}` : ''}
       </p>
       {passed.comment && (
         <p className="small">{L(`意見：${passed.comment}`, `Comment: ${passed.comment}`)}</p>

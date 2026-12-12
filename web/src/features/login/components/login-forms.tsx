@@ -150,15 +150,23 @@ export function PairForm({ login, hidden }: { login: Login; hidden: boolean }) {
           placeholder="00000000"
           spellCheck={false}
           value={code}
+          disabled={form.busy}
           data-testid="login-pair-code"
           onChange={e => change(e.target.value)}
         />
       </label>
+      <div role="status" aria-live="polite" className="muted small">
+        {form.busy ? (
+          <>
+            <progress aria-label={t('正在驗證配對碼')} /> <span>{t('正在驗證配對碼…')}</span>
+          </>
+        ) : null}
+      </div>
       <p id="pair-error" className="error" role="alert">
         {form.error}
       </p>
       <button className="btn primary" type="submit" disabled={form.busy}>
-        {t('配對並登入')}
+        {form.busy ? t('正在驗證配對碼…') : t('配對並登入')}
       </button>
     </form>
   );

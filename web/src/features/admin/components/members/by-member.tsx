@@ -124,6 +124,7 @@ export function MemberDetail(props: DetailProps) {
       </div>
       <div className="pm-sec">{L('所屬專案', 'Projects')}</div>
       <table className="pm-table">
+        <caption className="sr-only">{L('成員所屬專案', 'Member projects')}</caption>
         <TableHead first={L('專案', 'Project')} />
         <tbody>
           {projects.map(x => (

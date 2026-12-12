@@ -10,6 +10,7 @@ import { L, t } from '../../shared/i18n';
 import { Avatar } from '../../shared/ui/avatar';
 import { groupMine, idleFor, isMyTurn } from './logic';
 import './mobile.css';
+import { scrollBehavior } from '../../shared/ui/motion';
 
 const tone = (c: Card) =>
   c.status === '受阻' ? 'bad' : c.status === '待確認' ? 'wait' : c.status === '已完成' ? 'done' : '';
@@ -140,7 +141,7 @@ const COLUMNS = [
 function Columns({ cards, row }: { cards: Card[]; row: (c: Card) => ReactNode }) {
   const go = (index: number) =>
     document.getElementById(`m-col-${index}`)?.scrollIntoView({
-      behavior: 'smooth',
+      behavior: scrollBehavior(),
       inline: 'start',
       block: 'nearest',
     });

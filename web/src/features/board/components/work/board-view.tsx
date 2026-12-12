@@ -15,6 +15,7 @@ import { BoardColumnView } from './board-column';
 import { useBoardEdges, type Edges } from './board-scroll';
 import { columnLabel } from './column-label';
 import { useBoardDrag } from './use-board-drag';
+import { scrollBehavior } from '../../../../shared/ui/motion';
 
 function useBoard() {
   const work = useWork();
@@ -91,7 +92,7 @@ export function BoardView({ onOpen }: { onOpen: (cardId: string) => void }) {
           cards={board.cards}
           edges={edges}
           scrollTo={start =>
-            ref.current?.scrollTo({ left: start ? 0 : ref.current.scrollWidth, behavior: 'smooth' })
+            ref.current?.scrollTo({ left: start ? 0 : ref.current.scrollWidth, behavior: scrollBehavior() })
           }
           onToggleArchived={() => {
             setWorkState({ showArchived: !state.showArchived });

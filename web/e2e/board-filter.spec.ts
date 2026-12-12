@@ -189,6 +189,58 @@ test('複選、窄條、已套用標籤、記住、時間', async ({ page, serve
   await showsCards(page, '戊');
 });
 
+test('篩選：移除標籤後焦點接續，按鈕寫成可展開而不是選單', async ({ page, server }) => {
+  await seed(server);
+  await openApp(page, server, '/p/main/work');
+  await page.locator('[data-view="B"]:visible').click();
+  const filterButton = page.locator('#tb-page [data-tb-filter]');
+  await filterButton.click();
+  const owner = page.locator('[data-wf-open="owner"]');
+  await expect(owner).not.toHaveAttribute('aria-haspopup', /.+/);
+  await expect(owner).toHaveAttribute('aria-expanded', 'false');
+  await expect(owner).toHaveAttribute('aria-controls', 'wf-pop-owner');
+  await owner.click();
+  await expect(owner).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#wf-pop-owner')).toHaveAttribute('role', 'group');
+  await page.keyboard.press('Escape');
+  await expect(owner).toBeFocused();
+
+  // 勾三欄：已套用標籤三個
+  await tick(page, 'status', '進行中');
+  await tick(page, 'type', '工作');
+  await tick(page, 'owner', 'none');
+  await page.keyboard.press('Escape');
+  await filterButton.click();
+  const chips = page.locator('#work-flt-applied .flt-chip');
+  await expect(chips).toHaveCount(3);
+  const remove = (key: string) => page.locator(`#work-flt-applied [data-flt-rm="${key}"]`);
+  const keys = await page
+    .locator('#work-flt-applied [data-flt-rm]')
+    .evaluateAll(els => els.map(el => el.getAttribute('data-flt-rm')!));
+
+  // 移除中間的 → 焦點到下一個標籤的 ×；移除最後一個 → 回「篩選」入口
+  await remove(keys[1]!).click();
+  await expect(chips).toHaveCount(2);
+  await expect(remove(keys[2]!)).toBeFocused();
+  await remove(keys[2]!).click();
+  await expect(chips).toHaveCount(1);
+  await expect(remove(keys[0]!)).toBeVisible();
+  await remove(keys[0]!).click();
+  await expect(chips).toHaveCount(0);
+  await expect(filterButton).toBeFocused();
+
+  // 全部清除 → 回「篩選」入口
+  await filterButton.click();
+  await tick(page, 'status', '進行中');
+  await tick(page, 'type', '工作');
+  await page.keyboard.press('Escape');
+  await filterButton.click();
+  await expect(chips).toHaveCount(2);
+  await page.locator('#work-flt-applied [data-flt-clear]').click();
+  await expect(chips).toHaveCount(0);
+  await expect(filterButton).toBeFocused();
+});
+
 test('以前存的篩選換成新的欄與類型；英文標籤', async ({ page, server }) => {
   await seed(server);
   await page.addInitScript(() =>

@@ -79,18 +79,23 @@ export function StepWhen({ form: f, conn, flows, projectEvents, cardTypes, patch
             )}
           </div>
           <table className="fa-evt">
+            <caption className="sr-only">{L('流程事件通知', 'Workflow event notifications')}</caption>
             <thead>
               <tr>
-                <th>{L('步驟', 'Step')}</th>
+                <th scope="col">{L('步驟', 'Step')}</th>
                 {EVS.map(ev => (
-                  <th key={ev}>{evText(ev)}</th>
+                  <th key={ev} scope="col">
+                    {evText(ev)}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map(([id, name]) => (
                 <tr key={id} className={id === '*' ? 'any' : undefined}>
-                  <td data-nt="">{name}</td>
+                  <th scope="row" data-nt="">
+                    {name}
+                  </th>
                   {EVS.map(ev => (
                     <td key={ev}>
                       <input

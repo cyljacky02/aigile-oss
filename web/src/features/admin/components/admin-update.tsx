@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { store } from '../../../shared/auth/store';
-import { L, lang } from '../../../shared/i18n';
+import { formatShortTime, L } from '../../../shared/i18n';
 import { version } from '../../../../../package.json';
 
 interface UpdateStatus {
@@ -57,13 +57,7 @@ export function UpdateBanner() {
 }
 
 function checkedText(iso: string) {
-  return new Date(iso).toLocaleString(lang() === 'en' ? 'en' : 'zh-TW', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatShortTime(iso);
 }
 
 function statusLine(data: UpdateStatus | undefined) {

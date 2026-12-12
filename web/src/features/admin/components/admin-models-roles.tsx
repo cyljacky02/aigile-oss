@@ -89,6 +89,7 @@ export function AdminModelsSection({
       </p>
       <div className="pm-card">
         <table className="pm-table mc-over mc-wide">
+          <caption className="sr-only">{L('各專案模型設定總覽', 'Project model settings overview')}</caption>
           <thead>
             <tr>
               <th scope="col">{t('專案')}</th>

@@ -33,10 +33,32 @@ export interface Row {
   owner: string | null;
   spans: Span[];
   waiting: Span | null;
+  releaseVersion: string | null;
   childCount: number;
   doneCount: number;
   collapsed: boolean;
   finished: boolean;
+}
+
+export interface Release {
+  id: string;
+  version: string;
+  title: string;
+  at: number;
+  released: boolean;
+}
+
+export interface ReleaseGroup {
+  id: string;
+  version: string | null;
+  title: string;
+  released: boolean;
+  releaseAt: number | null;
+  doneCount: number;
+  totalCount: number;
+  start: number | null;
+  end: number | null;
+  rows: Row[];
 }
 
 export const closed = (card: Card) => card.status === '已完成' || card.status === '已封存';
@@ -67,6 +89,17 @@ export function cardSpans(card: Card, end: number, finished: boolean): Span[] {
   return result;
 }
 
+export function smartRange(cards: Card[], now: number): { from: number; to: number } {
+  const openStarts = cards
+    .filter(c => !c.isRelease && !closed(c))
+    .map(c => time(c.createdAt))
+    .filter(Number.isFinite);
+  const earliest = openStarts.length ? Math.min(...openStarts) : localDay(now, -2);
+  const clampedStart = Math.max(localDay(now, -30), Math.min(earliest, now - 2 * day));
+  const spanToNow = Math.max(2 * day, now - clampedStart);
+  return { from: clampedStart, to: now + Math.round(spanToNow * 0.25) };
+}
+
 export function timeline(
   cards: Card[],
   now: number,
@@ -79,14 +112,14 @@ export function timeline(
   sort: SortOrder,
 ) {
   const byId = new Map(cards.map(card => [card.id, card]));
-  const releases = cards.flatMap(card => {
+  const releases: Release[] = cards.flatMap(card => {
     const at = time(card.releaseAt);
     return card.isRelease && card.releaseVersion && at >= from && at < to
-      ? [{ id: card.id, version: card.releaseVersion, title: card.title, at }]
+      ? [{ id: card.id, version: card.releaseVersion, title: card.title, at, released: closed(card) }]
       : [];
   });
   const visibleCards = cards
-    .filter(card => showArchived || card.status !== '已封存')
+    .filter(card => !card.isRelease && (showArchived || card.status !== '已封存'))
     .sort((a, b) => (sort === 'newest' ? -1 : 1) * (time(a.createdAt) - time(b.createdAt)));
   const visibleById = new Map(visibleCards.map(card => [card.id, card]));
   const children = new Map<string, Card[]>();
@@ -104,7 +137,8 @@ export function timeline(
   }
   const parents = visibleCards.filter(card => children.has(card.id));
   const hasSubmission = (card: Card) => !card.isRelease && Number.isFinite(time(card.submittedAt));
-  const releaseEnd = (card: Card) => time(byId.get(card.releaseCardId ?? '')?.releaseAt ?? null);
+  const releaseCardOf = (card: Card) => byId.get(card.releaseCardId ?? '');
+  const releaseEnd = (card: Card) => time(releaseCardOf(card)?.releaseAt ?? null);
   const endOf = (card: Card) =>
     hasSubmission(card) && !closed(card)
       ? Math.max(time(card.submittedAt), releaseEnd(card) || now)
@@ -132,6 +166,7 @@ export function timeline(
           ? [{ start, end: solidEnd, status: closed(card) ? '已完成' : card.status }]
           : cardSpans(card, Math.max(start, solidEnd), finished),
         waiting: waitingUntil > submitted ? { start: submitted, end: waitingUntil, status: 'waiting' } : null,
+        releaseVersion: releaseCardOf(card)?.releaseVersion ?? null,
         childCount: group.length,
         doneCount: group.filter(child => closed(child) || hasSubmission(child)).length,
         collapsed,
@@ -146,21 +181,55 @@ export function timeline(
   return { rows: result, parents, releases };
 }
 
-interface Release {
-  id: string;
-  version: string;
-  title: string;
-  at: number;
+export function groupByRelease(rows: Row[], cards: Card[]): ReleaseGroup[] {
+  const byId = new Map(cards.map(c => [c.id, c]));
+  const map = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key =
+      row.card.releaseCardId && byId.has(row.card.releaseCardId) ? row.card.releaseCardId : '__unscheduled__';
+    const list = map.get(key) ?? [];
+    list.push(row);
+    map.set(key, list);
+  }
+  const groups: ReleaseGroup[] = [];
+  for (const [id, list] of map) {
+    const rel = id === '__unscheduled__' ? undefined : byId.get(id);
+    const released = rel ? closed(rel) : false;
+    const releaseAt = rel && Number.isFinite(time(rel.releaseAt)) ? time(rel.releaseAt) : null;
+    const starts = list.flatMap(r => r.spans.map(s => s.start)).filter(Number.isFinite);
+    const ends = list
+      .flatMap(r => [...r.spans.map(s => s.end), ...(r.waiting ? [r.waiting.end] : [])])
+      .filter(Number.isFinite);
+    groups.push({
+      id,
+      version: rel?.releaseVersion ?? null,
+      title: rel?.title ?? '',
+      released,
+      releaseAt,
+      doneCount: list.filter(r => r.finished).length,
+      totalCount: list.length,
+      start: starts.length ? Math.min(...starts) : null,
+      end: ends.length ? Math.max(...ends) : null,
+      rows: list,
+    });
+  }
+  return groups.sort((a, b) => {
+    const rank = (g: ReleaseGroup) => (g.id === '__unscheduled__' ? 1 : g.released ? 2 : 0);
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    return (b.releaseAt ?? 0) - (a.releaseAt ?? 0);
+  });
 }
 
-interface ReleaseLabel {
+export interface ReleaseLabel {
   x: number;
   lane: number;
   width: number;
   releases: Release[];
 }
 
-const maxReleaseLabelWidth = 86;
+const maxReleaseLabelWidth = 104;
 export function layoutReleases(
   releases: Release[],
   pos: (at: number) => number,
@@ -168,31 +237,18 @@ export function layoutReleases(
   right: number,
 ) {
   const labels: ReleaseLabel[] = [];
-  const lanes: ReleaseLabel[][] = [[], [], []];
   for (const release of [...releases].sort((a, b) => a.at - b.at)) {
-    const x = Math.max(left, Math.min(pos(release.at) + 3, right - maxReleaseLabelWidth));
-    const nearby = lanes.flatMap(lane => {
-      const last = lane.at(-1);
-      return last && x < last.x + last.width + 4 ? [last] : [];
-    });
-    const cluster = nearby.find(label => label.releases.length > 1);
-    if (cluster) {
-      cluster.releases.push(release);
-    } else if (nearby.length === lanes.length) {
-      nearby.sort((a, b) => a.x - b.x || a.lane - b.lane);
-      const [first, ...rest] = nearby;
-      first.width = maxReleaseLabelWidth;
-      first.releases.push(...rest.flatMap(label => label.releases), release);
-      for (const label of rest) {
-        lanes[label.lane].pop();
-        labels.splice(labels.indexOf(label), 1);
-      }
+    const x = Math.max(left, Math.min(pos(release.at), right - maxReleaseLabelWidth));
+    const last = labels.at(-1);
+    if (last && x < last.x + last.width + 8) {
+      last.releases.push(release);
+      last.width = maxReleaseLabelWidth;
     } else {
-      const lane = lanes.findIndex((_, index) => !nearby.some(label => label.lane === index));
-      const width = Math.min(maxReleaseLabelWidth, 10 + release.version.length * 8);
-      const label = { x, lane, width, releases: [release] };
-      lanes[lane].push(label);
-      labels.push(label);
+      const width = Math.min(
+        maxReleaseLabelWidth,
+        26 + release.version.length * 8 + (release.released ? 0 : 28),
+      );
+      labels.push({ x, lane: 0, width, releases: [release] });
     }
   }
   return labels;

@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { L, t } from '../../../shared/i18n';
 import { matchesTemplate, rankTemplates, templateShort, templateUsed } from '../skill-library-logic';
 import type { SkillItem, SkillTemplateItem, SkillsLibraryResponse } from '../types';
+import { scrollBehavior } from '../../../shared/ui/motion';
 
 type Project = SkillsLibraryResponse['projects'][number];
 const NARROW = '(max-width: 640px)';
@@ -180,7 +181,7 @@ function Item(p: One & { on: boolean; recommended: boolean }) {
       requestAnimationFrame(() =>
         row.current?.closest('.sk-new-browse')?.querySelector('.sk-new-pv')?.scrollIntoView({
           block: 'nearest',
-          behavior: 'smooth',
+          behavior: scrollBehavior(),
         }),
       );
   };

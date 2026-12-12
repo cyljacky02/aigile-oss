@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { L, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
 import { toast } from '../../../shared/ui/toast';
@@ -16,6 +16,7 @@ import { LoadError } from './load-error';
 import { LoadMore } from './load-more';
 import { UploadDocsModal } from './upload-docs-modal';
 import { useFileDrop } from '../../../shared/ui/file-drop';
+import { usePrompt } from '../../../shared/ui/prompt-modal';
 
 /** 系統建的資料夾名跟著介面語言 */
 const folderLabel = (name: string) => (name === '卡片附件' ? L('卡片附件', 'Card attachments') : name);
@@ -40,6 +41,7 @@ export function DocsTab({
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
   const [moreId, setMoreId] = useState<string | null>(null);
+  const [ask, promptNode] = usePrompt();
   const [uploadFiles, setUploadFiles] = useState<File[] | null>(null);
   const [addKbPrompt, setAddKbPrompt] = useState<{ docIds: string[]; curate: boolean } | null>(null);
   const [moving, setMoving] = useState<{ kind: 'doc' | 'folder'; item: DocItem | DocFolder } | null>(null);
@@ -97,8 +99,13 @@ export function DocsTab({
   const refresh = () => qc.invalidateQueries({ queryKey: ['files', 'docs', projectId] });
 
   async function mkdir() {
-    const name = window.prompt(L('資料夾名稱', 'Folder name'), '');
-    if (!name || !name.trim()) return;
+    const name = await ask({
+      title: L('新增資料夾', 'New folder'),
+      label: L('資料夾名稱', 'Folder name'),
+      value: '',
+      max: 50,
+    });
+    if (!name) return;
     try {
       await api(`${base}/doc-folders`, {
         method: 'POST',
@@ -113,11 +120,13 @@ export function DocsTab({
 
   async function renameItem(kind: 'doc' | 'folder', id: string, currentName: string) {
     setMoreId(null);
-    const name = window.prompt(
-      kind === 'folder' ? L('資料夾改名', 'Rename folder') : L('文件改名', 'Rename file'),
-      currentName,
-    );
-    if (!name || !name.trim() || name.trim() === currentName) return;
+    const name = await ask({
+      title: kind === 'folder' ? L('資料夾改名', 'Rename folder') : L('文件改名', 'Rename file'),
+      label: kind === 'folder' ? L('資料夾名稱', 'Folder name') : L('檔名', 'File name'),
+      value: currentName,
+      max: kind === 'folder' ? 50 : 100,
+    });
+    if (!name || name === currentName) return;
     const path =
       kind === 'folder'
         ? `${base}/doc-folders/${encodeURIComponent(id)}`
@@ -242,6 +251,7 @@ export function DocsTab({
 
   return (
     <div id="files-list" {...drop} className={`stack ${drop.className}`}>
+      {promptNode}
       {topActions && createPortal(<div className="files-desktop-tools">{actions}</div>, topActions)}
       {!d.enabled && (
         <div className="warn-box">
@@ -409,8 +419,7 @@ export function DocsTab({
                 {x.kb?.inKb && <span className="kb-tag">{L('知識庫', 'KB')}</span>}
               </b>
               <span className="muted small">
-                {fmtBytes(x.size)} · {x.uploader?.name || '?'} ·{' '}
-                {new Date(x.updatedAt).toLocaleString(L('zh-TW', 'en-US'))}
+                {fmtBytes(x.size)} · {x.uploader?.name || '?'} · {formatDateTime(x.updatedAt)}
               </span>
             </div>
             <span className="doc-acts pm-more-wrap">
@@ -575,7 +584,7 @@ export function DocsTab({
               .filter(x => /文件|資料夾/.test(x.text))
               .map((x, idx) => (
                 <li key={idx}>
-                  {new Date(x.at).toLocaleString(L('zh-TW', 'en-US'))} {x.text}
+                  {formatDateTime(x.at)} {x.text}
                 </li>
               ))}
           </ul>

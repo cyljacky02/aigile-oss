@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { L, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { DatePicker } from '../../../shared/ui/date-picker';
 import { Modal } from '../../../shared/ui/modal';
 import { Select } from '../../../shared/ui/select';
@@ -104,7 +104,7 @@ export function RecoveryModal({ projectId = '', onClose }: { projectId?: string;
                     <div key={id} className="settings-detail">
                       <b>{x.name || x.projectName || id}</b>
                       <span>
-                        {L('可復原至', 'Recoverable until')} {new Date(x.purgeAt).toLocaleString()} ·{' '}
+                        {L('可復原至', 'Recoverable until')} {formatDateTime(x.purgeAt)} ·{' '}
                         {renderDeadline(x.purgeAt)}
                       </span>
                       {x.canRestore && (
@@ -135,7 +135,7 @@ export function RecoveryModal({ projectId = '', onClose }: { projectId?: string;
                   <div key={id} className="settings-detail">
                     <b>{x.name || x.projectName || x.projectId || x.project}</b>
                     <span>
-                      {L('可復原至', 'Recoverable until')} {new Date(x.purgeAt).toLocaleString()} ·{' '}
+                      {L('可復原至', 'Recoverable until')} {formatDateTime(x.purgeAt)} ·{' '}
                       {renderDeadline(x.purgeAt)}
                     </span>
                     {x.canRestore && (
@@ -210,7 +210,7 @@ function ExpiredProjectsModal({ onBack, onClose }: { onBack: () => void; onClose
             projects.map(p => (
               <div key={p.projectId || p.id} className="settings-detail">
                 <b>{p.name}</b>
-                <time>{new Date(p.purgeAt).toLocaleString()}</time>
+                <time>{formatDateTime(p.purgeAt)}</time>
                 <button
                   type="button"
                   className="btn small"
@@ -468,7 +468,7 @@ export function ManagementAuditModal({ onClose }: { onClose: () => void }) {
           )}
           {items.map((x, i) => (
             <div key={i} className="settings-detail">
-              <time>{new Date(x.at).toLocaleString()}</time>
+              <time>{formatDateTime(x.at)}</time>
               <b>{x.action}</b>
               <span>
                 {x.actorId || ''} · {x.project || ''} {x.targetId || ''}

@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { getToken } from '../../../shared/auth/session';
 import { workspaceId } from '../../../shared/auth/store';
-import { L, t } from '../../../shared/i18n';
+import { formatDateTime, L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { toast } from '../../../shared/ui/toast';
 import { fmtBytes } from '../logic';
@@ -188,7 +188,7 @@ export function AttachmentsTab({
                   )}
                 </b>
                 <span className="muted small">
-                  {fmtBytes(f.size)} · {f.uploader?.name || '?'} · {new Date(f.createdAt).toLocaleString()}
+                  {fmtBytes(f.size)} · {f.uploader?.name || '?'} · {formatDateTime(f.createdAt)}
                 </span>
               </div>
               <a
@@ -244,18 +244,19 @@ export function AttachmentsTab({
           ) : auditQ.data?.items.length ? (
             <div className="table-scroll">
               <table className="audit-table">
+                <caption className="sr-only">{t('稽核紀錄')}</caption>
                 <thead>
                   <tr>
-                    <th>{L('時間', 'Time')}</th>
-                    <th>{L('動作', 'Action')}</th>
-                    <th>{L('操作者', 'Actor')}</th>
-                    <th>{L('檔名', 'File')}</th>
+                    <th scope="col">{L('時間', 'Time')}</th>
+                    <th scope="col">{L('動作', 'Action')}</th>
+                    <th scope="col">{L('操作者', 'Actor')}</th>
+                    <th scope="col">{L('檔名', 'File')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {auditQ.data.items.map((x, idx) => (
                     <tr key={idx}>
-                      <td>{new Date(x.at).toLocaleString()}</td>
+                      <td>{formatDateTime(x.at)}</td>
                       <td>{x.action}</td>
                       <td>{x.actor.name || x.actor.participantId || ''}</td>
                       <td>{x.name || ''}</td>

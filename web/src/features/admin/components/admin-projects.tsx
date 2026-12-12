@@ -3,10 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { useProjects } from '../../../shared/api/queries';
-import { L } from '../../../shared/i18n';
+import { formatDateTime, L } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { toast } from '../../../shared/ui/toast';
-import { PromptModal } from '../../../shared/ui/prompt-modal';
+import { PromptModal, usePrompt } from '../../../shared/ui/prompt-modal';
 import type { AdminProject } from '../types';
 import { ProjectDmItem } from './project-dm-item';
 
@@ -74,14 +74,17 @@ export function AdminProjectsSection({
   }
 
   const [editingCode, setEditingCode] = useState<AdminProject | null>(null);
+  const [ask, promptNode] = usePrompt();
   const projectUrl = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
   async function describeProject(p: AdminProject) {
     setMoreOpen(null);
-    const description = window.prompt(
-      L('一句描述（最多 40 字）', 'Description (up to 40 characters)'),
-      p.description || '',
-    );
+    const description = await ask({
+      title: L('一句描述', 'Short description'),
+      label: L('一句描述（最多 40 字）', 'Description (up to 40 characters)'),
+      value: p.description || '',
+      max: 40,
+    });
     if (description === null) return;
     try {
       await api(projectUrl(p.id), { method: 'PATCH', body: { description } });
@@ -108,12 +111,17 @@ export function AdminProjectsSection({
 
   async function renameProject(p: AdminProject) {
     setMoreOpen(null);
-    const next = window.prompt(L('新的專案名稱', 'New project name'), p.name);
-    if (!next || !next.trim() || next.trim() === p.name) return;
+    const next = await ask({
+      title: L('專案改名', 'Rename project'),
+      label: L('新的專案名稱', 'New project name'),
+      value: p.name,
+      max: 20,
+    });
+    if (!next || next === p.name) return;
     try {
       await api(`/api/projects/${encodeURIComponent(p.id)}`, {
         method: 'PATCH',
-        body: { name: next.trim() },
+        body: { name: next },
       });
       await qc.invalidateQueries({ queryKey: keys.projects() });
       toast(L('已改名', 'Renamed'));
@@ -294,6 +302,7 @@ export function AdminProjectsSection({
         </div>
         {list.length ? (
           <table className="pm-table pm-ptable">
+            <caption className="sr-only">{L('專案列表', 'Projects')}</caption>
             <thead>
               <tr>
                 <th scope="col">{L('專案', 'Project')}</th>
@@ -527,8 +536,7 @@ export function AdminProjectsSection({
                             {(eventsMap[p.id] ?? []).length ? (
                               (eventsMap[p.id] ?? []).map((ev, idx) => (
                                 <li key={idx}>
-                                  <span className="muted small">{new Date(ev.at).toLocaleString()}</span>{' '}
-                                  {ev.text}
+                                  <span className="muted small">{formatDateTime(ev.at)}</span> {ev.text}
                                 </li>
                               ))
                             ) : (
@@ -561,6 +569,7 @@ export function AdminProjectsSection({
         </div>
       )}
 
+      {promptNode}
       {editingCode && (
         <PromptModal
           title={L('專案代號', 'Project code')}
@@ -589,7 +598,7 @@ export function AdminProjectsSection({
                 <b>{d.name}</b>
                 {d.code && <span className="muted small"> {d.code}</span>}{' '}
                 <span className="muted small">
-                  {d.byName || ''} · {new Date(d.at).toLocaleString()}
+                  {d.byName || ''} · {formatDateTime(d.at)}
                 </span>{' '}
                 <span className="muted small">
                   {L(

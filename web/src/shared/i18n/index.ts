@@ -23,6 +23,35 @@ export const lang = () => win?.aigileI18n?.lang ?? 'zh';
 export const t = (key: string, vars?: Vars) => win?.aigileI18n?.t(key, vars) ?? fill(key, vars);
 /** 中英組法不同的短句（舊版 L／uiTxt） */
 export const L = (zh: string, en: string) => (lang() === 'en' ? en : zh);
+
+/** 依目前介面語言與 24 小時制格式化日期時間 */
+export function formatDateTime(
+  value: string | number | Date | null | undefined,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const locale = lang() === 'en' ? 'en-US' : 'zh-TW';
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    ...options,
+  }).format(d);
+}
+
+export const formatShortTime = (value: string | number | Date | null | undefined): string =>
+  formatDateTime(value, { year: undefined });
+
+export const formatTimeOnly = (value: string | number | Date | null | undefined): string =>
+  formatDateTime(value, { year: undefined, month: undefined, day: undefined });
+
+export const formatMonthDay = (value: string | number | Date | null | undefined): string =>
+  formatDateTime(value, { year: undefined, hour: undefined, minute: undefined });
 /** 只有系統建的預設帳號「管理員」在英文介面顯示 Admin（舊版 personName），其他人名照原文 */
 export const personName = (name: string) => (name === '管理員' && lang() === 'en' ? 'Admin' : name);
 /** AI 的內建角色（使用體驗、程式開發…）在英文介面顯示英文名；自訂角色照原文 */
