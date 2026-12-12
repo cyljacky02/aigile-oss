@@ -73,11 +73,19 @@ try {
   const tool = { name: 'aigile_test_card', arguments: {} };
   const read = token => rpc(token, 'tools/call', tool);
   const token = grant.access_token;
-  assert.equal((await (await rpc(token, 'server/discover')).json()).error.code, -32601);
+  const modern = (await (await rpc(token, 'server/discover')).json()).result;
+  assert.equal(modern.resultType, 'complete');
+  assert.ok(modern.supportedVersions.includes('2026-07-28'));
+  assert.deepEqual(modern.capabilities.events, {});
   const init = await (await rpc(token, 'initialize', { protocolVersion: '2025-11-25' })).json();
   assert.equal(init.result.protocolVersion, '2025-11-25');
   const list = (await (await rpc(token, 'tools/list')).json()).result.tools;
-  assert.deepEqual(list.map(t => t.name), [tool.name]);
+  assert.deepEqual(init.result.capabilities.events, {});
+  const events = (await (await rpc(token, 'events/list')).json()).result.events;
+  assert.deepEqual(events.map(e => e.name), ['aigile.test']);
+  assert.deepEqual(events[0].delivery, ['webhook']);
+  assert.deepEqual(list.map(t => t.name), [tool.name, 'aigile_test_pending']);
+  assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
   for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
     assert.equal((await (await rpc(token, 'tools/call', params)).json()).error.code, -32602);
@@ -91,6 +99,13 @@ try {
   const log = await (await request('/api/audit-log', undefined, owner.token)).json();
   assert.ok(log.items.some(e => e.action === 'chatgpt.read' && e.actorId === ai.participantId && e.detail.result === 'ok'));
   for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(log).includes(secret));
+  const history = await (await request(`/api/my-ais/${ai.participantId}/secretary/activity`, undefined, owner.token)).json();
+  const receipt = history.items.find(e => e.action === 'chatgpt.read');
+  assert.equal(receipt.source, 'unknown');
+  assert.equal(receipt.executorId, ai.participantId);
+  assert.equal(receipt.basis, 'consent');
+  assert.equal(history.items.find(e => e.action === 'chatgpt.consent').executorId, receipt.ownerId);
+  for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(history).includes(secret));
   console.log('ChatGPT: only the approved number leaves the server; read receipt in My AI and audit log');
 
   const peer = await join('Other');
@@ -143,6 +158,10 @@ try {
   const c = await connect();
   for (const op of ['disable', 'enable']) assert.equal((await request(path + '/' + op, {}, owner.token)).status, 200);
   assert.equal((await read(c.access_token)).status, 401);
+  const basic = new URL((await (await consent(owner, {}, { scope: 'cards.read' })).json()).redirect);
+  const limited = (await (await exchange(basic.searchParams.get('code'))).json()).access_token;
+  assert.equal((await rpc(limited, 'events/list')).status, 403);
+  assert.deepEqual((await (await rpc(limited, 'tools/list')).json()).result.tools.map(t => t.name), [tool.name]);
   console.log('ChatGPT: reconnect, revoke, owner disconnect and disable invalidate old grants');
 } finally {
   await db.close();
