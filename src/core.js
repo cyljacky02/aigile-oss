@@ -58,6 +58,7 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
+import { projectBuilder } from './chatgpt-projects.js';
 import { crossProject } from './cross-project.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
@@ -2929,7 +2930,8 @@ ${ending}`;
     if (!name || name.length > 20 || /[,\n]/.test(name)) throw invalid('name 需為 1～20 字，不可含逗號或換行');
     return name;
   };
-  async function createProject(ctx, me, body, approval = null) {
+  // extra(id) → statements committed in the same transaction as the new project.
+  async function createProject(ctx, me, body, approval = null, extra = null) {
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
     const visibility = readVisibility(body.visibility ?? 'review', invalid);
@@ -2985,6 +2987,7 @@ ${ending}`;
         recovery.event(reviewer, 'project.creation_approve', request.id, id, {}, at)));
       stmts.push([`UPDATE project_creation_requests SET status = 'approved', decided_by = ?, decided_at = ?, project_id = ? WHERE ${condition}`, [reviewer.id, at, id, ...args]]);
     }
+    if (extra) stmts.push(...await extra(id));
     try { await withClaimWrite(() => recovery.together(workspaceOf(me), stmts)); }
     catch (error) {
       if (error.code === '23505' || /unique constraint/i.test(error.message)) throw new ApiError(409, 'PROJECT_IDENTITY_TAKEN', '專案代號或網址已有人使用');
@@ -4467,6 +4470,46 @@ ${ending}`;
 
   const approvals = registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl: config.appUrl });
 
+  // The owner, as selected into the workspace now, is the one who creates or requests
+  // a secretary-planned project; the workspace policy and the owner's role decide which.
+  async function ownerIn({ ownerId, workspaceId }) {
+    const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+    if (!owner) return null;
+    try { return await workspaceApi.select(owner, workspaceId); }
+    catch (error) { if (error instanceof ApiError) return null; throw error; }
+  }
+  const ownerCtx = () => ({ mark() {} });
+  const secretaryProjects = projectBuilder({ db,
+    async creationMode(identity) {
+      const me = await ownerIn(identity);
+      if (!me) return null;
+      try { await workspaceApi.requireCreate(ownerCtx(), me); return 'create'; }
+      catch (error) { if (!(error instanceof ApiError)) throw error; }
+      const row = await db.get('SELECT create_projects FROM workspaces WHERE id = ?', identity.workspaceId);
+      return row?.create_projects === 'approval' ? 'request' : null;
+    },
+    async checkName({ workspaceId, ownerId }, raw, mode, { known }) {
+      let name;
+      try { name = readProjectName(raw); } catch (error) { if (error instanceof ApiError) return error.message; throw error; }
+      if (known) return null;
+      await loadProjects(true);
+      if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceId && r.name === name)) return '已有同名的專案';
+      if (mode === 'request' && await db.get(`SELECT 1 FROM project_creation_requests WHERE workspace_id = ? AND requester_id = ? AND name = ?
+        AND status = 'pending'`, workspaceId, ownerId, name)) return '同名建案申請已在審核';
+      return null;
+    },
+    async createProject(identity, body, extra) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法建立專案');
+      return (await createProject(ownerCtx(), me, body, null, extra)).id;
+    },
+    async submitRequest(identity, body) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法提出申請');
+      return workspaceApi.submitRequest(ownerCtx(), me, body);
+    },
+  });
+
   // Everyone who can read a new group message in the project now, each with a
   // check of whether they can read cards of another project. Null when unknown.
   async function projectAudience(workspaceId, project) {
@@ -4510,7 +4553,7 @@ ${ending}`;
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
-    audit: (...args) => recovery.event(...args), ApiError, trackingReady: async () => !await backup.restoring() });
+    audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects, trackingReady: async () => !await backup.restoring() });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
