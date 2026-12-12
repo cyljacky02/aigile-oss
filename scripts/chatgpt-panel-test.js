@@ -73,6 +73,10 @@ try {
   assert.ok(!/<script[^>]+src=|<link[^>]+href=|https?:\/\/(?!aigile)/i.test(content.text.replace(/'https?:\/\/[^']*'/g, "")), "No remote scripts, styles or hosts in the template");
   assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(content.text), "Member text is never parsed as markup");
   assert.equal((await rpc("resources/read", { uri: "ui://aigile/other.html" })).error.code, -32002);
+  // A chat rendered with an earlier template keeps working after an upgrade.
+  const [older] = (await rpc("resources/read", { uri: "ui://aigile/project-panel-00000000.html" })).result.contents;
+  assert.equal(older.uri, "ui://aigile/project-panel-00000000.html");
+  assert.equal(older.text, content.text);
   // 2026-07-28 clients reject cacheable results without caching hints.
   const modern = async (method, params) => (await app(new Request("http://localhost" + mcp, { method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "MCP-Protocol-Version": "2026-07-28" },

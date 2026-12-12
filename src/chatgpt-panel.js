@@ -39,7 +39,9 @@ export const panelAccess = tool => (PANEL_CALLS.includes(tool.name) && tool.name
 
 // The view is self-contained: no network access and no remote scripts, styles or images.
 // Links leave only through the host and only to this Aigile deployment.
-export function panelResource(issuer) {
+// Chats keep the template URI they were rendered with; an older URI gets the current view.
+export const isPanelUri = uri => typeof uri === 'string' && /^ui:\/\/aigile\/project-panel-[0-9a-f]{8}\.html$/.test(uri);
+export function panelResource(issuer, uri = PANEL_URI) {
   const meta = {
     ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] }, prefersBorder: true, ...(issuer ? { domain: issuer } : {}) },
     'openai/widgetCSP': { connect_domains: [], resource_domains: [], frame_domains: [], redirect_domains: issuer ? [issuer] : [] },
@@ -48,7 +50,7 @@ export function panelResource(issuer) {
   };
   return {
     listing: { uri: PANEL_URI, name: 'aigile-project-panel', title: 'Aigile project panel', mimeType: PANEL_MIME, _meta: meta },
-    contents: [{ uri: PANEL_URI, mimeType: PANEL_MIME, text: html, _meta: meta }],
+    contents: [{ uri, mimeType: PANEL_MIME, text: html, _meta: meta }],
   };
 }
 

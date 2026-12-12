@@ -1,4 +1,4 @@
-import { panelTool, panelAccess, panelResource, validPanelArgs, PANEL_TOOL } from './chatgpt-panel.js';
+import { panelTool, panelAccess, panelResource, validPanelArgs, isPanelUri, PANEL_TOOL } from './chatgpt-panel.js';
 
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const testCard = {
@@ -40,10 +40,9 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
     case 'ping': return reply({});
     case 'resources/list': return cacheable({ resources: [panelResource(panel?.issuer).listing] });
     case 'resources/templates/list': return cacheable({ resourceTemplates: [] });
-    case 'resources/read': {
-      const resource = panelResource(panel?.issuer);
-      return msg.params?.uri === resource.listing.uri ? cacheable({ contents: resource.contents }, 86_400_000) : fail(-32002, 'Resource not found');
-    }
+    case 'resources/read':
+      return isPanelUri(msg.params?.uri) ? cacheable({ contents: panelResource(panel?.issuer, msg.params.uri).contents }, 86_400_000)
+        : fail(-32002, 'Resource not found');
     case 'events/list': return reply({ events: [events.event], nextCursor: null });
     case 'events/subscribe':
     case 'events/unsubscribe': {

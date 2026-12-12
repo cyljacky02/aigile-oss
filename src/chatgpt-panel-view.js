@@ -477,7 +477,7 @@ function panelMain() {
     const list = (items, extra) => (items.length ? h('ul', {}, items.map(c => h('li', {}, cardButton(c, extra?.(c))))) : h('p', { class: 'meta' }, t('none')));
     return [
       h('div', { class: 'stats' }, stat(t('open'), open.length), stat(t('blockedCount'), s.blockedCount ?? t('unknown')),
-        ...OPEN.map(st => stat(statusName(st), open.filter(c => c.status === st).length)), stat(t('done'), all.filter(c => c.status === '已完成').length)),
+        ...OPEN.filter(st => st !== '受阻').map(st => stat(statusName(st), open.filter(c => c.status === st).length)), stat(t('done'), all.filter(c => c.status === '已完成').length)),
       h('h2', {}, t('blockedList')), list(blocked, c => c.blocker),
       h('h2', {}, t('waitingMe')), list(waiting),
       h('h2', {}, t('recent')), list(recent, c => when(c.updatedAt)),
@@ -611,9 +611,14 @@ function panelMain() {
   }
 
   // ---- Start --------------------------------------------------------------
+  // Report the content's own height so the host can shrink the frame as well as grow it.
+  let reported = 0;
   new ResizeObserver(() => {
-    if (bridge) send({ method: 'ui/notifications/size-changed', params: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight } });
-  }).observe(document.documentElement);
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    if (!bridge || height === reported) return;
+    reported = height;
+    send({ method: 'ui/notifications/size-changed', params: { width: document.documentElement.clientWidth, height } });
+  }).observe(root);
   applyHost({});
   request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'aigile-project-panel', version: '1' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } }, 4000).then(result => {
