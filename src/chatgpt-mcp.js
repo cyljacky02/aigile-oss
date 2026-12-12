@@ -8,7 +8,7 @@ const testCard = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard }) {
+export async function chatGPTMcp(msg, { readCard, cards }) {
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
@@ -17,9 +17,13 @@ export async function chatGPTMcp(msg, { readCard }) {
     case 'initialize':
       return reply({ protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'aigile', version: '1' } });
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: [testCard] });
+    case 'tools/list': return reply({ tools: [testCard, ...(cards ? await cards.tools() : [])] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (cards && cards.names.includes(msg.params?.name)) {
+        const data = await cards.call(msg.params.name, args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
       if (msg.params?.name !== testCard.name || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
         return fail(-32602, 'Invalid tool or arguments');
       }

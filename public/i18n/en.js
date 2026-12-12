@@ -344,6 +344,8 @@ window.AIGILE_EN = {
     "唯讀查詢": "Read-only lookup",
     "尚未驗證": "Not verified yet",
     "寫入：未驗證": "Writes: not verified",
+    "授權 ChatGPT 讀取所選專案的名稱、卡號、狀態與版本，依祕書權限建卡、修改自己的卡及發表專案群組留言。留言不是私訊。": "Allow ChatGPT to read the selected project name, card numbers, statuses and versions. Within delegated permissions it can create cards, edit its own cards and post project group comments. Comments are not private messages.",
+    "要授權祕書建卡、改卡及留言，請另加一行 cards.write 並重新授權。": "To allow card creation, edits and comments, add cards.write on a separate line and authorize again.",
     "背景追蹤：未驗證": "Background monitoring: not verified",
     "私人 Plugin 設定": "Private plugin settings",
     "新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：": "Add a custom MCP server, select OAuth and ChatGPT client metadata. Enter one Base scope per line:",

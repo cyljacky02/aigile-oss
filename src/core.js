@@ -54,6 +54,7 @@ import { parseMentions } from './mentions.js';
 import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
+import { secretaryCards } from './secretary-cards.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -4455,6 +4456,8 @@ ${ending}`;
   }
 
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    cardOperations: grant => secretaryCards(grant, { db, cardsApi, withWorkspaceWrite, assertWritable, assertNoSecret,
+      seqOfCardId, pubNo, sha256, createMessage, loadPeople, loadReadOnly, audit: recovery.event, ApiError }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError });

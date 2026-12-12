@@ -9,12 +9,12 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError, cardOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -56,7 +56,8 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       ]);
       return changed ? sharedNumber(grant) : null;
     };
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
+    const cards = grant.scope.split(' ').includes('cards.write') ? cardOperations(grant) : null;
+    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, cards });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 

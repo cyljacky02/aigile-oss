@@ -9,6 +9,7 @@ import { useMyAis } from '../queries';
 import { Workspace } from './external-agent';
 
 export function ChatGPTConsent({ owner }: { owner: string }) {
+  const writes = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const { items, loaded, error } = useMyAis();
   const projects = useProjects();
   const agents = items.filter(a => a.external && a.status !== 'disabled');
@@ -43,7 +44,11 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <div>
         {t('所屬人類')}：{owner} · <Workspace id={ai?.workspaceId} />
       </div>
-      <p>{t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}</p>
+      <p>
+        {writes
+          ? t('授權 ChatGPT 讀取所選專案的名稱、卡號、狀態與版本，依祕書權限建卡、修改自己的卡及發表專案群組留言。留言不是私訊。')
+          : t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}
+      </p>
       <p>
         {t(
           '授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。',
