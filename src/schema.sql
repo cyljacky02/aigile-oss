@@ -274,6 +274,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   name TEXT NOT NULL DEFAULT '',
   create_projects TEXT NOT NULL DEFAULT 'admins',
   secretary_enabled INTEGER NOT NULL DEFAULT 1,
+  external_sharing TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
   delete_own_messages TEXT NOT NULL DEFAULT 'members',
   recovery_days INTEGER NOT NULL DEFAULT 30,

@@ -79,6 +79,18 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 伺服器每次執行前呼叫 `await canSecretary(db, { agentId, ownerId, workspaceId, project, action })`（`src/secretary-authz.js`）。身分與工作區須來自已驗證的委託、專案須從目標資源確認。只有 `true` 才通過專案權限檢查；錯誤一律停止。另須檢查資源存取、連線、分享範圍及必要核准。此檢查不代表已連線；主人可在未連接時在站內驗證委託。
 
+### 外部 AI 資料分享
+
+「我的 AI」中的工作區管理員可設定分享上限，所屬人類可再縮小各代理的範圍。這些設定不授予站內存取權，也不會擴大已同意的 OAuth 範圍。現有測試工具只回傳本人選定的一張測試卡號，不含卡片標題。解除連接不能保證收回已送出的資料。
+
+- `GET` / `PUT /api/workspace/external-sharing`（工作區管理員）：完整設定 `{enabled:true,services:["chatgpt"],projects:"all",categories:["cards","messages"]}`。`projects` 也可指定專案 ID 陣列；`"all"` 只代表政策不另限制專案，並不自動增列代理委託。空陣列表示不允許。
+- `GET` / `PUT /api/my-ais/:id/external-sharing`（所屬人類）：寫入 `{categories:["cards"]}`，回傳個人設定 `categories` 和依目前委託、讀取權限及政策計算的 `effective`（專案 ID → 分類陣列）。首次授權前只列出可分享測試卡號的專案。
+- 兩層預設皆允許 `projects`、`cards`、`workflows`、`messages`、`knowledge`、`documents`，預設不允許 `attachments`、`dms`、`otherMemory`。兩層都明確允許仍須檢查資源權限和具體的連接授權。
+
+外送前按專案呼叫 `src/external-sharing.js` 的 `await filterExternalSharing(db, {agentId, ownerId, workspaceId, project, action, service:"chatgpt"}, fields)`。身分、操作及分類由伺服器提供，不能取自模型。每次重新執行 `canSecretary`，再取兩層政策交集。`fields` 為 `[{categories:["cards"],value:cardId},{categories:["cards","attachments"],value:fileName}]`；只回傳通過所有來源分類的值陣列，未知或未分類資料不送出。先檢查連線、資源 ACL、必要核准及實際 OAuth 授權，僅提供明確挑選的欄位，不能傳整筆資料或未分類的混合文字。
+
+事件投遞及重試前重新檢查，空結果不通知；搜尋、摘要先篩選再分頁、組合或計數。拒絕、錯誤及不完整提示不可包含受限來源、名稱、連結或數量。測試：`node scripts/external-sharing-test.js`。
+
 `Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
 
 ### 3.7 `POST /api/notifications/ack`
