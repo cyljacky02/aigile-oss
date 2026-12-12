@@ -29,6 +29,25 @@ export function readColumns(raw, invalid) {
   return columns;
 }
 
+// Every reason a proposed board would be refused, instead of only the first.
+// Same rules as readColumns; problems name the column by position.
+export function explainColumns(raw) {
+  const problems = [], columns = [];
+  const note = (field, message) => problems.push({ field, message });
+  if (!Array.isArray(raw)) return { columns, problems: [{ field: 'columns', message: '看板需有 3～12 個欄位' }] };
+  if (raw.length < limits.min || raw.length > limits.max) note('columns', '看板需有 3～12 個欄位');
+  raw.forEach((column, i) => {
+    try { columns.push(readColumn(column, message => new Error(message))); }
+    catch (error) { note(`columns[${i}]`, error.message); }
+  });
+  if (new Set(columns.map(column => column.name)).size !== columns.length) note('columns', '看板欄位名稱不可重複');
+  const missing = required.filter(category => !columns.some(column => column.category === category));
+  if (missing.length) note('columns', `看板需保留待處理、進行中及已完成類別；缺少：${missing.join('、')}`);
+  return { columns, problems };
+}
+
+export const boardRules = { categories, required, colors, limits };
+
 export function insertColumns(project, columns) {
   return columns.map(({ name, category, color }, position) => [
     'INSERT INTO project_statuses (project, name, category, position, color) VALUES (?,?,?,?,?) ON CONFLICT (project, name) DO NOTHING',

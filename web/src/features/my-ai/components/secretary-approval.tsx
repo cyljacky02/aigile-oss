@@ -9,12 +9,70 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string };
+  change: { title?: string } & Partial<ProjectChange>;
   expiresAt: string;
-  result?: { cardId?: string };
+  result?: { cardId?: string; mode?: ProjectChange['mode']; projectId?: string };
 }
 
-const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡' };
+interface ProjectChange {
+  mode: 'create' | 'request';
+  name: string;
+  goal: string;
+  visibility: string;
+  columns: { name: string; category: string }[];
+  delegation: 'included' | 'excluded' | 'future';
+}
+
+const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡', 'project.create': '建立專案' };
+const MODES: Record<ProjectChange['mode'], string> = {
+  create: '核准後直接建立專案',
+  request: '核准後只提交建案申請，由工作區管理員審核',
+};
+const DELEGATION: Record<ProjectChange['delegation'], string> = {
+  included: '納入祕書委託',
+  excluded: '不納入祕書委託',
+  future: '依「包含日後新增專案」設定納入祕書委託',
+};
+const RESULTS: Record<ProjectChange['mode'], string> = { create: '專案已建立', request: '已提交建案申請' };
+
+// A project plan shows exactly what will exist: name, goal, each display column and its system category.
+function ProjectPlan({ change }: { change: ProjectChange }) {
+  return (
+    <>
+      <div>
+        <dt>{t('方式')}</dt>
+        <dd>{t(MODES[change.mode])}</dd>
+      </div>
+      <div>
+        <dt>{t('專案名稱')}</dt>
+        <dd>{change.name}</dd>
+      </div>
+      {change.goal && (
+        <div>
+          <dt>{t('專案目標')}</dt>
+          <dd>{change.goal}</dd>
+        </div>
+      )}
+      <div>
+        <dt>{t('看板欄位')}</dt>
+        <dd>
+          <ul aria-label={t('看板欄位')}>
+            {change.columns.map(column => (
+              <li key={column.name}>
+                {column.name} → {t(column.category)}
+              </li>
+            ))}
+          </ul>
+          <p>{t('看板欄位只是顯示分類，不變更工作流程或核准條件。')}</p>
+        </dd>
+      </div>
+      <div>
+        <dt>{t('祕書委託')}</dt>
+        <dd>{t(DELEGATION[change.delegation])}</dd>
+      </div>
+    </>
+  );
+}
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -68,10 +126,14 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
-          <div>
-            <dt>{t('標題')}</dt>
-            <dd>{p.change.title}</dd>
-          </div>
+          {p.action === 'project.create' ? (
+            <ProjectPlan change={p.change as ProjectChange} />
+          ) : (
+            <div>
+              <dt>{t('標題')}</dt>
+              <dd>{p.change.title}</dd>
+            </div>
+          )}
           <div>
             <dt>{t('版本')}</dt>
             <dd>{p.version}</dd>
@@ -85,6 +147,7 @@ export function SecretaryApproval() {
             <dd role="status">
               {t(STATES[p.state])}
               {p.result?.cardId && ' ' + p.result.cardId}
+              {p.result?.mode && ' ' + t(RESULTS[p.result.mode])}
             </dd>
           </div>
         </dl>

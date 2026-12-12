@@ -19,6 +19,8 @@ function change(value) {
   if (!value) return null;
   const out = {};
   if (typeof value.cardId === 'string' && /^[A-Za-z0-9]{1,20}-\d+$/.test(value.cardId)) out.cardId = value.cardId;
+  if (typeof value.projectId === 'string' && /^prj_[A-Za-z0-9]{1,40}$/.test(value.projectId)) out.projectId = value.projectId;
+  if (typeof value.creationRequestId === 'string' && /^pcr_[A-Za-z0-9]{1,40}$/.test(value.creationRequestId)) out.creationRequestId = value.creationRequestId;
   if (Number.isSafeInteger(value.version)) out.version = value.version;
   if (typeof value.enabled === 'boolean') out.enabled = value.enabled;
   if (states.includes(value.state)) out.state = value.state;
