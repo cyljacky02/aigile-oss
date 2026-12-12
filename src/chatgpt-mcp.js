@@ -1,3 +1,5 @@
+import { panelTool, panelAccess, panelResource, validPanelArgs, isPanelUri, PANEL_TOOL } from './chatgpt-panel.js';
+
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const testCard = {
   name: 'aigile_test_card',
@@ -19,18 +21,28 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, tracking, grant, approvals, cross, rules, workflows, improve, cards }) {
-  const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, tracking, grant, approvals, cross, rules, workflows, improve, cards, panel }) {
+  // The panel's template holds no data, so it is listed for every connection.
+  const info = { capabilities: { tools: {}, resources: {}, ...(events ? { events: {} } : {}) }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
+  // 2026-07-28 clients require caching hints on these results. Lists depend on the
+  // grant and its current delegation, so they are private and never fresh; a
+  // template URI changes with its content, so its body may be kept for a day.
+  const cacheable = (result, ttlMs = 0) => reply(modern ? { ...result, ttlMs, cacheScope: 'private' } : result);
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
   if (msg.id == null) return null;
   switch (msg.method) {
     case 'server/discover':
-      return reply({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
+      return cacheable({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
     case 'initialize':
       return reply({ protocolVersion: '2025-11-25', ...info });
     case 'ping': return reply({});
+    case 'resources/list': return cacheable({ resources: [panelResource(panel?.issuer).listing] });
+    case 'resources/templates/list': return cacheable({ resourceTemplates: [] });
+    case 'resources/read':
+      return isPanelUri(msg.params?.uri) ? cacheable({ contents: panelResource(panel?.issuer, msg.params.uri).contents }, 86_400_000)
+        : fail(-32002, 'Resource not found');
     case 'events/list': return reply({ events: [events.event, ...(tracking ? [tracking.event] : [])], nextCursor: null });
     case 'events/subscribe':
     case 'events/unsubscribe': {
@@ -39,13 +51,18 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, t
       return error ? { jsonrpc: '2.0', id: msg.id, error } : reply(result);
     }
     case 'tools/list':
-      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(tracking ? tracking.tools : []), ...(readSummary ? [summaryTool] : []),
+      return cacheable({ tools: [testCard, ...(events ? [events.pending] : []), ...(tracking ? tracking.tools : []), ...(readSummary ? [summaryTool, ...(panel ? [panelTool] : [])] : []),
         ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []),
         ...(workflows ? workflows.tools : []),
         ...(improve ? await improve.tools() : []),
-        ...(cards ? await cards.tools() : [])] });
+        ...(cards ? await cards.tools() : [])].map(panelAccess) });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (readSummary && panel && msg.params?.name === PANEL_TOOL) {
+        if (!validPanelArgs(args)) return fail(-32602, 'Invalid tool or arguments');
+        const data = await panel.call(args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
       if (cards && cards.names.includes(msg.params?.name)) {
         const data = await cards.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });

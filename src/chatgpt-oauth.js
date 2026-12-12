@@ -8,6 +8,7 @@ import { summaryAccess, projectSummary, SummaryCursorError } from './project-sum
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
 import { registerBlockedTracking, surfaceHint } from './secretary-tracking.js';
+import { projectPanel } from './chatgpt-panel.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
@@ -124,7 +125,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const hints = { userAgent: req.headers.get('user-agent'), session: meta && typeof meta === 'object' ? meta['openai/session'] : undefined };
     const ruleTools = ruleOperations?.(grant, { surface: surfaceHint(hints.userAgent) });
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant, hints), grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    // The panel reads through the summary, card and workflow tools above; it has no data path of its own.
+    const panel = { issuer, call: args => projectPanel({ issuer, args, readSummary,
+      context: cards && (() => cards.call('aigile_card_context', {})),
+      tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(flows?.tools ?? []).map(t => t.name),
+        ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
+    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant, hints), grant, readCard, readSummary, cross, rules, improve, cards, panel, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
