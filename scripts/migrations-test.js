@@ -153,7 +153,7 @@ try {
         '034_audit_log.sql', '035_device_reauth.sql', '036_message_recovery.sql', '037_project_recovery.sql', '038_workspace_delete_policy.sql',
         '039_project_creation_requests.sql', '040_project_identity_claims.sql', '041_directory_identities.sql', '042_account_review_actors.sql',
         '043_workspace_attachments.sql', '044_workspace_admission.sql', '045_recovery_purge.sql', '046_clear_stale_flow_asks.sql', '047_shared_skills.sql', '048_push_subscriptions.sql',
-        '049_pending_response_messages.sql', '050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql']);
+        '049_pending_response_messages.sql', '050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql']);
     assert.equal(parentColumn().name, 'parent_seq');
     assert.equal(legacy.prepare("SELECT recipient_id FROM pending_response_messages WHERE notification_id = 'migration-notif'").get().recipient_id, 'p_one');
     legacy.prepare("UPDATE notifications SET status = 'acked' WHERE id = 'migration-notif'").run();
@@ -190,6 +190,8 @@ try {
   {
     const beforeReleaseDir = dirOf('before-release', Object.fromEntries(builtin.filter(f => Number(f.name.slice(0, 3)) < 50).map(f => [f.name, f.sql])));
     const beforeRelease = withoutColumns(withoutColumns(BASE, 'workspaces', ['secretary_enabled', 'external_sharing']), 'participants', ['is_external'])
+      .replace(/CREATE TABLE IF NOT EXISTS secretary_work[^;]+;/, '')
+      .replace(/CREATE INDEX IF NOT EXISTS idx_audit_target[^;]+;/, '')
       .replace(/CREATE TABLE IF NOT EXISTS chatgpt_grants[^;]+;/, '')
       .replace('  is_release INTEGER NOT NULL DEFAULT 0,', '')
       .replace('  release_card_seq INTEGER REFERENCES cards(seq) ON DELETE SET NULL,', '')
@@ -198,7 +200,8 @@ try {
     try {
       migrateNode(sqlite, { schema: beforeRelease, dir: beforeReleaseDir });
       sqlite.exec(releaseFixture);
-      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql']);
+      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql']);
+      assert.ok(hasTable(sqlite, 'secretary_work'));
       assert.deepEqual(sqlite.prepare(releaseSelection).all().map(row => ({ ...row })), backfilled);
     } finally {
       sqlite.close();
