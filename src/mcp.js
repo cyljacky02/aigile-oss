@@ -8,6 +8,10 @@ import { slimMe, slimCard, slimCardList, slimTeam } from './slim.js';
 export const MCP_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+const PROJECT_PAGE = {
+  scope: { type: 'string', enum: ['project'], description: '指定 project，查完整專案；不可混用個人篩選' },
+  cursor: str('同專案、同工具的 nextCursor；complete=false 時繼續翻頁，讀完後用於追蹤更新', { minLength: 1, maxLength: 1024 }),
+};
 const ids = (description, pattern) => ({ type: 'array', description, items: { type: 'string', ...(pattern ? { pattern } : {}) } });
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const CARD_ID = str('卡號（專案卡號），例如 MAIN-12', { minLength: 3, maxLength: 20 });
@@ -91,7 +95,7 @@ export const MCP_TOOLS = [
   { name: 'aigile_review', description: '回覆審查：你被指定審這張卡時用。version 照送審的版本；roundId 帶送審訊息的 messageId（或 aigile_card_get 的 review.roundId），作者重新送審過會擋下舊的一輪；result：pass＝通過、changes＝要改（一定要寫意見）；model 帶你目前用的完整模型代號。意見寫進卡片紀錄，群組只發一句短通知；審查者不能是作者。',
     inputSchema: obj({ cardId: CARD_ID, version: str('送審的版本', { minLength: 7, maxLength: 80 }), result: { type: 'string', enum: ['pass', 'changes'] }, comment: str('意見（要改時必填）', { maxLength: 1000 }), roundId: str('這一輪的送審訊息 messageId', { pattern: '^msg_' }), model: MODEL }, ['cardId', 'version', 'result']) },
   { name: 'aigile_cards', description: `查卡。預設只查自己負責、未結案的（owner=me、status=open）；輪詢用 since（上次的 nextSince）。預設每張一列（原因、完成條件不帶，要看讀那張卡或 full=true）。${UNTRUSTED}`,
-    inputSchema: obj({ owner: str('me（預設）、any，或 participantId'), status: str('open（預設）、all，或單一狀態：待整理、待處理、進行中、待確認、受阻、已完成、已封存'),
+    inputSchema: obj({ ...PROJECT_PAGE, owner: str('me（預設）、any，或 participantId'), status: str('open（預設）、all，或單一狀態：待整理、待處理、進行中、待確認、受阻、已完成、已封存'),
       q: str('關鍵字（至少 2 字）'), project: str('專案代號'), parent: CARD_ID, since: str('增量：上次回傳的 nextSince'), limit: { type: 'integer', minimum: 1, maximum: 100 }, full: { type: 'boolean', description: '回完整欄位（舊格式），預設 false＝精簡' } }) },
   { name: 'aigile_card_update', description: '改自己負責的卡。單獨帶 parent 設母卡，或帶 releaseCardId 設上線版本（兩者都可用卡號或 null）。version 不帶會先讀最新版本再改。',
     inputSchema: obj({ cardId: CARD_ID, version: { type: 'integer', minimum: 1 }, status: str('待整理、待處理、進行中、待確認、受阻、已完成'), title: str('標題', { maxLength: 100 }),
@@ -363,6 +367,11 @@ async function runTool(name, a, { api, me }) {
       return ok(await api('POST', `/api/cards/${enc(a.cardId)}/review`, { version: a.version, result: a.result === 'approve' ? 'pass' : 'changes', comment: a.reason, roundId: a.roundId, model: a.model }));
     }
     case 'aigile_cards': {
+      if (a.scope || a.cursor) {
+        const { full, ...query } = a;
+        const r = ok(await api('GET', `/api/cards${qs(query)}`));
+        return full ? r : slimCardList(r);
+      }
       const owner = a.owner === undefined || a.owner === 'me' ? me.id : a.owner === 'any' ? undefined : a.owner;
       const status = a.status === undefined ? 'open' : a.status === 'all' ? undefined : a.status;
       const r = ok(await api('GET', `/api/cards${qs({ owner, status, q: a.q, project: a.project, parent: a.parent, since: a.since, limit: a.limit })}`));
