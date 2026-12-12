@@ -10,6 +10,7 @@ import { ExternalSharing } from './external-sharing';
 import { useAiWrite, useMyAis } from '../queries';
 import { SecretaryPermissions } from './secretary-permissions';
 import { SecretaryActivity } from './secretary-activity';
+import { SecretaryRules } from './secretary-rules';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -161,6 +162,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
           <div>
             <ExternalSharing id={ai.participantId} projects={projects} />{' '}
             <SecretaryPermissions id={ai.participantId} /> <SecretaryActivity ai={ai} projects={projects} />{' '}
+            <SecretaryRules ai={ai} projects={projects} />{' '}
             <button
               className="btn small"
               type="button"
