@@ -66,6 +66,13 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       {propose && (
         <p>
           {t(
+            '祕書可在權限內建卡、修改自己的卡及發表專案群組留言。留言不是私訊；改別人的卡須經你在 Aigile 核准。',
+          )}
+        </p>
+      )}
+      {propose && (
+        <p>
+          {t(
             '另允許 ChatGPT 依祕書權限提出專案變更。需要本人核准的變更，只有你在 Aigile 確認後才會執行，並回傳專案識別、變更內容、核准結果，以及新卡號或新 AI 成員的識別。',
           )}
         </p>

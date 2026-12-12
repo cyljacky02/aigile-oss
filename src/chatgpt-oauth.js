@@ -26,7 +26,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, cardOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -39,6 +39,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // Plans run outside an MCP request (the owner's decision), so internal calls use the configured origin.
   const workflowTools = chatGPTWorkflows({ db, approvals, allowed, workflows, select, ApiError,
     actAs: (actor, method, path, body) => actAs(actor, issuer || 'http://aigile.invalid', method, path, body) });
+  const cardWrites = cardOperations({ allowed });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -114,9 +115,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     // A follow-up writes its approval plan directly; shares post through the board, which fences its own writes.
     const improve = improveTools && { ...improveTools, call: (name, args) => name === 'aigile_improvement_followup'
       ? withWorkspaceWrite(grant.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
+    const writes = proposing ? cardWrites(grant) : null;
+    const cards = writes && { names: writes.names, tools: writes.tools,
+      call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
     const ruleTools = ruleOperations?.(grant);
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, improve, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, improve, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });

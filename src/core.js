@@ -62,6 +62,7 @@ import { projectBuilder } from './chatgpt-projects.js';
 import { crossProject } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
 import { registerImprovements } from './improvement-suggestions.js';
+import { secretaryCards } from './secretary-cards.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -162,6 +163,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return workspaceDeployment.withinWorkspaceWrite(callback);
   }
   const internalActors = new WeakMap(); // Request → actor resolved by the server (see actAs)
+  const internalApprovals = new WeakMap(); // Request → verified owner approval for one card (see actAs)
   async function withWorkspaceWrite(workspace, callback) {
     if (!workspaceDeployment || workspace === 'default') return callback();
     if (!workspaceDeployment.selection || !workspaceDeployment.claimActivation || !workspaceDeployment.withinWorkspaceWrite) {
@@ -4576,6 +4578,8 @@ ${ending}`;
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
+    cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError,
+      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
@@ -5861,10 +5865,12 @@ ${ending}`;
   // An in-process call on behalf of a participant the server has already resolved,
   // such as an external agent without a bearer token. Only the holder of the
   // Request object can attach an actor, and every route guard still applies.
-  async function actAs(actor, base, method, path, body) {
+  // approval: { id, cardSeq } of a change the owner approved in Aigile for exactly this card.
+  async function actAs(actor, base, method, path, body, approval = null) {
     const req = new Request(base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Aigile-Source': 'secretary' },
       body: body === undefined ? undefined : JSON.stringify(body) });
     internalActors.set(req, { ...actor, authKind: 'secretary', deviceId: null, loginProvider: 'local' });
+    if (approval) internalApprovals.set(req, approval);
     const r = await handleInner(req, base);
     return { status: r.status, body: await r.json().catch(() => null) };
   }
@@ -5899,6 +5905,7 @@ ${ending}`;
         const me = r.open ? null : await workspaceApi.select(internalActors.get(req) ?? await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
           r.method === 'GET' && r.pattern === '/api/workspaces');
         ctx.viewer = me;
+        if (internalApprovals.has(req)) ctx.secretaryApproval = internalApprovals.get(req);
         if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
           throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
         }
