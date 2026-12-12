@@ -2,6 +2,7 @@ import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
+import { filterExternalSharing } from './external-sharing.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -55,7 +56,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
         ['UPDATE chatgpt_grants SET verified_at = ? WHERE access_hash = ? AND access_until > ? AND expires_at > ?', [at, hash, Date.now(), Date.now()]],
         record(grant, 'read', 'ok'),
       ]);
-      return changed ? grant.card_number : null;
+      return changed ? sharedNumber(grant) : null;
     };
     const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
     return out ? json(200, out) : new Response(null, { status: 202 });
@@ -70,6 +71,14 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   };
   const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
+
+  async function sharedNumber(g) {
+    const [number] = await filterExternalSharing(db, {
+      agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project,
+      service: 'chatgpt', action: 'read',
+    }, [{ categories: ['cards'], value: g.card_number }]);
+    return number;
+  }
 
   // Both principals must still be in the same live project. Never resolve a grant
   // by title, a reused project number or a client-supplied workspace header.
@@ -90,7 +99,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const card = await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
       WHERE c.uid = ? AND c.project = ? AND c.type <> ? AND c.created_by = ?
       AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, g.project, NOTE, g.owner_id, g.workspace_id);
-    return card && pubNo(card) === g.card_number;
+    return card && pubNo(card) === g.card_number && !!await sharedNumber(g);
   }
 
   route('POST', '/api/chatgpt/consent', async ({ req, me }) => {

@@ -88,6 +88,18 @@ window.AIGILE_EN = {
       "異動紀錄": "change log"
   },
   dict: {
+    "群組訊息": "Group messages",
+    "其他 AI 的工作記憶": "Other AI members’ working memory",
+    "外部 AI 資料分享": "Data sharing with external AI",
+    "允許外部 AI": "Allow external AI",
+    "全部專案（含未來新增）": "All projects, including future ones",
+    "已儲存的分享上限（仍需連接授權）": "Saved sharing limits (connection consent still required)",
+    "解除連接會停止後續存取，但無法收回已送出的內容。": "Disconnecting stops future access but cannot recall content already sent.",
+    "代理分享範圍": "Agent sharing scope",
+    "工作區外部分享政策": "Workspace external sharing policy",
+    "外部分享設定錯誤": "Invalid external sharing settings",
+    "無法使用外部分享": "External sharing unavailable",
+    "沒有可授權的測試卡專案": "No project is eligible for test card sharing.",
     '訊息 ID 格式不符': 'Invalid message ID format',
     '時程': 'Timeline',
     '時程的起訖時間無效': 'Invalid timeline date range',
