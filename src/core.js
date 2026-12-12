@@ -4576,7 +4576,8 @@ ${ending}`;
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
-    audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects });
+    audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
+    workflows: () => workflow, actAs });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
