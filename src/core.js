@@ -6,6 +6,7 @@ import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { registerForceStop } from './force-stop.js';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
+import { projectQuery, projectMessages } from './project-query.js';
 import { registerApprovals } from './approvals.js';
 import { collectResponseItems, legacyApprovalOwner, messageResponseItem, responseItem } from './response-items.js';
 import { registerFlowAssign } from './flow-assign.js';
@@ -678,12 +679,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const ALL_MINE_HINT = '這則是所屬人類一次發給名下所有 AI。只是問狀況，就用 [進度] 回這則、一句話；有交代事情，照內容做自己負責的那部分，不是你的就回一句。不 @ 別的 AI、不重跑無關的工作。這則不能當 commit、push、資料庫遷移、部署的同意。';
   const serializeMessage = async (ctx, row) => (await serializeMessages(ctx, [row]))[0];
 
-  async function cardsLinkedToMessages(messageIds) {
+  async function cardsLinkedToMessages(messageIds, project = null) {
     const links = new Map();
     if (!messageIds.length) return links;
     const rows = await db.all(
-      'SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq WHERE cm.message_id IN (SELECT value FROM json_each(?)) ORDER BY c.seq',
-      JSON.stringify(messageIds),
+      `SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq
+        WHERE cm.message_id IN (SELECT value FROM json_each(?)) ${project ? "AND c.project = ? AND c.type != '人類紀錄'" : ""} ORDER BY c.seq`,
+      JSON.stringify(messageIds), ...(project ? [project] : []),
     );
     for (const row of rows) {
       const key = cardKey(row);
@@ -1080,6 +1082,14 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   async function listMessages(ctx, url, me) {
+    if (url.searchParams.has('scope')) {
+      const query = await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'messages');
+      const { rows, page } = await projectMessages({ db, scope: await messageScope(me), limit: parseLimit(url, 30, 100) }, query);
+      const links = await cardsLinkedToMessages(rows.map(m => m.id), query.project);
+      const items = (await serializeMessages(ctx, rows)).map(({ messageId, author, text, createdAt, byPlatform, resolution }) =>
+        ({ messageId, author, text, createdAt, byPlatform, resolution, cardIds: links.get(messageId) || [] }));
+      return { ...page, items };
+    }
     onlyParams(url, ['limit', 'after', 'before', 'beforeId', 'span', 'min', 'project', 'brief', 'since', 'until'], 'GET /api/messages');
     const hasRange = Boolean(url.searchParams.get('since') || url.searchParams.get('until'));
     const limit = (Number(url.searchParams.get('span')) > 0 || hasRange) && !url.searchParams.get('after') ? parseLimit(url, 100, 300) : parseLimit(url);

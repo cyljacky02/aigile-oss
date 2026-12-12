@@ -33,6 +33,7 @@ try {
     return JSON.parse(text);
   };
   const create = (title, fields) => api(human.token, "/api/cards", "POST", { project, title, requestId: title, ...fields });
+  const scope = { project, scope: "project" };
   const blocked = await create("blocked", { status: "受阻", blocker: "等待", ownerId: human.participant.participantId });
   assert.deepEqual((await tool("aigile_inbox")).notifications, []);
   const since = (await tool("aigile_cards", { project, owner: "any" })).nextSince;
@@ -44,8 +45,33 @@ try {
   const history = await tool("aigile_history", { project });
   assert.ok(history.messages.some(m => m.messageId === reply.messageId && m.text === "已解除"));
   console.log("unmentioned blocker and linked reply: no notices, no card change, reply in history");
+  const invisible = await create("other link", { project: hidden, messageIds: [reply.messageId] });
+  const messages = await tool("aigile_history", scope);
+  const evidence = messages.messages.find(m => m.messageId === reply.messageId);
+  assert.ok(messages.complete && messages.nextCursor);
+  assert.deepEqual(evidence.cardIds, [blocked.cardId]);
+  assert.equal(evidence.at, reply.createdAt);
+  assert.equal(evidence.fromId, human.participant.participantId);
+  assert.ok(!JSON.stringify(messages).includes(invisible.cardId));
+  assert.ok(messages.untrusted_content.includes("text"));
+  assert.equal((await tool("aigile_card_get", { cardId: blocked.cardId })).status, "受阻");
+  const historyAfter = cursor => tool("aigile_history", { ...scope, cursor, limit: 1 });
+  const quiet = await historyAfter(messages.nextCursor);
+  assert.ok(quiet.complete && quiet.nextCursor && !quiet.messages.length);
 
   mock.timers.enable({ apis: ["Date"], now: Date.now() + 1000 });
+  const post = (text, pj = project) => api(human.token, "/api/messages", "POST", { text, requestId: text, project: pj, recipientIds: [] });
+  const a = await post("補充一");
+  await post("別案訊息", hidden);
+  const b = await post("補充二");
+  const m1 = await historyAfter(quiet.nextCursor);
+  assert.equal(m1.complete, false);
+  assert.equal(m1.total, 2);
+  const m2 = await historyAfter(m1.nextCursor);
+  assert.deepEqual([...m1.messages, ...m2.messages].map(m => m.messageId), [a.messageId, b.messageId]);
+  assert.equal(m2.complete, true);
+  assert.equal((await historyAfter(m2.nextCursor)).total, 0);
+  console.log("message updates: scoped links, independent empty and tied pages");
   const expected = [blocked.cardId];
   for (let i = 1; i <= 204; i++) {
     if (i === 104) await create("invisible", { project: hidden });
@@ -60,7 +86,6 @@ try {
     }
   }
   assert.deepEqual((await tool("aigile_cards")).items.map(c => c.cardId), [expected[1]]);
-  const scope = { project, scope: "project" };
   const first = await tool("aigile_cards", scope);
   assert.equal(first.complete, false);
   assert.equal(first.hasMore, true);

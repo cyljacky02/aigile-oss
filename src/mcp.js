@@ -136,7 +136,7 @@ export const MCP_TOOLS = [
     inputSchema: obj({ project: str('專案代號（例：平台）'), name: str('檔名（含副檔名）', { minLength: 1, maxLength: 200 }), path: str('本機檔案路徑（經本機轉接腳本）'), content: str('文字內容（md／txt 用，最多 100 KB）', { maxLength: 100_000 }),
       folderId: str('資料夾 ID（選填）'), declared: { type: 'boolean', enum: [true], description: '確認不含客戶個資，必須是 true' }, kb: { type: 'boolean', description: '放進知識庫（預設 false；只有 leader／管理員能放）' }, curate: { type: 'boolean', description: '搭配 kb：讓 AI 整理成知識頁（預設 true；false＝只抽字、搜得到原文，不排整理卡）' } }, ['project', 'name', 'declared']) },
   { name: 'aigile_history', description: `讀歷史訊息（精簡格式：每則 from、at、前 ${HIST_CHARS} 字）。給 cardId 讀那張卡關聯的訊息；不給就讀最近 hours 小時（預設 24、最多 168），before 帶上次回的 olderCursor 往前翻。要全文用 aigile_read。${UNTRUSTED}`,
-    inputSchema: obj({ cardId: CARD_ID, hours: { type: 'integer', minimum: 1, maximum: 168, description: '最近幾小時，預設 24' }, before: str('往前翻：上次回的 olderCursor', { pattern: '^cur_' }),
+    inputSchema: obj({ ...PROJECT_PAGE, cardId: CARD_ID, hours: { type: 'integer', minimum: 1, maximum: 168, description: '最近幾小時，預設 24' }, before: str('往前翻：上次回的 olderCursor', { pattern: '^cur_' }),
       project: str('只看這個專案'), limit: { type: 'integer', minimum: 1, maximum: 100, description: '最多幾則，預設 30' } }) },
   { name: 'aigile_batch', description: `一次送多個動作：依序執行 ops，遇到錯就停、後面不做（例如發文失敗就不會 ACK），回每一步的結果。可用：${BATCH_TOOLS.join('、')}。最多 10 步；每步參數跟單獨呼叫那個工具一樣。`,
     inputSchema: obj({ ops: { type: 'array', minItems: 1, maxItems: 10, description: '例：[{"tool":"aigile_post","args":{…}},{"tool":"aigile_ack","args":{"notificationIds":["notif_…"]}}]',
@@ -421,6 +421,10 @@ async function runTool(name, a, { api, me }) {
       return { docId: r.doc?.docId, name: r.doc?.name, size: r.doc?.size, inKb: !!r.doc?.kb?.inKb };
     }
     case 'aigile_history': {
+      if (a.scope || a.cursor) {
+        const { items, ...page } = ok(await api('GET', `/api/messages${qs(a)}`));
+        return { ...page, messages: items.map(m => ({ ...slimHistory(m), fromId: m.author.participantId, cardIds: m.cardIds })) };
+      }
       const limit = a.limit || 30;
       if (a.cardId) {
         const c = ok(await api('GET', `/api/cards/${enc(a.cardId)}`));

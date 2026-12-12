@@ -30,6 +30,21 @@ export async function projectQuery({ url, me, projectsOf, workspaceOf, ApiError 
   return { project, state, encode };
 }
 
+export async function projectMessages({ db, scope, limit }, { project, state, encode }) {
+  // 依訊息序號向前，首頁固定本輪上界；翻頁途中的新訊息留在下一輪。
+  const { after = 0, upper, read = 0, latest } = state;
+  const rows = await db.all(`SELECT *, COUNT(*) OVER () AS remaining, MAX(seq) OVER () AS last_seq,
+    MAX(created_at) OVER () AS latest FROM messages WHERE project = ? AND seq > ?
+    ${upper ? "AND seq <= ?" : ""} AND ${scope.sql} ORDER BY seq LIMIT ?`,
+  project, after, ...(upper ? [upper] : []), ...scope.args, limit);
+  const total = read + Number(rows[0]?.remaining || 0), complete = total === read + rows.length;
+  const lastUpdatedAt = rows[0]?.latest || latest || null;
+  const nextCursor = await encode({ after: rows.at(-1)?.seq ?? after, latest: lastUpdatedAt,
+    ...(!complete ? { read: read + rows.length, upper: rows[0].last_seq, baseline: state.baseline ?? !state.after } : {}) });
+  return { rows, page: { scope: "project", project, phase: (state.baseline ?? state.after === undefined) ? "baseline" : "updates",
+    total, read: read + rows.length, lastUpdatedAt, complete, hasMore: !complete, nextCursor } };
+}
+
 export async function projectCards({ db, ApiError, where, args, limit }, { project, state, encode }) {
   // 分頁和核對數量使用同一份可見範圍與同一次 SQL 快照。
   const { offset = 0, since, log = 0 } = state;
