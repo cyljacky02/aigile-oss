@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { L, t } from '../../../shared/i18n';
+import { SecretaryWorkflowPreview, type WorkflowPreview } from './secretary-workflow-preview';
 
 interface Blocker {
   code: string;
@@ -30,9 +31,19 @@ interface Approval {
     title?: string;
     owner?: { name: string };
     members?: TeamMember[];
+    preview?: WorkflowPreview;
+    cardId?: string;
+    fromName?: string | null;
+    toName?: string;
   } & Partial<ProjectChange>;
   expiresAt: string;
-  result?: { cardId?: string; mode?: ProjectChange['mode']; projectId?: string; memberIds?: string[] };
+  result?: {
+    cardId?: string;
+    mode?: ProjectChange['mode'];
+    projectId?: string;
+    memberIds?: string[];
+    revision?: number;
+  };
 }
 
 interface ProjectChange {
@@ -48,6 +59,8 @@ const ACTIONS: Record<string, string> = {
   'card.create': '建立未指派工作卡',
   'project.create': '建立專案',
   'team.create': '建立 AI 成員',
+  'workflow.apply': '套用工作流程',
+  'improvement.reassign': '改派工作卡（改善建議的後續）',
 };
 const MODES: Record<ProjectChange['mode'], string> = {
   create: '核准後直接建立專案',
@@ -231,10 +244,28 @@ export function SecretaryApproval() {
           ) : p.change.members ? (
             <TeamPlan owner={p.change.owner} members={p.change.members} />
           ) : (
-            <div>
-              <dt>{t('標題')}</dt>
-              <dd>{p.change.title}</dd>
-            </div>
+            <>
+              {p.change.cardId && (
+                <div>
+                  <dt>{t('卡號')}</dt>
+                  <dd>{p.change.cardId}</dd>
+                </div>
+              )}
+              {p.change.title !== undefined && (
+                <div>
+                  <dt>{t('標題')}</dt>
+                  <dd>{p.change.title}</dd>
+                </div>
+              )}
+              {p.change.toName && (
+                <div>
+                  <dt>{t('負責人')}</dt>
+                  <dd>
+                    {p.change.fromName ?? t('未指派')} → {p.change.toName}
+                  </dd>
+                </div>
+              )}
+            </>
           )}
           <div>
             <dt>{t('版本')}</dt>
@@ -251,10 +282,12 @@ export function SecretaryApproval() {
               {p.result?.cardId && ' ' + p.result.cardId}
               {p.result?.mode && ' ' + t(RESULTS[p.result.mode])}
               {p.result?.memberIds && ' ' + t('AI 成員') + ' ' + p.result.memberIds.length}
+              {p.result?.revision !== undefined && ' v' + p.result.revision}
             </dd>
           </div>
         </dl>
       )}
+      {p?.change.preview && <SecretaryWorkflowPreview preview={p.change.preview} />}
       {p && !current && <p role="alert">{t('此連結的版本已變更，請在 ChatGPT 重新預覽。')}</p>}
       {decide.error && <p role="alert">{t('核准已失效，請重新預覽。')}</p>}
       {p?.state === 'pending' && current && (

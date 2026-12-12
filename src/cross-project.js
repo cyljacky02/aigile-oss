@@ -74,6 +74,25 @@ function render(sections) {
   return lines.join('\n');
 }
 
+// A share target is a project group or a card the secretary may comment on and
+// may send messages about. Unknown and hidden targets look the same: null.
+export async function shareTarget(db, identity, args, { seqOfCardId, pubNo }) {
+  if (!!args.targetProject === !!args.targetCardId) return null;
+  let project = args.targetProject, cardId = null;
+  if (args.targetCardId) {
+    const seq = await seqOfCardId(args.targetCardId);
+    const card = Number.isSafeInteger(seq) && await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
+      WHERE c.seq = ? AND c.type <> ? AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, seq, NOTE, identity.workspaceId);
+    if (!card) return null;
+    project = card.project; cardId = pubNo(card);
+  }
+  if (!await canSecretary(db, { ...identity, project, action: 'comment' })) return null;
+  const categories = ['projects', 'messages', ...(cardId ? ['cards'] : [])];
+  const shared = await filterExternalSharing(db, { ...identity, project, service: 'chatgpt', action: 'comment' }, [{ categories, value: true }]);
+  if (shared.length !== 1) return null;
+  return { project, ...(cardId ? { cardId } : {}) };
+}
+
 export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released }) {
   const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
   const writes = grant.scope.split(' ').includes('cards.write');
@@ -109,24 +128,7 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
     return kept;
   }
 
-  const shareable = async (project, categories, action) =>
-    (await filterExternalSharing(db, { ...identity, project, service: 'chatgpt', action }, [{ categories, value: true }])).length === 1;
-
-  // The target must be a project group or a card the secretary may comment on and may report about.
-  async function target(args) {
-    if (!!args.targetProject === !!args.targetCardId) return null;
-    let project = args.targetProject, cardId = null;
-    if (args.targetCardId) {
-      const seq = await seqOfCardId(args.targetCardId);
-      const card = Number.isSafeInteger(seq) && await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
-        WHERE c.seq = ? AND c.type <> ? AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, seq, NOTE, identity.workspaceId);
-      if (!card) return null;
-      project = card.project; cardId = pubNo(card);
-    }
-    if (!await canSecretary(db, { ...identity, project, action: 'comment' })) return null;
-    if (!await shareable(project, ['projects', 'messages', ...(cardId ? ['cards'] : [])], 'comment')) return null;
-    return { project, ...(cardId ? { cardId } : {}) };
-  }
+  const target = args => shareTarget(db, identity, args, { seqOfCardId, pubNo });
 
   // Judge every selected source against everyone who can read the target now.
   async function judge(args) {

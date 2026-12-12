@@ -54,8 +54,8 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
     const identity = { workspaceId: grant.workspace_id, project: grant.project, ownerId: grant.owner_id, agentId: grant.ai_id };
     const connection = grant.code_hash;
     // Plans, links and receipts carry project and card data; filter them before they leave Aigile.
-    const share = async value => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
-      [{ categories: ['projects', 'cards'], value }]))[0];
+    const share = async (value, categories = ['projects', 'cards']) => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
+      [{ categories, value }]))[0];
     async function run(name, args) {
       if (name === 'aigile_resume_approval') {
         if (!exact(args, ['id', 'version'], ['id', 'version']) || typeof args.id !== 'string' || !Number.isSafeInteger(args.version)) return null;
@@ -72,7 +72,9 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
       async call(name, args) {
         if (!await share(true)) return { error: 'ACCESS_DENIED' };
         const out = await run(name, args);
-        return out && ((await share(out)) ?? { error: 'ACCESS_DENIED' });
+        // A resumed plan of another kind is released under that kind's sharing categories.
+        const action = out?.action ?? out?.current?.action;
+        return out && ((await share(out, action ? approvals.categories(action) : undefined)) ?? { error: 'ACCESS_DENIED' });
       },
     };
   };

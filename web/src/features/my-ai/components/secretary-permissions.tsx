@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
   'project.plan': '規劃專案',
   'workflow.plan': '規劃流程',
   'team.plan': '規劃團隊',
+  'resource.plan': '調整工作分配',
 };
 type Scope = { preset: string; actions?: string[] };
 type Settings = Scope & {

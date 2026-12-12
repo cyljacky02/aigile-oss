@@ -5,7 +5,8 @@ import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.
 const Observer = ['read', 'summary', 'monitor'];
 const Assistant = [...Observer, 'card.create', 'comment', 'suggest'];
 const Coordinator = [...Assistant, 'dispatch.plan', 'remind', 'coordinate'];
-const management = ['project.plan', 'workflow.plan', 'team.plan'];
+// resource.plan: reassigning work between members, a management decision.
+const management = ['project.plan', 'workflow.plan', 'team.plan', 'resource.plan'];
 const Manager = [...Coordinator, ...management];
 const presets = { Observer, Assistant, Coordinator, Manager };
 const record = v => !!v && typeof v === 'object' && !Array.isArray(v);

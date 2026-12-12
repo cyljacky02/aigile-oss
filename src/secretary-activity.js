@@ -25,6 +25,7 @@ function change(value) {
   if (typeof value.projectId === 'string' && /^prj_[A-Za-z0-9]{1,40}$/.test(value.projectId)) out.projectId = value.projectId;
   if (typeof value.creationRequestId === 'string' && /^pcr_[A-Za-z0-9]{1,40}$/.test(value.creationRequestId)) out.creationRequestId = value.creationRequestId;
   if (Number.isSafeInteger(value.version)) out.version = value.version;
+  if (Number.isSafeInteger(value.revision)) out.revision = value.revision;
   if (typeof value.enabled === 'boolean') out.enabled = value.enabled;
   if (states.includes(value.state)) out.state = value.state;
   if (tasks.includes(value.task)) out.task = value.task;
