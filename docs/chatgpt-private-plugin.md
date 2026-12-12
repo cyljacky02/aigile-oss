@@ -9,6 +9,7 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
    ~~~text
    cards.read
+   cards.write
    events.subscribe
    ~~~
 
@@ -21,6 +22,10 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 The read-only tool aigile_project_summary needs only `cards.read`. The OAuth scope set is fixed at `cards.read`, `events.subscribe` (and later `cards.write`) because a plugin's scopes cannot be edited after creation; a new scope would force every plugin to be recreated. The consent page says that shareable cards, members, workflows and group messages of the selected project may be sent. The tool appears only while the external agent's delegation includes the summary action and the workspace and personal sharing settings allow the project.
 
 Each call returns cards with owner, claimer, workflow step executors and approvers, members, group messages, coverage per stream, lastUpdatedAt, gaps and nextCursor. Card numbers and message IDs can be checked in Aigile. complete is false when a stream is not shared or not read in full; blockedCount is null unless this call read the whole card baseline. Pass nextCursor back to continue an unfinished read or to receive only later changes. A card change during a resumed read restarts the card baseline and sets restarted. Reading does not acknowledge messages or change cards. Each read is listed in the secretary activity as secretary.summary, with an unknown source because a tool call does not show whether a person or a background run asked. One call reads at most five pages of 100 cards and five pages of 100 messages; larger projects need several calls with nextCursor.
+
+## Standing rules
+
+Aigile, not ChatGPT, keeps the schedule. ChatGPT scheduled runs have no user identity and drift by minutes, so use Aigile rules for anything that must happen at a time. The owner describes a rule in words; ChatGPT calls aigile_rule_preview with structured fields. Missing or vague parts (time zone, time, days, condition) come back as questions for the owner instead of guesses. After the owner confirms the preview, aigile_rule_create saves it with the previewId; this needs the `cards.write` Base scope. Rules grant no permission: each run rechecks the delegation, the owner's project rights and sharing settings, and a revoked delegation suspends the rule until the owner resumes it. Owners view, edit, pause, resume and delete rules in My AI → Standing rules without the original chat; disconnecting ChatGPT does not stop them. Digests for the owner arrive in the Aigile inbox. Runs for the external agent wait in aigile_rule_runs and count as handled only after aigile_rule_run_complete; past the time limit they return to the owner and late results are refused. Rule runs do not yet send an MCP event to wake ChatGPT.
 
 ## Verification
 

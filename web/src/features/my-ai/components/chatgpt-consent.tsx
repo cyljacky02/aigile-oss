@@ -9,6 +9,7 @@ import { useMyAis } from '../queries';
 import { Workspace } from './external-agent';
 
 export function ChatGPTConsent({ owner }: { owner: string }) {
+  const writes = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const { items, loaded, error } = useMyAis();
   const projects = useProjects();
   const agents = items.filter(a => a.external && a.status !== 'disabled');
@@ -49,6 +50,11 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
           '授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。',
         )}
       </p>
+      {writes && (
+        <p>
+          {t('祕書也能保存你確認過的長期管理規則。規則不授予權限，可在「我的 AI」查看、修改、暫停或刪除。')}
+        </p>
+      )}
       <p>
         {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
       </p>

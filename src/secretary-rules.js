@@ -123,8 +123,7 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
     const paused = !await secretaryRunning(db, identity);
     const allowed = !paused && await can(identity, out.rule);
     return { needsClarification: false, previewId: await previewId(identity, out.rule), rule: out.rule,
-      nextRuns: upcoming(out.rule), allowed, ...(paused ? { paused: true } : {}),
-      note: '規則不授予權限；每次執行都會重新檢查祕書委託、你的專案權限與分享設定。' };
+      nextRuns: upcoming(out.rule), allowed, ...(paused ? { paused: true } : {}) };
   }
 
   const workRow = (identity, id, project, state, at) => [`INSERT INTO secretary_work (workspace_id, agent_id, owner_id, work_id, project, state, updated_at)

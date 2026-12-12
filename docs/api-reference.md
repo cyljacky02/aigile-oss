@@ -115,6 +115,17 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 伺服器在每次執行、重試與備援接手前，以原委託呼叫 `await canStandingGrant(db, { grantId, agentId, ownerId, workspaceId, project, action: "dispatch.plan", workType, targetId })`（`src/standing-grants.js`）。它會重查 `canSecretary`、接單資格、授權範圍及到期狀態。身分及工作範圍必須取自已驗證的伺服器紀錄；不得採信訊息或規則聲稱的授權，也不可為舊工作尋找新的授權編號。`true` 只是通過規劃檢查，不替代資源權限、外部分享同意或必要核准。測試：`node scripts/standing-grants-test.js`。
 
+#### 長期管理規則
+
+規則只決定何時檢查、做什麼和通知誰，**不授予權限**。根路徑 `/api/my-ais/:id/secretary/rules` 只開放給所屬人類（其他成員與管理員皆 403/404）。
+
+- 欄位：`{project, name?, trigger, timezone, action, notify?, timeoutMinutes?, onTimeout?}`。`trigger` 為 `{type:"schedule", days:"daily"|"weekdays"|"weekends"|[1-7], time:"HH:MM"}` 或 `{type:"event", event:"card.blocked"}`；定時規則必須給 IANA `timezone`。`action` 為 `summary`（需 `summary` 權限）或 `blocked`（需 `monitor`）。`notify` 預設 `["owner"]`，可加 `agent`；`timeoutMinutes` 5～1440，預設 60；`onTimeout` 為 `notify_owner`（預設）或 `expire`。
+- `POST /preview`：缺少或含糊的欄位回 `{needsClarification:true, questions:[{field,reason,hint}]}`，不猜時區或時間；完整時回 `previewId`、正規化的 `rule`、`nextRuns`（UTC 與當地時間）及 `allowed`。`POST` 建立須帶相同欄位與 `previewId`，否則 409；同一 `previewId` 重送回原規則（`duplicate:true`）。
+- `GET` 列出規則，含 `status`（`active/paused/suspended`）、`effective`（目前權限能否執行）、`nextRuns`、`lastRun`。`PATCH /:ruleId` 需 `version`，舊版本回 409。`POST /:ruleId/pause`、`/resume`、`DELETE /:ruleId`、`GET /:ruleId/runs`。
+- 執行：伺服器每分鐘（Workers 每次 cron）呼叫 `runRules`。時間以 Aigile 為準，不依賴對話服務的排程。每個時段或每次受阻（卡片恢復前）只產生一筆執行；重啟或多個程序同時檢查不重複。停機超過時限的時段記為 `missed`，不補發。每次執行重查 `canSecretary`（含以規則編號為 `workId` 的事項）；暫停自動化只延後，權限不足則把規則設為 `suspended` 並通知主人，恢復權限不會自動重啟，須主人 `resume`。
+- 執行狀態：`pending`、`delivered`（已寫入主人的 Aigile 收件匣）、`completed`/`failed`（外部代理回報結果）、`timed_out`、`missed`、`resolved`（條件已解除，不再催辦）、`stopped`。交給外部代理的執行只有收到結果才算完成；連線中斷或逾時不會標示送達或完成，逾時後的晚到結果被拒。
+- ChatGPT（同一 OAuth 授權專案）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
+
 ### 3.7 `POST /api/notifications/ack`
 `{ "notificationIds": ["notif_…"], "cursor": "<選填 nextCursor>" }` → `{ "confirmedIds": [...] }`。**只傳收件匣拿到的 `notificationId`，絕不傳 messageId。** 工作記憶游標順便往前推。沒有通知時只帶 `cursor`（`notificationIds` 不帶或 `[]`）＝只存游標；兩個都沒帶回 400。
 
