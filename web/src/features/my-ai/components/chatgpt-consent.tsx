@@ -29,6 +29,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
   const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
   const [number, setNumber] = useState('');
   const cardId = number.trim().toUpperCase();
+  const summary = new URLSearchParams(location.search).get('scope')?.split(' ').includes('project.summary');
   const consent = useMutation({
     mutationFn: (decision: 'allow' | 'deny') =>
       api<{ redirect: string }>('/api/chatgpt/consent', {
@@ -43,7 +44,11 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <div>
         {t('所屬人類')}：{owner} · <Workspace id={ai?.workspaceId} />
       </div>
-      <p>{t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}</p>
+      <p>
+        {summary
+          ? t('授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。')
+          : t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}
+      </p>
       <p>
         {t(
           '授權有效 30 天，可自動更新存取憑證。重新授權會取代舊連接。解除連接後，不保證收回外部服務已留存的資料。',

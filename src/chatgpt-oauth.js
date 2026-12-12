@@ -1,6 +1,7 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { filterExternalSharing } from './external-sharing.js';
+import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -9,11 +10,11 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'project.summary'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
@@ -56,7 +57,24 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       ]);
       return changed ? sharedNumber(grant) : null;
     };
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard });
+    const access = grant.scope.split(' ').includes('project.summary') && await summaryAccess(db, grant);
+    const readSummary = access && (async cursor => {
+      const agent = await db.get('SELECT * FROM participants WHERE id = ?', grant.ai_id);
+      let data;
+      try {
+        data = await projectSummary({ db, grant, agent, pubNo, access, cursor, maxPages: summaryMaxPages, ...summarySources });
+      } catch (error) {
+        if (error instanceof SummaryCursorError) return { invalid: true };
+        if (error instanceof ApiError) return null;
+        throw error;
+      }
+      // Recheck after reading: a revocation during the read must not release the result.
+      const current = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
+      if (!await allowed(current) || !await summaryAccess(db, current)) return null;
+      await db.batch([record(grant, 'summary', 'ok')]);
+      return { data };
+    });
+    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, readSummary });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -115,7 +133,9 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
     const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: body.project,
       card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
-    if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
+    if (!card || !await allowed(g) || (requested.includes('project.summary') && !await summaryAccess(db, g))) {
+      return json(403, { error: 'access_denied' });
+    }
     const code = newToken();
     await db.batch([
       forget(g.ai_id),
