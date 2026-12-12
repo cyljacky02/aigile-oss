@@ -20,6 +20,7 @@ function change(value) {
   const out = {};
   if (typeof value.cardId === 'string' && /^[A-Za-z0-9]{1,20}-\d+$/.test(value.cardId)) out.cardId = value.cardId;
   if (Number.isSafeInteger(value.version)) out.version = value.version;
+  if (Number.isSafeInteger(value.revision)) out.revision = value.revision;
   if (typeof value.enabled === 'boolean') out.enabled = value.enabled;
   if (states.includes(value.state)) out.state = value.state;
   if (['Observer', 'Assistant', 'Coordinator', 'Manager', 'Custom'].includes(value.preset)) out.preset = value.preset;

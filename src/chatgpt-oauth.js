@@ -7,6 +7,7 @@ import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
+import { chatGPTWorkflows } from './chatgpt-workflows.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -23,7 +24,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, workflows, actAs }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -31,6 +32,9 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
   const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
   const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
+  // Plans run outside an MCP request (the owner's decision), so internal calls use the configured origin.
+  const workflowTools = chatGPTWorkflows({ db, approvals, allowed, workflows, select, ApiError,
+    actAs: (actor, method, path, body) => actAs(actor, issuer || 'http://aigile.invalid', method, path, body) });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -96,7 +100,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
     const cross = crossOperations(grant, base, async () =>
       allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    // Workflow reads ride on cards.read; previews and plans need cards.write.
+    const flows = await workflowTools(grant, { write: grant.scope.split(' ').includes('cards.write') });
     const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+      workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
