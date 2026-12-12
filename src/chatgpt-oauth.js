@@ -12,14 +12,14 @@ const permissions = ['cards.read', 'events.subscribe'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
     const url = new URL(appUrl);
     if (url.protocol === 'https:') issuer = url.origin;
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
-  const resource = issuer && issuer + MCP;
+  const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -35,7 +35,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
     token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'], scopes_supported: scopes,
   }) : unavailable(), open);
   const challenge = () => json(401, { error: 'invalid_token' }, {
-    'WWW-Authenticate': 'Bearer resource_metadata="' + issuer + PRM + MCP + '", scope="cards.read", error="invalid_token"',
+    'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
   route('POST', MCP, async ({ req }) => {
@@ -191,6 +191,7 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
   async function decorate(items) {
     for (const it of items.filter(item => item.external)) {
       it.external.serverUrl = resource || null;
+      if (tunnel) it.external.tunnelId = tunnel.id;
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
         it.participantId, it.ownerParticipantId, it.workspaceId);
       if (!grant?.access_hash || !await allowed(grant)) continue;
