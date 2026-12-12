@@ -21,7 +21,7 @@ export const EXPORT_TABLES = ['workspaces', 'projects', 'project_statuses', 'pro
 // schema_migrations：每個站自己套過哪些資料庫升級，不跟著備份搬
 // Review manifests are durable. Keep the expiring source-code cache out of backups.
 export const SKIP_TABLES = ['review_change_parts', 'devices', 'invites', 'pair_codes', 'credentials', 'login_fails', 'rescue_links', 'account_notices', 'schema_migrations', 'cloud_runs', 'launchers', 'launcher_pair_codes', 'launcher_regs', 'launcher_jobs', 'launcher_pair_failures', 'launcher_browser_requests', 'launcher_folders', 'launcher_pair_workspaces', 'launcher_folder_removals',
-  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions', 'chatgpt_grants', 'chatgpt_used_refresh']; // 目錄身分綁定由新站管理員驗證後重新建立。
+  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions', 'chatgpt_grants', 'chatgpt_used_refresh', 'standing_grants']; // 目錄身分綁定由新站管理員驗證後重新建立。
 const FILE_TABLES = ['docs', 'card_attachments', 'files', 'kb_chunks']; // 不含附件時整張不帶（kb_chunks 是文件內容，沒文件就不帶）
 const BLOB_COLS = { avatars: ['data'], avatar_proposals: ['data'], file_chunks: ['data'] };
 const DROP_COLS = { participants: ['token', 'token_expires_at'], // 匯入時換新：Token 隨機、已過期
@@ -179,6 +179,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
       reserveRestoreRow, state ? requirePhase(state) : guardEmpty,
       ['DELETE FROM chatgpt_grants', []],
+      ['DELETE FROM standing_grants', []],
       ['DELETE FROM chatgpt_used_refresh', []],
       ...EXPORT_TABLES.filter(t => t !== 'participants').map(t => [`DELETE FROM ${t}`, []]),
     ];

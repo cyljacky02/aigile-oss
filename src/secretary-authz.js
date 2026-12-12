@@ -109,7 +109,7 @@ export async function canSecretary(db, request) {
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-  assertNameFree, invalidatePeople, nowIso }) {
+  assertNameFree, invalidatePeople, nowIso, endStanding }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
   const policyUrl = '/api/workspace/secretary-policy';
@@ -123,7 +123,10 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     await requireAdmin(ctx, me, '管理祕書權限');
     const enabled = (await readJson(req))?.enabled;
     if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
-    await db.run('UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', enabled ? 1 : 0, workspaceOf(me));
+    await db.batch([
+      ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceOf(me)]],
+      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me), disconnect: true }, nowIso()) : []),
+    ]);
     return { enabled };
   });
   async function owned({ me, params }) {
@@ -163,7 +166,21 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const event = { ...identity, action: revoke ? 'revoke' : 'delegate', executorId: ownerId, source: 'interactive',
       basis: 'owner', result: 'allowed', before: { preset: state.grant?.preset, enabled: !!state.selected.length },
       after: { preset: grant.preset, enabled: !!projects.length } };
+    const ended = [];
+    for (const project of state.selected) {
+      const next = overrides[project] ?? scope;
+      const actions = next.actions ?? presets[next.preset];
+      if (!projects.includes(project) || !actions.includes("read")
+        || (state.effective[project].includes("monitor") && !actions.includes("monitor"))) {
+        ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ? AND project = ?", [agentId, project]]);
+      }
+      if (!projects.includes(project) || !actions.includes("dispatch.plan")
+        || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
+        ended.push(...endStanding({ agentId, project }, nowIso()));
+      }
+    }
     await recordSecretaryActivity(db, event, [
+      ...ended,
       ['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND owner_id = ? AND workspace_id = ? AND is_external = 1',
         [projects.join(','), nowIso(), agentId, ownerId, workspaceId]],
       ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -211,4 +228,5 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
   }
   route('GET', url + '/cards', args => board(args, 'read'));
   route('POST', url + '/cards', args => board(args, 'card.create'));
+  return { url, owned, view, denied };
 }

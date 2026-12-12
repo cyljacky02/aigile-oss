@@ -4,6 +4,7 @@ import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { t } from '../../../shared/i18n';
 import { Modal } from '../../../shared/ui/modal';
+import { StandingGrants } from './standing-grants';
 
 const labels: Record<string, string> = {
   read: '查詢',
@@ -88,6 +89,7 @@ function Editor({ id, close }: { id: string; close: () => void }) {
     mutationFn: (body: Settings) => api<Snapshot>(path, { method: 'PUT', body }),
     onSuccess: result => {
       client.setQueryData(queryKey, result);
+      void client.invalidateQueries({ queryKey: [...keys.myAis(), path + '/standing-grants'] });
       setDraft(undefined);
       void client.invalidateQueries({ queryKey: keys.myAis(), exact: true });
     },
@@ -188,6 +190,12 @@ function Editor({ id, close }: { id: string; close: () => void }) {
               </fieldset>
             );
           })}
+          <StandingGrants
+            path={path}
+            available={data.available}
+            effective={data.effective}
+            editing={!!draft}
+          />
         </fieldset>
       )}
     </Modal>
