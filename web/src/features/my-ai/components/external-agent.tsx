@@ -11,6 +11,7 @@ import { useAiWrite, useMyAis } from '../queries';
 import { SecretaryPermissions } from './secretary-permissions';
 import { SecretaryActivity } from './secretary-activity';
 import { SecretaryTracking } from './secretary-tracking';
+import { SecretaryRules } from './secretary-rules';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -162,6 +163,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
           <div>
             <ExternalSharing id={ai.participantId} projects={projects} />{' '}
             <SecretaryPermissions id={ai.participantId} /> <SecretaryActivity ai={ai} projects={projects} />{' '}
+            <SecretaryRules ai={ai} projects={projects} />{' '}
             <button
               className="btn small"
               type="button"
@@ -244,7 +246,10 @@ function ChatGPTConnection({ ai, projects }: { ai: MyAiItem; projects: MyProject
           {info.tunnelId ? 'Resource' : 'Server URL'}: <code>{info.serverUrl}</code>
         </p>
         <p>{t('新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：')}</p>
-        <pre>cards.read{'\n'}events.subscribe</pre>
+        <pre>
+          cards.read{'\n'}cards.write{'\n'}events.subscribe
+        </pre>
+        <p>{t('cards.write 讓祕書在權限內建卡、改卡及留言。建立後無法修改 Base scopes，請一次填齊。')}</p>
         <p>{t('保留預設範圍。只連接自己的私人 Plugin，請勿分享或在對話中貼入憑證。')}</p>
       </details>
       <div className="row">

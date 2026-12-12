@@ -21,7 +21,7 @@ const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
   withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, trackingReady }) {
@@ -97,7 +97,9 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
     const cross = crossOperations(grant, base, async () =>
       allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
-    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant), grant, readCard, readSummary, cross, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    const ruleTools = ruleOperations?.(grant);
+    const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
+    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant), grant, readCard, readSummary, cross, rules, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });

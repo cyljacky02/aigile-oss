@@ -90,7 +90,7 @@ const worker = {
   },
   // 排程（每 10 分鐘）：清除過期文件、Token 到期提醒
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(app(env).runScheduled().then(() => app(env).flushBells()));
+    ctx.waitUntil(app(env).runScheduled().then(() => app(env).runRules()).then(() => app(env).flushBells()));
   },
 };
 
