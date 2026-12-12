@@ -121,7 +121,15 @@ export interface RowContext {
 /** /api/my-ais 回來、清單與設定分頁要用的欄位 */
 export interface MyAiItem extends MyAi {
   external?: {
-    connection: 'disconnected' | 'connected';
+    connection: 'disconnected' | 'connected' | 'unverified' | 'unavailable';
+    tunnelId?: string;
+    diagnostics?: {
+      checkedAt: string;
+      tunnel: 'polling' | 'not_ready';
+      oauth: 'reachable' | 'unreachable';
+      callback: 'verified' | 'not_configured' | 'unreachable' | 'refused';
+      eventTracking: 'unverified' | 'not_ready';
+    } | null;
     serverUrl?: string;
     verifiedAt?: string;
     cardId?: string;
