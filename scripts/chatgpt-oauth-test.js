@@ -33,6 +33,42 @@ try {
   assert.deepEqual(as.code_challenge_methods_supported, ['S256']);
   assert.ok(as.scopes_supported.includes('offline_access'));
   console.log('ChatGPT: discover the protected resource and authorization server');
+
+  const join = async name => (await request('/api/join', { name, role: 'PG' })).json();
+  const owner = await join('Tester');
+  const project = '預設專案';
+  const ai = await (await request('/api/my-ais', { name: 'Helper', runtime: 'external', projects: [project] }, owner.token)).json();
+  const card = await (await request('/api/cards', { requestId: 'sample', project, title: 'Do not share' }, owner.token)).json();
+  assert.ok(ai.participantId && card.cardId);
+  const client_id = 'https://chatgpt.com/oauth/client.json';
+  const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  // RFC 7636 Appendix B
+  const code_verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+  const query = { resource, client_id, redirect_uri, response_type: 'code', state: 'opaque&state', ui_locales: 'en',
+    code_challenge_method: 'S256', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', scope: 'cards.read events.subscribe offline_access' };
+  const consent = (user = owner, fields = {}, changes = {}) => request('/api/chatgpt/consent', {
+    query: new URLSearchParams({ ...query, ...changes }).toString(), aiId: ai.participantId, project, cardId: card.cardId, decision: 'allow', ...fields,
+  }, user.token);
+  async function authorize() {
+    const response = await consent();
+    assert.equal(response.status, 200);
+    const callback = new URL((await response.json()).redirect);
+    assert.equal(callback.origin + callback.pathname, redirect_uri);
+    assert.equal(callback.searchParams.get('state'), query.state);
+    assert.equal(callback.searchParams.get('iss'), issuer);
+    assert.ok(callback.searchParams.get('code'));
+    return callback.searchParams.get('code');
+  }
+  const exchange = (code, fields = {}) => request(as.token_endpoint, new URLSearchParams({
+    grant_type: 'authorization_code', client_id, redirect_uri, resource, code, code_verifier, ...fields,
+  }));
+  const code = await authorize();
+  const grant = await (await exchange(code)).json();
+  assert.equal(grant.token_type, 'Bearer');
+  assert.ok(grant.access_token && grant.refresh_token && grant.expires_in > 0);
+  assert.equal(grant.scope, query.scope);
+  assert.equal((await exchange(code)).status, 400);
+  console.log('ChatGPT: consent for one card, exact callback, one-time PKCE exchange');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });

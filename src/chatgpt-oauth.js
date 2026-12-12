@@ -1,3 +1,9 @@
+import { NOTE } from './cards.js';
+
+const CLIENT = 'https://chatgpt.com/oauth/client.json';
+const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
+const ACCESS_SECONDS = 600;
+const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
@@ -5,7 +11,8 @@ const permissions = ['cards.read', 'events.subscribe'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, json }) {
+export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+  workspaceOf, select, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -31,4 +38,80 @@ export function registerChatGPT({ route, appUrl, json }) {
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
   route('POST', MCP, () => issuer ? challenge() : unavailable(), open);
+
+  const bad = (error = 'invalid_request') => json(400, { error });
+  const invalidGrant = () => bad('invalid_grant');
+  const params = text => {
+    const q = new URLSearchParams(text);
+    if (new Set(q.keys()).size !== q.size) return {};
+    return Object.fromEntries(q);
+  };
+  const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
+    'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
+
+  // Both principals must still be in the same live project. Never resolve a grant
+  // by title, a reused project number or a client-supplied workspace header.
+  async function allowed(g) {
+    if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return false;
+    const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
+    if (!owner) return false;
+    try {
+      const me = await select(owner, g.workspace_id);
+      const ai = await myAi(me, g.ai_id, { allowExternal: true });
+      if (!ai.is_external || ai.status !== 'disconnected' || !projectsOf(me).includes(g.project) || !projectsOf(ai).includes(g.project)) return false;
+    } catch (error) {
+      if (error instanceof ApiError) return false;
+      throw error;
+    }
+    const card = await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
+      WHERE c.uid = ? AND c.project = ? AND c.type <> ? AND c.created_by = ?
+      AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, g.project, NOTE, g.owner_id, g.workspace_id);
+    return card && pubNo(card) === g.card_number;
+  }
+
+  route('POST', '/api/chatgpt/consent', async ({ req, me }) => {
+    requireHuman(me);
+    if (!issuer) return unavailable();
+    const body = await readJson(req, 16384);
+    const q = params(body?.query);
+    if (q.client_id !== CLIENT || q.redirect_uri !== CALLBACK || q.response_type !== 'code' || !q.state ||
+        q.resource !== resource || q.code_challenge_method !== 'S256' || !/^[\w-]{43}$/.test(q.code_challenge)) return bad();
+    const requested = (q.scope || '').split(' ');
+    if (!requested.includes('cards.read') || requested.some(s => !scopes.includes(s))) return bad('invalid_scope');
+    const redirect = fields => json(200, { redirect: CALLBACK + '?' + new URLSearchParams({ ...fields, state: q.state, iss: issuer }) });
+    if (body.decision === 'deny') return redirect({ error: 'access_denied' });
+    if (body.decision !== 'allow' || ![body.aiId, body.project, body.cardId].every(v => typeof v === 'string' && v)) return bad();
+    const seq = await seqOfCardId(body.cardId);
+    const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
+    const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), project: body.project,
+      card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
+    if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
+    const code = newToken();
+    await db.batch([
+      ['DELETE FROM chatgpt_grants WHERE ai_id = ?', [g.ai_id]],
+      [`INSERT INTO chatgpt_grants (ai_id, owner_id, workspace_id, project, card_uid, card_number, resource, scope, challenge, code_hash, code_until, expires_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [g.ai_id, g.owner_id, g.workspace_id, g.project, g.card_uid, g.card_number,
+        resource, g.scope, q.code_challenge, await tokenKey(code), Date.now() + 120000, g.expires_at]],
+      record(g, 'consent', 'allowed', me.id),
+    ]);
+    return redirect({ code });
+  });
+
+  route('POST', '/api/chatgpt/token', async ({ req }) => {
+    if (!issuer) return unavailable();
+    const q = params(await req.text());
+    if (q.client_id !== CLIENT) return bad('invalid_client');
+    if (q.resource !== resource) return bad('invalid_target');
+    if (q.grant_type !== 'authorization_code') return bad('unsupported_grant_type');
+    if (!q.code || q.redirect_uri !== CALLBACK || !/^[A-Za-z0-9._~-]{43,128}$/.test(q.code_verifier)) return invalidGrant();
+    const hash = await tokenKey(q.code);
+    const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', hash);
+    const proof = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(q.code_verifier));
+    if (!g || g.code_until <= Date.now() || g.challenge !== b64url(new Uint8Array(proof)) || !await allowed(g)) return invalidGrant();
+    const access = newToken(), refresh = newToken();
+    const result = await db.run(`UPDATE chatgpt_grants SET code_hash = NULL, access_hash = ?, refresh_hash = ?, access_until = ?
+      WHERE code_hash = ? AND code_until > ?`, await tokenKey(access), await tokenKey(refresh), Date.now() + ACCESS_SECONDS * 1000, hash, Date.now());
+    if (!result.changes) return invalidGrant();
+    return json(200, { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: ACCESS_SECONDS, scope: g.scope });
+  }, open);
 }

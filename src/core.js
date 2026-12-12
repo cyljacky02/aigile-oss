@@ -4429,7 +4429,9 @@ ${ending}`;
 
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
 
-  registerChatGPT({ route, appUrl: config.appUrl, json });
+  const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
+    audit: (...args) => recovery.event(...args), ApiError });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
@@ -5794,6 +5796,7 @@ ${ending}`;
     }
   }
   function scopedWorkspaceRoute(pattern) {
+    if (pattern.startsWith('/api/chatgpt/')) return true;
     if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
