@@ -1,3 +1,5 @@
+import { canSecretary } from "./secretary-authz.js";
+
 // A standing grant narrows the saved secretary preset. It never grants the
 // ability to assign work directly or to override an approval requirement.
 export async function eligibleTarget(db, { workspaceId, project, targetId }) {
@@ -14,7 +16,41 @@ export async function eligibleTarget(db, { workspaceId, project, targetId }) {
   return Array.isArray(viewers) && !viewers.includes(row.owner_id || targetId);
 }
 
-export function registerStandingGrants({ db, route, url, owned, view, denied, invalid, readJson, nowIso }) {
+// The original grant id is part of the job, never looked up by current scope.
+export function standingGuard({ grantId, agentId, ownerId, workspaceId, project, workType, targetId }) {
+  return [`EXISTS (SELECT 1 FROM standing_grants WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?
+    AND project = ? AND work_type = ? AND target_id = ? AND ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?))`,
+  [grantId, agentId, ownerId, workspaceId, project, workType, targetId, new Date().toISOString()]];
+}
+
+export async function canStandingGrant(db, job) {
+  if (job.action !== "dispatch.plan" || ![job.grantId, job.workType, job.targetId].every(s => typeof s === "string" && s)) return false;
+  if (!await canSecretary(db, job) || !await eligibleTarget(db, job)) return false;
+  const [guard, params] = standingGuard(job);
+  return !!await db.get(`SELECT 1 WHERE ${guard}`, ...params);
+}
+
+export async function canPropose(db, job) {
+  return await canStandingGrant(db, job) && await canSecretary(db, { ...job, action: "suggest" })
+    && await canSecretary(db, { ...job, action: "card.create" });
+}
+
+export function endStanding({ project, participantId, grantId, agentId, ownerId, workspaceId }, at, reason = "invalidated") {
+  const tests = ["ended_at IS NULL"], params = [at, reason];
+  for (const [key, value] of Object.entries({ project, id: grantId, agent_id: agentId, owner_id: ownerId, workspace_id: workspaceId })) {
+    if (value !== undefined) { tests.push(`${key} = ?`); params.push(value); }
+  }
+  if (participantId) {
+    tests.push("(owner_id = ? OR agent_id = ? OR target_id = ? OR target_id IN (SELECT id FROM participants WHERE owner_id = ?))");
+    params.push(participantId, participantId, participantId, participantId);
+  }
+  if (tests.length === 1) throw new Error("Missing revocation scope");
+  return [[`UPDATE standing_grants SET ended_at = ?, reason = ? WHERE ${tests.join(" AND ")}`, params],
+    [`UPDATE suggestions SET state = 'skipped', resolved_at = ? WHERE state = 'pending'
+      AND json_extract(payload, '$.grantId') IN (SELECT id FROM standing_grants WHERE ended_at = ?)`, [at, at]]];
+}
+
+export function registerStandingGrants({ db, route, url, owned, view, denied, invalid, readJson, nowIso, cardsApi, cardGuard, myAi }) {
   const path = url + "/standing-grants";
   const detail = row => ({ id: row.id, project: row.project, workType: row.work_type, targetId: row.target_id,
     createdAt: row.created_at, expiresAt: row.expires_at, endedAt: row.ended_at,
@@ -46,8 +82,19 @@ export function registerStandingGrants({ db, route, url, owned, view, denied, in
   });
   route("DELETE", path + "/:grantId", async args => {
     const { agentId, ownerId, workspaceId } = await owned(args);
-    await db.run(`UPDATE standing_grants SET ended_at = ?, reason = 'revoked' WHERE id = ? AND agent_id = ?
-      AND owner_id = ? AND workspace_id = ? AND ended_at IS NULL`, nowIso(), args.params.grantId, agentId, ownerId, workspaceId);
+    await db.batch(endStanding({ grantId: args.params.grantId, agentId, ownerId, workspaceId }, nowIso(), "revoked"));
     return { ok: true };
+  });
+  route("POST", path + "/:grantId/proposals", async args => {
+    const identity = await owned(args);
+    const body = await readJson(args.req.clone());
+    if (!body || Object.keys(body).some(k => !["project", "workType", "targetId", "title", "requestId"].includes(k))) throw denied();
+    const { project, workType, targetId, title, requestId } = body;
+    const job = { ...identity, grantId: args.params.grantId, project, workType, targetId, action: "dispatch.plan" };
+    if (!await canPropose(db, job)) throw denied();
+    const ai = await myAi(args.me, identity.agentId, { allowExternal: true });
+    await cardGuard("/api/suggestions", { me: ai, req: args.req });
+    return cardsApi.createSuggestion({ ...args.ctx, viewer: ai }, ai,
+      { project, kind: "create", title, requestId, why: workType, ownerId: targetId }, job);
   });
 }

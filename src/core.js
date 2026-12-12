@@ -24,6 +24,7 @@ import { registerReleaseBatches } from './release-batches.js';
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } from './cards.js';
 import { enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
+import { endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -1537,7 +1538,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function setAiStatus(ctx, me, id, status) {
     const ai = await myAi(me, id, { allowExternal: true });
     if (ai.is_external && status === 'active') status = 'disconnected';
-    await db.run('UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), ai.id);
+    await db.batch([
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), ai.id]],
+      ...(status === "disabled" ? endStanding({ participantId: ai.id }, nowIso()) : []),
+    ]);
     invalidatePeople();
     return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
@@ -2363,6 +2367,7 @@ ${ending}`;
       }
       for (const pj of x.added) stmts.push(projEvent(pj, me.id, `${who(pj)} 加入 ${x.target.name}`, at));
       for (const pj of x.removed) {
+        stmts.push(...endStanding({ project: pj, participantId: x.target.id }, at));
         const n = x.cards.filter(c => c.project === pj).length;
         stmts.push(projEvent(pj, me.id, `${who(pj)} 移除 ${x.target.name}${n ? `（${n} 張卡退回待處理）` : ''}`, at));
       }
@@ -2583,6 +2588,7 @@ ${ending}`;
     if (!dryRun && (roChanges.length || JSON.stringify(nextRo) !== JSON.stringify(Object.fromEntries(PROJECTS.map(pj => [pj, roMap[pj] || []]))))) {
       const at = nowIso(), stmts = [["INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(nextRo)]]];
       for (const c of roChanges) {
+        if (c.readOnly) stmts.push(...endStanding({ project: c.project, participantId: c.participantId }, at));
         stmts.push(projEvent(c.project, me.id, `${me.name} 把 ${c.name} 設為${c.readOnly ? '唯讀' : '一般成員'}${c.returnedCards.length ? `（${c.returnedCards.length} 張卡退回待處理）` : ''}`, at));
         for (const seq of c.seqs) {
           const { update, log } = cardState.transition({ seq }, '待處理', { by: me.id, via: '網頁', text: `${c.name} 在「${nameOf(c.project)}」改為唯讀，改為未指派（狀態改為待處理）` },
@@ -3550,7 +3556,7 @@ ${ending}`;
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
+    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id }, nowIso()), projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
     invalidateProjects();
     return projectsResponse(ctx);
   });
@@ -4080,6 +4086,7 @@ ${ending}`;
       recovery.assertEvent(`EXISTS (${actorCheck}) AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
         [...args, ...targetArgs, Number(admin), person.id, workspace],
         recovery.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
+      ...endStanding({ participantId: person.id, workspaceId: workspace }, at),
       home ? ["UPDATE participants SET workspace_removed_at = ?, is_admin = 0 WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", [at, person.id, person.id, workspace]]
         : ["UPDATE workspace_members SET role = 'removed' WHERE workspace_id = ? AND participant_id = ?", [workspace, person.id]],
       [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = ?, decided_at = ?, decided_by = ?
@@ -4517,6 +4524,7 @@ ${ending}`;
     const cards = await db.all("SELECT seq, title, project, proj_no FROM cards WHERE owner_id = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') ORDER BY seq", ai.id);
     const stmts = [
       ["UPDATE participants SET status = 'deleted', token = ?, token_expires_at = 0, updated_at = ? WHERE id = ?", ['deleted_' + ai.id, at, ai.id]],
+      ...endStanding({ participantId: ai.id }, at),
       ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE recipient_id = ? AND status = 'pending'", [at, ai.id]],
       ['DELETE FROM ai_state WHERE participant_id = ?', [ai.id]],
     ];
@@ -5218,7 +5226,8 @@ ${ending}`;
       const seq = cardSeq(params.id), c = seq !== null ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
       if (!c) return; // 找不到卡交給原本的路由回 404
       pj = c.project;
-    } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf(me).length === 1 ? projectsOf(me)[0] : null);
+    } else if (path === "/api/suggestions/:id/apply") pj = await cardsApi.suggestionProject(params.id, me);
+    else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf(me).length === 1 ? projectsOf(me)[0] : null);
     else if (PROJECTS.includes(body.project)) pj = body.project;
     await assertWritable(me, pj);
     if (body.project && body.project !== pj && PROJECTS.includes(body.project)) await assertWritable(me, body.project);
@@ -5288,8 +5297,9 @@ ${ending}`;
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
-  registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-    assertNameFree, invalidatePeople, nowIso });
+  const secretary = registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
+    assertNameFree, invalidatePeople, nowIso, endStanding });
+  registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });

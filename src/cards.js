@@ -9,6 +9,7 @@ import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
 import * as cardState from './card-state.js';
 import { projectQuery, projectCards } from './project-query.js';
+import { canPropose, standingGuard } from "./standing-grants.js";
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
@@ -1472,13 +1473,18 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     };
   }
 
-  route('POST', '/api/suggestions', async ({ ctx, me, req }) => {
+  const proposalDenied = () => new ApiError(403, "SECRETARY_FORBIDDEN", "祕書沒有此操作權限");
+  route('POST', '/api/suggestions', async ({ ctx, me, req }) => createSuggestion(ctx, me, await readJson(req)));
+  async function createSuggestion(ctx, me, body, job = null) {
     if (me.kind !== 'ai') throw invalid('建議是給 AI 用的：人類請直接建立或修改卡片。');
-    const body = await readJson(req);
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
     const people = await peopleMap(ctx);
     const dup = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
+    if (dup && job) {
+      const prior = JSON.parse(dup.payload);
+      if (prior.grantId !== job.grantId || prior.title !== body.title || dup.state === "skipped") throw proposalDenied();
+    }
     if (dup) return { __status: 200, ...(await sugView(dup, people)), duplicate: true };
     const why = String(body.why ?? '').trim();
     if (!why) throw invalid('why 為必填：請說明為什麼建議這樣改');
@@ -1516,11 +1522,15 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       if (same) return { __status: 200, ...(await sugView(same, people)), duplicate: true };
     } else throw invalid("kind 需為 'create' 或 'status'");
     const at = nowIso();
-    await db.run('INSERT INTO suggestions (kind, from_id, card_seq, payload, basis_message_id, why, request_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      kind, me.id, cardSeq, JSON.stringify(payload), body.basisMessageId ? String(body.basisMessageId) : null, why, requestId, at);
+    if (job) Object.assign(payload, { grantId: job.grantId, workType: job.workType, principal: job.ownerId });
+    const [guard, params] = job ? standingGuard(job) : ["1=1", []];
+    const inserted = await db.run(`INSERT INTO suggestions (kind, from_id, card_seq, payload, basis_message_id, why, request_id, created_at)
+      SELECT ?,?,?,?,?,?,?,? WHERE ${guard}`, kind, me.id, cardSeq, JSON.stringify(payload),
+    body.basisMessageId ? String(body.basisMessageId) : null, why, requestId, at, ...params);
+    if (!inserted.changes) throw proposalDenied();
     const row = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
     return { __status: 201, ...(await sugView(row, people)) };
-  });
+  }
 
   route('GET', '/api/suggestions', async ({ ctx, me, url }) => {
     const st = url.searchParams.get('state') || 'pending';
@@ -1575,6 +1585,11 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       return view(await db.get('SELECT * FROM cards WHERE seq = ?', c.seq), people);
     }
     // create：採用時可以先改欄位
+    // A delegated proposal is immutable and only its owner can adopt it. This
+    // check also covers batch adoption, retries and a change of workspace.
+    const job = p.grantId && { grantId: p.grantId, agentId: r.from_id, ownerId: me.id, workspaceId: workspaceOf(me),
+      project: p.project, workType: p.workType, targetId: p.ownerId, action: "dispatch.plan" };
+    if (job && (Object.keys(body).length || !await canPropose(db, job))) throw proposalDenied();
     const f = { ...p };
     for (const k of ['title', 'reason', 'next', 'blocker', 'criteria']) { const v = text(body, k, { required: k === 'title' }); if (v !== undefined) f[k] = v; }
     if (body.type !== undefined) { f.type = checkType(body.type); if (f.type === '決策') throw invalid('決策卡片請直接建立'); }
@@ -1585,14 +1600,16 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const uid = randId('card');
     const project = f.project || PROJECTS[0];
     const flowLock = await createFlowLock(project, f.type, undefined, me, uid, at);
-    await db.batch([
+    const when = job && standingGuard(job);
+    const [inserted] = await db.batch([
       cardState.insert({
         uid, type: f.type, title: f.title, reason: f.reason ?? '', owner_id: f.ownerId ?? null, status, next: f.next ?? '', blocker: f.blocker ?? '',
         wait_for_id: f.waitForId ?? null, criteria: f.criteria ?? '', created_by: r.from_id, request_id: `sug_${r.id}`, created_at: at, updated_at: at, project,
-      }),
+      }, { when: when && [` WHERE ${when[0]} AND EXISTS (SELECT 1 FROM suggestions WHERE id = ? AND state = 'pending')`, [...when[1], r.id]] }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
     ]);
+    if (job && !inserted) throw proposalDenied();
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
     await db.batch([
       ...logStmt(c.seq, me, [`採用 ${aiName} 的建議建立卡片（類型：${f.type}）`], at),
@@ -1600,7 +1617,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     ]);
     await claim(r, me, at, c.seq);
     invalidatePeople();
-    if (!flowLock?.manual) await note(c, [r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
+    if (!flowLock?.manual) await note(c, [job ? null : r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
     return { __status: 201, ...view(c, people) };
   }
 
@@ -1673,5 +1690,6 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { listCards, projectTimeline, createCard, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  const suggestionProject = async (id, me) => (await loadSug(id, me)).sug_project;
+  return { listCards, projectTimeline, createCard, createCardBy, createSuggestion, suggestionProject, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

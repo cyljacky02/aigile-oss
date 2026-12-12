@@ -1,5 +1,3 @@
-import { registerStandingGrants } from './standing-grants.js';
-
 // Delegation narrows project membership. It never grants a human role, approval,
 // a credential or permission to send data outside the workspace.
 const Observer = ['read', 'summary', 'monitor'];
@@ -101,7 +99,7 @@ export async function canSecretary(db, { agentId, ownerId, workspaceId, project,
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-  assertNameFree, invalidatePeople, nowIso }) {
+  assertNameFree, invalidatePeople, nowIso, endStanding }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
   const policyUrl = '/api/workspace/secretary-policy';
@@ -115,7 +113,10 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     await requireAdmin(ctx, me, '管理祕書權限');
     const enabled = (await readJson(req))?.enabled;
     if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
-    await db.run('UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', enabled ? 1 : 0, workspaceOf(me));
+    await db.batch([
+      ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceOf(me)]],
+      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me) }, nowIso()) : []),
+    ]);
     return { enabled };
   });
   async function owned({ me, params }) {
@@ -132,7 +133,6 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       includeFuture: grant?.includeFuture === true,
       overrides: Object.fromEntries(Object.entries(grant?.overrides ?? {}).filter(([id]) => selected.includes(id))) };
   }
-  registerStandingGrants({ db, route, url, owned, view, denied, invalid, readJson, nowIso });
   route('GET', url, async args => view(await owned(args)));
   route('PUT', url, async args => {
     const identity = await owned(args);
@@ -153,7 +153,17 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const { agentId, ownerId, workspaceId } = identity;
     if (projects.length) await assertNameFree(state.agent.name, { exceptId: agentId, projects });
     const grant = { ownerId, workspaceId, ...scope, projects, overrides, includeFuture: body.includeFuture === true };
+    const ended = [];
+    for (const project of state.selected) {
+      const next = overrides[project] ?? scope;
+      const actions = next.actions ?? presets[next.preset];
+      if (!projects.includes(project) || !actions.includes("dispatch.plan")
+        || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
+        ended.push(...endStanding({ agentId, project }, nowIso()));
+      }
+    }
     await db.batch([
+      ...ended,
       ['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND owner_id = ? AND workspace_id = ? AND is_external = 1',
         [projects.join(','), nowIso(), agentId, ownerId, workspaceId]],
       ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -185,4 +195,5 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
     return { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
   });
+  return { url, owned, view, denied };
 }
