@@ -27,6 +27,5 @@ test('write consent names the shared fields, comments and the approval limit', a
   await page.goto(server.url + '/chatgpt/authorize?' + params);
   const main = page.getByRole('main');
   await expect(main).toContainText('留言不是私訊');
-  await expect(main).toContainText('改別人的卡須另經核准');
-  await expect(main).not.toContainText('只授權 ChatGPT 讀取你建立的一張隔離測試卡');
+  await expect(main).toContainText('改別人的卡須經你在 Aigile 核准');
 });

@@ -166,6 +166,9 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     deferred: c.status === '受阻' && !c.decision_result && String(c.blocker).startsWith('暫緩（'), result: c.decision_result, by: ref(people, c.decision_by), at: c.decision_at, note: c.decision_note,
   });
 
+  // An external secretary may edit another member's card only for a change its owner
+  // approved in Aigile for exactly this card; the server attaches it, never a client.
+  const approvedFor = (ctx, me, c) => me.kind === 'ai' && Number(me.is_external) === 1 && c.type !== NOTE && ctx?.secretaryApproval?.cardSeq === c.seq;
   const canEdit = (me, c) => me.kind === 'human' || c.owner_id === me.id || (!c.owner_id && c.created_by === me.id);
   const requireEdit = (me, c) => {
     if (!canEdit(me, c)) {
@@ -343,7 +346,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   const maxAt = (...xs) => xs.filter(Boolean).sort().at(-1) || null;
 
   // 卡片列表（合併搜尋 /api/search 也用；quota: false 由呼叫端算次數）
-  async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false } = {}) {
+  async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false, projectRowsOnly = false } = {}) {
     const q = url.searchParams, limit = parseLimit(url, 100, 200); // 關鍵字搜尋不另設筆數上限：用 limit／offset 分頁往下抓
     const query = !search && (q.has('scope') || q.has('cursor'))
       ? await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'cards') : null;
@@ -408,6 +411,8 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const exactRank = c => Number(rankExact && (kwSeq !== null ? c.seq === kwSeq : c.project === numberProject && c.proj_no === number));
     const order = rawSince ? 'updated_at ASC, seq ASC' : (search ? "CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END, " : '') + 'updated_at DESC, seq DESC'; // 搜尋：沒結案的排前面（完整卡號仍最前）
     const result = query && await projectCards({ db, ApiError, where, args, limit }, query);
+    // Internal read-only projections must not trigger workflow repair or board enrichment.
+    if (projectRowsOnly && result) return result;
     const rows = result ? result.rows : small
       ? pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq)).slice(offset, offset + limit + 1)
       : await db.all(`SELECT * FROM cards ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -791,7 +796,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (to === c.status) return [];
     const selection = to === '已完成' ? await parents.closeSelection(me, c, body) : {};
     if (me.kind === 'ai') {
-      if (c.type !== '決策' && c.owner_id !== me.id) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
+      if (c.type !== '決策' && c.owner_id !== me.id && !approvedFor(ctx, me, c)) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
     } else if (await manualFlowStatus(ctx, me, c, to, reason, selection)) {
       invalidatePeople();
       return await parents.closedOn(c);
@@ -878,7 +883,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const claiming = me.kind === 'ai' && !c.owner_id && body.ownerId === me.id && c.type !== '決策' && c.type !== NOTE && ['待整理', '待處理'].includes(c.status);
     if (me.kind === 'ai' && body.status !== undefined && checkStatus(body.status) !== c.status && await flowManaged(c))
       throw new ApiError(409, 'FLOW_OWNS_STATUS', '這張卡的狀態由流程決定，請操作目前的步驟。');
-    if (!claiming) requireEdit(me, c);
+    if (!claiming && !approvedFor(ctx, me, c)) requireEdit(me, c);
     if (body.version !== undefined && Number(body.version) !== c.version) {
       throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
     }
@@ -956,7 +961,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       if (w !== c.wait_for_id) { sets.wait_for_id = w; logs.push(`等誰改為 ${people.get(w)?.name || '不用等人'}`); }
     }
     if (body.status !== undefined && checkStatus(body.status) !== c.status) {
-      if (me.kind === 'ai' && c.type !== '決策' && c.owner_id !== me.id && !claiming) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
+      if (me.kind === 'ai' && c.type !== '決策' && c.owner_id !== me.id && !claiming && !approvedFor(ctx, me, c)) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
       await notFlow(c, body.status);
       const ch = statusChange(c, body.status, me, nowIso());
       Object.assign(sets, ch.sets); logs.push(...ch.logs);

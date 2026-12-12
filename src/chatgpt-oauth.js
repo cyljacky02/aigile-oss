@@ -4,6 +4,9 @@ import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { registerTestEvents } from './chatgpt-events.js';
+import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
+import { chatGPTProposals } from './chatgpt-proposals.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -12,19 +15,23 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
+// Frozen: a ChatGPT plugin's scopes cannot be edited after creation, so a new scope forces plugin recreation.
 const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
-export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf,
+export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   eventFetch, encrypt, decrypt,
-  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError, cardOperations }) {
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, cardOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
     if (url.protocol === 'https:') issuer = url.origin;
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
   const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
+  const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
+  const cardWrites = cardOperations({ allowed });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -60,13 +67,42 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       ]);
       return changed ? sharedNumber(grant) : null;
     };
+    // The summary rides on cards.read; the secretary delegation and sharing settings decide per project.
+    const access = grant.scope.split(' ').includes('cards.read') && await summaryAccess(db, grant);
+    const readSummary = access && (async cursor => {
+      const agent = await db.get('SELECT * FROM participants WHERE id = ?', grant.ai_id);
+      let data;
+      try {
+        data = await projectSummary({ db, grant, agent, pubNo, access, cursor, maxPages: summaryMaxPages, ...summarySources });
+      } catch (error) {
+        if (error instanceof SummaryCursorError) return { invalid: true };
+        if (error instanceof ApiError) return null;
+        throw error;
+      }
+      // Recheck after reading: a revocation during the read must not release the result.
+      const current = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
+      const released = await allowed(current) && !!await summaryAccess(db, current);
+      // A tool call does not say whether a person or a background run asked for it.
+      await recordSecretaryActivity(db, { workspaceId: grant.workspace_id, ownerId: grant.owner_id, agentId: grant.ai_id,
+        project: grant.project, action: 'summary', result: released ? 'allowed' : 'refused', basis: 'consent', source: 'unknown' });
+      return released ? { data } : null;
+    });
     const msg = await readJson(req, 256 * 1024);
     const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const cards = grant.scope.split(' ').includes('cards.write') ? cardOperations(grant, base) : null;
-    const out = await chatGPTMcp(msg, { events, grant, readCard, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
+    // Writes need the write scope, the current delegation and the owner's decision in Aigile.
+    const proposing = grant.scope.split(' ').includes('cards.write') ? proposals(grant) : null;
+    // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
+    const cross = crossOperations(grant, base, async () =>
+      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const writes = proposing ? cardWrites(grant) : null;
+    const cards = writes && { names: writes.names, tools: writes.tools,
+      call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, cards, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+      approvals: proposing && { tools: proposing.tools,
+        call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 

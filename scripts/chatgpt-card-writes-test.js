@@ -130,11 +130,43 @@ try {
   assert.equal((await board(created.cardId)).title, "Release checklist v2");
   console.log("A version conflict returns the latest state and keeps the other update");
 
-  // Another member's card needs verified approval, which is not available here.
+  // Another member's card changes only after the owner approves this exact change in Aigile.
   const before = await board(sample.cardId);
-  const foreign = await update({ project, cardId: sample.cardId, version: before.version, requestId: "update-3", title: "Taken over", confirmed: true });
-  assert.equal(foreign.error, "APPROVAL_REQUIRED");
+  const foreignChange = { project, cardId: sample.cardId, version: before.version, requestId: "update-3", title: "Renamed by approval", confirmed: true };
+  const foreign = await update(foreignChange);
+  assert.equal(foreign.error, "APPROVAL_REQUIRED", JSON.stringify(foreign));
+  assert.equal(foreign.approval.state, "pending");
+  assert.ok(foreign.approval.reviewUrl.includes(foreign.approval.id));
   assert.deepEqual(await board(sample.cardId), before);
+  assert.equal((await update(foreignChange)).approval.id, foreign.approval.id);
+  const resume = plan => run("aigile_resume_approval", { id: plan.id, version: plan.version });
+  assert.equal((await resume(foreign.approval)).state, "pending");
+  assert.deepEqual(await board(sample.cardId), before);
+  const decide = (plan, decision, user = owner) => call(user.token, `/api/secretary/approvals/${plan.id}`, "POST", { decision, version: plan.version });
+  assert.equal((await decide(foreign.approval, "approve", mate)).status, 404);
+  assert.equal((await decide(foreign.approval, "approve")).status, 200);
+  const [applied, again] = await Promise.all([resume(foreign.approval), resume(foreign.approval)]);
+  assert.equal(applied.state === "completed" ? applied.result.title : again.result.title, "Renamed by approval");
+  const renamed = await board(sample.cardId);
+  assert.equal(renamed.title, "Renamed by approval");
+  assert.equal(renamed.version, before.version + 1);
+  assert.equal((await resume(foreign.approval)).result.version, renamed.version);
+  assert.equal((await board(sample.cardId)).version, renamed.version);
+  assert.ok(renamed.log.some(l => l.by?.participantId === aiId && l.text.includes("標題")), JSON.stringify(renamed.log));
+  assert.ok(!before.log.some(l => l.by?.participantId === aiId));
+  console.log("An approved change to another member's card is applied once, as the secretary");
+
+  // A newer edit or a rejection voids the plan; nothing is overwritten.
+  const stale = await update({ ...foreignChange, requestId: "update-4", version: renamed.version, title: "Stale approval" });
+  await api(`/api/cards/${sample.cardId}`, "PATCH", { version: renamed.version, next: "Owner edited meanwhile" }, owner);
+  assert.equal((await decide(stale.approval, "approve")).status, 403);
+  assert.notEqual((await resume(stale.approval)).state, "completed");
+  const rejected = await update({ ...foreignChange, requestId: "update-5", version: renamed.version + 1, title: "Rejected title" });
+  assert.equal((await decide(rejected.approval, "reject")).status, 200);
+  assert.equal((await resume(rejected.approval)).state, "rejected");
+  const untouched = await board(sample.cardId);
+  assert.equal(untouched.title, "Renamed by approval");
+  assert.equal(untouched.next, "Owner edited meanwhile");
   console.log("Changing another member's card waits for verified approval and changes nothing");
 
   // Comments are project group messages on the card; recipients must be allowed to see them.
@@ -192,7 +224,9 @@ try {
   // Observer and read-only limits apply on the next call and leave the board unchanged.
   const secretary = body => api(`/api/my-ais/${aiId}/secretary`, "PUT", body);
   await secretary({ preset: "Observer", projects: [project, other] });
-  assert.deepEqual((await tools()).map(t => t.name).sort(), ["aigile_card_context", "aigile_test_card"]);
+  const observerTools = (await tools()).map(t => t.name);
+  assert.ok(observerTools.includes("aigile_card_context"));
+  assert.ok(!["aigile_card_create", "aigile_card_update", "aigile_card_comment"].some(n => observerTools.includes(n)));
   const observed = await create({ ...input, requestId: "create-5", title: "Observer attempt", boardVersion: info.boardVersion });
   assert.equal(observed.error, "ACCESS_DENIED");
   assert.equal((await cardsTitled("Observer attempt")).length, 0);

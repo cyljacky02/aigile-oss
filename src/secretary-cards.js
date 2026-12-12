@@ -1,7 +1,6 @@
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
-import { verifiedApproval } from './secretary-approval.js';
 import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
 
 // Card writes by an external secretary (ChatGPT) in the one project chosen at
@@ -22,6 +21,8 @@ const confirmed = { type: 'boolean', const: true,
   description: 'Send only after the owner explicitly confirmed this exact change. Never write private discussion or drafts.' };
 const fields = Object.fromEntries(['title', 'reason', 'next', 'blocker', 'criteria'].map(k => [k, text(CARD_LIMITS[k])]));
 const statuses = CARD_STATUSES.filter(s => s !== '已封存');
+const OTHER_CARD = 'card.update';
+const identityOf = g => ({ agentId: g.ai_id ?? g.agent_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project });
 const writeNote = ' Ask the owner when the project, card or wording is unclear, and confirm the exact change first.'
   + ' On VERSION_CONFLICT show the latest state and ask the owner to reconfirm; never retry it automatically.';
 
@@ -44,7 +45,7 @@ const tools = [
     ['project', 'boardVersion', 'requestId', 'confirmed', 'title'], { permission: 'card.create' }),
   // Editing the secretary's own work cards belongs to the same delegated card work as creating them.
   tool('aigile_card_update', 'card.update', 'Update a card the secretary owns or created and nobody else owns.'
-    + ' Other members\' cards need verified approval in Aigile.',
+    + ' A change to another member\'s card becomes a preview that the owner must approve in Aigile.',
     { project, cardId, version, requestId, confirmed, ...fields, status: { type: 'string', enum: statuses } },
     ['project', 'cardId', 'version', 'requestId', 'confirmed'],
     { permission: 'card.create', destructive: true, replaySafe: false, change: [...Object.keys(fields), 'status'] }),
@@ -78,13 +79,10 @@ const conflict = latest => outcome('failed', { error: 'VERSION_CONFLICT', latest
 const unconfirmed = latest => ({ error: 'WRITE_UNCONFIRMED', ...(latest ? { latest } : {}),
   next: 'The result is unknown. Do not report success. Read the current state with aigile_card_context before deciding anything.' });
 
-export function secretaryCards(grant, { db, seqOfCardId, pubNo, sha256, actAs }) {
-  const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id, project: grant.project };
+// Card lookups and calls for one secretary identity. Everything is scoped to the
+// connected project and resolved again from Aigile on every use.
+function scope(identity, { db, seqOfCardId, pubNo, actAs }) {
   const { agentId, workspaceId } = identity;
-  const share = async (categories, value, action = 'read') => {
-    const [out] = await filterExternalSharing(db, { ...identity, service: 'chatgpt', action }, [{ categories, value }]);
-    return out ?? null;
-  };
   const agent = () => db.get("SELECT * FROM participants WHERE id = ? AND owner_id = ? AND workspace_id = ? AND kind = 'ai' AND is_external = 1",
     agentId, identity.ownerId, workspaceId);
   const board = () => db.get('SELECT name, board_revision FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND archived = 0',
@@ -97,10 +95,69 @@ export function secretaryCards(grant, { db, seqOfCardId, pubNo, sha256, actAs })
   }
   const editable = c => c.owner_id === agentId || (!c.owner_id && c.created_by === agentId);
   const view = c => ({ cardId: pubNo(c), title: c.title, status: c.status, version: c.version, editable: editable(c) });
-  const act = async (method, path, body) => {
+  const act = async (method, path, body, approval) => {
     const me = await agent();
-    return me ? actAs(me, method, path, body) : { status: 403, body: { error: { code: 'SECRETARY_FORBIDDEN' } } };
+    return me ? actAs(me, method, path, body, approval) : { status: 403, body: { error: { code: 'SECRETARY_FORBIDDEN' } } };
   };
+  return { agent, board, card, editable, view, act };
+}
+
+export function secretaryCards(deps) {
+  const { db, sha256, approvals, allowed, ApiError, pubNo } = deps;
+  // Another member's card changes only after the owner approves this exact change
+  // and card version in Aigile. Execution reruns every check and writes once.
+  approvals.define({
+    action: OTHER_CARD,
+    async authorize(plan) {
+      const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
+      if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
+        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+      const identity = identityOf(plan);
+      if (!await canSecretary(db, { ...identity, action: 'card.create' })) return false;
+      const { cardId, version } = JSON.parse(plan.payload);
+      const c = await scope(identity, deps).card(cardId);
+      return !!c && c.version === version;
+    },
+    async execute(plan) {
+      const { card, act } = scope(identityOf(plan), deps);
+      const { cardId, version, change } = JSON.parse(plan.payload);
+      const key = [plan.agent_id, `approval:${plan.id}:${plan.version}`];
+      const claim = await db.run(`INSERT INTO secretary_requests (agent_id, request_id, tool, args_hash, state, updated_at)
+        VALUES (?,?,?,?,'pending',?) ON CONFLICT(agent_id, request_id) DO NOTHING`, ...key, OTHER_CARD, plan.payload, new Date().toISOString());
+      if (!claim.changes) {
+        const row = await db.get('SELECT * FROM secretary_requests WHERE agent_id = ? AND request_id = ?', ...key);
+        if (row?.state === 'done') return JSON.parse(row.result);
+        // A previous attempt stopped without a recorded outcome; never write twice.
+        throw new ApiError(409, 'WRITE_UNCONFIRMED', '無法確認先前的修改結果');
+      }
+      const c = await card(cardId);
+      const r = c && c.version === version
+        ? await act('PATCH', '/api/cards/' + encodeURIComponent(pubNo(c)), { ...change, version }, { id: plan.id, cardSeq: c.seq })
+        : { status: 409, body: { error: { code: 'CONFLICT' } } };
+      if (r.status >= 300) {
+        await db.run("DELETE FROM secretary_requests WHERE agent_id = ? AND request_id = ? AND state = 'pending'", ...key);
+        throw new ApiError(r.status >= 500 ? 409 : r.status, r.body?.error?.code || 'REFUSED', '核准的修改未執行');
+      }
+      const after = await card(cardId);
+      const receipt = { cardId: pubNo(after), title: after.title, status: after.status, version: after.version };
+      await db.run("UPDATE secretary_requests SET state = 'done', result = ?, updated_at = ? WHERE agent_id = ? AND request_id = ?",
+        JSON.stringify(receipt), new Date().toISOString(), ...key);
+      return receipt;
+    },
+    result: receipt => receipt,
+  });
+  return grant => forGrant(grant, deps);
+}
+
+function forGrant(grant, deps) {
+  const { db, pubNo, sha256, approvals } = deps;
+  const identity = identityOf(grant);
+  const { agentId } = identity;
+  const share = async (categories, value, action = 'read') => {
+    const [out] = await filterExternalSharing(db, { ...identity, service: 'chatgpt', action }, [{ categories, value }]);
+    return out ?? null;
+  };
+  const { agent, board, card, editable, view, act } = scope(identity, deps);
   // Aigile error codes are safe to return; their messages may name people or projects.
   function failure(r) {
     const code = r.body?.error?.code;
@@ -134,11 +191,13 @@ export function secretaryCards(grant, { db, seqOfCardId, pubNo, sha256, actAs })
       const { project: _p, cardId: _id, version: _v, confirmed: _c, requestId: _k, ...change } = args;
       const before = { cardId: pubNo(c), version: c.version };
       if (!editable(c)) {
-        const approval = await verifiedApproval(db, { ...identity, operation: 'otherCards', target: before.cardId, version: c.version, change });
-        // Approved execution is deliberately absent until approval can be verified.
-        return outcome('refused', { error: 'APPROVAL_REQUIRED', latest: view(c),
-          next: 'Nothing changed. Another member owns this card. Ask the owner to change it in Aigile or to ask the card owner.' },
-        { approval: approval.state === 'approved' ? 'approved' : 'unknown', before });
+        // The approval key is derived from the request key, so a retry reaches the same plan.
+        const plan = await approvals.request(identity, { action: OTHER_CARD, connection: grant.code_hash,
+          requestId: 'u' + (await sha256(args.requestId)).slice(0, 40), payload: { cardId: before.cardId, version: c.version, change } });
+        if (plan.error) return plan.error === 'ACCESS_DENIED' ? { ...denied(), before } : outcome('failed', { error: 'REFUSED', code: plan.error, next: plan.next }, { before });
+        return outcome('refused', { error: 'APPROVAL_REQUIRED', approval: plan, latest: view(c),
+          next: 'Nothing changed yet. Another member owns this card. Show this exact change to the owner, who must approve it at approval.reviewUrl in Aigile. Then call aigile_resume_approval with approval.id and approval.version.' },
+        { approval: 'pending', before });
       }
       const r = await act('PATCH', '/api/cards/' + encodeURIComponent(before.cardId), { ...change, version: c.version });
       if (r.status === 409 && r.body?.error?.code === 'CONFLICT') {

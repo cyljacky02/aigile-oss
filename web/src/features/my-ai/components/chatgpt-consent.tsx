@@ -9,7 +9,6 @@ import { useMyAis } from '../queries';
 import { Workspace } from './external-agent';
 
 export function ChatGPTConsent({ owner }: { owner: string }) {
-  const writes = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const { items, loaded, error } = useMyAis();
   const projects = useProjects();
   const agents = items.filter(a => a.external && a.status !== 'disabled');
@@ -30,6 +29,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
   const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
   const [number, setNumber] = useState('');
   const cardId = number.trim().toUpperCase();
+  const propose = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const consent = useMutation({
     mutationFn: (decision: 'allow' | 'deny') =>
       api<{ redirect: string }>('/api/chatgpt/consent', {
@@ -44,12 +44,11 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <div>
         {t('所屬人類')}：{owner} · <Workspace id={ai?.workspaceId} />
       </div>
+      <p>{t('授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。')}</p>
       <p>
-        {writes
-          ? t(
-              '授權 ChatGPT 讀取所選專案的名稱、可提及的成員、卡號、標題、狀態與版本，並以祕書身分在權限內建卡、修改祕書自己的卡及發表專案群組留言。留言不是私訊；改別人的卡須另經核准。',
-            )
-          : t('只授權 ChatGPT 讀取你建立的一張隔離測試卡的卡號，不含標題、內容、附件或私訊。')}
+        {t(
+          '祕書委託的其他專案若允許分享，ChatGPT 也能讀取其卡片摘要，作為只給你看的跨專案總覽；轉發到群組或卡片前會重查每位收件人的權限。',
+        )}
       </p>
       <p>
         {t(
@@ -59,6 +58,20 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <p>
         {t('寫入：未驗證')} · {t('背景追蹤：未驗證')}
       </p>
+      {propose && (
+        <p>
+          {t(
+            '祕書可在權限內建卡、修改自己的卡及發表專案群組留言。留言不是私訊；改別人的卡須經你在 Aigile 核准。',
+          )}
+        </p>
+      )}
+      {propose && (
+        <p>
+          {t(
+            '另允許 ChatGPT 依祕書權限提出專案變更。需要本人核准的變更，只有你在 Aigile 確認後才會執行，並回傳專案識別、變更內容、核准結果和新卡號。',
+          )}
+        </p>
+      )}
       {loaded && !ai && <a href="/my-ai">{t('請先在「我的 AI」建立或啟用外部代理。')}</a>}
       {ai && (
         <>

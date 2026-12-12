@@ -56,6 +56,8 @@ import { parseMentions } from './mentions.js';
 import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
+import { registerSecretaryApprovals } from './secretary-approvals.js';
+import { crossProject } from './cross-project.js';
 import { secretaryCards } from './secretary-cards.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
@@ -155,6 +157,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return workspaceDeployment.withinWorkspaceWrite(callback);
   }
   const internalActors = new WeakMap(); // Request → actor resolved by the server (see actAs)
+  const internalApprovals = new WeakMap(); // Request → verified owner approval for one card (see actAs)
   async function withWorkspaceWrite(workspace, callback) {
     if (!workspaceDeployment || workspace === 'default') return callback();
     if (!workspaceDeployment.selection || !workspaceDeployment.claimActivation || !workspaceDeployment.withinWorkspaceWrite) {
@@ -4463,11 +4466,51 @@ ${ending}`;
     }
   }
 
+  const approvals = registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl: config.appUrl });
+
+  // Everyone who can read a new group message in the project now, each with a
+  // check of whether they can read cards of another project. Null when unknown.
+  async function projectAudience(workspaceId, project) {
+    await loadProjects('fresh');
+    const row = projectRows.find(r => r.id === project);
+    if (!row || row.archived || workspaceOf(row) !== workspaceId) return null;
+    const people = await db.all(`SELECT * FROM participants WHERE kind IN ('human', 'ai') AND status <> 'deleted'
+      AND (workspace_id = ? OR id IN (SELECT participant_id FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'))`,
+    workspaceId, workspaceId);
+    const message = { project, workspace_id: workspaceId, created_at: nowIso() }, out = [];
+    for (const p of people) {
+      const viewer = { ...p, selectedWorkspaceId: workspaceId };
+      if (!await canSeeMessage(viewer, message)) continue;
+      out.push({ id: p.id, sees: source => {
+        const r = projectRows.find(x => x.id === source);
+        return !!r && !r.archived && projectDiscoverable(r, viewer) && (!isolatedFrom(viewer) || projectsOf(viewer).includes(source));
+      } });
+    }
+    return out;
+  }
+  const summarySources = {
+    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }),
+    // History reads never move anyone's read position or notifications.
+    messagePage: async ({ me, url, limit }) => {
+      const query = await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'messages');
+      const { rows, page } = await projectMessages({ db, scope: await messageScope(me), limit }, query);
+      const links = await cardsLinkedToMessages(rows.map(m => m.id), query.project);
+      return { rows: rows.map(m => ({ ...m, cardIds: links.get(m.id) || [] })), page };
+    },
+    members: async (me, project) => (await db.all("SELECT * FROM participants WHERE workspace_id = ? AND status IN ('active', 'paused', 'disconnected') AND kind IN ('human', 'ai')", workspaceOf(me)))
+      .filter(p => projectsOf(p).includes(project))
+      .map(p => ({ participantId: p.id, name: p.name, kind: p.kind, role: p.role || null, status: p.status, ...(p.owner_id ? { ownerId: p.owner_id } : {}) })),
+  };
+  // Test-only override for the per-call page budget.
+  const summaryMaxPages = [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5;
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
-    tunnel: config.chatGPTTunnel,
+    tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
-    cardOperations: (grant, base) => secretaryCards(grant, { db, seqOfCardId, pubNo, sha256,
-      actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
+    summarySources, summaryMaxPages,
+    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
+      summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
+    cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError,
+      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError });
@@ -5737,10 +5780,12 @@ ${ending}`;
   // An in-process call on behalf of a participant the server has already resolved,
   // such as an external agent without a bearer token. Only the holder of the
   // Request object can attach an actor, and every route guard still applies.
-  async function actAs(actor, base, method, path, body) {
+  // approval: { id, cardSeq } of a change the owner approved in Aigile for exactly this card.
+  async function actAs(actor, base, method, path, body, approval = null) {
     const req = new Request(base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Aigile-Source': 'secretary' },
       body: body === undefined ? undefined : JSON.stringify(body) });
     internalActors.set(req, { ...actor, authKind: 'secretary', deviceId: null, loginProvider: 'local' });
+    if (approval) internalApprovals.set(req, approval);
     const r = await handleInner(req, base);
     return { status: r.status, body: await r.json().catch(() => null) };
   }
@@ -5775,6 +5820,7 @@ ${ending}`;
         const me = r.open ? null : await workspaceApi.select(internalActors.get(req) ?? await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
           r.method === 'GET' && r.pattern === '/api/workspaces');
         ctx.viewer = me;
+        if (internalApprovals.has(req)) ctx.secretaryApproval = internalApprovals.get(req);
         if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
           throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
         }
@@ -5857,7 +5903,7 @@ ${ending}`;
   function scopedWorkspaceRoute(pattern) {
     if (['/api/workspace/external-sharing', '/api/my-ais/:id/external-sharing'].includes(pattern)) return true;
     if (pattern.startsWith('/api/my-ais/:id/secretary/') || ['/api/my-ais/:id/secretary', '/api/workspace/secretary-policy'].includes(pattern)) return true;
-    if (pattern.startsWith('/api/chatgpt/')) return true;
+    if (pattern.startsWith('/api/chatgpt/') || pattern === '/api/secretary/approvals/:id') return true;
     if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect', '/api/my-ais/:id/tunnel-check'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
