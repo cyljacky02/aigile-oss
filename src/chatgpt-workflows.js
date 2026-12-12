@@ -27,7 +27,7 @@ const onMissing = { enum: ['block', 'back', 'owner'] };
 const back = { type: 'object', properties: { to: { type: 'string', description: 'prev or a step id' }, max: { type: ['integer', 'null'], minimum: 1, maximum: 20 } },
   additionalProperties: false };
 const who = { type: 'object', properties: { kind: { enum: ['role', 'person', 'lead', 'requester'] }, id: { type: 'string' } }, required: ['kind'], additionalProperties: false };
-const flowSchema = { type: 'object', properties: {
+export const flowSchema = { type: 'object', properties: {
   id, name: { type: 'string', minLength: 1, maxLength: 100 }, isDefault: { type: 'boolean' }, cardTypes: { type: 'array', items: { type: 'string' }, maxItems: 50 },
   steps: { type: 'array', minItems: 1, maxItems: 80, items: { type: 'object', properties: {
     id, name: { type: 'string', minLength: 1, maxLength: 100 }, action: { enum: ACTIONS },
@@ -57,7 +57,7 @@ const previewTool = tool({ name: 'aigile_workflow_preview',
     version: { type: 'integer', minimum: 1 } }, required: ['requestId', 'flow'], additionalProperties: false } }, ['cards.read', 'cards.write'], writes);
 
 // Exact JSON shape check against the input schema above. The engine checks meaning.
-function fits(value, schema) {
+export function fits(value, schema) {
   if (schema.const !== undefined) return value === schema.const;
   if (schema.enum) return schema.enum.includes(value);
   const types = [schema.type].flat();
@@ -78,7 +78,7 @@ const same = (a, b) => stable(a ?? null) === stable(b ?? null);
 
 // Merge a draft into the engine's flow. Settings a draft cannot express (hooks,
 // automation, reviews, judges, gates, skills, decisions, editors) stay as they are.
-function compose(current, draft) {
+export function compose(current, draft) {
   const before = current.flows.find(f => f.id === draft.id);
   const old = new Map((before?.steps ?? []).map(s => [s.id, s]));
   const steps = draft.steps.map(s => {
@@ -108,7 +108,7 @@ function compose(current, draft) {
     isDefault: draft.isDefault ?? before?.isDefault ?? !others.some(f => !f.emergency && f.isDefault),
     cardTypes: draft.cardTypes ?? before?.cardTypes ?? [] };
 }
-function definitionWith(current, flow) {
+export function definitionWith(current, flow) {
   const flows = current.flows.some(f => f.id === flow.id) ? current.flows.map(f => (f.id === flow.id ? flow : f)) : [...current.flows, flow];
   return { mode: 'configured', flows, repositories: current.repositories ?? [], ...(current.typeDefaults ? { typeDefaults: current.typeDefaults } : {}) };
 }
@@ -137,7 +137,7 @@ function namer(context) {
 }
 
 // The structured preview the owner approves: the engine's normalized result with names.
-function buildPreview({ current, saved, flowId, engineOn, context }) {
+export function buildPreview({ current, saved, flowId, engineOn, context }) {
   const who = namer(context);
   const flow = saved.flows.find(f => f.id === flowId);
   const was = current.flows.find(f => f.id === flowId);
@@ -218,8 +218,26 @@ export function workflowText(change, status) {
   return lines.join('\n');
 }
 
+const workflowPath = project => `/api/projects/${encodeURIComponent(project)}/workflow`;
+
+/**
+ * Save a previewed draft as the owner through the engine's own route, so its permission,
+ * validation, revision and notification rules apply, then turn the new engine on if the
+ * preview said so. changeKey lets a retry find the saved change instead of saving twice.
+ * The draft is merged again here: at the previewed revision the result is the same.
+ */
+export async function applyWorkflowDraft({ workflows, actAs, ApiError }, owner, project, { baseRevision, draft, turnOnEngine }, changeKey) {
+  const current = await workflows().read(project);
+  const flow = compose(current, draft);
+  const saved = await actAs(owner, 'PUT', workflowPath(project), { ...definitionWith(current, flow), baseRevision, changeKey });
+  if (saved.status >= 300) throw new ApiError(saved.status, saved.body?.error?.code ?? 'WORKFLOW_NOT_APPLIED', 'The workflow was not applied');
+  let engineOn = !turnOnEngine || await workflows().v2On(project);
+  if (!engineOn) engineOn = (await actAs(owner, 'PUT', `/api/projects/${encodeURIComponent(project)}/flow-v2`, { on: true })).body?.on === true;
+  return { revision: saved.body.revision, flowId: flow.id, engineOn };
+}
+
 export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, select, ApiError }) {
-  const path = project => `/api/projects/${encodeURIComponent(project)}/workflow`;
+  const path = workflowPath;
   const keyOf = plan => `secretary:${plan.id}:${plan.version}`;
   const actor = async (participant, workspaceId, kind) => {
     const row = await db.get(`SELECT * FROM participants WHERE id = ? AND kind = ? AND status <> 'deleted'`, participant, kind);
@@ -261,20 +279,11 @@ export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, sel
       if (current.revision !== baseRevision) return !!plan.id && await workflows().changeKeyOf(plan.project) === keyOf(plan);
       return (await dryRun(owner, current, compose(current, draft))).status === 200;
     },
-    // Saved as the owner through the engine's own route: its permission, validation,
-    // revision and notification rules apply. A retry finds the saved change by key.
-    // The draft is merged again here: at the previewed revision the result is the same.
+    // A retry finds the saved change by key.
     async execute(plan) {
-      const { baseRevision, draft, turnOnEngine } = JSON.parse(plan.payload);
       const owner = await ownerOf(plan);
       if (!owner) throw new ApiError(403, 'FORBIDDEN', 'The owner can no longer apply this workflow');
-      const current = await workflows().read(plan.project);
-      const flow = compose(current, draft);
-      const saved = await actAs(owner, 'PUT', path(plan.project), { ...definitionWith(current, flow), baseRevision, changeKey: keyOf(plan) });
-      if (saved.status >= 300) throw new ApiError(saved.status, saved.body?.error?.code ?? 'WORKFLOW_NOT_APPLIED', 'The workflow was not applied');
-      let engineOn = !turnOnEngine || await workflows().v2On(plan.project);
-      if (!engineOn) engineOn = (await actAs(owner, 'PUT', `/api/projects/${encodeURIComponent(plan.project)}/flow-v2`, { on: true })).body?.on === true;
-      return { revision: saved.body.revision, flowId: flow.id, engineOn };
+      return applyWorkflowDraft({ workflows, actAs, ApiError }, owner, plan.project, JSON.parse(plan.payload), keyOf(plan));
     },
     before: plan => ({ revision: JSON.parse(plan.payload).baseRevision }),
     result: receipt => ({ revision: receipt.revision, flowId: receipt.flowId, engineOn: receipt.engineOn }),

@@ -59,6 +59,7 @@ import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
 import { projectBuilder } from './chatgpt-projects.js';
+import { secretaryBuild } from './secretary-build.js';
 import { crossProject } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
 import { registerImprovements } from './improvement-suggestions.js';
@@ -4570,6 +4571,10 @@ ${ending}`;
     createMember: (owner, body, id) => createAi({}, owner, body, { id }),
     memberOf: id => db.get('SELECT * FROM participants WHERE id = ?', id),
   });
+  // One request builds a project, its team, workflow and first cards through the builders above.
+  const secretaryBuilds = secretaryBuild({ db, projects: secretaryProjects, team: secretaryTeamPlans, workflows: () => workflow,
+    ownerOf: ownerIn, seqOfCardId, pubNo, ApiError,
+    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) });
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     team: secretaryTeamPlans,
@@ -4583,7 +4588,7 @@ ${ending}`;
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
-    workflows: () => workflow, actAs, trackingReady: async () => !await backup.restoring() });
+    workflows: () => workflow, actAs, trackingReady: async () => !await backup.restoring(), buildPlanner: secretaryBuilds, sha256 });
   const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
     grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || 'http://aigile.local', seqOfCardId, pubNo, sha256,
     audience: projectAudience, summarySources, maxPages: summaryMaxPages });

@@ -47,6 +47,19 @@ export async function assignees(act, identity) {
 }
 
 /**
+ * Create the to-do card of one approved assignment as the secretary. key is Aigile's
+ * request key, so a retry returns the same card instead of a second one.
+ * scope: { act, card } of the secretary in the target project.
+ */
+export async function dispatchCard({ act, card }, { pubNo, ApiError }, { approvalId, key, project, work, ownerId }) {
+  const r = await act('POST', '/api/cards', { project, type: '工作', status: '待處理', ...pick(work, WORK), ownerId, requestId: key },
+    { id: approvalId, dispatch: { ownerId, project } });
+  const c = r.status < 300 && await card(r.body.cardId);
+  if (!c || c.owner_id !== ownerId) throw new ApiError(r.status >= 300 && r.status < 500 ? r.status : 409, r.body?.error?.code || 'REFUSED', '核准的派工未執行');
+  return { cardId: pubNo(c), status: c.status, version: c.version };
+}
+
+/**
  * Register the approval-gated dispatch. connected(plan) rechecks the ChatGPT
  * connection; scopeOf(identity) gives { card, act } for the plan's secretary.
  */
@@ -62,14 +75,9 @@ export function defineDispatchApproval({ db, approvals, ApiError, pubNo, connect
     },
     // Aigile's own request key makes a retry return the same card.
     async execute(plan) {
-      const { card, act } = scopeOf(identityOf(plan));
       const p = JSON.parse(plan.payload);
-      const ownerId = p.assignee.participantId;
-      const r = await act('POST', '/api/cards', { project: plan.project, type: '工作', status: '待處理', ...pick(p, WORK), ownerId,
-        requestId: 'dispatch:' + plan.id }, { id: plan.id, dispatch: { ownerId, project: plan.project } });
-      const c = r.status < 300 && await card(r.body.cardId);
-      if (!c || c.owner_id !== ownerId) throw new ApiError(r.status >= 300 && r.status < 500 ? r.status : 409, r.body?.error?.code || 'REFUSED', '核准的派工未執行');
-      return { cardId: pubNo(c), status: c.status, version: c.version };
+      return dispatchCard(scopeOf(identityOf(plan)), { pubNo, ApiError }, { approvalId: plan.id, key: 'dispatch:' + plan.id,
+        project: plan.project, work: p, ownerId: p.assignee.participantId });
     },
     result: receipt => receipt,
   });
