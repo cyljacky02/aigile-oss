@@ -7,6 +7,7 @@ import { Modal } from '../../../shared/ui/modal';
 import type { MyAiItem } from '../types';
 import type { SavedAi } from '../use-ai-form';
 import { useAiWrite, useMyAis } from '../queries';
+import { SecretaryPermissions } from './secretary-permissions';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -156,6 +157,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
           </div>
           {!disabled && <ChatGPTConnection ai={ai} />}
           <div>
+            <SecretaryPermissions id={ai.participantId} />{' '}
             <button
               className="btn small"
               type="button"
