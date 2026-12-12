@@ -311,7 +311,8 @@ CREATE TABLE IF NOT EXISTS chatgpt_grants (
   refresh_hash TEXT UNIQUE,
   access_until BIGINT,
   expires_at BIGINT NOT NULL,
-  verified_at TEXT
+  verified_at TEXT,
+  test_events TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
   token_hash TEXT PRIMARY KEY,

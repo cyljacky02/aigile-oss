@@ -8,18 +8,31 @@ const testCard = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard }) {
-  const reply = result => ({ jsonrpc: '2.0', id: msg.id, result });
+export async function chatGPTMcp(msg, { readCard, modern, events, grant }) {
+  const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
+  const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
   if (msg.id == null) return null;
   switch (msg.method) {
+    case 'server/discover':
+      return reply({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
     case 'initialize':
-      return reply({ protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'aigile', version: '1' } });
+      return reply({ protocolVersion: '2025-11-25', ...info });
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: [testCard] });
+    case 'events/list': return reply({ events: [events.event], nextCursor: null });
+    case 'events/subscribe':
+    case 'events/unsubscribe': {
+      const { result, error } = await events.subscription(grant, msg.method, msg.params);
+      return error ? { jsonrpc: '2.0', id: msg.id, error } : reply(result);
+    }
+    case 'tools/list': return reply({ tools: events ? [testCard, events.pending] : [testCard] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
+      if (events && msg.params?.name === events.pending.name) {
+        const item = await events.read(grant, args);
+        return item ? reply({ content: [{ type: 'text', text: item }] }) : fail(-32001, 'No authorized test item');
+      }
       if (msg.params?.name !== testCard.name || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
         return fail(-32602, 'Invalid tool or arguments');
       }
