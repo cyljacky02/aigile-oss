@@ -125,7 +125,7 @@ try {
   assert.deepEqual(source.cardIds, [blocked.cardId]);
   assert.equal(view.links.card.replace("{cardId}", blocked.cardId), `${appUrl}/p/${encodeURIComponent(project)}/work#card/${blocked.cardId}`);
   assert.equal(view.links.message.replace("{messageId}", source.messageId), `${appUrl}/p/${encodeURIComponent(project)}/messages#msg-${source.messageId}`);
-  assert.deepEqual(view.can, { create: true, update: true, comment: true, resume: true, workflows: false });
+  assert.deepEqual(view.can, { create: true, update: true, comment: true, resume: true, workflows: true });
   assert.equal(view.context.project, project);
   assert.equal(view.context.secretary.participantId, aiId);
   assert.ok(view.context.members.some(m => m.name === "Mira"));
@@ -193,6 +193,23 @@ try {
   assert.equal(after.version, before.version + 1);
   console.log("A change to another member's card from the panel waits for the owner's approval in Aigile and runs once");
 
+  // A workflow plan previewed in text is shown in the panel with its steps; applying it still needs the owner in Aigile.
+  await api("/api/members/matrix", "PUT", { changes: [{ id, leaderOf: [project] }] }, admin);
+  await api(`/api/my-ais/${aiId}/secretary`, "PUT", { preset: "Manager", projects: [project, other] });
+  const flow = { id: "delivery", name: "Delivery", steps: [
+    { id: "dev", name: "Build", action: "develop", assignee: { kind: "role", id: "PG" }, dependsOn: [] },
+    { id: "ok", name: "Sign-off", action: "custom", assignee: { kind: "role", id: "PO" }, dependsOn: ["dev"],
+      conditions: { pass: [{ id: "a1", type: "approve", who: [{ kind: "lead" }], back: { to: "dev", max: 2 } }] } }] };
+  const flowPlan = await run("aigile_workflow_preview", { requestId: "panel-flow-1", flow });
+  assert.equal(flowPlan.state, "pending", JSON.stringify(flowPlan));
+  assert.deepEqual((await panel({ approval: { id: flowPlan.id, version: flowPlan.version } })).focus.approval, { id: flowPlan.id, version: flowPlan.version });
+  const shownPlan = await run("aigile_resume_approval", { id: flowPlan.id, version: flowPlan.version });
+  assert.equal(shownPlan.state, "pending");
+  assert.deepEqual(shownPlan.change.preview.steps.map(st => [st.name, st.after.map(a => a.name)]), [["Build", []], ["Sign-off", ["Build"]]]);
+  assert.equal((await run("aigile_workflow_read", {})).revision, 0, "nothing is applied before the owner decides in Aigile");
+  await api(`/api/my-ais/${aiId}/secretary`, "PUT", { preset: "Assistant", projects: [project, other] });
+  console.log("A workflow plan opened in the panel shows its steps and stays unapplied until the owner decides");
+
   // Sharing limits apply to the panel exactly as to the text summary.
   const sharing = categories => api(`/api/my-ais/${aiId}/external-sharing`, "PUT", { categories });
   await sharing(["projects", "cards"]);
@@ -203,7 +220,7 @@ try {
   assert.deepEqual(limited.summary.messages, []);
   assert.ok(!JSON.stringify(limited).includes("Vendor has not replied yet"));
   assert.deepEqual(limited.can, { create: true, update: true, comment: false, resume: true, workflows: false });
-  await sharing(["projects", "cards", "messages"]);
+  await sharing(["projects", "cards", "workflows", "messages", "knowledge", "documents"]);
   console.log("Sharing limits reach the panel as the same gaps as the text summary");
 
   // A delegation without the summary hides the panel along with the text summary.
@@ -214,7 +231,7 @@ try {
   assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: {} })).error.code, -32602);
   await secretary({ preset: "Observer", projects: [project, other] });
   const observed = await panel();
-  assert.deepEqual(observed.can, { create: false, update: false, comment: false, resume: true, workflows: false });
+  assert.deepEqual(observed.can, { create: false, update: false, comment: false, resume: true, workflows: true });
   const refused = await run("aigile_card_create", { ...viaPanel, requestId: "panel-create-observer", title: "Observer attempt" });
   assert.equal(refused.error, "ACCESS_DENIED");
   assert.equal((await titled("Observer attempt")).length, 0);
@@ -226,7 +243,7 @@ try {
   const count = async () => (await api(`/api/cards?project=${encodeURIComponent(project)}&scope=project&limit=200`, "GET")).items.length;
   const cardsBefore = await count();
   const readOnly = await panel();
-  assert.deepEqual(readOnly.can, { create: false, update: false, comment: false, resume: false, workflows: false });
+  assert.deepEqual(readOnly.can, { create: false, update: false, comment: false, resume: false, workflows: true });
   assert.equal(readOnly.context, null);
   assert.deepEqual(without(readOnly.summary), without(await summary()));
   for (const name of ["aigile_card_create", "aigile_card_update", "aigile_card_comment", "aigile_resume_approval"]) {

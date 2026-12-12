@@ -21,7 +21,7 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, cards, panel }) {
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, workflows, improve, cards, panel }) {
   // The panel's template holds no data, so it is listed for every connection.
   const info = { capabilities: { tools: {}, resources: {}, ...(events ? { events: {} } : {}) }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
@@ -51,8 +51,10 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
     }
     case 'tools/list':
       return cacheable({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool, ...(panel ? [panelTool] : [])] : []),
-        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []), ...(cards ? await cards.tools() : [])]
-        .map(panelAccess) });
+        ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []),
+        ...(workflows ? workflows.tools : []),
+        ...(improve ? await improve.tools() : []),
+        ...(cards ? await cards.tools() : [])].map(panelAccess) });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
       if (readSummary && panel && msg.params?.name === PANEL_TOOL) {
@@ -70,6 +72,15 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
       }
       if (cross && cross.names.includes(msg.params?.name) && (await cross.tools()).length) {
         const data = await cross.call(msg.params.name, args);
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
+      if (workflows?.names.includes(msg.params?.name)) {
+        const data = await workflows.call(msg.params.name, args);
+        if (!data) return fail(-32602, 'Invalid tool or arguments');
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
+      if (improve && improve.names.includes(msg.params?.name) && (await improve.tools()).length) {
+        const data = await improve.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
       }
       if (events && msg.params?.name === events.pending.name) {

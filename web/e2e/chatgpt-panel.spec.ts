@@ -403,3 +403,49 @@ test('a read-only connection, an English host and an unavailable summary', async
   await expect(again.frame.getByText(/ask the Aigile secretary in text/)).toBeVisible();
   await expect(again.frame.getByText('Waiting on vendor')).toHaveCount(0);
 });
+
+test('workflows in the panel: the current set and a previewed plan that only the owner can apply', async ({
+  page,
+  server,
+}) => {
+  const env = await connect(server, 'cards.read cards.write');
+  await env.json(`/api/my-ais/${env.ai.participantId}/secretary`, 'PUT', {
+    preset: 'Manager',
+    projects: [project],
+  });
+  const flow = {
+    id: 'delivery',
+    name: 'Delivery',
+    steps: [
+      { id: 'dev', name: 'Build', action: 'develop', assignee: { kind: 'role', id: 'PG' }, dependsOn: [] },
+      {
+        id: 'ok',
+        name: 'Sign-off',
+        action: 'custom',
+        assignee: { kind: 'role', id: 'PO' },
+        dependsOn: ['dev'],
+      },
+    ],
+  };
+  const out = (await env.rpc('tools/call', {
+    name: 'aigile_workflow_preview',
+    arguments: { requestId: 'flow-1', flow },
+  })) as { result: { structuredContent: { id: string; version: number; state: string } } };
+  const plan = out.result.structuredContent;
+  expect(plan.state).toBe('pending');
+  const { frame, problems } = await openPanel(page, env.rpc, {
+    args: { approval: { id: plan.id, version: plan.version } },
+  });
+  await frame.getByRole('tab', { name: '流程' }).click();
+  await frame.getByRole('button', { name: '讀取流程' }).click();
+  await expect(frame.getByText('這個專案沒有設定流程。')).toBeVisible();
+  await frame.getByRole('button', { name: '查看核准結果' }).click();
+  await expect(frame.getByText('狀態：等待主人決定')).toBeVisible();
+  await expect(frame.getByText('流程版本 v0 → v1')).toBeVisible();
+  await expect(frame.getByText('前置：Build')).toBeVisible();
+  const read = (await env.rpc('tools/call', { name: 'aigile_workflow_read', arguments: {} })) as {
+    result: { structuredContent: { revision: number } };
+  };
+  expect(read.result.structuredContent.revision).toBe(0);
+  expect(problems).toEqual([]);
+});

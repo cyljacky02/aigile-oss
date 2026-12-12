@@ -8,6 +8,9 @@ import { summaryAccess, projectSummary, SummaryCursorError } from './project-sum
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
 import { projectPanel } from './chatgpt-panel.js';
+import { chatGPTProjects } from './chatgpt-projects.js';
+import { chatGPTTeam } from './chatgpt-team.js';
+import { chatGPTWorkflows } from './chatgpt-workflows.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -24,7 +27,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, cardOperations }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, cardOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -32,6 +35,11 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   } catch { /* Local and unconfigured servers do not advertise OAuth. */ }
   const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
   const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
+  const projectPlans = chatGPTProjects({ db, approvals, allowed, builder: projectBuilder });
+  const teamPlans = team && chatGPTTeam({ db, approvals, allowed, team });
+  // Plans run outside an MCP request (the owner's decision), so internal calls use the configured origin.
+  const workflowTools = chatGPTWorkflows({ db, approvals, allowed, workflows, select, ApiError,
+    actAs: (actor, method, path, body) => actAs(actor, issuer || 'http://aigile.invalid', method, path, body) });
   const cardWrites = cardOperations({ allowed });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
@@ -94,20 +102,32 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
     // Writes need the write scope, the current delegation and the owner's decision in Aigile.
-    const proposing = grant.scope.split(' ').includes('cards.write') ? proposals(grant) : null;
+    const writers = grant.scope.split(' ').includes('cards.write')
+      ? [proposals(grant), projectPlans(grant), ...(teamPlans ? [teamPlans(grant)] : [])] : [];
+    const writer = name => writers.find(w => w.tools.some(tool => tool.name === name));
+    const proposing = writers.length ? { tools: writers.flatMap(w => w.tools), call: (name, args) => writer(name).call(name, args) } : null;
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
     const cross = crossOperations(grant, base, async () =>
       allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    // Workflow reads ride on cards.read; previews and plans need cards.write.
+    const flows = await workflowTools(grant, { write: grant.scope.split(' ').includes('cards.write') });
+    const improveTools = improvementOperations?.(grant, base, async () =>
+      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    // A follow-up writes its approval plan directly; shares post through the board, which fences its own writes.
+    const improve = improveTools && { ...improveTools, call: (name, args) => name === 'aigile_improvement_followup'
+      ? withWorkspaceWrite(grant.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
     const writes = proposing ? cardWrites(grant) : null;
     const cards = writes && { names: writes.names, tools: writes.tools,
       call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
     const ruleTools = ruleOperations?.(grant);
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    // The panel reads through the summary and card tools above; it has no data path of its own.
+    // The panel reads through the summary, card and workflow tools above; it has no data path of its own.
     const panel = { issuer, call: args => projectPanel({ issuer, args, readSummary,
       context: cards && (() => cards.call('aigile_card_context', {})),
-      tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, cards, panel, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+      tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(flows?.tools ?? []).map(t => t.name),
+        ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, improve, cards, panel, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+      workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
@@ -281,5 +301,5 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       it.status = connection;
     }
   }
-  return { decorate, forget };
+  return { decorate, forget, allowed };
 }

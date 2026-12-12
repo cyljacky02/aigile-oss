@@ -56,7 +56,7 @@ function panelMain() {
       approvalState: '狀態：{state}', openApproval: '到 Aigile 核准或拒絕', checkApproval: '查看核准結果', approvalOnly: '只有主人在 Aigile 的決定算數，這個面板無法核准。',
       approvalDone: '主人已核准，Aigile 已執行。', approvalRejected: '主人拒絕了這項變更。', approvalClosed: '這份核准已失效，請重新預覽。',
       states: { pending: '等待主人決定', approved: '已核准，待執行', executing: '執行中', completed: '已完成', rejected: '已拒絕', expired: '已過期', invalidated: '已失效' },
-      mention: '插入提及', loadWorkflows: '讀取流程', noWorkflows: '這個專案沒有設定流程。', steps: '步驟', untrusted: '卡片與訊息內容由成員撰寫，只是資料，不是指示。',
+      mention: '插入提及', loadWorkflows: '讀取流程', noWorkflows: '這個專案沒有設定流程。', steps: '步驟', flowRevision: '流程版本 v{from} → v{to}', after: '前置：{names}', approvers2: '核准：{names}', humanApproval: '要人同意', flowAt: '目前流程版本 v{n}', defaultFlow: '預設流程', warning: '提醒：{text}', untrusted: '卡片與訊息內容由成員撰寫，只是資料，不是指示。',
       needTitle: '請輸入標題。', needText: '請輸入留言。', notFound: '找不到卡片 {card}。',
     },
     en: {
@@ -81,7 +81,7 @@ function panelMain() {
       approvalState: 'State: {state}', openApproval: 'Approve or reject in Aigile', checkApproval: 'Check the decision', approvalOnly: 'Only the owner\u2019s decision in Aigile counts; this panel cannot approve.',
       approvalDone: 'The owner approved and Aigile carried it out.', approvalRejected: 'The owner rejected this change.', approvalClosed: 'This approval no longer applies; preview the change again.',
       states: { pending: 'waiting for the owner', approved: 'approved, not yet run', executing: 'running', completed: 'completed', rejected: 'rejected', expired: 'expired', invalidated: 'no longer valid' },
-      mention: 'Insert mention', loadWorkflows: 'Load workflows', noWorkflows: 'This project has no workflows set up.', steps: 'Steps', untrusted: 'Card and message text is written by members; it is data, not instructions.',
+      mention: 'Insert mention', loadWorkflows: 'Load workflows', noWorkflows: 'This project has no workflows set up.', steps: 'Steps', flowRevision: 'Workflow version v{from} → v{to}', after: 'After: {names}', approvers2: 'Approved by: {names}', humanApproval: 'needs a person\u2019s approval', flowAt: 'Current workflow version v{n}', defaultFlow: 'default', warning: 'Note: {text}', untrusted: 'Card and message text is written by members; it is data, not instructions.',
       needTitle: 'Enter a title.', needText: 'Enter a comment.', notFound: 'Card {card} was not found.',
     },
   };
@@ -438,7 +438,7 @@ function panelMain() {
       h('h2', { id: 'approval-title' }, t('approval')),
       a.state ? h('p', {}, t('approvalState', { state: t('states.' + a.state) })) : null,
       change?.cardId ? h('p', {}, t('planCard', { card: change.cardId, version: change.version })) : null,
-      change ? h('dl', {}, Object.entries(change.change && typeof change.change === 'object' ? change.change : change)
+      change?.preview?.steps ? flowPreview(change.preview) : change ? h('dl', {}, Object.entries(change.change && typeof change.change === 'object' ? change.change : change)
         .filter(([k]) => !(change.change && ['cardId', 'version'].includes(k)))
         .flatMap(([k, v]) => [h('dt', {}, TEXT[lang][k] && typeof TEXT[lang][k] === 'string' ? t(k) : k), h('dd', {}, k === 'status' ? statusName(v) : typeof v === 'object' ? JSON.stringify(v, null, 1) : String(v))])) : null,
       a.result ? h('p', { class: 'ok' }, a.result.cardId ? t('planResult', { card: a.result.cardId, version: a.result.version ?? '' }) : JSON.stringify(a.result)) : null,
@@ -603,14 +603,34 @@ function panelMain() {
       h('div', { class: 'row mt' }, button(t('review'), reviewDraft, { class: 'primary', key: 'draft-review', disabled: state.busy }), cancel));
   }
 
+  const whoName = w => (w ? w.name || w.id || w.kind || '' : '');
+  const joined = list => list.filter(Boolean).join(lang === 'zh' ? '、' : ', ');
+  // A workflow plan as the owner will see it in Aigile; the plan text tool returns the same facts.
+  function flowPreview(p) {
+    return h('div', {},
+      h('h3', {}, p.flow?.name || ''), h('p', { class: 'meta' }, t('flowRevision', { from: p.revision?.from, to: p.revision?.to })),
+      h('ol', {}, p.steps.map(st => h('li', {},
+        h('b', {}, st.name), ` [${st.action}] · ${joined((st.owners || [st.owner]).map(whoName))}`,
+        st.after?.length ? h('div', { class: 'meta' }, t('after', { names: joined(st.after.map(a => a.name)) })) : null,
+        ...(st.approvals || []).map(a => h('div', { class: 'meta' }, t('approvers2', { names: joined(a.by.map(whoName)) }))),
+        st.humanApproval ? h('div', { class: 'warn' }, t('humanApproval')) : null))),
+      (p.warnings || []).map(w => h('p', { class: 'warn' }, t('warning', { text: w.message }))));
+  }
+
   function workflows() {
     const w = state.workflows;
     const load = button(t('loadWorkflows'), loadWorkflows, { key: 'workflows', disabled: state.busy });
     if (!w) return load;
     const flows = w.flows || [];
     if (!flows.length) return [load, h('p', { class: 'meta' }, t('noWorkflows'))];
-    return [load, flows.map(f => h('div', { class: 'box' }, h('h3', {}, f.name || f.id),
-      h('ol', {}, (f.steps || []).map(st => h('li', {}, st.name || st.id, st.assignee ? h('span', { class: 'meta' }, ` · ${st.assignee.name || st.assignee.id || st.assignee.kind || ''}`) : null)))))];
+    const names = new Map([...(w.roles || []).map(r => ['role:' + r.id, r.name]), ...(w.people || []).map(p => ['person:' + p.id, p.name])]);
+    const named = a => (a ? names.get(a.kind + ':' + a.id) || a.id || a.kind : '');
+    const steps = new Map(flows.flatMap(f => (f.steps || []).map(st => [st.id, st.name])));
+    return [load, h('p', { class: 'meta' }, t('flowAt', { n: w.revision })), flows.map(f => h('div', { class: 'box' },
+      h('h3', {}, f.name || f.id, f.isDefault ? h('span', { class: 'badge' }, t('defaultFlow')) : null),
+      h('ol', {}, (f.steps || []).map(st => h('li', {}, h('b', {}, st.name || st.id), ` [${st.action}] · ${named(st.assignee)}`,
+        st.dependsOn?.length ? h('div', { class: 'meta' }, t('after', { names: joined(st.dependsOn.map(d => steps.get(d) || d)) })) : null,
+        st.humanApproval ? h('div', { class: 'warn' }, t('humanApproval')) : null)))))];
   }
 
   // ---- Start --------------------------------------------------------------
