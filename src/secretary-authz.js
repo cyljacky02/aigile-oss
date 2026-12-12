@@ -1,3 +1,5 @@
+import { recordSecretaryActivity } from './secretary-activity.js';
+
 // Delegation narrows project membership. It never grants a human role, approval,
 // a credential or permission to send data outside the workspace.
 const Observer = ['read', 'summary', 'monitor'];
@@ -161,25 +163,34 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
   });
   // Only the owner may run these board actions. No local AI token or external
   // connection is created, and the board still sees the AI as the author.
-  route('GET', url + '/cards', async args => {
+  async function board(args, action) {
     const identity = await owned(args);
-    const project = args.url.searchParams.get('project');
-    if (!await canSecretary(db, { ...identity, project, action: 'read' })) throw denied();
+    const body = action === 'read' ? { project: args.url.searchParams.get('project') } : await readJson(args.req.clone());
+    // Do not persist arbitrary client strings as project identifiers, even on refusal.
+    const project = typeof body?.project === 'string' && (await db.get('SELECT id FROM projects WHERE id = ? AND workspace_id = ?', body.project, identity.workspaceId))?.id;
+    const event = { ...identity, action, project: project || null, source: 'interactive' };
     const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
-    const query = new URL(args.url);
-    query.searchParams.set('scope', 'project');
-    const page = await cardsApi.listCards({ ctx: { ...args.ctx, viewer: agent }, me: agent, url: query });
-    const items = page.items.map(({ cardId, title, status }) => ({ cardId, title, status }));
-    return { items, hasMore: page.hasMore, nextCursor: page.nextCursor };
-  });
-  route('POST', url + '/cards', async args => {
-    const identity = await owned(args);
-    const body = await readJson(args.req.clone());
-    if (!record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k))) throw denied();
-    const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
-    if (!await canSecretary(db, { ...identity, project: body.project, action: 'card.create' })) throw denied();
-    await cardGuard('/api/cards', { me: agent, req: args.req });
-    const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
-    return { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
-  });
+    let response;
+    try {
+      if (!record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k)) || !await canSecretary(db, event)) throw denied();
+      if (action === 'read') {
+        const query = new URL(args.url);
+        query.searchParams.set('scope', 'project');
+        const page = await cardsApi.listCards({ ctx: { ...args.ctx, viewer: agent }, me: agent, url: query });
+        const items = page.items.map(({ cardId, title, status }) => ({ cardId, title, status }));
+        response = { items, hasMore: page.hasMore, nextCursor: page.nextCursor };
+      } else {
+        await cardGuard('/api/cards', { me: agent, req: args.req });
+        const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
+        response = { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
+      }
+    } catch (err) {
+      await recordSecretaryActivity(db, { ...event, result: err.status === 403 ? 'refused' : 'failed' });
+      throw err;
+    }
+    await recordSecretaryActivity(db, { ...event, result: response.duplicate ? 'duplicate' : 'allowed', after: { cardId: response.cardId } });
+    return response;
+  }
+  route('GET', url + '/cards', args => board(args, 'read'));
+  route('POST', url + '/cards', args => board(args, 'card.create'));
 }
