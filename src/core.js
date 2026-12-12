@@ -52,6 +52,7 @@ import { handoffWarning, wakeHintWarnings } from './wake-hint.js';
 import { parseMentions } from './mentions.js';
 import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
+import { registerChatGPT } from './chatgpt-oauth.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -782,13 +783,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
       throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
     }
-    const r = rate.get(p.id) || { windowStart: now, count: 0 };
-    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
-    r.count++;
-    rate.set(p.id, r);
-    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) { // 測試可用 RATE_LIMIT_PER_MIN 調高
-      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
-    }
+    limitActor(p.id, now);
     if (p.kind === 'human') p.token_expires_at = now + HUMAN_TOKEN_TTL_MS; // 人類使用中自動展延
     // 裝置展延和在線時間合成一次送出，減少 D1 寫入與來回
     // 人類前景分頁 60 秒、背景分頁（X-Aigile-Bg）5 分鐘才寫一次（原 20 秒，10 人約占免費寫入 43%）；AI 照舊 20 秒
@@ -1537,7 +1532,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function setAiStatus(ctx, me, id, status) {
     const ai = await myAi(me, id, { allowExternal: true });
     if (ai.is_external && status === 'active') status = 'disconnected';
-    await db.run('UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), ai.id);
+    await db.batch([
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), ai.id]],
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
+    ]);
     invalidatePeople();
     return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
@@ -4445,6 +4443,21 @@ ${ending}`;
 
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
 
+  function limitActor(id, now = Date.now()) {
+    const r = rate.get(id) || { windowStart: now, count: 0 };
+    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
+    r.count++;
+    rate.set(id, r);
+    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) {
+      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
+    }
+  }
+
+  const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
+    workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
+    audit: (...args) => recovery.event(...args), ApiError });
+
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
     const people = await peopleMap(ctx);
@@ -4496,6 +4509,7 @@ ${ending}`;
       if (it.forceStop?.state) { it.standby = false; it.isOnline = false; }
     }
     await cloudApi.decorate(items); // 雲端 AI 的模型、每輪上限、今天用量、最近幾輪
+    await chatGPT.decorate(items);
     return { items, toolsOff: tools };
   });
   route('POST', '/api/my-ais', async ({ me, req, ctx }) => {
@@ -4519,6 +4533,7 @@ ${ending}`;
       ["UPDATE participants SET status = 'deleted', token = ?, token_expires_at = 0, updated_at = ? WHERE id = ?", ['deleted_' + ai.id, at, ai.id]],
       ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE recipient_id = ? AND status = 'pending'", [at, ai.id]],
       ['DELETE FROM ai_state WHERE participant_id = ?', [ai.id]],
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
     ];
     for (const c of cards) {
       const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `負責 AI「${ai.name}」已刪除，改為未指派（狀態改為待處理）` },
@@ -5812,7 +5827,8 @@ ${ending}`;
   }
   function scopedWorkspaceRoute(pattern) {
     if (['/api/my-ais/:id/secretary', '/api/my-ais/:id/secretary/cards', '/api/workspace/secretary-policy'].includes(pattern)) return true;
-    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable'].includes(pattern)) return true;
+    if (pattern.startsWith('/api/chatgpt/')) return true;
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect'].includes(pattern)) return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
       '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',

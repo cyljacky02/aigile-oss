@@ -8,7 +8,7 @@ import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連�
 import { openNodeDb } from './src/db-node.js';
 import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
-import { PAGE_HEADERS } from './src/security-headers.js';
+import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
 import { createStaticCache, staticResponse, bufferEntry } from './src/static-files.js';
 import { dbStorage } from './src/storage-db.js';
@@ -94,6 +94,7 @@ const handle = createApp({
   config: {
     directory,
     roomCode: process.env.ROOM_CODE,
+    appUrl: process.env.APP_URL,
     openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關（跟 Workers 一樣）
     defaultAdmin: process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : '1', // 新站自動建預設管理員（測試模式不建，照舊第一位註冊＝管理員）
     adminPassword: process.env.ADMIN_PASSWORD,
@@ -174,7 +175,7 @@ function serveStatic(req, res, pathname, origin, v = null) {
     return res.end('Not found');
   }
   const ext = path.extname(file).toLowerCase();
-  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: PAGE_HEADERS };
+  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: pageHeaders(pathname) };
   if (ext === '.html') { // 跟正式環境一樣：換上群組名與連結預覽
     return handle.pageHtml(fs.readFileSync(file, 'utf8'), origin, assetVersions()).then(html => sendStatic(res, staticResponse({ ...base, contentType: MIME['.html'], entry: bufferEntry(Buffer.from(html)) })));
   }
@@ -206,7 +207,7 @@ async function receive(req, res, expectContinue = false) {
         return sendJson(res, 403, 'HTTPS_REQUIRED', '公司登入需要 HTTPS');
       }
     }
-    if (!url.pathname.startsWith('/api/') && !['/docs/ai-integration.md', '/docs/api-reference.md'].includes(url.pathname)) return await serveStatic(req, res, url.pathname, base, url.searchParams.get('v'));
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/.well-known/oauth-') && !['/docs/ai-integration.md', '/docs/api-reference.md'].includes(url.pathname)) return await serveStatic(req, res, url.pathname, base, url.searchParams.get('v'));
 
     const len = Number(req.headers['content-length'] || 0);
     if (len > MAX_BODY) { req.resume(); return sendJson(res, 413, 'PAYLOAD_TOO_LARGE', '請求內容過大'); }

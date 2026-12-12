@@ -120,7 +120,12 @@ export interface RowContext {
 }
 /** /api/my-ais 回來、清單與設定分頁要用的欄位 */
 export interface MyAiItem extends MyAi {
-  external?: { connection: 'disconnected' };
+  external?: {
+    connection: 'disconnected' | 'connected';
+    serverUrl?: string;
+    verifiedAt?: string;
+    cardId?: string;
+  };
   ownerName?: string;
   workspaceId?: string;
   shortCode?: string;
