@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { L, t } from '../../../shared/i18n';
+import { DispatchPlan, type DispatchChange } from './dispatch-plan';
 import { SecretaryWorkflowPreview, type WorkflowPreview } from './secretary-workflow-preview';
 
 interface Blocker {
@@ -29,15 +30,16 @@ interface Approval {
   projectName: string;
   change: {
     title?: string;
-    owner?: { name: string };
-    members?: TeamMember[];
-    preview?: WorkflowPreview;
     cardId?: string;
     version?: number;
     change?: Record<string, string>;
+    owner?: { name: string };
+    members?: TeamMember[];
+    preview?: WorkflowPreview;
     fromName?: string | null;
     toName?: string;
-  } & Partial<ProjectChange>;
+  } & Partial<ProjectChange> &
+    Partial<DispatchChange>;
   expiresAt: string;
   result?: {
     cardId?: string;
@@ -59,12 +61,22 @@ interface ProjectChange {
 
 const ACTIONS: Record<string, string> = {
   'card.create': '建立未指派工作卡',
+  'card.update': '修改其他成員的卡片',
+  'card.dispatch': '派新工作給成員',
   'project.create': '建立專案',
   'team.create': '建立 AI 成員',
   'workflow.apply': '套用工作流程',
   'improvement.reassign': '改派工作卡（改善建議的後續）',
-  'card.update': '修改其他成員的卡片',
 };
+// Field labels for a change to an existing card, in board order.
+const FIELDS: [string, string][] = [
+  ['title', '標題'],
+  ['reason', '原因'],
+  ['next', '下一步'],
+  ['blocker', '阻礙'],
+  ['criteria', '完成條件'],
+  ['status', '狀態'],
+];
 const MODES: Record<ProjectChange['mode'], string> = {
   create: '核准後直接建立專案',
   request: '核准後只提交建案申請，由工作區管理員審核',
@@ -114,15 +126,6 @@ function ProjectPlan({ change }: { change: ProjectChange }) {
     </>
   );
 }
-// Field labels for a change to an existing card, in board order.
-const FIELDS: [string, string][] = [
-  ['title', '標題'],
-  ['reason', '原因'],
-  ['next', '下一步'],
-  ['blocker', '阻礙'],
-  ['criteria', '完成條件'],
-  ['status', '狀態'],
-];
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -253,6 +256,8 @@ export function SecretaryApproval() {
           </div>
           {p.action === 'project.create' ? (
             <ProjectPlan change={p.change as ProjectChange} />
+          ) : p.action === 'card.dispatch' && p.change.assignee ? (
+            <DispatchPlan change={p.change as DispatchChange} />
           ) : p.change.members ? (
             <TeamPlan owner={p.change.owner} members={p.change.members} />
           ) : p.change.change ? (

@@ -2,6 +2,7 @@ import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
+import { defineDispatchApproval, dispatchOperations } from './secretary-dispatch.js';
 
 // Card writes by an external secretary (ChatGPT) in the one project chosen at
 // OAuth consent. Every write goes through the same REST routes as the board,
@@ -27,8 +28,7 @@ const writeNote = ' Ask the owner when the project, card or wording is unclear, 
   + ' On VERSION_CONFLICT show the latest state and ask the owner to reconfirm; never retry it automatically.';
 
 function tool(name, kind, description, properties, required, { permission = 'read', audit = kind, categories = ['projects', 'cards'],
-  destructive = false, replaySafe = true, change } = {}) {
-  const read = kind === 'read';
+  destructive = false, replaySafe = true, change, read = kind === 'read' } = {}) {
   const securitySchemes = [{ type: 'oauth2', scopes: read ? ['cards.read'] : ['cards.read', 'cards.write'] }];
   return { name, kind, permission, audit, categories, replaySafe, change, definition: {
     name, description: description + (read ? '' : writeNote),
@@ -54,8 +54,22 @@ const tools = [
     + ' A comment never changes the card status.',
     { project, cardId, version, requestId, confirmed, text: text(2000) },
     ['project', 'cardId', 'version', 'requestId', 'confirmed', 'text'], { permission: 'comment', categories: ['projects', 'cards', 'messages'] }),
+  tool('aigile_dispatch_work', 'dispatch', 'Propose new work for another project member, who becomes the card owner of a new to-do card.'
+    + ' Confirm the assignee and the work with the owner first. Nothing is assigned by this call: the owner approves it in Aigile,'
+    + ' or, when the secretary may not assign work, a project member adopts the proposal in Aigile. Report the returned stage;'
+    + ' never say the work is assigned or started before aigile_dispatch_status says so.',
+    { project, assignee: text(160, 'The exact mention of the member from aigile_card_context, for example @Mira·AB12.'),
+      requestId, confirmed, ...pick(fields, ['title', 'reason', 'next', 'criteria']), why: text(300, 'Why this member should do it.') },
+    ['project', 'assignee', 'requestId', 'confirmed', 'title', 'why'], { permission: 'suggest' }),
+  tool('aigile_dispatch_status', 'dispatch.track', 'Track work the secretary proposed for other members: proposed, rejected, expired,'
+    + ' dispatched (no notification reached the assignee), notified, accepted, unassigned, awaiting_acceptance or done. Card owner, claimer, workflow step executors and the person who decided'
+    + ' are listed separately. started is true only after the card owner accepted the work. Without dispatchId it lists recent dispatches.',
+    { dispatchId: text(64, 'A dispatchId returned by aigile_dispatch_work.') }, [], { read: true }),
 ];
 const byName = new Map(tools.map(t => [t.name, t]));
+function pick(source, keys) {
+  return Object.fromEntries(keys.map(k => [k, source[k]]));
+}
 
 function valid({ definition: { inputSchema: { properties, required } }, change }, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args) || !required.every(k => Object.hasOwn(args, k))) return false;
@@ -104,14 +118,19 @@ function scope(identity, { db, seqOfCardId, pubNo, actAs }) {
 
 export function secretaryCards(deps) {
   const { db, sha256, approvals, allowed, ApiError, pubNo } = deps;
+  // The plan's ChatGPT connection still exists, may write and is allowed now.
+  const connected = async plan => {
+    const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
+    return !!grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
+      && grant.project === plan.project && grant.scope.split(' ').includes('cards.write') && await allowed(grant);
+  };
+  defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps) });
   // Another member's card changes only after the owner approves this exact change
   // and card version in Aigile. Execution reruns every check and writes once.
   approvals.define({
     action: OTHER_CARD,
     async authorize(plan) {
-      const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
-      if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+      if (!await connected(plan)) return false;
       const identity = identityOf(plan);
       if (!await canSecretary(db, { ...identity, action: 'card.create' })) return false;
       const { cardId, version } = JSON.parse(plan.payload);
@@ -166,12 +185,16 @@ function forGrant(grant, deps) {
     if (r.status === 404) return notFound();
     return outcome('failed', { error: 'REFUSED', code: typeof code === 'string' ? code : 'INVALID_REQUEST', next: 'Nothing changed. Explain this to the owner.' });
   }
+  const dispatch = dispatchOperations({ db, pubNo, sha256, approvals, identity, connection: grant.code_hash, act, card,
+    share: (categories, values) => filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' }, values.map(value => ({ categories, value }))),
+    outcome, clarify, failure });
   async function done(c, extra = {}) {
     const me = await agent();
     return { project: identity.project, ...view(c), secretary: { participantId: agentId, name: me?.name }, ...extra };
   }
 
   const writes = {
+    dispatch: args => dispatch.propose(args),
     async 'card.create'(args) {
       const b = await board();
       if (!b) return denied();
@@ -273,6 +296,7 @@ function forGrant(grant, deps) {
   async function perform(spec, args) {
     if (!valid(spec, args)) return clarify();
     if (!await share(spec.categories, true, spec.permission)) return denied();
+    if (spec.kind === 'dispatch.track') return await board() ? dispatch.track(args) : denied();
     if (spec.kind === 'read') {
       const b = await board();
       if (!b) return denied();
