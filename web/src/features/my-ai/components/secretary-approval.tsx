@@ -9,12 +9,24 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string };
+  change: { title?: string; cardId?: string; version?: number; change?: Record<string, string> };
   expiresAt: string;
   result?: { cardId?: string };
 }
 
-const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡' };
+const ACTIONS: Record<string, string> = {
+  'card.create': '建立未指派工作卡',
+  'card.update': '修改其他成員的卡片',
+};
+// Field labels for a change to an existing card, in board order.
+const FIELDS: [string, string][] = [
+  ['title', '標題'],
+  ['reason', '原因'],
+  ['next', '下一步'],
+  ['blocker', '阻礙'],
+  ['criteria', '完成條件'],
+  ['status', '狀態'],
+];
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -68,10 +80,29 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
-          <div>
-            <dt>{t('標題')}</dt>
-            <dd>{p.change.title}</dd>
-          </div>
+          {p.change.change ? (
+            <>
+              <div>
+                <dt>{t('卡片')}</dt>
+                <dd>{p.change.cardId}</dd>
+              </div>
+              <div>
+                <dt>{t('卡片版本')}</dt>
+                <dd>{p.change.version}</dd>
+              </div>
+              {FIELDS.filter(([key]) => p.change.change?.[key] !== undefined).map(([key, label]) => (
+                <div key={key}>
+                  <dt>{t('改為') + ' ' + t(label)}</dt>
+                  <dd>{p.change.change?.[key]}</dd>
+                </div>
+              ))}
+            </>
+          ) : (
+            <div>
+              <dt>{t('標題')}</dt>
+              <dd>{p.change.title}</dd>
+            </div>
+          )}
           <div>
             <dt>{t('版本')}</dt>
             <dd>{p.version}</dd>
