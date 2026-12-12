@@ -165,9 +165,11 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     return { items: items.map(toPublic), canReview, nextCursor, ...(review ? { pendingTotal: Number(rows[0]?.total || 0) } : {}) };
   });
   route('GET', path + '/:id', async ({ me, params }) => toPublic(await get(me, params.id)));
-  route('POST', path, async ({ ctx, me, req }) => {
+  route('POST', path, async ({ ctx, me, req }) => submitRequest(ctx, me, await readJson(req)));
+  // Idempotent per (requester, requestId): a resend returns the request already filed.
+  async function submitRequest(ctx, me, body) {
     requireHuman(me);
-    const workspace = workspaceOf(me), body = await readJson(req);
+    const workspace = workspaceOf(me);
     if ((await settings(workspace))?.create_projects !== 'approval') throw new ApiError(409, 'CREATION_REQUESTS_CLOSED', '這個工作區目前不使用建案申請');
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
@@ -193,7 +195,7 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     if (result.name !== name || result.reason !== reason || result.spec !== serialized) throw new ApiError(409, 'REQUEST_ID_REUSED', '同一 requestId 只能用於同一申請');
     if (result.id === id) await notify(ctx, me);
     return { __status: result.id === id ? 201 : 200, ...toPublic(result) };
-  });
+  }
   route('POST', path + '/:id/approve', async ({ ctx, me, params }) => {
     requireReviewer(me);
     const row = await get(me, params.id);
@@ -241,5 +243,5 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
   }
   route('POST', path + '/:id/reject', args => decide(args, 'rejected'));
   route('POST', path + '/:id/withdraw', args => decide(args, 'withdrawn'));
-  return { select, requireCreate, isMember };
+  return { select, requireCreate, isMember, submitRequest };
 }
