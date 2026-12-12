@@ -4466,6 +4466,21 @@ ${ending}`;
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
+    summarySources: {
+      cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }),
+      // History reads never move anyone's read position or notifications.
+      messagePage: async ({ me, url, limit }) => {
+        const query = await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'messages');
+        const { rows, page } = await projectMessages({ db, scope: await messageScope(me), limit }, query);
+        const links = await cardsLinkedToMessages(rows.map(m => m.id), query.project);
+        return { rows: rows.map(m => ({ ...m, cardIds: links.get(m.id) || [] })), page };
+      },
+      members: async (me, project) => (await db.all("SELECT * FROM participants WHERE workspace_id = ? AND status IN ('active', 'paused', 'disconnected') AND kind IN ('human', 'ai')", workspaceOf(me)))
+        .filter(p => projectsOf(p).includes(project))
+        .map(p => ({ participantId: p.id, name: p.name, kind: p.kind, role: p.role || null, status: p.status, ...(p.owner_id ? { ownerId: p.owner_id } : {}) })),
+    },
+    // Test-only override for the per-call page budget.
+    summaryMaxPages: [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5,
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError });

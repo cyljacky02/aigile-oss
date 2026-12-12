@@ -65,7 +65,7 @@ try {
   let token = await connect("cards.read");
   const rpc = async (method, params) => (await ok(resource, token, { jsonrpc: "2.0", id: 1, method, params }));
   const names = async () => (await rpc("tools/list")).result.tools.map(t => t.name);
-  assert.deepEqual(await names(), ["aigile_test_card"]);
+  assert.ok(!(await names()).some(name => ["aigile_propose_card", "aigile_resume_approval"].includes(name)));
   assert.ok((await rpc("tools/call", { name: "aigile_propose_card", arguments: { requestId: "x", title: "x" } })).error);
   token = await connect();
   const tools = (await rpc("tools/list")).result.tools;
