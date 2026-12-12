@@ -23,7 +23,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -49,7 +49,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
-  route('POST', MCP, async ({ req }) => {
+  route('POST', MCP, async ({ req, base }) => {
     if (!issuer) return unavailable();
     const bearer = /^Bearer ([\w-]{43})$/i.exec(req.headers.get('authorization') || '');
     if (!bearer) return challenge();
@@ -93,7 +93,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     }
     // Writes need the write scope, the current delegation and the owner's decision in Aigile.
     const proposing = grant.scope.split(' ').includes('cards.write') ? proposals(grant) : null;
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
+    const cross = crossOperations(grant, base, async () =>
+      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
