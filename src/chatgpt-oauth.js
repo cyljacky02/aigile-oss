@@ -15,13 +15,13 @@ const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
 // Frozen: a ChatGPT plugin's scopes cannot be edited after creation, so a new scope forces plugin recreation.
-const permissions = ['cards.read', 'events.subscribe'];
+const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages,
   eventFetch, encrypt, decrypt,
-  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
+  workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError, crossOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -46,7 +46,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
-  route('POST', MCP, async ({ req }) => {
+  route('POST', MCP, async ({ req, base }) => {
     if (!issuer) return unavailable();
     const bearer = /^Bearer ([\w-]{43})$/i.exec(req.headers.get('authorization') || '');
     if (!bearer) return challenge();
@@ -88,7 +88,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
+    // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
+    const cross = crossOperations(grant, base, async () =>
+      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
