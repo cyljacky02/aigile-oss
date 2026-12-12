@@ -103,7 +103,7 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - `basis` 為 `delegation/rule/consent/owner`，`basisId` 指向權限組合或適用的授權、規則。`approval` 為 `not_required/pending/approved/refused/expired/unknown`，`approvalId` 指向核准紀錄。前後差異 `before/after` 僅保留 `cardId,version,enabled,preset,state`。所有識別碼只能傳站內非機密參照，不得傳使用者文字、憑證或請求內容。
 - `workId` 為穩定的事項識別碼；可用 `state` 更新目前狀態：`tracking/anomaly/pending_approval/no_response/failed/rule/completed/stopped`。未指定時僅追加歷史。規則與待核准等狀態須由對應服務回報，不從對話或投遞結果猜測。
 
-`Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
+`Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`、`resource.plan`（調整工作分配）。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
 
 #### 持續授權
 
@@ -125,6 +125,14 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - 執行：伺服器每分鐘（Workers 每次 cron）呼叫 `runRules`。時間以 Aigile 為準，不依賴對話服務的排程。每個時段或每次受阻（卡片恢復前）只產生一筆執行；重啟或多個程序同時檢查不重複。停機超過時限的時段記為 `missed`，不補發。每次執行重查 `canSecretary`（含以規則編號為 `workId` 的事項）；暫停自動化只延後，權限不足則把規則設為 `suspended` 並通知主人，恢復權限不會自動重啟，須主人 `resume`。
 - 執行狀態：`pending`、`delivered`（已寫入主人的 Aigile 收件匣）、`completed`/`failed`（外部代理回報結果）、`timed_out`、`missed`、`resolved`（條件已解除，不再催辦）、`stopped`。交給外部代理的執行只有收到結果才算完成；連線中斷或逾時不會標示送達或完成，逾時後的晚到結果被拒。
 - ChatGPT（同一 OAuth 授權專案）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
+
+#### 跨專案改善建議
+
+祕書只讀取已委託、具 `monitor` 權限且外部分享設定放行的專案，找出重複工作、無人負責的工作（角色缺口）、多張卡等待同一人（瓶頸）及工作量不均。建議預設只給主人，**不會更動任何專案**。
+
+- 監控設定：`GET`／`PUT /api/my-ais/:id/secretary/improvement-monitors`，只開放給所屬人類。`PUT` 傳部分設定 `{monitors:{duplicateWork:{enabled,minSimilarity 0.5～1}, roleGap:{enabled,minUnassigned 1～50,minAgeHours 0～720}, bottleneck:{enabled,minWaiting 2～50}, loadImbalance:{enabled,minOpen 2～100,ratio 1.5～10}}}`；未知欄位或超出範圍回 400。
+- ChatGPT：`cards.read` 提供 `aigile_improvement_suggestions`（`days` 1～90，預設 14）。每項建議附 `sources`（專案與卡片更新時間）、`observationWindow`、`affectedWork`（卡號）、`dataGaps` 及 `confidence`（`supported`／`uncertain`）。`conclusion` 為 `suggestions`、`no_findings`（全部讀完才會出現）、`insufficient_evidence` 或 `monitors_off`。沒有自己負責的卡不等於閒置：這些成員列為 `no_observed_work`，不會被當成可接手的人。
+- `cards.write` 另提供 `aigile_improvement_share_preview`／`_publish`：轉發前重查目標群組或卡片目前每位收件人能否看到每個來源專案，只送一次。`aigile_improvement_followup` 只能把建議點名的一張卡改派給同專案成員；需該專案的 `resource.plan`（Manager 且主人是專案負責人或管理員），只建立待核准計畫，主人在 Aigile 核准後以 `aigile_resume_approval` 執行（以主人自己的看板權限修改）。撤權、改卡或拒絕都使計畫失效。測試：`node scripts/improvement-suggestions-test.js`。
 
 ### 祕書操作的本人核准
 

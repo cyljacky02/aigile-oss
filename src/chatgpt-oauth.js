@@ -26,7 +26,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -109,9 +109,14 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
     // Workflow reads ride on cards.read; previews and plans need cards.write.
     const flows = await workflowTools(grant, { write: grant.scope.split(' ').includes('cards.write') });
+    const improveTools = improvementOperations?.(grant, base, async () =>
+      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    // A follow-up writes its approval plan directly; shares post through the board, which fences its own writes.
+    const improve = improveTools && { ...improveTools, call: (name, args) => name === 'aigile_improvement_followup'
+      ? withWorkspaceWrite(grant.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
     const ruleTools = ruleOperations?.(grant);
     const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
-    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+    const out = await chatGPTMcp(msg, { events, grant, readCard, readSummary, cross, rules, improve, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
       workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
         call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
@@ -286,5 +291,5 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       it.status = connection;
     }
   }
-  return { decorate, forget };
+  return { decorate, forget, allowed };
 }

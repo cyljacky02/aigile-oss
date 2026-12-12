@@ -19,7 +19,7 @@ const summaryTool = {
 };
 
 // Never fall back to the local agent's tools, including batch and mixed read/write tools.
-export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, workflows }) {
+export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, grant, approvals, cross, rules, workflows, improve }) {
   const info = { capabilities: events ? { tools: {}, events: {} } : { tools: {} }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
@@ -40,7 +40,8 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
     case 'tools/list':
       return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool] : []),
         ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []),
-        ...(workflows ? workflows.tools : [])] });
+        ...(workflows ? workflows.tools : []),
+        ...(improve ? await improve.tools() : [])] });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
       if (rules && rules.names.includes(msg.params?.name)) {
@@ -54,6 +55,10 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
       if (workflows?.names.includes(msg.params?.name)) {
         const data = await workflows.call(msg.params.name, args);
         if (!data) return fail(-32602, 'Invalid tool or arguments');
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      }
+      if (improve && improve.names.includes(msg.params?.name) && (await improve.tools()).length) {
+        const data = await improve.call(msg.params.name, args);
         return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
       }
       if (events && msg.params?.name === events.pending.name) {

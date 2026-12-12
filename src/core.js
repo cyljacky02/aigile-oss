@@ -61,6 +61,7 @@ import { registerSecretaryApprovals } from './secretary-approvals.js';
 import { projectBuilder } from './chatgpt-projects.js';
 import { crossProject } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
+import { registerImprovements } from './improvement-suggestions.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -4574,10 +4575,14 @@ ${ending}`;
     summarySources, summaryMaxPages, ruleOperations: grant => secretaryRules.forGrant(grant),
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
+    improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
     workflows: () => workflow, actAs });
+  const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
+    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || 'http://aigile.local', seqOfCardId, pubNo, sha256,
+    audience: projectAudience, summarySources, maxPages: summaryMaxPages });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);

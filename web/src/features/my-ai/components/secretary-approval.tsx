@@ -32,6 +32,9 @@ interface Approval {
     owner?: { name: string };
     members?: TeamMember[];
     preview?: WorkflowPreview;
+    cardId?: string;
+    fromName?: string | null;
+    toName?: string;
   } & Partial<ProjectChange>;
   expiresAt: string;
   result?: {
@@ -57,6 +60,7 @@ const ACTIONS: Record<string, string> = {
   'project.create': '建立專案',
   'team.create': '建立 AI 成員',
   'workflow.apply': '套用工作流程',
+  'improvement.reassign': '改派工作卡（改善建議的後續）',
 };
 const MODES: Record<ProjectChange['mode'], string> = {
   create: '核准後直接建立專案',
@@ -240,12 +244,28 @@ export function SecretaryApproval() {
           ) : p.change.members ? (
             <TeamPlan owner={p.change.owner} members={p.change.members} />
           ) : (
-            p.change.title !== undefined && (
-              <div>
-                <dt>{t('標題')}</dt>
-                <dd>{p.change.title}</dd>
-              </div>
-            )
+            <>
+              {p.change.cardId && (
+                <div>
+                  <dt>{t('卡號')}</dt>
+                  <dd>{p.change.cardId}</dd>
+                </div>
+              )}
+              {p.change.title !== undefined && (
+                <div>
+                  <dt>{t('標題')}</dt>
+                  <dd>{p.change.title}</dd>
+                </div>
+              )}
+              {p.change.toName && (
+                <div>
+                  <dt>{t('負責人')}</dt>
+                  <dd>
+                    {p.change.fromName ?? t('未指派')} → {p.change.toName}
+                  </dd>
+                </div>
+              )}
+            </>
           )}
           <div>
             <dt>{t('版本')}</dt>
