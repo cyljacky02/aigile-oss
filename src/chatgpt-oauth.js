@@ -1,5 +1,6 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
+import { registerTestEvents } from './chatgpt-events.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -13,6 +14,7 @@ const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+  eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError }) {
   let issuer;
   try {
@@ -56,11 +58,11 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
       return changed ? grant.card_number : null;
     };
     const msg = await readJson(req, 256 * 1024);
-    const events = grant.scope.split(' ').includes('events.subscribe');
+    const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
     if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
-    const out = await chatGPTMcp(msg, { events, readCard, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
+    const out = await chatGPTMcp(msg, { events, grant, readCard, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28' });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -73,6 +75,8 @@ export function registerChatGPT({ route, appUrl, json, db, readJson, requireHuma
   };
   const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
+  const testEvents = registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
+    eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
 
   // Both principals must still be in the same live project. Never resolve a grant
   // by title, a reused project number or a client-supplied workspace header.
