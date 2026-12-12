@@ -21,7 +21,7 @@ interface Props {
   here: string | null;
   projects: MyProjects;
   onClose: () => void;
-  onSaved: (saved: SavedAi, where: 'local' | 'cloud') => void | Promise<void>;
+  onSaved: (saved: SavedAi, where: 'local' | 'cloud' | 'external') => void | Promise<void>;
   onReload: () => void;
   onAskAvatar: (aiId: string) => void;
   onAskRole: (checked: string[]) => void;
@@ -60,6 +60,7 @@ export function AiFormHost({ me, ai, projects, ...rest }: Props) {
       roles={[...builtIn, ...custom]}
       fields={roles.data.fields}
       owner={String(me.name || '')}
+      readOnlyIn={me.readOnlyIn ?? []}
       cross={!!ai && !!list.data.crossRoleIds?.includes(ai.participantId)}
       canMakeRole={projects.isAdmin ? projects.mine.length > 0 : projects.leads.length > 0}
       fileTtl={ttlLabel(me.fileTtlHours)}

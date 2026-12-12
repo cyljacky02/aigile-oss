@@ -13,6 +13,7 @@ import { AiPanel, type Tab } from './ai-panel';
 import { AiTags } from './ai-tags';
 import type { ConnectFocus } from './connect-tab';
 import { Status } from './status';
+import { ExternalAgentRow } from './external-agent';
 
 function avatarOf(ai: MyAiItem) {
   const short = /^[A-Za-z]{2,4}$/.test(ai.roleKey ?? '')
@@ -36,6 +37,16 @@ function ProjectTags({ ids, projects }: { ids: string[]; projects: MyProjects })
 }
 
 export function AiRow({ ai, now, query, tab, focus, tools, off, projects, onOpen, onAct }: Props) {
+  if (ai.external)
+    return (
+      <ExternalAgentRow
+        ai={ai}
+        projects={projects}
+        open={!!tab}
+        onToggle={() => onOpen(tab ? null : 'set')}
+        onAct={onAct}
+      />
+    );
   const row = aiRow(ai, rowContext(ai, tools, now));
   const active = ai.status === 'active';
   const tool = ai.cloud ? '' : toolName(ai.launcher?.tool || tools.of(ai));

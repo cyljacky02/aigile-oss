@@ -17,7 +17,9 @@ const CONFIRM: Record<string, (ai: MyAiItem) => ConfirmOptions> = {
     title: t('停用 AI？'),
     confirmText: t('停用這隻 AI'),
     danger: true,
-    message: t(`停用後 ${ai.name} 的 Token 會立即失效，它將無法再讀寫群組，之後可以重新啟用。`),
+    message: ai.external
+      ? ai.name + ' · ' + t('外部代理')
+      : t(`停用後 ${ai.name} 的 Token 會立即失效，它將無法再讀寫群組，之後可以重新啟用。`),
   }),
   delete: ai => ({
     title: t('永久刪除 AI？'),
