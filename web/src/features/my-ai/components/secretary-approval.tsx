@@ -33,6 +33,8 @@ interface Approval {
     members?: TeamMember[];
     preview?: WorkflowPreview;
     cardId?: string;
+    version?: number;
+    change?: Record<string, string>;
     fromName?: string | null;
     toName?: string;
   } & Partial<ProjectChange>;
@@ -61,6 +63,7 @@ const ACTIONS: Record<string, string> = {
   'team.create': '建立 AI 成員',
   'workflow.apply': '套用工作流程',
   'improvement.reassign': '改派工作卡（改善建議的後續）',
+  'card.update': '修改其他成員的卡片',
 };
 const MODES: Record<ProjectChange['mode'], string> = {
   create: '核准後直接建立專案',
@@ -111,6 +114,15 @@ function ProjectPlan({ change }: { change: ProjectChange }) {
     </>
   );
 }
+// Field labels for a change to an existing card, in board order.
+const FIELDS: [string, string][] = [
+  ['title', '標題'],
+  ['reason', '原因'],
+  ['next', '下一步'],
+  ['blocker', '阻礙'],
+  ['criteria', '完成條件'],
+  ['status', '狀態'],
+];
 const STATES: Record<Approval['state'], string> = {
   pending: '待你決定',
   approved: '已核准，請回 ChatGPT 接續原計畫。',
@@ -243,6 +255,23 @@ export function SecretaryApproval() {
             <ProjectPlan change={p.change as ProjectChange} />
           ) : p.change.members ? (
             <TeamPlan owner={p.change.owner} members={p.change.members} />
+          ) : p.change.change ? (
+            <>
+              <div>
+                <dt>{t('卡號')}</dt>
+                <dd>{p.change.cardId}</dd>
+              </div>
+              <div>
+                <dt>{t('卡片版本')}</dt>
+                <dd>{p.change.version}</dd>
+              </div>
+              {FIELDS.filter(([key]) => p.change.change?.[key] !== undefined).map(([key, label]) => (
+                <div key={key}>
+                  <dt>{t('改為') + ' ' + t(label)}</dt>
+                  <dd>{p.change.change?.[key]}</dd>
+                </div>
+              ))}
+            </>
           ) : (
             <>
               {p.change.cardId && (

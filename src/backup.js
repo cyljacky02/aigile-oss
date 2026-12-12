@@ -21,7 +21,7 @@ export const EXPORT_TABLES = ['workspaces', 'projects', 'project_statuses', 'pro
 // schema_migrations：每個站自己套過哪些資料庫升級，不跟著備份搬
 // Review manifests are durable. Keep the expiring source-code cache out of backups.
 export const SKIP_TABLES = ['review_change_parts', 'devices', 'invites', 'pair_codes', 'credentials', 'login_fails', 'rescue_links', 'account_notices', 'schema_migrations', 'cloud_runs', 'launchers', 'launcher_pair_codes', 'launcher_regs', 'launcher_jobs', 'launcher_pair_failures', 'launcher_browser_requests', 'launcher_folders', 'launcher_pair_workspaces', 'launcher_folder_removals',
-  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions', 'chatgpt_grants', 'chatgpt_used_refresh', 'standing_grants', 'secretary_approvals',
+  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions', 'chatgpt_grants', 'chatgpt_used_refresh', 'standing_grants', 'secretary_approvals', 'secretary_requests',
   'secretary_subscriptions', 'secretary_alerts', 'secretary_rule_wakes', 'secretary_deliveries', 'secretary_reads']; // Tracking holds sealed callback secrets and dies with the connection.
   // 目錄身分綁定由新站管理員驗證後重新建立。
 const FILE_TABLES = ['docs', 'card_attachments', 'files', 'kb_chunks']; // 不含附件時整張不帶（kb_chunks 是文件內容，沒文件就不帶）
