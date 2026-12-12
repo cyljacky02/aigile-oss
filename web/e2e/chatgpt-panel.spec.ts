@@ -345,9 +345,12 @@ test('the panel shows progress, members, cards and sources, and its writes match
   await expect(frame.getByText(/這張卡屬於其他成員/)).toBeVisible();
   await frame.getByRole('button', { name: '確認送出' }).click();
   await expect(frame.getByText('需要主人在 Aigile 核准這項變更；在這裡點選不算核准。')).toBeVisible();
-  await expect(frame.getByRole('heading', { name: '待核准的變更' })).toBeVisible();
+  await expect(frame.getByRole('heading', { name: '需主人核准的變更' })).toBeVisible();
   await frame.getByRole('button', { name: '查看核准結果' }).click();
   await expect(frame.getByText('狀態：等待主人決定')).toBeVisible();
+  await expect(
+    frame.getByText(`卡片 ${env.vendor.cardId}（版本 ${before.version as number}）`),
+  ).toBeVisible();
   expect(await env.card(env.vendor.cardId)).toEqual(before);
   await frame.getByRole('button', { name: '到 Aigile 核准或拒絕' }).click();
   const lastOpened = () =>
@@ -360,6 +363,9 @@ test('the panel shows progress, members, cards and sources, and its writes match
   });
   await frame.getByRole('button', { name: '查看核准結果' }).click();
   await expect(frame.getByText('主人已核准，Aigile 已執行。')).toBeVisible();
+  await expect(
+    frame.getByText(`結果：${env.vendor.cardId}，版本 ${(before.version as number) + 1}`),
+  ).toBeVisible();
   const after = await env.card(env.vendor.cardId);
   expect(after.next).toBe('Call the vendor');
   expect(after.version).toBe((before.version as number) + 1);
