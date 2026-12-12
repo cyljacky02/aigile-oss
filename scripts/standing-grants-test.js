@@ -13,7 +13,7 @@ let db, call;
 async function start() {
   if (db) await db.close();
   db = await openTestDb(path.join(dir, "switch.db"));
-  call = appCaller(createApp({ db, storage: dbStorage(db), docText: "", config: { openJoin: "1", rateLimitPerMin: "10000" } }));
+  call = appCaller(createApp({ db, storage: dbStorage(db), docText: "", config: { openJoin: "1", rateLimitPerMin: "10000", appUrl: "https://aigile.example" } }));
 }
 const a = "預設專案", b = "第二專案";
 const join = async name => (await call(null, "/api/join", "POST", { name, role: "PG" })).body;
@@ -39,6 +39,7 @@ try {
   assert.equal((await grant({ ...scope, expiresAt: "2020-01-01T00:00:00Z" })).status, 400);
   assert.equal((await grant({ ...scope, rule: "any assignment" })).status, 400);
   assert.equal((await grant({ ...scope, targetId: "missing" })).status, 403);
+  assert.equal((await grant({ ...scope, project: "constructor" })).status, 403);
   const created = await grant(scope);
   assert.equal(created.status, 201, created.text);
   const id = created.body.id;
@@ -62,6 +63,7 @@ try {
   assert.equal(pb.status, 201, pb.text);
   assert.equal((await preview(ga, a, "First")).body.suggestionId, pa.body.suggestionId);
   assert.equal((await apply(pa.body.suggestionId, {}, admin.token)).status, 403);
+  assert.equal((await call(admin.token, `/api/suggestions/${pa.body.suggestionId}/skip`, "POST", {})).status, 403);
   assert.equal((await apply(pa.body.suggestionId, { ownerId })).status, 403);
   assert.equal((await call(owner.token, "/api/cards")).body.items.length, 0);
   const role = readOnlyIn => call(admin.token, "/api/members/matrix", "PUT", { changes: [{ id: ownerId, readOnlyIn }] });
@@ -91,6 +93,12 @@ try {
   assert.deepEqual(titles.sort(), ["Fresh", "Restored"]);
   console.log("Only fresh work passes after the downgrade, restart and explicit reauthorization");
   const reduced = await preview(replacement, b, "Reduced");
+  const revoked = (await grant(scope)).body.id;
+  const pending = await preview(revoked, a, "Cancelled");
+  assert.equal(pending.status, 201);
+  assert.equal((await revoke(revoked)).status, 200);
+  assert.equal((await batch(pending.body.suggestionId)).body.done, 0);
+  assert.equal((await preview(revoked, a, "Cancelled")).status, 403);
   assert.equal((await configure({ [b]: { preset: "Observer" } })).status, 200);
   assert.equal((await configure({})).status, 200);
   assert.equal((await batch(reduced.body.suggestionId)).body.done, 0);
@@ -111,6 +119,37 @@ try {
   for (const op of ["disable", "enable"]) assert.equal((await call(owner.token, `/api/my-ais/${ai.body.participantId}/${op}`, "POST")).status, 200);
   assert.equal((await preview(beforeDisable, a, "After disable")).status, 403);
   console.log("Temporary membership, preset, policy, or identity loss cannot revive old delegations");
+
+  const resource = "https://aigile.example/api/chatgpt/mcp", client_id = "https://chatgpt.com/oauth/client.json";
+  const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const query = new URLSearchParams({ client_id, resource, redirect_uri, response_type: "code", state: "opaque",
+    code_challenge_method: "S256", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", scope: "cards.read events.subscribe offline_access" });
+  const token = fields => call(null, "/api/chatgpt/token", "POST", new URLSearchParams({ client_id, resource, ...fields }), true);
+  const sample = await call(owner.token, "/api/cards", "POST", { title: "Sample", project: b, requestId: "sample" });
+  const connect = async () => {
+    const consent = await call(owner.token, "/api/chatgpt/consent", "POST", { query: query.toString(), aiId: ai.body.participantId,
+      project: b, cardId: sample.body.cardId, decision: "allow" });
+    assert.equal(consent.status, 200, consent.text);
+    const code = new URL(consent.body.redirect).searchParams.get("code");
+    return (await token({ code, redirect_uri, grant_type: "authorization_code", code_verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" })).body;
+  };
+  const read = g => call(g.access_token, "/api/chatgpt/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "aigile_test_card", arguments: {} } });
+  const firstConnection = await connect();
+  assert.equal((await read(firstConnection)).status, 200);
+  assert.equal((await role([b])).status, 200);
+  assert.equal((await read(firstConnection)).status, 200);
+  assert.equal((await role([])).status, 200);
+  assert.equal((await member(ownerId, [a])).status, 200);
+  assert.equal((await member(ownerId, [a, b])).status, 200);
+  await start();
+  assert.equal((await read(firstConnection)).status, 401);
+  assert.equal((await token({ grant_type: "refresh_token", refresh_token: firstConnection.refresh_token })).status, 400);
+  const secondConnection = await connect();
+  assert.equal((await configure({ [b]: { preset: "Custom", actions: [] } })).status, 200);
+  assert.equal((await read(secondConnection)).status, 401);
+  assert.equal((await configure({})).status, 200);
+  assert.equal((await read(secondConnection)).status, 401);
+  console.log("Read consent survives a write-only downgrade but never a revoked project or read right");
 } finally {
   await db?.close();
   fs.rmSync(dir, { recursive: true, force: true });

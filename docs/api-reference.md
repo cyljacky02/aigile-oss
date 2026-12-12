@@ -81,6 +81,16 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 `Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
 
+#### 持續授權
+
+「我的 AI → 祕書權限」只讓所屬人類管理已儲存權限內的持續授權。根路徑為 `/api/my-ais/:id/secretary/standing-grants`，不開放給外部服務或其他成員。
+
+- `POST` 傳 `{project,workType:"Bug",targetId,expiresAt?}`。一筆只涵蓋一個專案、一種工作和一位可接單成員；工作代碼區分大小寫，限 1～48 個文字、數字或 `._-`，不支援萬用字元。選填到期時間為未來的 ISO 時間。回傳新的 `id`，不會更新或重新啟用原授權。
+- `GET` 回傳 `items`，只列本人仍有權看到的專案。`status` 為 `active`、`expired`、`revoked` 或 `invalidated`。`DELETE /:grantId` 撤銷該授權。縮小範圍時撤銷舊項目，再確認較窄的新授權。
+- `POST /:grantId/proposals` 傳 `{project,workType,targetId,title,requestId}`，還需 `suggest` 和 `card.create`。只建立待採用的派工建議，不代表已指派。本人以 `POST /api/suggestions/:id/apply` 傳 `{}` 採用原內容，不能換專案、工作或對象。批次採用也逐項檢查。撤權立即停止受影響的待辦；唯讀不撤回單純讀取同意，失去讀取權則清除該專案的 OAuth 授權與所附訂閱。
+
+伺服器在每次執行、重試與備援接手前，以原委託呼叫 `await canStandingGrant(db, { grantId, agentId, ownerId, workspaceId, project, action: "dispatch.plan", workType, targetId })`（`src/standing-grants.js`）。它會重查 `canSecretary`、接單資格、授權範圍及到期狀態。身分及工作範圍必須取自已驗證的伺服器紀錄；不得採信訊息或規則聲稱的授權，也不可為舊工作尋找新的授權編號。`true` 只是通過規劃檢查，不替代資源權限、外部分享同意或必要核准。測試：`node scripts/standing-grants-test.js`。
+
 ### 3.7 `POST /api/notifications/ack`
 `{ "notificationIds": ["notif_…"], "cursor": "<選填 nextCursor>" }` → `{ "confirmedIds": [...] }`。**只傳收件匣拿到的 `notificationId`，絕不傳 messageId。** 工作記憶游標順便往前推。沒有通知時只帶 `cursor`（`notificationIds` 不帶或 `[]`）＝只存游標；兩個都沒帶回 400。
 

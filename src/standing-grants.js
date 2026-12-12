@@ -2,7 +2,7 @@ import { canSecretary } from "./secretary-authz.js";
 
 // A standing grant narrows the saved secretary preset. It never grants the
 // ability to assign work directly or to override an approval requirement.
-export async function eligibleTarget(db, { workspaceId, project, targetId }) {
+async function eligibleTarget(db, { workspaceId, project, targetId }) {
   const row = await db.get(`SELECT p.projects, p.owner_id, h.projects AS owner_projects,
       (SELECT value FROM app_settings WHERE key = 'read_only') AS viewers
     FROM participants p JOIN participants h ON h.id = COALESCE(p.owner_id, p.id)
@@ -35,7 +35,9 @@ export async function canPropose(db, job) {
     && await canSecretary(db, { ...job, action: "card.create" });
 }
 
-export function endStanding({ project, participantId, grantId, agentId, ownerId, workspaceId }, at, reason = "invalidated") {
+// Include the authorization code, access/refresh tokens and bound subscriptions
+// in the same mutation on access loss. A write-only downgrade preserves reads.
+export function endStanding({ project, participantId, grantId, agentId, ownerId, workspaceId, disconnect, ifDisabled }, at, reason = "invalidated") {
   const tests = ["ended_at IS NULL"], params = [at, reason];
   for (const [key, value] of Object.entries({ project, id: grantId, agent_id: agentId, owner_id: ownerId, workspace_id: workspaceId })) {
     if (value !== undefined) { tests.push(`${key} = ?`); params.push(value); }
@@ -45,9 +47,20 @@ export function endStanding({ project, participantId, grantId, agentId, ownerId,
     params.push(participantId, participantId, participantId, participantId);
   }
   if (tests.length === 1) throw new Error("Missing revocation scope");
-  return [[`UPDATE standing_grants SET ended_at = ?, reason = ? WHERE ${tests.join(" AND ")}`, params],
+  const guard = ifDisabled ? " AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)" : "";
+  const args = ifDisabled ? [participantId, at] : [];
+  const steps = [[`UPDATE standing_grants SET ended_at = ?, reason = ? WHERE ${tests.join(" AND ")}${guard}`, [...params, ...args]],
     [`UPDATE suggestions SET state = 'skipped', resolved_at = ? WHERE state = 'pending'
       AND json_extract(payload, '$.grantId') IN (SELECT id FROM standing_grants WHERE ended_at = ?)`, [at, at]]];
+  if (disconnect) {
+    const filters = [], values = [];
+    if (participantId) { filters.push("(owner_id = ? OR ai_id = ?)"); values.push(participantId, participantId); }
+    if (workspaceId) { filters.push("workspace_id = ?"); values.push(workspaceId); }
+    if (project) { filters.push("project = ?"); values.push(project); }
+    if (!filters.length) throw new Error("Missing connection scope");
+    steps.push([`DELETE FROM chatgpt_grants WHERE ${filters.join(" AND ")}${guard}`, [...values, ...args]]);
+  }
+  return steps;
 }
 
 export function registerStandingGrants({ db, route, url, owned, view, denied, invalid, readJson, nowIso, cardsApi, cardGuard, myAi }) {
@@ -73,8 +86,8 @@ export function registerStandingGrants({ db, route, url, owned, view, denied, in
       || (expiresAt !== undefined && (typeof expiresAt !== "string" || !(Date.parse(expiresAt) > Date.now())))) {
       throw invalid("祕書委託設定錯誤");
     }
-    const { effective } = await view(identity);
-    if (!effective[project]?.includes("dispatch.plan") || !await eligibleTarget(db, { workspaceId, project, targetId })) throw denied();
+    if (!await canSecretary(db, { ...identity, project, action: "dispatch.plan" })
+      || !await eligibleTarget(db, { workspaceId, project, targetId })) throw denied();
     const id = crypto.randomUUID();
     await db.run(`INSERT INTO standing_grants (id, workspace_id, agent_id, owner_id, project, work_type, target_id, created_at, expires_at)
       VALUES (?,?,?,?,?,?,?,?,?)`, id, workspaceId, agentId, ownerId, project, workType, targetId, nowIso(), expiresAt ? new Date(expiresAt).toISOString() : null);

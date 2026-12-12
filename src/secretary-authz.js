@@ -115,7 +115,7 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
     await db.batch([
       ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceOf(me)]],
-      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me) }, nowIso()) : []),
+      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me), disconnect: true }, nowIso()) : []),
     ]);
     return { enabled };
   });
@@ -157,6 +157,10 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     for (const project of state.selected) {
       const next = overrides[project] ?? scope;
       const actions = next.actions ?? presets[next.preset];
+      if (!projects.includes(project) || !actions.includes("read")
+        || (state.effective[project].includes("monitor") && !actions.includes("monitor"))) {
+        ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ? AND project = ?", [agentId, project]]);
+      }
       if (!projects.includes(project) || !actions.includes("dispatch.plan")
         || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
         ended.push(...endStanding({ agentId, project }, nowIso()));

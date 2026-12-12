@@ -2363,7 +2363,7 @@ ${ending}`;
       }
       for (const pj of x.added) stmts.push(projEvent(pj, me.id, `${who(pj)} 加入 ${x.target.name}`, at));
       for (const pj of x.removed) {
-        stmts.push(...endStanding({ project: pj, participantId: x.target.id }, at));
+        stmts.push(...endStanding({ project: pj, participantId: x.target.id, disconnect: true }, at));
         const n = x.cards.filter(c => c.project === pj).length;
         stmts.push(projEvent(pj, me.id, `${who(pj)} 移除 ${x.target.name}${n ? `（${n} 張卡退回待處理）` : ''}`, at));
       }
@@ -3552,7 +3552,7 @@ ${ending}`;
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id }, nowIso()), projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
+    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, nowIso()), projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
     invalidateProjects();
     return projectsResponse(ctx);
   });
@@ -4082,7 +4082,7 @@ ${ending}`;
       recovery.assertEvent(`EXISTS (${actorCheck}) AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
         [...args, ...targetArgs, Number(admin), person.id, workspace],
         recovery.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
-      ...endStanding({ participantId: person.id, workspaceId: workspace }, at),
+      ...endStanding({ participantId: person.id, workspaceId: workspace, disconnect: true }, at),
       home ? ["UPDATE participants SET workspace_removed_at = ?, is_admin = 0 WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", [at, person.id, person.id, workspace]]
         : ["UPDATE workspace_members SET role = 'removed' WHERE workspace_id = ? AND participant_id = ?", [workspace, person.id]],
       [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = ?, decided_at = ?, decided_by = ?
@@ -4190,6 +4190,7 @@ ${ending}`;
             WHERE peer.workspace_id = current.workspace_id AND peer.participant_id <> current.participant_id
               AND peer.role = 'admin' AND p.status = 'active' AND p.kind = 'human'))`,
       [await tokenKey(newToken()), at, t.id, me.id, t.id, workspaceOf(t), t.id, t.id]],
+      ...endStanding({ participantId: t.id, disconnect: true, ifDisabled: true }, at),
       ["UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [now, t.id, t.id, at]],
       ["DELETE FROM pair_codes WHERE participant_id = ? AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [t.id, t.id, at]],
       [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = '申請人帳號已停用', decided_at = ?, decided_by = ?

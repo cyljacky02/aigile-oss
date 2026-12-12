@@ -1552,6 +1552,8 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
 
   const humanOnly = me => { if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '只有人類成員能採用或略過建議。'); };
   async function claim(r, me, at, resultSeq = null, state = 'applied') {
+    const proposal = JSON.parse(r.payload);
+    if (proposal.grantId && proposal.principal !== me.id) throw proposalDenied();
     const res = await db.run("UPDATE suggestions SET state = ?, resolved_by = ?, resolved_at = ?, result_card_seq = ? WHERE id = ? AND state = 'pending'", state, me.id, at, resultSeq, r.id);
     if (!res.changes) throw new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
   }
