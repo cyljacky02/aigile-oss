@@ -1,3 +1,19 @@
+.where-row .where-card[data-testid='ai-where-external'] {
+  grid-column: 1 / -1;
+}
+.external-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.external-details {
+  border-top: 1px solid var(--border);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
 /* 設定分頁每組欄位包一層（React 要 key），版面照原本的 dl */
 .ma-dl-pair {
   display: contents;

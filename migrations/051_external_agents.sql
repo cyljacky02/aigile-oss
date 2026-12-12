@@ -1,0 +1,1 @@
+ALTER TABLE participants ADD COLUMN is_external INTEGER NOT NULL DEFAULT 0;

@@ -45,6 +45,16 @@ try {
   const role = { roleKey: 'PG', role: 'PG', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' };
   const ai = await call(owner, '/api/my-ais', 'POST', { ...role, projects: [first], name: 'DefaultWorkspaceAI' }, 201);
   const scopedAi = await call(scoped, '/api/my-ais', 'POST', { ...role, projects: [second], name: 'SecondaryWorkspaceAI' }, 201);
+  const external = { runtime: 'external', name: 'ScopedAgent', projects: [second] };
+  await call(owner, '/api/my-ais', 'POST', external, 403);
+  const agent = await call(scoped, '/api/my-ais', 'POST', external, 201);
+  assert.equal(agent.workspaceId, workspace);
+  assert.deepEqual(agent.projects, [second]);
+  assert.ok(!(await call(owner, '/api/my-ais')).items.some(item => item.participantId === agent.participantId));
+  const agentPath = '/api/my-ais/' + agent.participantId;
+  await call(owner, agentPath + '/disable', 'POST', {}, 404);
+  assert.equal((await call(scoped, agentPath + '/disable', 'POST', {})).status, 'disabled');
+  assert.equal((await call(scoped, agentPath + '/enable', 'POST', {})).status, 'disconnected');
   await call(ai, '/api/me/state', 'PUT', { currentTask: { title: 'Default workspace task' } });
   await call(scopedAi, '/api/me/state', 'PUT', { currentTask: { title: 'Secondary workspace task' } });
 

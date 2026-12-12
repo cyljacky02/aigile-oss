@@ -10,6 +10,7 @@ import { useAiAvatar } from '../use-ai-avatar';
 import { useAiForm, type AiFormProps, type SavedAi } from '../use-ai-form';
 import { useCloudOptions } from '../use-cloud-options';
 import { FieldError, ProjectField, WhereField } from './ai-form-fields';
+import { ExternalAgentForm } from './external-agent';
 
 interface Props extends AiFormProps {
   token: string;
@@ -17,7 +18,8 @@ interface Props extends AiFormProps {
   /** 能不能在這些專案建新角色（管理員或專案負責人） */
   canMakeRole: boolean;
   onClose: () => void;
-  onSaved: (saved: SavedAi, where: 'local' | 'cloud') => void | Promise<void>;
+  readOnlyIn: string[];
+  onSaved: (saved: SavedAi, where: 'local' | 'cloud' | 'external') => void | Promise<void>;
   onReload: () => void;
   /** 私訊在別區，由外層打開 */
   onAskAvatar: (aiId: string) => void;
@@ -52,6 +54,7 @@ export function AiForm(props: Props) {
   const { options: cloud, pick } = useCloudOptions(!editing, props.here);
   const avatar = useAiAvatar(ai, props.token, props.onReload);
   const [changing, setChanging] = useState(false);
+  const [external, setExternal] = useState(false);
   const role = roles.find(r => r.key === form.roleKey);
   const autoText =
     form.roleKey !== 'custom' ? form.roleKey : [...(form.values.role || 'AI')].slice(0, 2).join('');
@@ -65,6 +68,33 @@ export function AiForm(props: Props) {
     imgUrl: avatar.url ?? undefined,
   };
   const noModel = !editing && form.where === 'cloud' && !pick.current?.choices.length;
+  const choices = !editing && (
+    <WhereField
+      where={external ? 'external' : form.where}
+      onWhere={value => {
+        setExternal(value === 'external');
+        if (value !== 'external') form.setWhere(value);
+      }}
+      options={cloud}
+      pick={pick}
+      projectName={projects.name}
+      error={form.errorOf('cloudChoice')}
+      onProjectModels={props.onProjectModels}
+    />
+  );
+  if (external)
+    return (
+      <ExternalAgentForm
+        owner={props.owner}
+        projects={projects}
+        readOnlyIn={props.readOnlyIn}
+        here={props.here}
+        onClose={onClose}
+        onSaved={saved => props.onSaved(saved, 'external')}
+      >
+        {choices}
+      </ExternalAgentForm>
+    );
 
   return (
     <>
@@ -95,17 +125,7 @@ export function AiForm(props: Props) {
           className="stack"
           onSubmit={e => void form.submit(e, { pick, saveAvatar: avatar.save, onSaved: props.onSaved })}
         >
-          {!editing && (
-            <WhereField
-              where={form.where}
-              onWhere={form.setWhere}
-              options={cloud}
-              pick={pick}
-              projectName={projects.name}
-              error={form.errorOf('cloudChoice')}
-              onProjectModels={props.onProjectModels}
-            />
-          )}
+          {choices}
           <label data-field="roleKey">
             {t('角色範本')}
             <Select

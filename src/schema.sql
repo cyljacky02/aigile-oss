@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS participants (
   role_key TEXT NOT NULL DEFAULT '',
   code TEXT NOT NULL UNIQUE,               -- 顯示用短代碼，如 TG57
   owner_id TEXT,                           -- AI 所屬的人類
+  is_external INTEGER NOT NULL DEFAULT 0, -- 外部代理（不使用本機 Token）
   duties TEXT NOT NULL DEFAULT '',
   style TEXT NOT NULL DEFAULT '',
   autonomy TEXT NOT NULL DEFAULT '',
@@ -16,7 +17,7 @@ CREATE TABLE IF NOT EXISTS participants (
   avatar_v INTEGER NOT NULL DEFAULT 0,     -- 頭像圖片版本（0＝沒有圖片；圖片存在 avatars）
   token TEXT NOT NULL UNIQUE,              -- 登入碼／AI Token 的雜湊（h: 開頭）；原文只在產生當下給一次
   token_expires_at INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'active',   -- active | disabled（停用，可恢復）| deleted
+  status TEXT NOT NULL DEFAULT 'active',   -- active | disconnected（外部代理未連接）| disabled | paused | deleted
   is_admin INTEGER NOT NULL DEFAULT 0,     -- 群組管理員（同時只有一位人類；可以交給別人）
   workspace_id TEXT NOT NULL DEFAULT 'default',
   platform_role TEXT NOT NULL DEFAULT 'none',
