@@ -26,19 +26,23 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
   const info = { capabilities: { tools: {}, resources: {}, ...(events ? { events: {} } : {}) }, serverInfo: { name: 'aigile', version: '1' } };
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result: modern ? { resultType: 'complete', ...result } : result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
+  // 2026-07-28 clients require caching hints on these results. Lists depend on the
+  // grant and its current delegation, so they are private and never fresh; a
+  // template URI changes with its content, so its body may be kept for a day.
+  const cacheable = (result, ttlMs = 0) => reply(modern ? { ...result, ttlMs, cacheScope: 'private' } : result);
   if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(-32600, 'Invalid Request');
   if (msg.id == null) return null;
   switch (msg.method) {
     case 'server/discover':
-      return reply({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
+      return cacheable({ resultType: 'complete', supportedVersions: ['2026-07-28', '2025-11-25'], ...info });
     case 'initialize':
       return reply({ protocolVersion: '2025-11-25', ...info });
     case 'ping': return reply({});
-    case 'resources/list': return reply({ resources: [panelResource(panel?.issuer).listing] });
-    case 'resources/templates/list': return reply({ resourceTemplates: [] });
+    case 'resources/list': return cacheable({ resources: [panelResource(panel?.issuer).listing] });
+    case 'resources/templates/list': return cacheable({ resourceTemplates: [] });
     case 'resources/read': {
       const resource = panelResource(panel?.issuer);
-      return msg.params?.uri === resource.listing.uri ? reply({ contents: resource.contents }) : fail(-32002, 'Resource not found');
+      return msg.params?.uri === resource.listing.uri ? cacheable({ contents: resource.contents }, 86_400_000) : fail(-32002, 'Resource not found');
     }
     case 'events/list': return reply({ events: [events.event], nextCursor: null });
     case 'events/subscribe':
@@ -47,7 +51,7 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, g
       return error ? { jsonrpc: '2.0', id: msg.id, error } : reply(result);
     }
     case 'tools/list':
-      return reply({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool, ...(panel ? [panelTool] : [])] : []),
+      return cacheable({ tools: [testCard, ...(events ? [events.pending] : []), ...(readSummary ? [summaryTool, ...(panel ? [panelTool] : [])] : []),
         ...(approvals ? approvals.tools : []), ...(cross ? await cross.tools() : []), ...(rules ? await rules.tools() : []), ...(cards ? await cards.tools() : [])]
         .map(panelAccess) });
     case 'tools/call': {

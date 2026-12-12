@@ -14,7 +14,8 @@ import { appCaller } from "./test-call.js";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aigile-panel-"));
 const db = await openTestDb(path.join(dir, "switch.db"));
 const appUrl = "https://aigile.example", mcp = "/api/chatgpt/mcp", MIME = "text/html;profile=mcp-app";
-const call = appCaller(createApp({ db, storage: dbStorage(db), docText: "", config: { appUrl, openJoin: "1", rateLimitPerMin: "100000" } }));
+const app = createApp({ db, storage: dbStorage(db), docText: "", config: { appUrl, openJoin: "1", rateLimitPerMin: "100000" } });
+const call = appCaller(app);
 const join = async name => (await call(null, "/api/join", "POST", { name, role: "PG" })).body;
 const project = "預設專案", other = "第二專案";
 try {
@@ -72,6 +73,18 @@ try {
   assert.ok(!/<script[^>]+src=|<link[^>]+href=|https?:\/\/(?!aigile)/i.test(content.text.replace(/'https?:\/\/[^']*'/g, "")), "No remote scripts, styles or hosts in the template");
   assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(content.text), "Member text is never parsed as markup");
   assert.equal((await rpc("resources/read", { uri: "ui://aigile/other.html" })).error.code, -32002);
+  // 2026-07-28 clients reject cacheable results without caching hints.
+  const modern = async (method, params) => (await app(new Request("http://localhost" + mcp, { method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "MCP-Protocol-Version": "2026-07-28" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), "http://localhost")).json();
+  for (const [method, params, ttl] of [["server/discover", {}, 0], ["tools/list", {}, 0], ["resources/list", {}, 0],
+    ["resources/templates/list", {}, 0], ["resources/read", { uri: listed.uri }, 86_400_000]]) {
+    const { result } = await modern(method, params);
+    assert.equal(result.resultType, "complete", method);
+    assert.equal(result.ttlMs, ttl, method);
+    assert.equal(result.cacheScope, "private", method);
+  }
+  assert.equal((await rpc("resources/read", { uri: listed.uri })).result.ttlMs, undefined);
   assert.deepEqual((await rpc("resources/templates/list")).result.resourceTemplates, []);
   console.log("The panel template is an MCP Apps resource with a closed CSP and only Aigile links");
 
