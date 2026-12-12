@@ -77,11 +77,14 @@ export function registerSecretaryActivity({ db, route, workspaceOf, requireHuman
       .filter(p => membership.has(p.id) || (!mine && p.visibility !== 'private')).map(p => p.id);
     const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
     const before = Number(url.searchParams.get('before'));
+    const result = url.searchParams.get('result');
+    const filters = [], values = [];
+    if (Number.isSafeInteger(before) && before > 0) { filters.push('AND seq < ?'); values.push(before); }
+    if (result) { filters.push("AND json_extract(detail, '$.result') = ?"); values.push(result); }
     const rows = await db.all(`SELECT * FROM audit_log WHERE workspace_id = ? AND target_id = ?
       AND (action LIKE 'secretary.%' OR action LIKE 'chatgpt.%') AND json_extract(detail, '$.owner') = ?
       AND (project IS NULL OR project IN (SELECT value FROM json_each(?)))
-      AND seq < ? ORDER BY seq DESC LIMIT ?`, workspace, params.id, agent.owner_id, JSON.stringify(visible),
-    Number.isSafeInteger(before) && before > 0 ? before : Number.MAX_SAFE_INTEGER, limit + 1);
+      ${filters.join(' ')} ORDER BY seq DESC LIMIT ?`, workspace, params.id, agent.owner_id, JSON.stringify(visible), ...values, limit + 1);
     const items = rows.slice(0, limit).map(entry);
     const identity = { workspaceId: workspace, agentId: params.id, ownerId: agent.owner_id };
     const work = await db.all(`SELECT work_id, project, card_number, state, updated_at FROM secretary_work WHERE ${scope}

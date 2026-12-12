@@ -94,11 +94,18 @@ async function snapshot(db, { agentId, ownerId, workspaceId, project }) {
 
 // Pass only server-authenticated identities. Recheck at execution; do not cache
 // a settings preview. Callers still enforce resource ACLs and external consent.
-export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action, workId }) {
-  if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return false;
+async function decision(db, { agentId, ownerId, workspaceId, project, action, workId }) {
+  if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return { allowed: false };
   const state = await snapshot(db, { agentId, ownerId, workspaceId, project });
-  return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action)
+  if (!state || !Object.hasOwn(state.effective, project)) return { allowed: false };
+  const basisId = scopeOf(state.grant.overrides[project] ?? state.grant)?.preset;
+  const allowed = state.effective[project].includes(action)
     && await secretaryRunning(db, { workspaceId, agentId, ownerId, project, workId });
+  return { allowed, basisId };
+}
+
+export async function canSecretary(db, request) {
+  return (await decision(db, request)).allowed;
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
@@ -181,7 +188,9 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
     let response;
     try {
-      if (!record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k)) || !await canSecretary(db, event)) throw denied();
+      const permission = await decision(db, event);
+      event.basisId = permission.basisId;
+      if (!permission.allowed || !record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k))) throw denied();
       if (action === 'read') {
         const query = new URL(args.url);
         query.searchParams.set('scope', 'project');

@@ -59,10 +59,11 @@ function ActivityDialog({ ai, projects, close }: Props & { close: () => void }) 
   const path = `/api/my-ais/${encodeURIComponent(ai.participantId)}/secretary/activity`;
   const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
+  const [result, setResult] = useState('');
   const query = useInfiniteQuery({
-    queryKey: [...keys.myAis(), ai.participantId, 'activity'],
+    queryKey: [...keys.myAis(), ai.participantId, 'activity', result],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<Activity>(`${path}?before=${pageParam}`),
+    queryFn: ({ pageParam }) => api<Activity>(`${path}?before=${pageParam}&result=${result}`),
     getNextPageParam: page => page.nextBefore,
     gcTime: 0,
   });
@@ -196,6 +197,15 @@ function ActivityDialog({ ai, projects, close }: Props & { close: () => void }) 
             </div>
             <section>
               <h3 className="group-title">{t('操作紀錄')}</h3>
+              <label>
+                {t('結果')}
+                <select value={result} onChange={e => setResult(e.target.value)}>
+                  <option value="">{t('全部')}</option>
+                  <option value="failed">{t('失敗')}</option>
+                  <option value="refused">{t('已拒絕')}</option>
+                  <option value="backup">{t('備援接手')}</option>
+                </select>
+              </label>
               {query.data?.pages
                 .flatMap(page => page.items)
                 .map(row => (

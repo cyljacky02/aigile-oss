@@ -297,6 +297,7 @@ window.AIGILE_EN = {
     "操作依據": "Authorization basis",
     "核准狀態": "Approval status",
     "活動來源": "Source",
+    "備援接手": "Backup takeover",
     "沒有符合的紀錄": "No matching records",
     "復原期限設定": "Recovery settings",
     "復原天數": "Recovery period (days)",

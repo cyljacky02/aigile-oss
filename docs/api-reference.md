@@ -79,6 +79,18 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 伺服器每次執行前呼叫 `await canSecretary(db, { agentId, ownerId, workspaceId, project, action })`（`src/secretary-authz.js`）。身分與工作區須來自已驗證的委託、專案須從目標資源確認。只有 `true` 才通過專案權限檢查；錯誤一律停止。另須檢查資源存取、連線、分享範圍及必要核准。此檢查不代表已連線；主人可在未連接時在站內驗證委託。
 
+### 祕書活動與稽核
+
+`GET /api/my-ais/:id/secretary/activity?limit=50&before=…&result=failed`：主人與有權的工作區管理員以人類登入查閱。依目前專案權限過濾後再分頁。回傳 `items`（新到舊）、`nextBefore`、`mine`、`paused` 及 `work`（目前事項，不隨歷史分頁）。查詢參數皆可省略。既有 `chatgpt.*` 紀錄亦可查閱，不能辨識的來源為 `unknown`。此介面不提供給外部代理。
+
+僅主人可 `POST` 至上述路徑加上 `/track` `{project,cardId}`、`/check` 或 `/stop` `{workId}`、`/pause`、`/resume`、`/revoke`。追蹤與重新檢查只在站內讀取卡片狀態。暫停針對這位祕書；停止的事項不能恢復。撤銷會清空專案委託、取消未來專案自動加入並停止追蹤。解除 OAuth 連接仍使用 `/api/my-ais/:id/disconnect`。
+
+伺服器整合：`await recordSecretaryActivity(db, event, changes = [])`（`src/secretary-activity.js`）將稽核、事項狀態和選用的 `[sql, args]` 變更一起提交。此函式**不授權**。每次執行、重試及備援前都要重新呼叫 `canSecretary`，既有事項務必傳入同一個 `workId`，錯誤或拒絕時不得執行；拒絕與失敗也要各記一筆（不傳入變更）。
+
+- `event`：已驗證的 `workspaceId,ownerId,agentId,project,action,result`。`executorId` 預設為代理，主人操作或備援接手須改傳實際執行者。`action` 用固定程式代碼，儲存時自動加 `secretary.`；`result` 為 `allowed/refused/failed/retry/backup/duplicate`。`source` 為可信的 `interactive/background`，否則省略。
+- `basis` 為 `delegation/rule/consent/owner`，`basisId` 指向權限組合或適用的授權、規則。`approval` 為 `not_required/pending/approved/refused/expired/unknown`，`approvalId` 指向核准紀錄。前後差異 `before/after` 僅保留 `cardId,version,enabled,preset,state`。所有識別碼只能傳站內非機密參照，不得傳使用者文字、憑證或請求內容。
+- `workId` 為穩定的事項識別碼；可用 `state` 更新目前狀態：`tracking/anomaly/pending_approval/no_response/failed/rule/completed/stopped`。未指定時僅追加歷史。規則與待核准等狀態須由對應服務回報，不從對話或投遞結果猜測。
+
 `Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
 
 ### 3.7 `POST /api/notifications/ack`

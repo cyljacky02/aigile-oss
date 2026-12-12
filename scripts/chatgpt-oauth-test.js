@@ -91,6 +91,13 @@ try {
   const log = await (await request('/api/audit-log', undefined, owner.token)).json();
   assert.ok(log.items.some(e => e.action === 'chatgpt.read' && e.actorId === ai.participantId && e.detail.result === 'ok'));
   for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(log).includes(secret));
+  const history = await (await request(`/api/my-ais/${ai.participantId}/secretary/activity`, undefined, owner.token)).json();
+  const receipt = history.items.find(e => e.action === 'chatgpt.read');
+  assert.equal(receipt.source, 'unknown');
+  assert.equal(receipt.executorId, ai.participantId);
+  assert.equal(receipt.basis, 'consent');
+  assert.equal(history.items.find(e => e.action === 'chatgpt.consent').executorId, receipt.ownerId);
+  for (const secret of [token, grant.refresh_token, code, card.title]) assert.ok(!JSON.stringify(history).includes(secret));
   console.log('ChatGPT: only the approved number leaves the server; read receipt in My AI and audit log');
 
   const peer = await join('Other');

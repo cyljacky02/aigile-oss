@@ -46,6 +46,8 @@ try {
     assert.equal(row.basis, "delegation");
   }
   assert.equal(allowed.project, a);
+  assert.equal(allowed.basisId, "Assistant");
+  assert.equal(denied.basisId, "Observer");
   assert.equal(allowed.result, "allowed");
   assert.equal(allowed.before, null);
   assert.deepEqual(allowed.after, { cardId: card.body.cardId });
@@ -89,6 +91,13 @@ try {
 
   assert.equal((await call(owner.token, url + "/cards", "POST", { project: a })).status, 400);
   assert.equal((await read()).items[0].result, "failed");
+  const failures = (await call(owner.token, activity + "?result=failed&limit=1")).body;
+  assert.equal(failures.items.length, 1);
+  assert.equal(failures.nextBefore, null);
+  const first = (await call(owner.token, activity + "?limit=1")).body;
+  assert.equal(first.nextBefore, first.items[0].id);
+  const second = (await call(owner.token, activity + "?limit=1&before=" + first.nextBefore)).body;
+  assert.ok(second.items[0].id < first.nextBefore);
   assert.equal((await control("track", { project: a, cardId: card.body.cardId })).status, 200);
   assert.equal((await control("revoke", {}, admin.token)).status, 404);
   assert.equal((await control("revoke", {})).status, 200);
@@ -101,6 +110,23 @@ try {
   assert.ok(!JSON.stringify(visible).includes(a));
   assert.ok(!JSON.stringify(visible).includes(card.body.cardId));
   console.log("Failure, revocation and loss of visibility are honored by the same owner history");
+
+  const created = await call(admin.token, "/api/projects", "POST", { name: "Restricted", visibility: "private" });
+  const hidden = created.body.id;
+  assert.ok(hidden);
+  assert.equal((await member([b, hidden])).status, 200);
+  assert.equal((await call(owner.token, url, "PUT", { preset: "Assistant", projects: [hidden] })).status, 200);
+  const restricted = await create(hidden, "sensitive-key-two");
+  assert.equal(restricted.status, 201, restricted.text);
+  const adminId = admin.participant.participantId;
+  const removed = await call(admin.token, `/api/participants/${adminId}/projects`, "PUT", { projects: [a, b] });
+  assert.equal(removed.status, 200, removed.text);
+  const adminView = await call(admin.token, activity);
+  assert.equal(adminView.status, 200);
+  assert.ok(!adminView.text.includes(hidden));
+  assert.ok(!adminView.text.includes(restricted.body.cardId));
+  assert.ok((await read()).items.some(row => row.project === hidden));
+  console.log("Workspace admins cannot inspect private projects after leaving them");
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });
