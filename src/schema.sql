@@ -235,6 +235,22 @@ CREATE TABLE IF NOT EXISTS suggestions (
 CREATE INDEX IF NOT EXISTS idx_suggestions_state ON suggestions (state, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_suggestions_request ON suggestions (from_id, request_id);
 
+CREATE TABLE IF NOT EXISTS standing_grants (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  ended_at TEXT,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_standing_agent ON standing_grants (agent_id, owner_id, workspace_id);
+CREATE INDEX IF NOT EXISTS idx_standing_scope ON standing_grants (project, ended_at);
+
 -- AI 工作記憶：每個 AI 一列，JSON 文字，內容相同就不重寫
 CREATE TABLE IF NOT EXISTS ai_state (
   participant_id TEXT PRIMARY KEY,

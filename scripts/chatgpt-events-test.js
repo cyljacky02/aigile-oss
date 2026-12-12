@@ -42,12 +42,15 @@ async function connect(name, admin) {
   const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
   const query = new URLSearchParams({ resource, client_id, redirect_uri, response_type: 'code', state: 'sample',
     code_challenge_method: 'S256', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', scope: 'cards.read events.subscribe' });
-  const result = await (await request('/api/chatgpt/consent', { query: query.toString(), aiId: ai.participantId, project,
-    cardId: card.cardId, decision: 'allow' }, owner.token)).json();
-  const code = new URL(result.redirect).searchParams.get('code');
-  const grant = await (await request('/api/chatgpt/token', new URLSearchParams({ resource, client_id, redirect_uri, code,
-    code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', grant_type: 'authorization_code' }))).json();
-  return { owner: owner.token, token: grant.access_token, ai: ai.participantId };
+  const authorize = async () => {
+    const result = await (await request('/api/chatgpt/consent', { query: query.toString(), aiId: ai.participantId, project,
+      cardId: card.cardId, decision: 'allow' }, owner.token)).json();
+    const code = new URL(result.redirect).searchParams.get('code');
+    const grant = await (await request('/api/chatgpt/token', new URLSearchParams({ resource, client_id, redirect_uri, code,
+      code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', grant_type: 'authorization_code' }))).json();
+    return grant.access_token;
+  };
+  return { owner: owner.token, token: await authorize(), ai: ai.participantId, authorize };
 }
 function verify(post, subscription) {
   assert.equal(post.method, 'POST');
@@ -66,7 +69,7 @@ function verify(post, subscription) {
 }
 
 try {
-  const { owner, token, ai } = await connect('Tester');
+  const { owner, token, ai, authorize } = await connect('Tester');
   const sub = { name: 'aigile.test', arguments: { channel: 'work' }, delivery };
   const subscribe = changes => rpc(token, 'events/subscribe', { ...sub, ...changes });
   for (const bad of ['http://connectors.api.openai.com', 'https://127.0.0.1', url + '#fragment', 'blob:' + url,
@@ -145,16 +148,21 @@ try {
   }
   await delegate(['read']);
   assert.equal((await send()).status, 403);
-  assert.equal((await subscribe()).error.code, -32001);
+  // Narrowing the delegation revokes the grant (#10); restoring it does not revive the old token.
+  assert.equal((await subscribe()).error, 'invalid_token');
   assert.equal(posts.length, before + 1);
   await delegate(['monitor', 'read']);
+  assert.equal((await subscribe()).error, 'invalid_token');
+  assert.equal((await send()).status, 403);
+  const renewed = await authorize();
+  assert.ok((await rpc(renewed, 'events/subscribe', sub)).result);
   assert.ok((await send()).ok);
   await delegate(['monitor']);
-  assert.ok((await read({ channel: 'work' })).error);
+  assert.ok((await read({ channel: 'work' }, renewed)).error);
   console.log('MCP events: recheck delegation on subscription, delivery and read');
   assert.equal((await request('/api/my-ais/' + ai + '/disconnect', {}, owner)).status, 200);
   assert.equal((await send()).status, 403);
-  assert.equal(posts.length, before + 2);
+  assert.equal(posts.length, before + 3);
   console.log('MCP events: no delivery after cancellation or disconnect');
 } finally {
   await db.close();

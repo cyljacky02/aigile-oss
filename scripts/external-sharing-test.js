@@ -118,26 +118,30 @@ try {
       project,
       cardId: card.cardId,
     });
-  const approved = await consent();
-  assert.equal(approved.status, 200, approved.text);
-  const code = new URL(approved.body.redirect).searchParams.get('code');
-  const exchange = await call(
-    null,
-    '/api/chatgpt/token',
-    'POST',
-    new URLSearchParams({
-      resource,
-      client_id,
-      redirect_uri,
-      code,
-      grant_type: 'authorization_code',
-      code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
-    }),
-    true,
-  );
-  assert.equal(exchange.status, 200, exchange.text);
+  async function authorize() {
+    const approved = await consent();
+    assert.equal(approved.status, 200, approved.text);
+    const code = new URL(approved.body.redirect).searchParams.get('code');
+    const exchange = await call(
+      null,
+      '/api/chatgpt/token',
+      'POST',
+      new URLSearchParams({
+        resource,
+        client_id,
+        redirect_uri,
+        code,
+        grant_type: 'authorization_code',
+        code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+      }),
+      true,
+    );
+    assert.equal(exchange.status, 200, exchange.text);
+    return exchange.body.access_token;
+  }
+  let access = await authorize();
   const rpc = (name = 'aigile_test_card') =>
-    call(exchange.body.access_token, '/api/chatgpt/mcp', 'POST', {
+    call(access, '/api/chatgpt/mcp', 'POST', {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
@@ -179,6 +183,9 @@ try {
     assert.deepEqual(denied.body, { error: 'invalid_token' });
     assert.deepEqual((await consent()).body, { error: 'access_denied' });
     assert.equal((await delegate({ preset: 'Observer', projects: [project, other] })).status, 200);
+    // Narrowing revoked the grant (#10); restoring the delegation needs a new connection.
+    assert.equal((await rpc()).status, 401);
+    access = await authorize();
     assert.equal((await rpc()).status, 200);
   }
   assert.equal((await call(admin.token, '/api/workspace/secretary-policy', 'PUT', { enabled: false })).status, 200);
