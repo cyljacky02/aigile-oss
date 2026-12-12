@@ -58,8 +58,10 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
+import { projectBuilder } from './chatgpt-projects.js';
 import { crossProject } from './cross-project.js';
 import { secretaryCards } from './secretary-cards.js';
+import { secretaryTeam } from './secretary-team.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
@@ -73,6 +75,8 @@ const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻�
 const RATE_LIMIT_PER_MIN = 120;
 const MAX_TEXT = 2000;
 const MAX_SETTING = 1000;
+// Stored token of a planned AI member: never a SHA-256 digest, so no bearer token matches it.
+const PLANNED_TOKEN = 'h:planned:';
 const SYSTEM_NAME = '平台通知';
 const AUTO_MSG_RE = /^(cardev|reject|handover|takeover|sugbatch|leader|aidel|invite)_/; // 這些 requestId 開頭的訊息是平台依固定句型自動發的
 const BRIEF_CHARS = 80;
@@ -1442,6 +1446,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       projects: projectsOf(ai).filter(id => projectsOf(owner).includes(id)),
     } : {}),
     tokenExpired: !ai.is_external && ai.token_expires_at < Date.now(),
+    ...(String(ai.token).startsWith(PLANNED_TOKEN) ? { awaitingSetup: true } : {}),
     version: ai.version,
     updatedAt: ai.updated_at,
   });
@@ -1471,11 +1476,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return out;
   }
 
-  async function createAi(ctx, me, body) {
+  // planned: a member planned by a secretary. It gets an identity only; the owner issues its token and launches it later.
+  async function createAi(ctx, me, body, { id: plannedId = null } = {}) {
     const name = validateName(body.name);
     const external = body.runtime === 'external';
     const ts = nowIso();
-    const id = randId('p');
+    const id = plannedId || randId('p');
     // 先核對明確選取的範圍，避免一般專案驗證或同名檢查透露其他工作區的專案。
     if (external) {
       await loadProjects('fresh');
@@ -1495,11 +1501,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const outside = aiProjects.split(',').filter(x => !mineP.includes(x));
     if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `你不在「${outside.join('、')}」，AI 的專案不能超出所屬人類。`);
     // 外部代理在連接前不參與接單；唯一佔位值不是任何 Token 的 SHA-256。
-    const token = external ? null : newToken();
+    const token = external || plannedId ? null : newToken();
     const insertAi = [`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff,
       avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id, is_external, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, 'ai', name, s.role, s.roleKey, await newCode(), me.id, s.duties, s.style, s.autonomy, s.mustConfirm, s.handoff,
-      s.avatar, external ? 'h:external:' + id : await tokenKey(token), external ? 0 : Date.now() + AI_TOKEN_TTL_MS, ts, ts,
+      s.avatar, external ? 'h:external:' + id : plannedId ? PLANNED_TOKEN + id : await tokenKey(token), token ? Date.now() + AI_TOKEN_TTL_MS : 0, ts, ts,
       aiProjects, workspaceOf(me), external ? 1 : 0, external ? 'disconnected' : 'active']];
     if (external) await db.batch([insertAi, ['INSERT INTO app_settings (key, value) VALUES (?, ?)',
       ['grants:' + id, JSON.stringify(initialSecretaryGrant(me.id, workspaceOf(me), aiProjects.split(',')))]]]);
@@ -1508,7 +1514,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     try { await assertNameFree(name, { exceptId: id, projects: aiProjects.split(',') }); }
     catch (e) { await db.run('DELETE FROM participants WHERE id = ?', id); invalidatePeople(); throw e; }
     const view = aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx), me);
-    return external ? view : { ...view, token }; // Token 原文只在建立當下給一次
+    return token ? { ...view, token } : view; // Token 原文只在建立當下給一次
   }
 
   async function updateAi(ctx, me, id, body) {
@@ -2931,7 +2937,8 @@ ${ending}`;
     if (!name || name.length > 20 || /[,\n]/.test(name)) throw invalid('name 需為 1～20 字，不可含逗號或換行');
     return name;
   };
-  async function createProject(ctx, me, body, approval = null) {
+  // extra(id) → statements committed in the same transaction as the new project.
+  async function createProject(ctx, me, body, approval = null, extra = null) {
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
     const visibility = readVisibility(body.visibility ?? 'review', invalid);
@@ -2987,6 +2994,7 @@ ${ending}`;
         recovery.event(reviewer, 'project.creation_approve', request.id, id, {}, at)));
       stmts.push([`UPDATE project_creation_requests SET status = 'approved', decided_by = ?, decided_at = ?, project_id = ? WHERE ${condition}`, [reviewer.id, at, id, ...args]]);
     }
+    if (extra) stmts.push(...await extra(id));
     try { await withClaimWrite(() => recovery.together(workspaceOf(me), stmts)); }
     catch (error) {
       if (error.code === '23505' || /unique constraint/i.test(error.message)) throw new ApiError(409, 'PROJECT_IDENTITY_TAKEN', '專案代號或網址已有人使用');
@@ -4469,6 +4477,46 @@ ${ending}`;
 
   const approvals = registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl: config.appUrl });
 
+  // The owner, as selected into the workspace now, is the one who creates or requests
+  // a secretary-planned project; the workspace policy and the owner's role decide which.
+  async function ownerIn({ ownerId, workspaceId }) {
+    const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+    if (!owner) return null;
+    try { return await workspaceApi.select(owner, workspaceId); }
+    catch (error) { if (error instanceof ApiError) return null; throw error; }
+  }
+  const ownerCtx = () => ({ mark() {} });
+  const secretaryProjects = projectBuilder({ db,
+    async creationMode(identity) {
+      const me = await ownerIn(identity);
+      if (!me) return null;
+      try { await workspaceApi.requireCreate(ownerCtx(), me); return 'create'; }
+      catch (error) { if (!(error instanceof ApiError)) throw error; }
+      const row = await db.get('SELECT create_projects FROM workspaces WHERE id = ?', identity.workspaceId);
+      return row?.create_projects === 'approval' ? 'request' : null;
+    },
+    async checkName({ workspaceId, ownerId }, raw, mode, { known }) {
+      let name;
+      try { name = readProjectName(raw); } catch (error) { if (error instanceof ApiError) return error.message; throw error; }
+      if (known) return null;
+      await loadProjects(true);
+      if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceId && r.name === name)) return '已有同名的專案';
+      if (mode === 'request' && await db.get(`SELECT 1 FROM project_creation_requests WHERE workspace_id = ? AND requester_id = ? AND name = ?
+        AND status = 'pending'`, workspaceId, ownerId, name)) return '同名建案申請已在審核';
+      return null;
+    },
+    async createProject(identity, body, extra) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法建立專案');
+      return (await createProject(ownerCtx(), me, body, null, extra)).id;
+    },
+    async submitRequest(identity, body) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法提出申請');
+      return workspaceApi.submitRequest(ownerCtx(), me, body);
+    },
+  });
+
   // Everyone who can read a new group message in the project now, each with a
   // check of whether they can read cards of another project. Null when unknown.
   async function projectAudience(workspaceId, project) {
@@ -4504,8 +4552,26 @@ ${ending}`;
   };
   // Test-only override for the per-call page budget.
   const summaryMaxPages = [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5;
+  const passes = async check => { try { await check(); return true; } catch (error) { if (error instanceof ApiError) return false; throw error; } };
+  const secretaryTeamPlans = secretaryTeam({ db, ApiError,
+    async ownerOf({ ownerId, workspaceId }) {
+      const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+      let me = null;
+      if (owner && !await passes(async () => { me = await workspaceApi.select(owner, workspaceId); })) return null;
+      return me;
+    },
+    projectName: async project => { await loadProjects(); return nameOf(project); },
+    projectRoles: async project => ((await roleDefsMap())[project] || []).filter(d => d.status !== 'disabled'),
+    ownerReadOnly: async (ownerId, project) => { await loadReadOnly(true); return roHuman(ownerId, project); },
+    validName: name => { try { validateName(name); return true; } catch { return false; } },
+    nameFree: (name, project, exceptId) => passes(() => assertNameFree(name, { exceptId, projects: [project] })),
+    findSecret,
+    createMember: (owner, body, id) => createAi({}, owner, body, { id }),
+    memberOf: id => db.get('SELECT * FROM participants WHERE id = ?', id),
+  });
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
+    team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
     summarySources, summaryMaxPages, ruleOperations: grant => secretaryRules.forGrant(grant),
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
@@ -4514,7 +4580,7 @@ ${ending}`;
       actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
-    audit: (...args) => recovery.event(...args), ApiError });
+    audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
