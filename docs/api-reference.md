@@ -79,7 +79,41 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 伺服器每次執行前呼叫 `await canSecretary(db, { agentId, ownerId, workspaceId, project, action })`（`src/secretary-authz.js`）。身分與工作區須來自已驗證的委託、專案須從目標資源確認。只有 `true` 才通過專案權限檢查；錯誤一律停止。另須檢查資源存取、連線、分享範圍及必要核准。此檢查不代表已連線；主人可在未連接時在站內驗證委託。
 
+### 外部 AI 資料分享
+
+「我的 AI」中的工作區管理員可設定分享上限，所屬人類可再縮小各代理的範圍。這些設定不授予站內存取權，也不會擴大已同意的 OAuth 範圍。現有測試工具只回傳本人選定的一張測試卡號，不含卡片標題。解除連接不能保證收回已送出的資料。
+
+- `GET` / `PUT /api/workspace/external-sharing`（工作區管理員）：完整設定 `{enabled:true,services:["chatgpt"],projects:"all",categories:["cards","messages"]}`。`projects` 也可指定專案 ID 陣列；`"all"` 只代表政策不另限制專案，並不自動增列代理委託。空陣列表示不允許。
+- `GET` / `PUT /api/my-ais/:id/external-sharing`（所屬人類）：寫入 `{categories:["cards"]}`，回傳個人設定 `categories` 和依目前委託、讀取權限及政策計算的 `effective`（專案 ID → 分類陣列）。首次授權前只列出可分享測試卡號的專案。
+- 兩層預設皆允許 `projects`、`cards`、`workflows`、`messages`、`knowledge`、`documents`，預設不允許 `attachments`、`dms`、`otherMemory`。兩層都明確允許仍須檢查資源權限和具體的連接授權。
+
+外送前按專案呼叫 `src/external-sharing.js` 的 `await filterExternalSharing(db, {agentId, ownerId, workspaceId, project, action, service:"chatgpt"}, fields)`。身分、操作及分類由伺服器提供，不能取自模型。每次重新執行 `canSecretary`，再取兩層政策交集。`fields` 為 `[{categories:["cards"],value:cardId},{categories:["cards","attachments"],value:fileName}]`；只回傳通過所有來源分類的值陣列，未知或未分類資料不送出。先檢查連線、資源 ACL、必要核准及實際 OAuth 授權，僅提供明確挑選的欄位，不能傳整筆資料或未分類的混合文字。
+
+事件投遞及重試前重新檢查，空結果不通知；搜尋、摘要先篩選再分頁、組合或計數。拒絕、錯誤及不完整提示不可包含受限來源、名稱、連結或數量。測試：`node scripts/external-sharing-test.js`。
+
+### 祕書活動與稽核
+
+`GET /api/my-ais/:id/secretary/activity?limit=50&before=…&result=failed`：主人與有權的工作區管理員以人類登入查閱。依目前專案權限過濾後再分頁。回傳 `items`（新到舊）、`nextBefore`、`mine`、`paused` 及 `work`（目前事項，不隨歷史分頁）。查詢參數皆可省略。既有 `chatgpt.*` 紀錄亦可查閱，不能辨識的來源為 `unknown`。此介面不提供給外部代理。
+
+僅主人可 `POST` 至上述路徑加上 `/track` `{project,cardId}`、`/check` 或 `/stop` `{workId}`、`/pause`、`/resume`、`/revoke`。追蹤與重新檢查只在站內讀取卡片狀態。暫停針對這位祕書；停止的事項不能恢復。撤銷會清空專案委託、取消未來專案自動加入並停止追蹤。解除 OAuth 連接仍使用 `/api/my-ais/:id/disconnect`。
+
+伺服器整合：`await recordSecretaryActivity(db, event, changes = [])`（`src/secretary-activity.js`）將稽核、事項狀態和選用的 `[sql, args]` 變更一起提交。此函式**不授權**。每次執行、重試及備援前都要重新呼叫 `canSecretary`，既有事項務必傳入同一個 `workId`，錯誤或拒絕時不得執行；拒絕與失敗也要各記一筆（不傳入變更）。
+
+- `event`：已驗證的 `workspaceId,ownerId,agentId,project,action,result`。`executorId` 預設為代理，主人操作或備援接手須改傳實際執行者。`action` 用固定程式代碼，儲存時自動加 `secretary.`；`result` 為 `allowed/refused/failed/retry/backup/duplicate`。`source` 為可信的 `interactive/background`，否則省略。
+- `basis` 為 `delegation/rule/consent/owner`，`basisId` 指向權限組合或適用的授權、規則。`approval` 為 `not_required/pending/approved/refused/expired/unknown`，`approvalId` 指向核准紀錄。前後差異 `before/after` 僅保留 `cardId,version,enabled,preset,state`。所有識別碼只能傳站內非機密參照，不得傳使用者文字、憑證或請求內容。
+- `workId` 為穩定的事項識別碼；可用 `state` 更新目前狀態：`tracking/anomaly/pending_approval/no_response/failed/rule/completed/stopped`。未指定時僅追加歷史。規則與待核准等狀態須由對應服務回報，不從對話或投遞結果猜測。
+
 `Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
+
+#### 持續授權
+
+「我的 AI → 祕書權限」只讓所屬人類管理已儲存權限內的持續授權。根路徑為 `/api/my-ais/:id/secretary/standing-grants`，不開放給外部服務或其他成員。
+
+- `POST` 傳 `{project,workType:"Bug",targetId,expiresAt?}`。一筆只涵蓋一個專案、一種工作和一位可接單成員；工作代碼區分大小寫，限 1～48 個文字、數字或 `._-`，不支援萬用字元。選填到期時間為未來的 ISO 時間。回傳新的 `id`，不會更新或重新啟用原授權。
+- `GET` 回傳 `items`，只列本人仍有權看到的專案。`status` 為 `active`、`expired`、`revoked` 或 `invalidated`。`DELETE /:grantId` 撤銷該授權。縮小範圍時撤銷舊項目，再確認較窄的新授權。
+- `POST /:grantId/proposals` 傳 `{project,workType,targetId,title,requestId}`，還需 `suggest` 和 `card.create`。只建立待採用的派工建議，不代表已指派。本人以 `POST /api/suggestions/:id/apply` 傳 `{}` 採用原內容，不能換專案、工作或對象。批次採用也逐項檢查。撤權立即停止受影響的待辦；唯讀不撤回單純讀取同意，失去讀取權則清除該專案的 OAuth 授權與所附訂閱。
+
+伺服器在每次執行、重試與備援接手前，以原委託呼叫 `await canStandingGrant(db, { grantId, agentId, ownerId, workspaceId, project, action: "dispatch.plan", workType, targetId })`（`src/standing-grants.js`）。它會重查 `canSecretary`、接單資格、授權範圍及到期狀態。身分及工作範圍必須取自已驗證的伺服器紀錄；不得採信訊息或規則聲稱的授權，也不可為舊工作尋找新的授權編號。`true` 只是通過規劃檢查，不替代資源權限、外部分享同意或必要核准。測試：`node scripts/standing-grants-test.js`。
 
 ### 祕書操作的本人核准
 

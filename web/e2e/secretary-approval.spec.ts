@@ -26,7 +26,7 @@ test('the owner approves a ChatGPT preview in Aigile and the same plan resumes o
     resource,
     state: 'random',
     response_type: 'code',
-    scope: 'cards.read cards.propose',
+    scope: 'cards.read cards.write',
     code_challenge_method: 'S256',
     code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
   });

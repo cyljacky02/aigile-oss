@@ -2,6 +2,8 @@ import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
+import { filterExternalSharing } from './external-sharing.js';
+import { registerTestEvents } from './chatgpt-events.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
@@ -11,11 +13,12 @@ const GRANT_MS = 30 * 86400_000;
 const MCP = '/api/chatgpt/mcp';
 const PRM = '/.well-known/oauth-protected-resource';
 const AUTH_SERVER = '/.well-known/oauth-authorization-server';
-const permissions = ['cards.read', 'events.subscribe', 'cards.propose'];
+const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf,
+  eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
   withWorkspaceWrite, approvals, cardGuard, createCard }) {
   let issuer;
@@ -58,11 +61,18 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
         ['UPDATE chatgpt_grants SET verified_at = ? WHERE access_hash = ? AND access_until > ? AND expires_at > ?', [at, hash, Date.now(), Date.now()]],
         record(grant, 'read', 'ok'),
       ]);
-      return changed ? grant.card_number : null;
+      return changed ? sharedNumber(grant) : null;
     };
-    const proposing = grant.scope.split(' ').includes('cards.propose') ? proposals(grant) : null;
-    const out = await chatGPTMcp(await readJson(req, 256 * 1024), { grant, readCard, approvals: proposing && {
-      tools: proposing.tools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
+    const msg = await readJson(req, 256 * 1024);
+    const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
+    if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
+      return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
+    }
+    // Writes need the write scope, the current delegation and the owner's decision in Aigile.
+    const proposing = grant.scope.split(' ').includes('cards.write') ? proposals(grant) : null;
+    const out = await chatGPTMcp(msg, { events, grant, readCard, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
+      approvals: proposing && { tools: proposing.tools,
+        call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
@@ -75,6 +85,16 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   };
   const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
+  const testEvents = registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
+    eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
+
+  async function sharedNumber(g) {
+    const [number] = await filterExternalSharing(db, {
+      agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project,
+      service: 'chatgpt', action: 'read',
+    }, [{ categories: ['cards'], value: g.card_number }]);
+    return number;
+  }
 
   // Both principals must still be in the same live project. Never resolve a grant
   // by title, a reused project number or a client-supplied workspace header.
@@ -95,7 +115,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const card = await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
       WHERE c.uid = ? AND c.project = ? AND c.type <> ? AND c.created_by = ?
       AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, g.project, NOTE, g.owner_id, g.workspace_id);
-    return card && pubNo(card) === g.card_number;
+    return card && pubNo(card) === g.card_number && !!await sharedNumber(g);
   }
 
   route('POST', '/api/chatgpt/consent', async ({ req, me }) => {

@@ -1,3 +1,5 @@
+import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
+
 // Delegation narrows project membership. It never grants a human role, approval,
 // a credential or permission to send data outside the workspace.
 const Observer = ['read', 'summary', 'monitor'];
@@ -92,14 +94,22 @@ async function snapshot(db, { agentId, ownerId, workspaceId, project }) {
 
 // Pass only server-authenticated identities. Recheck at execution; do not cache
 // a settings preview. Callers still enforce resource ACLs and external consent.
-export async function canSecretary(db, { agentId, ownerId, workspaceId, project, action }) {
-  if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return false;
+async function decision(db, { agentId, ownerId, workspaceId, project, action, workId }) {
+  if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return { allowed: false };
   const state = await snapshot(db, { agentId, ownerId, workspaceId, project });
-  return !!state && Object.hasOwn(state.effective, project) && state.effective[project].includes(action);
+  if (!state || !Object.hasOwn(state.effective, project)) return { allowed: false };
+  const basisId = scopeOf(state.grant.overrides[project] ?? state.grant)?.preset;
+  const allowed = state.effective[project].includes(action)
+    && await secretaryRunning(db, { workspaceId, agentId, ownerId, project, workId });
+  return { allowed, basisId };
+}
+
+export async function canSecretary(db, request) {
+  return (await decision(db, request)).allowed;
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-  assertNameFree, invalidatePeople, nowIso }) {
+  assertNameFree, invalidatePeople, nowIso, endStanding }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
   const policyUrl = '/api/workspace/secretary-policy';
@@ -113,7 +123,10 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     await requireAdmin(ctx, me, '管理祕書權限');
     const enabled = (await readJson(req))?.enabled;
     if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
-    await db.run('UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', enabled ? 1 : 0, workspaceOf(me));
+    await db.batch([
+      ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceOf(me)]],
+      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me), disconnect: true }, nowIso()) : []),
+    ]);
     return { enabled };
   });
   async function owned({ me, params }) {
@@ -131,9 +144,9 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       overrides: Object.fromEntries(Object.entries(grant?.overrides ?? {}).filter(([id]) => selected.includes(id))) };
   }
   route('GET', url, async args => view(await owned(args)));
-  route('PUT', url, async args => {
+  async function saveDelegation(args, revoke = false) {
     const identity = await owned(args);
-    const body = await readJson(args.req);
+    const body = revoke ? { projects: [], preset: 'Assistant' } : await readJson(args.req);
     const state = await snapshot(db, identity);
     if (!state) throw denied();
     const available = state.projects.map(p => p.id);
@@ -150,36 +163,70 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const { agentId, ownerId, workspaceId } = identity;
     if (projects.length) await assertNameFree(state.agent.name, { exceptId: agentId, projects });
     const grant = { ownerId, workspaceId, ...scope, projects, overrides, includeFuture: body.includeFuture === true };
-    await db.batch([
+    const event = { ...identity, action: revoke ? 'revoke' : 'delegate', executorId: ownerId, source: 'interactive',
+      basis: 'owner', result: 'allowed', before: { preset: state.grant?.preset, enabled: !!state.selected.length },
+      after: { preset: grant.preset, enabled: !!projects.length } };
+    const ended = [];
+    for (const project of state.selected) {
+      const next = overrides[project] ?? scope;
+      const actions = next.actions ?? presets[next.preset];
+      if (!projects.includes(project) || !actions.includes("read")
+        || (state.effective[project].includes("monitor") && !actions.includes("monitor"))) {
+        ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ? AND project = ?", [agentId, project]]);
+      }
+      if (!projects.includes(project) || !actions.includes("dispatch.plan")
+        || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
+        ended.push(...endStanding({ agentId, project }, nowIso()));
+      }
+    }
+    await recordSecretaryActivity(db, event, [
+      ...ended,
       ['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND owner_id = ? AND workspace_id = ? AND is_external = 1',
         [projects.join(','), nowIso(), agentId, ownerId, workspaceId]],
       ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         ['grants:' + agentId, JSON.stringify(grant)]],
+      [`UPDATE secretary_work SET state = 'stopped', updated_at = ? WHERE agent_id = ? AND owner_id = ? AND workspace_id = ?
+        AND project IS NOT NULL AND project NOT IN (SELECT value FROM json_each(?)) AND state NOT IN ('completed','stopped')`,
+      [nowIso(), agentId, ownerId, workspaceId, JSON.stringify(projects)]],
     ]);
     invalidatePeople();
     return view(identity);
-  });
+  }
+  route('PUT', url, args => saveDelegation(args));
+  route('POST', url + '/activity/revoke', args => saveDelegation(args, true));
   // Only the owner may run these board actions. No local AI token or external
   // connection is created, and the board still sees the AI as the author.
-  route('GET', url + '/cards', async args => {
+  async function board(args, action) {
     const identity = await owned(args);
-    const project = args.url.searchParams.get('project');
-    if (!await canSecretary(db, { ...identity, project, action: 'read' })) throw denied();
+    const body = action === 'read' ? { project: args.url.searchParams.get('project') } : await readJson(args.req.clone());
+    // Do not persist arbitrary client strings as project identifiers, even on refusal.
+    const project = ids(args.me.projects).includes(body?.project) && (await db.get('SELECT id FROM projects WHERE id = ? AND workspace_id = ?', body.project, identity.workspaceId))?.id;
+    const event = { ...identity, action, project: project || null, source: 'interactive' };
     const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
-    const query = new URL(args.url);
-    query.searchParams.set('scope', 'project');
-    const page = await cardsApi.listCards({ ctx: { ...args.ctx, viewer: agent }, me: agent, url: query });
-    const items = page.items.map(({ cardId, title, status }) => ({ cardId, title, status }));
-    return { items, hasMore: page.hasMore, nextCursor: page.nextCursor };
-  });
-  route('POST', url + '/cards', async args => {
-    const identity = await owned(args);
-    const body = await readJson(args.req.clone());
-    if (!record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k))) throw denied();
-    const agent = await myAi(args.me, identity.agentId, { allowExternal: true });
-    if (!await canSecretary(db, { ...identity, project: body.project, action: 'card.create' })) throw denied();
-    await cardGuard('/api/cards', { me: agent, req: args.req });
-    const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
-    return { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
-  });
+    let response;
+    try {
+      const permission = await decision(db, event);
+      event.basisId = permission.basisId;
+      if (!permission.allowed || !record(body) || Object.keys(body).some(k => !['project', 'title', 'requestId'].includes(k))) throw denied();
+      if (action === 'read') {
+        const query = new URL(args.url);
+        query.searchParams.set('scope', 'project');
+        const page = await cardsApi.listCards({ ctx: { ...args.ctx, viewer: agent }, me: agent, url: query });
+        const items = page.items.map(({ cardId, title, status }) => ({ cardId, title, status }));
+        response = { items, hasMore: page.hasMore, nextCursor: page.nextCursor };
+      } else {
+        await cardGuard('/api/cards', { me: agent, req: args.req });
+        const result = await cardsApi.createCard({ ...args.ctx, viewer: agent }, agent, body);
+        response = { __status: result.__status, cardId: result.cardId, project: result.project, duplicate: result.duplicate };
+      }
+    } catch (err) {
+      await recordSecretaryActivity(db, { ...event, result: err.status === 403 ? 'refused' : 'failed' });
+      throw err;
+    }
+    await recordSecretaryActivity(db, { ...event, result: response.duplicate ? 'duplicate' : 'allowed', after: { cardId: response.cardId } });
+    return response;
+  }
+  route('GET', url + '/cards', args => board(args, 'read'));
+  route('POST', url + '/cards', args => board(args, 'card.create'));
+  return { url, owned, view, denied };
 }

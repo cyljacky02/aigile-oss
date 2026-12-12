@@ -9,18 +9,19 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
    ~~~text
    cards.read
+   cards.write
    events.subscribe
    ~~~
 
-   Add cards.propose only to try the approval flow below.
+   Scopes cannot be edited after creation; include cards.write now if you may test writes or approvals later.
 
-3. Keep the plugin private. Continue to Aigile, verify the human owner, workspace, external agent and project. Only enter the test number on Aigile's consent page. Authorizing replaces any previous grant for this agent. Disconnect stops future access but cannot recall data already shared. The events scope is reserved; no event tool or background processing is enabled by this test.
+3. Keep the plugin private. Continue to Aigile, verify the human owner, workspace, external agent and project. Only enter the test number on Aigile's consent page. Authorizing replaces any previous grant for this agent. Disconnect stops future access but cannot recall data already shared. The optional [event test](chatgpt-test-events.md) uses a separate synthetic identifier and does not send card data.
 4. In a new chat mention the plugin and ask it to call aigile_test_card once and return only the number. Do not supply the number in the prompt. Compare the result to the original card. Refresh My AI to check the read time; the workspace audit log should contain chatgpt.consent and chatgpt.read, not credentials.
 5. Use ChatGPT plugin settings to refresh tools or reconnect. Use My AI → Disconnect to revoke at the server, even if the plugin is still installed. Access tokens last ten minutes; refresh rotates within a 30-day grant. A fresh Aigile database requires new consent.
 
 ## Approval flow (optional)
 
-With cards.propose, ChatGPT gets aigile_propose_card and aigile_resume_approval. A proposal only stores a preview of one unassigned card in the connected project and returns a reviewUrl. Open it while signed in to Aigile as the owner and choose Approve or Reject. ChatGPT's Allow prompt and any chat message are not approval. Then ask ChatGPT to resume the same id and version; the card is created once, by the secretary. Changing the title creates a new version that needs a new decision. A preview expires after 30 minutes. Downgrading the secretary or owner, disconnecting or reconnecting voids existing consent.
+With the cards.write scope and a secretary allowed to create cards, ChatGPT gets aigile_propose_card and aigile_resume_approval. A proposal only stores a preview of one unassigned card in the connected project and returns a reviewUrl. Open it while signed in to Aigile as the owner and choose Approve or Reject. ChatGPT's Allow prompt and any chat message are not approval. Then ask ChatGPT to resume the same id and version; the card is created once, by the secretary. Changing the title creates a new version that needs a new decision. A preview expires after 30 minutes. Downgrading the secretary or owner, disconnecting or reconnecting voids existing consent.
 
 ## Verification
 

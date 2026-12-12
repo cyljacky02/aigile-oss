@@ -235,6 +235,22 @@ CREATE TABLE IF NOT EXISTS suggestions (
 CREATE INDEX IF NOT EXISTS idx_suggestions_state ON suggestions (state, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_suggestions_request ON suggestions (from_id, request_id);
 
+CREATE TABLE IF NOT EXISTS standing_grants (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  ended_at TEXT,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_standing_agent ON standing_grants (agent_id, owner_id, workspace_id);
+CREATE INDEX IF NOT EXISTS idx_standing_scope ON standing_grants (project, ended_at);
+
 -- AI 工作記憶：每個 AI 一列，JSON 文字，內容相同就不重寫
 CREATE TABLE IF NOT EXISTS ai_state (
   participant_id TEXT PRIMARY KEY,
@@ -274,6 +290,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   name TEXT NOT NULL DEFAULT '',
   create_projects TEXT NOT NULL DEFAULT 'admins',
   secretary_enabled INTEGER NOT NULL DEFAULT 1,
+  external_sharing TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
   delete_own_messages TEXT NOT NULL DEFAULT 'members',
   recovery_days INTEGER NOT NULL DEFAULT 30,
@@ -310,7 +327,8 @@ CREATE TABLE IF NOT EXISTS chatgpt_grants (
   refresh_hash TEXT UNIQUE,
   access_until BIGINT,
   expires_at BIGINT NOT NULL,
-  verified_at TEXT
+  verified_at TEXT,
+  test_events TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
   token_hash TEXT PRIMARY KEY,
@@ -318,6 +336,19 @@ CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
   expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chatgpt_refresh_expiry ON chatgpt_used_refresh (expires_at);
+CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log (workspace_id, target_id, seq);
+CREATE TABLE IF NOT EXISTS secretary_work (
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  project TEXT,
+  card_uid TEXT,
+  card_number TEXT,
+  state TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, agent_id, owner_id, work_id)
+);
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id TEXT NOT NULL,
   participant_id TEXT NOT NULL,

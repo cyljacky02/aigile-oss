@@ -8,6 +8,8 @@
 // change, an expiry or a new connection ends the old consent for good.
 // execute() runs once per approved version and must be idempotent for the plan
 // id, so crash recovery and concurrent resumes cannot repeat the change.
+import { recordSecretaryActivity } from './secretary-activity.js';
+
 const TTL_MS = 30 * 60_000;
 const CLAIM_MS = 60_000;
 const OPEN = ['pending', 'approved', 'executing'];
@@ -15,19 +17,29 @@ const DONE = ['completed', 'rejected', 'expired', 'invalidated'];
 const now = () => new Date(Date.now()).toISOString();
 const later = ms => new Date(Date.now() + ms).toISOString();
 
-export function registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl, audit }) {
+export function registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl }) {
   const kinds = new Map();
   let base = '';
   try { base = new URL(appUrl).origin; } catch { /* The review link stays relative. */ }
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到這項核准');
   const changed = () => new ApiError(409, 'APPROVAL_CHANGED', '核准已失效，請重新預覽。');
-  const record = (plan, actor, name, result) => db.batch([audit({ id: actor, workspace_id: plan.workspace_id },
-    'secretary.approval.' + name, plan.agent_id, plan.project,
-    { owner: plan.owner_id, approvalId: plan.id, version: plan.version, operation: plan.action, result })]);
-  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN) => {
+  // Activity history keeps references and bounded states only, never the proposed content.
+  const outcomes = {
+    request: ['allowed', 'pending'], approve: ['allowed', 'approved'], reject: ['refused', 'refused'], expire: ['refused', 'expired'],
+    invalidate: ['refused', 'refused'], refuse: ['refused', 'unknown'], execute: ['allowed', 'approved'], fail: ['failed', 'approved'],
+  };
+  const record = (plan, actor, name, after) => {
+    const [result, approval] = outcomes[name];
+    const human = actor !== plan.agent_id;
+    return recordSecretaryActivity(db, { workspaceId: plan.workspace_id, ownerId: plan.owner_id, agentId: plan.agent_id,
+      executorId: actor, project: plan.project, action: name === 'execute' || name === 'fail' ? plan.action : 'approval.' + name,
+      result, approval, basis: human || ['execute', 'fail'].includes(name) ? 'consent' : 'delegation',
+      source: human ? 'interactive' : 'unknown', approvalId: plan.id, after: { version: plan.version, ...after } });
+  };
+  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN, after = () => ({})) => {
     const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, updated_at = ?${set}
       WHERE id = ? AND version = ? AND state IN (${from.map(() => '?').join(',')})`, state, now(), ...args, plan.id, plan.version, ...from);
-    if (changes) await record(plan, actor, name, state);
+    if (changes) await record(plan, actor, name, after(state));
     return changes > 0;
   };
 
@@ -86,7 +98,10 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     }
     const draft = { workspace_id: identity.workspaceId, project: identity.project, owner_id: identity.ownerId,
       agent_id: identity.agentId, connection_id: connection, action, payload: content };
-    if (!await authorized(draft, kind)) return failure('ACCESS_DENIED', 'The owner or the secretary cannot make this change now.');
+    if (!await authorized(draft, kind)) {
+      await record(plan ?? draft, identity.agentId, 'refuse');
+      return failure('ACCESS_DENIED', 'The owner or the secretary cannot make this change now.');
+    }
     const at = now(), expires = later(TTL_MS);
     if (!plan) {
       await db.run(`INSERT INTO secretary_approvals (id, workspace_id, project, owner_id, agent_id, connection_id, request_id, action,
@@ -100,7 +115,7 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     }
     plan = await load(...key);
     if (plan.payload !== content || plan.state !== 'pending') return failure('APPROVAL_CHANGED', 'Preview the change again.', plan);
-    await record(plan, identity.agentId, 'request', 'pending');
+    await record(plan, identity.agentId, 'request');
     return agentView(plan);
   }
 
@@ -124,10 +139,11 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
       receipt = await kind.execute(plan);
     } catch (error) {
       if (error instanceof ApiError) return agentView(await invalidate(plan, identity.agentId));
-      await record(plan, identity.agentId, 'execute', 'failed');
+      await record(plan, identity.agentId, 'fail');
       throw error;
     }
-    await transition(plan, identity.agentId, 'execute', 'completed', ', receipt = ?', [JSON.stringify(receipt)], ['executing']);
+    await transition(plan, identity.agentId, 'execute', 'completed', ', receipt = ?', [JSON.stringify(receipt)], ['executing'],
+      () => kind.result(receipt));
     return agentView(await load('id = ?', plan.id));
   }
 
@@ -166,7 +182,7 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, decided_by = ?, decided_at = ?, updated_at = ?
       WHERE id = ? AND version = ? AND state = 'pending' AND expires_at > ?`, state, args.me.id, at, at, plan.id, plan.version, at);
     if (!changes) throw changed();
-    await record(plan, args.me.id, body.decision, state);
+    await record(plan, args.me.id, body.decision);
     return humanView(await load('id = ?', plan.id));
   });
 

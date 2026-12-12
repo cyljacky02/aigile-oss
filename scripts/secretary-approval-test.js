@@ -43,7 +43,7 @@ try {
   const sample = await ok("/api/cards", owner.token, { project, title: "Private baseline", requestId: "sample" });
   const client_id = "https://chatgpt.com/oauth/client.json";
   const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
-  async function connect(scope = "cards.read cards.propose") {
+  async function connect(scope = "cards.read cards.write") {
     const query = new URLSearchParams({ resource, client_id, redirect_uri, response_type: "code", state: "opaque",
       code_challenge_method: "S256", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", scope });
     const { redirect } = await ok("/api/chatgpt/consent", owner.token, {
@@ -72,7 +72,7 @@ try {
   for (const name of ["aigile_propose_card", "aigile_resume_approval"]) {
     assert.equal(tools.find(t => t.name === name)?.annotations.readOnlyHint, false);
   }
-  console.log("Approval tools exist only for a connection that granted proposals");
+  console.log("Approval tools exist only for a connection that granted writes");
 
   const tool = async (name, args) => {
     const out = await rpc("tools/call", { name, arguments: args });
@@ -193,6 +193,16 @@ try {
   assert.deepEqual(await titles(), ["Prepare launch checklist v2", "Private baseline"]);
   console.log("A later downgrade voids approval even after rights return");
 
+  const sharing = categories => ok(`/api/my-ais/${ai.participantId}/external-sharing`, owner.token, { categories }, "PUT");
+  await sharing(["projects"]);
+  const unshared = await call(resource, token, { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "aigile_resume_approval", arguments: { id: revised.id, version: revised.version } } });
+  assert.equal(unshared.status, 401, "nothing about plans leaves Aigile when cards are not shared");
+  assert.ok(!unshared.text.includes(done.result.cardId));
+  await sharing(["projects", "cards"]);
+  assert.equal((await resume(revised)).result.cardId, done.result.cardId);
+  console.log("External sharing limits apply to previews and results");
+
   const before = await propose("reconnect", "Old connection");
   assert.equal((await decide(before, "approve")).status, 200);
   token = await connect();
@@ -204,10 +214,15 @@ try {
   app = start();
   assert.equal((await review(after)).body.state, "invalidated");
   assert.deepEqual(await titles(), ["Prepare launch checklist v2", "Private baseline"]);
-  const audit = await db.all("SELECT action FROM audit_log WHERE action LIKE 'secretary.approval.%' ORDER BY seq");
-  for (const action of ["request", "approve", "reject", "execute", "expire", "invalidate"]) {
-    assert.ok(audit.some(a => a.action === "secretary.approval." + action), action);
+  const history = (await ok(`/api/my-ais/${ai.participantId}/secretary/activity?limit=100`, owner.token)).items;
+  for (const action of ["request", "approve", "reject", "expire", "invalidate"]) {
+    assert.ok(history.some(e => e.action === "secretary.approval." + action && e.approvalId), action);
   }
+  const executed = history.filter(e => e.action === "secretary.card.create" && e.approvalId === revised.id);
+  assert.equal(executed.length, 1, "the approved change runs once");
+  assert.deepEqual([executed[0].approval, executed[0].basis, executed[0].after.cardId], ["approved", "consent", done.result.cardId]);
+  assert.equal(history.find(e => e.action === "secretary.approval.approve").executorId, ownerId);
+  assert.ok(!JSON.stringify(history).includes("Prepare launch checklist"), "history keeps references, not proposed content");
   console.log("Revocation and reconnect end consent; decisions and refusals are audited");
 } finally {
   Date.now = realNow;

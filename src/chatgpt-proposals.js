@@ -1,10 +1,11 @@
 import { CARD_LIMITS } from './cards.js';
+import { filterExternalSharing } from './external-sharing.js';
 import { canSecretary } from './secretary-authz.js';
 
 // One approval-gated project change for a ChatGPT connection: a new unassigned
 // work card created by the secretary only after its owner approves it in Aigile.
 const ACTION = 'card.create';
-const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'cards.propose'] }];
+const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'cards.write'] }];
 const annotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tools = [
   { name: 'aigile_propose_card',
@@ -33,7 +34,7 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.propose') || !await allowed(grant)) return false;
+        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
       const identity = { agentId: plan.agent_id, ownerId: plan.owner_id, workspaceId: plan.workspace_id, project: plan.project };
       if (!await canSecretary(db, { ...identity, action: ACTION })) return false;
       const agent = await agentOf(plan);
@@ -52,18 +53,26 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
   return grant => {
     const identity = { workspaceId: grant.workspace_id, project: grant.project, ownerId: grant.owner_id, agentId: grant.ai_id };
     const connection = grant.code_hash;
+    // Plans, links and receipts carry project and card data; filter them before they leave Aigile.
+    const share = async value => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
+      [{ categories: ['projects', 'cards'], value }]))[0];
+    async function run(name, args) {
+      if (name === 'aigile_resume_approval') {
+        if (!exact(args, ['id', 'version'], ['id', 'version']) || typeof args.id !== 'string' || !Number.isSafeInteger(args.version)) return null;
+        return approvals.resume(identity, { connection, id: args.id, version: args.version });
+      }
+      if (!exact(args, ['requestId', 'title', 'version'], ['requestId', 'title']) || typeof args.requestId !== 'string'
+        || !/^[\w-]{1,80}$/.test(args.requestId) || typeof args.title !== 'string' || !args.title.trim()
+        || args.title.length > CARD_LIMITS.title || (args.version !== undefined && !Number.isSafeInteger(args.version))) return null;
+      return approvals.request(identity, { action: ACTION, connection, requestId: args.requestId,
+        payload: { title: args.title.trim() }, version: args.version });
+    }
     return {
       tools,
       async call(name, args) {
-        if (name === 'aigile_resume_approval') {
-          if (!exact(args, ['id', 'version'], ['id', 'version']) || typeof args.id !== 'string' || !Number.isSafeInteger(args.version)) return null;
-          return approvals.resume(identity, { connection, id: args.id, version: args.version });
-        }
-        if (!exact(args, ['requestId', 'title', 'version'], ['requestId', 'title']) || typeof args.requestId !== 'string'
-          || !/^[\w-]{1,80}$/.test(args.requestId) || typeof args.title !== 'string' || !args.title.trim()
-          || args.title.length > CARD_LIMITS.title || (args.version !== undefined && !Number.isSafeInteger(args.version))) return null;
-        return approvals.request(identity, { action: ACTION, connection, requestId: args.requestId,
-          payload: { title: args.title.trim() }, version: args.version });
+        if (!await share(true)) return { error: 'ACCESS_DENIED' };
+        const out = await run(name, args);
+        return out && ((await share(out)) ?? { error: 'ACCESS_DENIED' });
       },
     };
   };
