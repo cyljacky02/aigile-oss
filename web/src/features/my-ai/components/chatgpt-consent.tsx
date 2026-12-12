@@ -66,7 +66,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       {propose && (
         <p>
           {t(
-            '另允許 ChatGPT 依祕書權限提出專案變更。需要本人核准的變更，只有你在 Aigile 確認後才會執行，並回傳專案識別、變更內容、核准結果和新卡號。',
+            '另允許 ChatGPT 依祕書權限提出專案變更。需要本人核准的變更，只有你在 Aigile 確認後才會執行，並回傳專案識別、變更內容、核准結果，以及新卡號或新 AI 成員的識別。',
           )}
         </p>
       )}

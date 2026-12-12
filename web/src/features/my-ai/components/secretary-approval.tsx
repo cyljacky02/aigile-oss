@@ -1,6 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { t } from '../../../shared/i18n';
+import { L, t } from '../../../shared/i18n';
+
+interface Blocker {
+  code: string;
+  field?: string;
+  roleKey?: string;
+}
+
+interface TeamMember {
+  name: string | null;
+  roleKey?: string;
+  role?: string;
+  duties?: string;
+  handoff?: string;
+  state: 'executable' | 'blocked' | 'created';
+  blockers: Blocker[];
+  separate: { need: string; projects?: string[] }[];
+}
 
 interface Approval {
   id: string;
@@ -9,9 +26,13 @@ interface Approval {
   action: string;
   agent: string;
   projectName: string;
-  change: { title?: string } & Partial<ProjectChange>;
+  change: {
+    title?: string;
+    owner?: { name: string };
+    members?: TeamMember[];
+  } & Partial<ProjectChange>;
   expiresAt: string;
-  result?: { cardId?: string; mode?: ProjectChange['mode']; projectId?: string };
+  result?: { cardId?: string; mode?: ProjectChange['mode']; projectId?: string; memberIds?: string[] };
 }
 
 interface ProjectChange {
@@ -23,7 +44,11 @@ interface ProjectChange {
   delegation: 'included' | 'excluded' | 'future';
 }
 
-const ACTIONS: Record<string, string> = { 'card.create': '建立未指派工作卡', 'project.create': '建立專案' };
+const ACTIONS: Record<string, string> = {
+  'card.create': '建立未指派工作卡',
+  'project.create': '建立專案',
+  'team.create': '建立 AI 成員',
+};
 const MODES: Record<ProjectChange['mode'], string> = {
   create: '核准後直接建立專案',
   request: '核准後只提交建案申請，由工作區管理員審核',
@@ -82,6 +107,81 @@ const STATES: Record<Approval['state'], string> = {
   expired: '已過期，請在 ChatGPT 重新預覽。',
   invalidated: '核准已失效，請重新預覽。',
 };
+const MEMBER_STATES: Record<TeamMember['state'], string> = {
+  executable: '核准後建立',
+  blocked: '不會建立',
+  created: '已建立，不會重建',
+};
+const BLOCKERS: Record<string, string> = {
+  ROLE_NOT_DEFINED: '角色未定義',
+  NAME_INVALID: '名稱不符合規則',
+  NAME_DUPLICATE: '名稱重複',
+  NAME_TAKEN: '名稱已被使用',
+  FIELD_INVALID: '設定欄位不完整',
+  SECRET_IN_TEXT: '內容含金鑰或 Token，已隱藏',
+};
+const NEEDS: Record<string, string> = {
+  credentials: '金鑰或 Token',
+  billing: '費用',
+  resources: '額外資源',
+  permissions: '敏感權限',
+  launch: '啟動執行環境',
+  otherProjects: '加入其他專案',
+};
+
+function TeamPlan({ owner, members }: { owner?: { name: string }; members: TeamMember[] }) {
+  return (
+    <>
+      <div>
+        <dt>{t('所屬人類')}</dt>
+        <dd>{owner?.name}</dd>
+      </div>
+      <div>
+        <dt>{t('AI 成員')}</dt>
+        <dd>
+          <ul className="stack" data-testid="team-members">
+            {members.map((m, i) => (
+              <li key={i}>
+                <strong>{m.name ?? t('（已隱藏）')}</strong>
+                {m.role && ` · ${m.role}`}
+                {m.roleKey && ` (${m.roleKey})`} · {t(MEMBER_STATES[m.state])}
+                {m.duties && (
+                  <div>
+                    {t('職責：')}
+                    {m.duties}
+                  </div>
+                )}
+                {m.handoff && (
+                  <div>
+                    {t('協作與交接：')}
+                    {m.handoff}
+                  </div>
+                )}
+                {m.blockers.length > 0 && (
+                  <div>
+                    {t('待處理：')}
+                    {m.blockers.map(b => t(BLOCKERS[b.code] ?? b.code)).join(L('、', ', '))}
+                  </div>
+                )}
+                {m.separate.length > 0 && (
+                  <div>
+                    {t('需另外授權，本次不會執行：')}
+                    {m.separate.map(s => t(NEEDS[s.need] ?? s.need)).join(L('、', ', '))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p>
+            {t(
+              '建立 AI 成員不會發出 Token 或金鑰、啟動執行環境、產生費用、使用額外資源或授予敏感權限；這些請另外在「我的 AI」決定。',
+            )}
+          </p>
+        </dd>
+      </div>
+    </>
+  );
+}
 
 // The link only locates the plan; the decision is the authenticated POST below.
 export function SecretaryApproval() {
@@ -128,6 +228,8 @@ export function SecretaryApproval() {
           </div>
           {p.action === 'project.create' ? (
             <ProjectPlan change={p.change as ProjectChange} />
+          ) : p.change.members ? (
+            <TeamPlan owner={p.change.owner} members={p.change.members} />
           ) : (
             <div>
               <dt>{t('標題')}</dt>
@@ -148,6 +250,7 @@ export function SecretaryApproval() {
               {t(STATES[p.state])}
               {p.result?.cardId && ' ' + p.result.cardId}
               {p.result?.mode && ' ' + t(RESULTS[p.result.mode])}
+              {p.result?.memberIds && ' ' + t('AI 成員') + ' ' + p.result.memberIds.length}
             </dd>
           </div>
         </dl>

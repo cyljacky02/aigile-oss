@@ -9,6 +9,7 @@ import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
 import { registerBlockedTracking } from './secretary-tracking.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
+import { chatGPTTeam } from './chatgpt-team.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -25,7 +26,7 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, trackingReady }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, trackingReady }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -34,6 +35,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   const resource = tunnel ? 'https://tunnel-service.gateway.unified-0.internal.api.openai.org/v1/mcp/' + tunnel.id : issuer && issuer + MCP;
   const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
   const projectPlans = chatGPTProjects({ db, approvals, allowed, builder: projectBuilder });
+  const teamPlans = team && chatGPTTeam({ db, approvals, allowed, team });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
   const metadata = () => issuer ? json(200, {
@@ -95,7 +97,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
     }
     // Writes need the write scope, the current delegation and the owner's decision in Aigile.
-    const writers = grant.scope.split(' ').includes('cards.write') ? [proposals(grant), projectPlans(grant)] : [];
+    const writers = grant.scope.split(' ').includes('cards.write')
+      ? [proposals(grant), projectPlans(grant), ...(teamPlans ? [teamPlans(grant)] : [])] : [];
     const writer = name => writers.find(w => w.tools.some(tool => tool.name === name));
     const proposing = writers.length ? { tools: writers.flatMap(w => w.tools), call: (name, args) => writer(name).call(name, args) } : null;
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
