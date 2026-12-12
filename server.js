@@ -151,7 +151,8 @@ setInterval(() => scheduled(), scheduleMs > 0 ? scheduleMs : 10 * 60_000).unref(
 // 長期管理規則：每分鐘檢查一次（時間由 Aigile 掌握，不靠外部對話的排程）
 const rules = () => handle.runRules().catch(e => console.error('rules', e));
 rules();
-setInterval(rules, 60_000).unref();
+// 對齊每分鐘開頭（多 1 秒），定在整分的規則最多晚約一秒
+setTimeout(() => { rules(); setInterval(rules, 60_000).unref(); }, 61_000 - Date.now() % 60_000).unref();
 if (directory) {
   let checkingDirectory = false;
   const checkDirectory = async () => {

@@ -297,7 +297,7 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
     if (run.subject) return `${head}：${d.cardId ?? '卡片'} 受阻。${d.blocked.length ? `目前受阻：${d.blocked.join('、')}。` : ''}`;
     const when = `${localTime(Date.parse(run.slot_at), row.timezone)}（${row.timezone}）`;
     const counts = d.complete ? `未完成 ${d.openCount} 張，受阻 ${d.blockedCount} 張` : `資料未讀完（已讀 ${d.read} 張），不能確認沒有異常`;
-    return `${head} ${when}：${counts}${d.blocked.length ? `（${d.blocked.join('、')}）` : ''}${d.waitingOnOwner.length ? `；等你處理：${d.waitingOnOwner.join('、')}` : ''}。`;
+    return `${head} ${when}：${counts}${d.blocked.length ? `（${d.blocked.join('、')}）` : ''}${d.waitingOnOwner.length ? `；要你處理：${d.waitingOnOwner.join('、')}` : ''}。`;
   }
 
   // A platform notice in the owner's inbox. The request ID makes a retry a no-op.
