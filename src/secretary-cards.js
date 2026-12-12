@@ -10,6 +10,8 @@ import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
 // ownership rules apply unchanged. Chat text is never evidence of a change:
 // results are read back from Aigile after the write.
 const RETAIN_MS = 30 * 86400_000;
+// A claim older than this belongs to an attempt that stopped without recording its outcome.
+const STALE_MS = 5 * 60_000;
 const text = (maxLength, description) => ({ type: 'string', minLength: 1, maxLength, ...(description ? { description } : {}) });
 const project = text(80, 'The connected project id from aigile_card_context. Never guess it.');
 const cardId = text(40, 'The exact card number shown by Aigile, for example MAIN-12. Never guess a number or pick one by title.');
@@ -175,13 +177,24 @@ export function secretaryCards(grant, { db, seqOfCardId, pubNo, sha256, actAs })
       VALUES (?,?,?,?,'pending',?) ON CONFLICT(agent_id, request_id) DO NOTHING`, ...key, spec.name, hash, now);
     if (!claim.changes) {
       const row = await db.get('SELECT * FROM secretary_requests WHERE agent_id = ? AND request_id = ?', ...key);
-      if (!row || row.state === 'pending') return outcome('retry', { error: 'IN_PROGRESS', next: 'The same request is still running. Retry later with the same requestId and identical arguments.' });
+      const busy = outcome('retry', { error: 'IN_PROGRESS', next: 'The same request is still running. Retry later with the same requestId and identical arguments.' });
+      if (!row) return busy;
       if (row.tool !== spec.name || row.args_hash !== hash) {
         return outcome('failed', { error: 'REQUEST_ID_REUSED', next: 'Nothing changed. This requestId belongs to a different operation; use a new one.' });
       }
       if (row.state === 'done') return outcome('duplicate', { ...JSON.parse(row.result), duplicate: true });
-      const c = args.cardId && await card(args.cardId);
-      return outcome('failed', unconfirmed(c ? view(c) : null));
+      const stale = row.state === 'pending' && Date.parse(row.updated_at) < Date.now() - STALE_MS;
+      if (row.state === 'pending' && !stale) return busy;
+      // Only Aigile's own request keys make a stale create or comment safe to run again.
+      if (stale && spec.replaySafe) {
+        const resumed = await db.run(`UPDATE secretary_requests SET updated_at = ?
+          WHERE agent_id = ? AND request_id = ? AND state = 'pending' AND updated_at = ?`, now, ...key, row.updated_at);
+        if (!resumed.changes) return busy;
+      } else {
+        if (stale) await db.run("UPDATE secretary_requests SET state = 'unknown', updated_at = ? WHERE agent_id = ? AND request_id = ? AND state = 'pending'", now, ...key);
+        const c = args.cardId && await card(args.cardId);
+        return outcome('failed', unconfirmed(c ? view(c) : null));
+      }
     }
     let result;
     try {

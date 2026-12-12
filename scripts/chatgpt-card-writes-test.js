@@ -171,6 +171,24 @@ try {
   await sharing(["projects", "cards", "messages"]);
   console.log("Sharing restrictions hide the tools and block writes");
 
+  // An attempt that stopped before recording its outcome: a create resumes on
+  // Aigile's own request key, an update is never repeated and reports the latest state.
+  const crash = requestId => db.run("UPDATE secretary_requests SET state = 'pending', result = NULL, updated_at = ? WHERE agent_id = ? AND request_id = ?",
+    new Date(Date.now() - 10 * 60_000).toISOString(), aiId, requestId);
+  await crash("create-1");
+  const resumed = await create(input);
+  assert.equal(resumed.cardId, created.cardId);
+  assert.equal(resumed.duplicate, true);
+  assert.equal((await cardsTitled("Release checklist v2")).length, 1);
+  const current = await board(created.cardId);
+  await crash("update-1");
+  const unknown = await update(change);
+  assert.equal(unknown.error, "WRITE_UNCONFIRMED");
+  assert.equal(unknown.latest.version, current.version);
+  assert.equal((await update(change)).error, "WRITE_UNCONFIRMED");
+  assert.equal((await board(created.cardId)).version, current.version);
+  console.log("An interrupted create resumes once; an interrupted update is reported as unconfirmed");
+
   // Observer and read-only limits apply on the next call and leave the board unchanged.
   const secretary = body => api(`/api/my-ais/${aiId}/secretary`, "PUT", body);
   await secretary({ preset: "Observer", projects: [project, other] });

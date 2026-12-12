@@ -9,6 +9,7 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
    ~~~text
    cards.read
+   cards.write
    events.subscribe
    ~~~
 
@@ -18,7 +19,7 @@ Use a disposable station with synthetic data only. Configure APP_URL as its publ
 
 ## Card writes
 
-Add a third Base scope line, cards.write, to let the secretary create cards, update its own cards and comment in the consented project. Tools: aigile_card_context (read), aigile_card_create, aigile_card_update (destructive) and aigile_card_comment. Each write needs the connected project, the current board or card version from aigile_card_context, a requestId and owner confirmation. Writes run as the external agent through the board API, so Observer, read-only, sharing and card ownership limits apply. Another member's card returns APPROVAL_REQUIRED until verified approval exists; nothing changes. An identical retry replays the stored result. A stale version returns VERSION_CONFLICT with the latest state. Comments go to the project group; only members listed by the context tool can be mentioned. Every attempt appears in My AI activity. Check results on the Aigile board, not in the chat.
+The cards.write Base scope lets the secretary create cards, update its own cards and comment in the consented project. Base scopes cannot be edited after the plugin is created, so enter all three at creation; permissions are narrowed in Aigile, not by extra scopes. Tools: aigile_card_context (read), aigile_card_create, aigile_card_update (destructive) and aigile_card_comment. Each write needs the connected project, the current board or card version from aigile_card_context, a requestId and owner confirmation. Writes run as the external agent through the board API, so Observer, read-only, sharing and card ownership limits apply. Another member's card returns APPROVAL_REQUIRED until verified approval exists; nothing changes. An identical retry replays the stored result. A stale version returns VERSION_CONFLICT with the latest state. Comments go to the project group; only members listed by the context tool can be mentioned. Every attempt appears in My AI activity. Check results on the Aigile board, not in the chat.
 
 ## Verification
 

@@ -242,8 +242,10 @@ function ChatGPTConnection({ ai }: { ai: MyAiItem }) {
           {info.tunnelId ? 'Resource' : 'Server URL'}: <code>{info.serverUrl}</code>
         </p>
         <p>{t('新增自訂 MCP 伺服器，選 OAuth 和 ChatGPT 用戶端中繼資料。Base scopes 每行一項：')}</p>
-        <pre>cards.read{'\n'}events.subscribe</pre>
-        <p>{t('要授權祕書建卡、改卡及留言，請另加一行 cards.write 並重新授權。')}</p>
+        <pre>
+          cards.read{'\n'}cards.write{'\n'}events.subscribe
+        </pre>
+        <p>{t('cards.write 讓祕書在權限內建卡、改卡及留言。建立後無法修改 Base scopes，請一次填齊。')}</p>
         <p>{t('保留預設範圍。只連接自己的私人 Plugin，請勿分享或在對話中貼入憑證。')}</p>
       </details>
       <div className="row">
