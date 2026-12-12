@@ -6,8 +6,8 @@ import type { MyProjects } from '../../../shared/permissions/projects';
 import { Modal } from '../../../shared/ui/modal';
 import type { MyAiItem } from '../types';
 import type { SavedAi } from '../use-ai-form';
-import { SecretaryPermissions } from './secretary-permissions';
 import { useAiWrite, useMyAis } from '../queries';
+import { SecretaryPermissions } from './secretary-permissions';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
