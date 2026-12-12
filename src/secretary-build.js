@@ -202,8 +202,9 @@ export function secretaryBuild({ db, projects, team, workflows, ownerOf, actAs, 
     const flowPreview = items.find(i => i.kind === 'workflow')?.change.preview;
     const starters = flowPreview && (flowPreview.flow.isDefault || flowPreview.flow.cardTypes.includes('工作'))
       ? flowPreview.steps.filter(s => !s.after.length).map(s => s.owner) : null;
-    const startsWith = id => starters.some(o => (o.kind === 'person' ? o.id === id
-      : o.kind === 'role' && [...planned.values()].some(m => m.id === id && m.roleKey === o.id)));
+    // A role step keeps a card with an owner who holds that role.
+    const holds = (id, role) => (id === ownerId ? owner?.role_key === role : [...planned.values()].some(m => m.id === id && m.roleKey === role));
+    const startsWith = id => starters.some(o => (o.kind === 'person' ? o.id === id : o.kind === 'role' && holds(id, o.id)));
     for (const c of input.cards ?? []) {
       const kind = c.assignee ? 'dispatch' : 'card';
       const named = c.assignee?.kind === 'member' ? planned.get(c.assignee.id) : null;
@@ -440,8 +441,15 @@ export function secretaryBuild({ db, projects, team, workflows, ownerOf, actAs, 
         await audit(projectId, item.kind, 'allowed', { cardId });
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
-        set(item, 'failed', failed(error));
-        await audit(projectId, item.kind, 'failed');
+        // The card exists but the workflow handed it to its step's executor: report that, not a failure.
+        const made = await cardOf(identity, build, key, projectId);
+        if (made) {
+          set(item, 'created', { ref: { cardId: pubNo(made) }, code: 'REASSIGNED_BY_WORKFLOW' });
+          await audit(projectId, item.kind, 'allowed', { cardId: pubNo(made) });
+        } else {
+          set(item, 'failed', failed(error));
+          await audit(projectId, item.kind, 'failed');
+        }
       }
     }
 

@@ -363,6 +363,13 @@ try {
     cards: [{ key: "draw", title: "首頁設計稿", assignee: { kind: "member", id: "DrawAI" } }, { key: "mine", title: "定稿", assignee: { kind: "owner" } }] });
   assert.deepEqual(byKey(clash.change.items, "card:draw").reasons, [{ code: "WORKFLOW_ASSIGNS", to: ["Owner"] }]);
   assert.equal(byKey(clash.change.items, "card:mine").state, "executable");
+  const byRole = await build("clash", { project: { name: "設計稿", columns, includeInDelegation: true },
+    members: [{ name: "DrawAI", roleKey: "UX", duties: "畫設計稿" }],
+    workflow: { id: "w", name: "審稿", steps: [{ id: "s", name: "審稿", assignee: { kind: "role", id: "UX" }, dependsOn: [] }] },
+    cards: [{ key: "draw", title: "首頁設計稿", assignee: { kind: "member", id: "DrawAI" } }, { key: "mine", title: "定稿", assignee: { kind: "owner" } }] },
+  { version: clash.version });
+  assert.equal(byKey(byRole.change.items, "card:draw").state, "executable", "a member holding the first step's role keeps the card");
+  assert.equal(byKey(byRole.change.items, "card:mine").reasons[0].code, "WORKFLOW_ASSIGNS");
   assert.equal((await tool("aigile_build_project", { requestId: "bad", project: { name: "x", columns, includeInDelegation: true, approved: true } })).error.code, -32602);
   assert.equal((await tool("aigile_build_project", { requestId: "dup", project: { name: "x", columns, includeInDelegation: true },
     cards: [{ key: "a", title: "1" }, { key: "a", title: "2" }] })).error.code, -32602, "card keys are unique");
