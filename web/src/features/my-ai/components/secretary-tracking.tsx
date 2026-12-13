@@ -142,7 +142,7 @@ const recoveryReason: Record<string, string> = {
 
 function SecretaryRecovery({ id, projects }: { id: string; projects: MyProjects }) {
   const query = useQuery({
-    queryKey: [...keys.myAis(), id, 'recovery'],
+    queryKey: keys.secretaryRecovery(id),
     queryFn: () => api<Recovery>(`/api/my-ais/${encodeURIComponent(id)}/secretary/recovery`),
   });
   const data = query.data;
@@ -177,12 +177,12 @@ export function SecretaryTracking({ id, projects }: { id: string; projects: MyPr
   const path = `/api/my-ais/${encodeURIComponent(id)}/secretary/tracking`;
   const client = useQueryClient();
   const query = useQuery({
-    queryKey: [...keys.myAis(), id, 'tracking'],
+    queryKey: keys.secretaryTracking(id),
     queryFn: () => api<Tracking>(path),
   });
   const stop = useMutation({
     mutationFn: (subId: string) => api(`${path}/${encodeURIComponent(subId)}`, { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: [...keys.myAis(), id, 'tracking'] }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.secretaryTracking(id) }),
   });
   if (query.error) return <p role="alert">{query.error.message}</p>;
   const data = query.data;

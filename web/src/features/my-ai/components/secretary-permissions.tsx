@@ -84,14 +84,14 @@ function Preset({
 function Editor({ id, close }: { id: string; close: () => void }) {
   const path = `/api/my-ais/${encodeURIComponent(id)}/secretary`;
   const client = useQueryClient();
-  const queryKey = [...keys.myAis(), id, 'secretary'];
+  const queryKey = keys.secretarySettings(id);
   const { data, error, isFetching } = useQuery({ queryKey, queryFn: () => api<Snapshot>(path), gcTime: 0 });
   const [draft, setDraft] = useState<Settings>();
   const save = useMutation({
     mutationFn: (body: Settings) => api<Snapshot>(path, { method: 'PUT', body }),
     onSuccess: result => {
       client.setQueryData(queryKey, result);
-      void client.invalidateQueries({ queryKey: [...keys.myAis(), path + '/standing-grants'] });
+      void client.invalidateQueries({ queryKey: keys.standingGrants(id) });
       setDraft(undefined);
       void client.invalidateQueries({ queryKey: keys.myAis(), exact: true });
     },
@@ -193,12 +193,13 @@ function Editor({ id, close }: { id: string; close: () => void }) {
             );
           })}
           <StandingGrants
+            aiId={id}
             path={path}
             available={data.available}
             effective={data.effective}
             editing={!!draft}
           />
-          <SecretaryBackup path={path} available={data.available} editing={!!draft} />
+          <SecretaryBackup aiId={id} path={path} available={data.available} editing={!!draft} />
         </fieldset>
       )}
     </Modal>

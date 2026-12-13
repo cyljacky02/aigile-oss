@@ -56,16 +56,18 @@ const termsText = (terms: Terms) =>
 // Off by default: the owner picks one of their own cloud agents per project and
 // authorizes the extra model cost on the terms shown; changing them voids it.
 export function SecretaryBackup({
+  aiId,
   path,
   available,
   editing,
 }: {
+  aiId: string;
   path: string;
   available: { id: string; name: string }[];
   editing: boolean;
 }) {
   const endpoint = path + '/backup';
-  const queryKey = [...keys.myAis(), endpoint];
+  const queryKey = keys.secretaryBackup(aiId);
   const backup = useQuery({ queryKey, queryFn: () => api<Backup>(endpoint), gcTime: 0 });
   const data = backup.data;
   const [selected, setSelected] = useState('');

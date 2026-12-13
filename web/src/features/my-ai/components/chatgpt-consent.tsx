@@ -15,7 +15,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
   const [agent, setAgent] = useState('');
   const ai = agents.find(a => a.participantId === agent) ?? agents[0];
   const sharing = useQuery({
-    queryKey: [...keys.myAis(), 'consent', ai?.participantId],
+    queryKey: keys.chatgptConsent(ai?.participantId),
     queryFn: () =>
       api<SharingPreview>(`/api/my-ais/${encodeURIComponent(ai!.participantId)}/external-sharing`),
     enabled: !!ai,

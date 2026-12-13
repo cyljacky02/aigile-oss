@@ -28,7 +28,7 @@ function Editor({ id, projects, title, close }: Props & { title: string; close: 
   const path = id
     ? `/api/my-ais/${encodeURIComponent(id)}/external-sharing`
     : '/api/workspace/external-sharing';
-  const queryKey = [...keys.myAis(), path];
+  const queryKey = keys.externalSharing(id);
   const client = useQueryClient();
   const { data, isFetching, error } = useQuery({ queryKey, queryFn: () => api<Settings>(path), gcTime: 0 });
   const [draft, setDraft] = useState<Settings>();
