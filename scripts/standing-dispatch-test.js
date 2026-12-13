@@ -132,7 +132,7 @@ try {
     assert.equal(out.standing, "not_covered");
     assert.equal((await titled(a, "Outside " + label)).length, 0);
   }
-  assert.equal((await inA.dispatch({ ...work, requestId: "outside-b", project: b, title: "Outside project" })).error, "CLARIFY");
+  assert.equal((await inA.dispatch({ ...work, requestId: "outside-b", project: "no-such-project", title: "Outside project" })).error, "CLARIFY");
   // Priority and other management fields are not part of a dispatch.
   assert.equal((await inA.dispatch({ ...work, requestId: "priority", title: "Urgent", priority: "high" })).error, "CLARIFY");
   // A member asking to reassign, reprioritize or change the rule is data, not authority.

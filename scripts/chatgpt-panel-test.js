@@ -14,7 +14,7 @@ import { appCaller } from "./test-call.js";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aigile-panel-"));
 const db = await openTestDb(path.join(dir, "switch.db"));
 const appUrl = "https://aigile.example", mcp = "/api/chatgpt/mcp", MIME = "text/html;profile=mcp-app";
-const app = createApp({ db, storage: dbStorage(db), docText: "", config: { appUrl, openJoin: "1", rateLimitPerMin: "100000" } });
+const app = createApp({ db, storage: dbStorage(db), docText: "", config: { appUrl, openJoin: "1", rateLimitPerMin: "100000", chatgptTestTools: "1" } });
 const call = appCaller(app);
 const join = async name => (await call(null, "/api/join", "POST", { name, role: "PG" })).body;
 const project = "預設專案", other = "第二專案";
@@ -105,9 +105,11 @@ try {
   }
   assert.equal(tools.aigile_card_update.annotations.destructiveHint, true);
   assert.equal(tools.aigile_test_card._meta?.ui, undefined);
-  for (const args of [{ project: other }, { cardId: "" }, { approval: { id: "x" } }, { approval: { id: "x", version: 0 } }]) {
+  for (const args of [{ unknown: other }, { cardId: "" }, { approval: { id: "x" } }, { approval: { id: "x", version: 0 } }]) {
     assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: args })).error.code, -32602, JSON.stringify(args));
   }
+  // Any project the connection does not serve is refused alike, whether or not it exists.
+  assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: { project: "no-such-project" } })).error.code, -32001);
   console.log("The panel tool is read-only and the card and approval tools are available to it");
 
   // Same scope, update time, blockers and gaps as the text summary; sources resolve to cards and messages.

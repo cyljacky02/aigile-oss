@@ -18,7 +18,7 @@ const app = () =>
       storage: dbStorage(db),
       docStorage: dirStorage(path.join(dir, 'docs')),
       docText: '',
-      config: { openJoin: '1', appUrl: issuer },
+      config: { openJoin: '1', appUrl: issuer, chatgptTestTools: '1' },
     }),
   );
 let call = app();

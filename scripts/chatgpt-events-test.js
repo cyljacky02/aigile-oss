@@ -17,7 +17,7 @@ const delivery = { mode: 'webhook', url, secret: 'whsec_' + key.toString('base64
 const posts = [];
 let echo = false;
 let responseStatus = 200;
-const config = { openJoin: '1', appUrl: issuer, masterKey: 'local fixture', eventFetch: async (destination, init) => {
+const config = { openJoin: '1', appUrl: issuer, chatgptTestTools: '1', masterKey: 'local fixture', eventFetch: async (destination, init) => {
   posts.push({ destination, ...init });
   const body = JSON.parse(init.body);
   return Response.json({ challenge: echo ? body.challenge : 'wrong' }, { status: responseStatus });

@@ -68,7 +68,7 @@ try {
   await Promise.all([health, edge].map(s => once(s.listen(0, '127.0.0.1'), 'listening')));
   const issuer = 'https://127.0.0.1:' + edge.address().port;
   base = await startServer(kids, path.join(pki.dir, 'data'), {
-    HOST: '127.0.0.1', APP_URL: issuer, CHATGPT_TUNNEL_ID: id, CONTROL_PLANE_API_KEY: secret,
+    HOST: '127.0.0.1', APP_URL: issuer, CHATGPT_TUNNEL_ID: id, CONTROL_PLANE_API_KEY: secret, AIGILE_CHATGPT_TEST_TOOLS: '1',
     CHATGPT_TUNNEL_HEALTH_PORT: String(health.address().port), NODE_EXTRA_CA_CERTS: pki.trustedCa,
     CHATGPT_DIAGNOSTIC_CALLBACK: issuer + '/diagnostic',
   });

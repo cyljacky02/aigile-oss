@@ -1,14 +1,13 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
-import { canSecretary } from './secretary-authz.js';
-import { filterExternalSharing } from './external-sharing.js';
+import { filterExternalSharing, sharingCategories } from './external-sharing.js';
 import { registerTestEvents } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
 import { registerBlockedTracking, surfaceHint } from './secretary-tracking.js';
-import { projectPanel } from './chatgpt-panel.js';
+import { projectPanel, PANEL_TOOL } from './chatgpt-panel.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
@@ -24,10 +23,19 @@ const AUTH_SERVER = '/.well-known/oauth-authorization-server';
 // Frozen: a ChatGPT plugin's scopes cannot be edited after creation, so a new scope forces plugin recreation.
 const permissions = ['cards.read', 'events.subscribe', 'cards.write'];
 const scopes = [...permissions, 'offline_access'];
+// Tools whose own string `project` argument names the project they act in. Other
+// project tools get an optional `project` argument from the connection instead.
+const OWN_PROJECT = new Set(['aigile_card_create', 'aigile_card_update', 'aigile_card_comment', 'aigile_dispatch_work',
+  'aigile_rule_preview', 'aigile_rule_create']);
+// Tools that span every project the connection serves, or plan a new one.
+const ALL_PROJECTS = new Set(['aigile_rule_runs', 'aigile_build_project']);
+const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // A deployment's issuer is configuration, never a caller-supplied Host header.
+// testTools turns on the test card and test event, which only a test or a live
+// harness needs; a normal connection never lists them.
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
-  eventFetch, encrypt, decrypt,
+  eventFetch, encrypt, decrypt, testTools = false,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
   withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, anomalyOperations, cardOperations, trackingReady,
   buildPlanner, sha256 }) {
@@ -63,6 +71,11 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     'WWW-Authenticate': 'Bearer resource_metadata="' + (tunnel?.local || issuer) + PRM + MCP + '", scope="cards.read", error="invalid_token"',
   });
   route('GET', MCP, () => new Response(null, { status: 405, headers: { Allow: 'POST' } }), open);
+
+  // One connection serves every project it may serve now. Each call runs in one of
+  // them: the connection's home project unless the call names another (or names a
+  // card, plan or rule run that belongs to another). Tool families see a grant
+  // scoped to that project, so every per-project check stays where it was.
   route('POST', MCP, async ({ req, base }) => {
     if (!issuer) return unavailable();
     const bearer = /^Bearer ([\w-]{43})$/i.exec(req.headers.get('authorization') || '');
@@ -71,79 +84,158 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ?', hash);
     if (!grant || grant.access_until <= Date.now()) return challenge();
     limit(grant.ai_id);
-    if (!await allowed(grant)) return challenge();
+    const projects = await served(grant);
+    if (!projects.length) return challenge();
+    const msg = await readJson(req, 256 * 1024);
+    const has = scope => grant.scope.split(' ').includes(scope);
+    const subscribe = has('events.subscribe');
+    if (!subscribe && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
+      return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
+    }
+    const home = projects.includes(grant.project) ? grant.project : projects[0];
+    // Client hints label the execution surface in activity and read progress; they never authorize.
+    const meta = msg?.params?._meta;
+    const hints = { userAgent: req.headers.get('user-agent'), session: plain(meta) ? meta['openai/session'] : undefined };
+    const current = async () => db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
+    const modern = req.headers.get('MCP-Protocol-Version') === '2026-07-28';
+    const options = project => toolsFor({ ...grant, project }, { hash, base, hints, projects, subscribe, current, modern });
+    const valid = msg?.jsonrpc === '2.0' && msg.id != null;
+
+    if (valid && msg.method === 'tools/list') {
+      // The same tool may be listed for several projects; the first listing wins.
+      const homeOptions = await options(home);
+      const first = await chatGPTMcp(msg, homeOptions);
+      const tools = new Map();
+      const add = (list, scoped) => { for (const t of list) if (!tools.has(t.name)) tools.set(t.name, { tool: t, scoped }); };
+      add(first.result.tools, homeOptions.scoped);
+      for (const project of projects) {
+        if (project === home) continue;
+        const more = await options(project);
+        add((await chatGPTMcp(msg, more)).result.tools, more.scoped);
+      }
+      first.result.tools = [...tools.values()].map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, projects, home) : tool);
+      return json(200, first);
+    }
+    if (valid && msg.method === 'tools/call') {
+      const name = msg.params?.name, args = msg.params?.arguments;
+      const homeOptions = await options(home);
+      if (!homeOptions.scoped.has(name) || !plain(args)) return json(200, await chatGPTMcp(msg, homeOptions));
+      const own = OWN_PROJECT.has(name);
+      let project = typeof args.project === 'string' ? args.project : null;
+      if (!own && args.project !== undefined) {
+        if (!project || !projects.includes(project)) return json(200, { jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'Access denied' } });
+      }
+      if (!project || !projects.includes(project)) {
+        // A tool that names its own project explains a project it cannot use itself.
+        const inferred = own && project ? null : await projectOf(grant, name, args);
+        project = projects.includes(inferred) ? inferred : home;
+      }
+      const call = own ? msg : { ...msg, params: { ...msg.params, arguments: Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'project')) } };
+      const out = await chatGPTMcp(call, project === home ? homeOptions : await options(project));
+      return out ? json(200, out) : new Response(null, { status: 202 });
+    }
+    const out = await chatGPTMcp(msg, await options(home));
+    return out ? json(200, out) : new Response(null, { status: 202 });
+  }, open);
+
+  // The optional project argument every project tool takes on a connection.
+  function withProject(tool, projects, home) {
+    if (OWN_PROJECT.has(tool.name)) return tool;
+    const schema = tool.inputSchema ?? { type: 'object', properties: {}, additionalProperties: false };
+    return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties, project: { type: 'string', enum: projects,
+      description: `Project id to work in. Omit for the default project ${home}.` } } } };
+  }
+
+  // The project a call refers to without naming it: the plan, card or rule run it acts on.
+  async function projectOf(g, name, args) {
+    const approval = name === 'aigile_resume_approval' ? args.id : name === PANEL_TOOL && plain(args.approval) ? args.approval.id : null;
+    if (typeof approval === 'string') {
+      return (await db.get('SELECT project FROM secretary_approvals WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?',
+        approval, g.ai_id, g.owner_id, g.workspace_id))?.project ?? null;
+    }
+    if (name === 'aigile_rule_run_complete' && typeof args.runId === 'string') {
+      return (await db.get(`SELECT s.project FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
+        WHERE r.id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.workspace_id = ?`, args.runId, g.ai_id, g.owner_id, g.workspace_id))?.project ?? null;
+    }
+    if (typeof args.cardId === 'string' && args.cardId.length <= 40) {
+      const seq = await seqOfCardId(args.cardId.trim());
+      return Number.isSafeInteger(seq) ? (await db.get('SELECT project FROM cards WHERE seq = ?', seq))?.project ?? null : null;
+    }
+    return null;
+  }
+
+  // Every tool family for one call, built for a grant scoped to one served project.
+  async function toolsFor(g, { hash, base, hints, projects, subscribe, current, modern }) {
+    const has = scope => g.scope.split(' ').includes(scope);
     const readCard = async () => {
       const at = new Date().toISOString();
       const [changed] = await db.batch([
         ['UPDATE chatgpt_grants SET verified_at = ? WHERE access_hash = ? AND access_until > ? AND expires_at > ?', [at, hash, Date.now(), Date.now()]],
-        record(grant, 'read', 'ok'),
+        record(g, 'read', 'ok'),
       ]);
-      return changed ? sharedNumber(grant) : null;
+      return changed ? sharedNumber(g) : null;
     };
     // The summary rides on cards.read; the secretary delegation and sharing settings decide per project.
-    const access = grant.scope.split(' ').includes('cards.read') && await summaryAccess(db, grant);
+    const access = has('cards.read') && await summaryAccess(db, g);
     const readSummary = access && (async cursor => {
-      const agent = await db.get('SELECT * FROM participants WHERE id = ?', grant.ai_id);
+      const agent = await db.get('SELECT * FROM participants WHERE id = ?', g.ai_id);
       let data;
       try {
-        data = await projectSummary({ db, grant, agent, pubNo, access, cursor, maxPages: summaryMaxPages, ...summarySources });
+        data = await projectSummary({ db, grant: g, agent, pubNo, access, cursor, maxPages: summaryMaxPages, ...summarySources });
       } catch (error) {
         if (error instanceof SummaryCursorError) return { invalid: true };
         if (error instanceof ApiError) return null;
         throw error;
       }
       // Recheck after reading: a revocation during the read must not release the result.
-      const current = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
-      const released = await allowed(current) && !!await summaryAccess(db, current);
+      const now = await current();
+      const released = !!now && await allowed({ ...now, project: g.project }) && !!await summaryAccess(db, { ...now, project: g.project });
       // A tool call does not say whether a person or a background run asked for it.
-      await recordSecretaryActivity(db, { workspaceId: grant.workspace_id, ownerId: grant.owner_id, agentId: grant.ai_id,
-        project: grant.project, action: 'summary', result: released ? 'allowed' : 'refused', basis: 'consent', source: 'unknown' });
-      return released ? { data } : null;
+      await recordSecretaryActivity(db, { workspaceId: g.workspace_id, ownerId: g.owner_id, agentId: g.ai_id,
+        project: g.project, action: 'summary', result: released ? 'allowed' : 'refused', basis: 'consent', source: 'unknown' });
+      if (!released) return null;
+      await db.run('UPDATE chatgpt_grants SET verified_at = ? WHERE access_hash = ? AND access_until > ?', new Date().toISOString(), hash, Date.now());
+      return { data };
     });
-    const msg = await readJson(req, 256 * 1024);
-    const events = grant.scope.split(' ').includes('events.subscribe') && testEvents;
-    if (!events && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
-      return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
-    }
+    const events = testTools && subscribe && testEvents;
     // Writes need the write scope, the current delegation and the owner's decision in Aigile.
-    const writers = grant.scope.split(' ').includes('cards.write')
-      ? [proposals(grant), projectPlans(grant), ...(teamPlans ? [teamPlans(grant)] : []), ...(buildPlans ? [buildPlans(grant)] : [])] : [];
+    const writers = has('cards.write')
+      ? [proposals(g), projectPlans(g), ...(teamPlans ? [teamPlans(g)] : []), ...(buildPlans ? [buildPlans(g)] : [])] : [];
     const writer = name => writers.find(w => w.tools.some(tool => tool.name === name));
     const proposing = writers.length ? { tools: writers.flatMap(w => w.tools), call: (name, args) => writer(name).call(name, args) } : null;
+    // Spanning tools recheck the connection itself before release; each project is checked inside.
+    const released = async () => connected(await current());
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.
-    const cross = crossOperations(grant, base, async () =>
-      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const cross = crossOperations(g, base, released);
     // Workflow reads ride on cards.read; previews and plans need cards.write.
-    const flows = await workflowTools(grant, { write: grant.scope.split(' ').includes('cards.write') });
-    const improveTools = improvementOperations?.(grant, base, async () =>
-      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const flows = await workflowTools(g, { write: has('cards.write') });
+    const improveTools = improvementOperations?.(g, base, released);
     // A follow-up writes its approval plan directly; shares post through the board, which fences its own writes.
     const improve = improveTools && { ...improveTools, call: (name, args) => name === 'aigile_improvement_followup'
-      ? withWorkspaceWrite(grant.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
+      ? withWorkspaceWrite(g.workspace_id, () => improveTools.call(name, args)) : improveTools.call(name, args) };
     // Anomaly reads ride on cards.read; asking a member posts through the board and needs cards.write.
-    const anomalyTools = anomalyOperations?.(grant, async () =>
-      allowed(await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now())));
+    const anomalyTools = anomalyOperations?.(g, released);
     const anomalies = anomalyTools && { ...anomalyTools,
-      call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => anomalyTools.call(name, args)) };
-    const writes = proposing ? cardWrites(grant) : null;
+      call: (name, args) => withWorkspaceWrite(g.workspace_id, () => anomalyTools.call(name, args)) };
+    const writes = proposing ? cardWrites(g) : null;
     const cards = writes && { names: writes.names, tools: writes.tools,
-      call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => writes.call(name, args)) };
-    // Client hints label the execution surface in activity and read progress; they never authorize.
-    const meta = msg?.params?._meta;
-    const hints = { userAgent: req.headers.get('user-agent'), session: meta && typeof meta === 'object' ? meta['openai/session'] : undefined };
-    const ruleTools = ruleOperations?.(grant, { surface: surfaceHint(hints.userAgent) });
-    const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => ruleTools.call(name, args)) };
+      call: (name, args) => withWorkspaceWrite(g.workspace_id, () => writes.call(name, args)) };
+    const ruleTools = ruleOperations?.(g, { surface: surfaceHint(hints.userAgent), projects });
+    const rules = ruleTools && { ...ruleTools, call: (name, args) => withWorkspaceWrite(g.workspace_id, () => ruleTools.call(name, args)) };
     // The panel reads through the summary, card and workflow tools above; it has no data path of its own.
     const panel = { issuer, call: args => projectPanel({ issuer, args, readSummary,
       context: cards && (() => cards.call('aigile_card_context', {})),
       tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(flows?.tools ?? []).map(t => t.name),
         ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
-    const out = await chatGPTMcp(msg, { events, tracking: events && tracking.forGrant(grant, hints), grant, readCard, readSummary, cross, rules, improve, anomalies, cards, panel, modern: req.headers.get('MCP-Protocol-Version') === '2026-07-28',
-      workflows: { ...flows, call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => flows.call(name, args)) },
+    // Tools that act in one project take the project argument; spanning tools do not.
+    const scoped = new Set(['aigile_project_summary', PANEL_TOOL, ...(proposing ? proposing.tools.map(t => t.name) : []),
+      ...(flows?.names ?? []), ...(cards ? cards.names : []), ...(rules ? rules.names : [])].filter(n => !ALL_PROJECTS.has(n)));
+    return { events, subscribe, tracking: subscribe && tracking.forGrant(g, hints), grant: g, readCard: testTools && readCard, readSummary,
+      cross, rules, improve, anomalies, cards, panel, scoped, modern,
+      workflows: { ...flows, call: (name, args) => withWorkspaceWrite(g.workspace_id, () => flows.call(name, args)) },
       approvals: proposing && { tools: proposing.tools,
-        call: (name, args) => withWorkspaceWrite(grant.workspace_id, () => proposing.call(name, args)) } });
-    return out ? json(200, out) : new Response(null, { status: 202 });
-  }, open);
+        call: (name, args) => withWorkspaceWrite(g.workspace_id, () => proposing.call(name, args)) } };
+  }
 
   const bad = (error = 'invalid_request') => json(400, { error });
   const invalidGrant = () => bad('invalid_grant');
@@ -154,39 +246,86 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   };
   const record = (g, action, result, actor = g.ai_id) => audit({ id: actor, workspace_id: g.workspace_id },
     'chatgpt.' + action, g.ai_id, g.project, { owner: g.owner_id, result });
-  const testEvents = registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
+  const testEvents = testTools && registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
     eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
   const tracking = registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-    audit, allowed, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
+    audit, allowed: connected, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
 
+  // The test card a grant may carry, in the project it was consented in.
+  async function heldCard(g) {
+    const card = await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
+      WHERE c.uid = ? AND c.type <> ? AND c.created_by = ?
+      AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, NOTE, g.owner_id, g.workspace_id);
+    return card && pubNo(card) === g.card_number ? card : null;
+  }
   async function sharedNumber(g) {
+    const card = g.card_uid && await heldCard(g);
+    if (!card) return null;
     const [number] = await filterExternalSharing(db, {
-      agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project,
+      agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: card.project,
       service: 'chatgpt', action: 'read',
     }, [{ categories: ['cards'], value: g.card_number }]);
     return number;
   }
 
-  // Both principals must still be in the same live project. Never resolve a grant
-  // by title, a reused project number or a client-supplied workspace header.
-  async function allowed(g) {
-    if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return false;
-    if (!await canSecretary(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: g.project, action: 'read' })) return false;
+  // The connection itself: its resource, lifetime and read scope, an active owner
+  // and the owner's enabled external agent. Never resolve a grant by title, a
+  // reused project number or a client-supplied workspace header.
+  async function principals(g) {
+    if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return null;
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
-    if (!owner) return false;
+    if (!owner) return null;
     try {
       await checkActor(owner, g.provider);
       const me = await select(owner, g.workspace_id);
       const ai = await myAi(me, g.ai_id, { allowExternal: true });
-      if (!ai.is_external || ai.status !== 'disconnected' || !projectsOf(me).includes(g.project) || !projectsOf(ai).includes(g.project)) return false;
+      if (!ai.is_external || ai.status !== 'disconnected') return null;
+      return { me, ai };
     } catch (error) {
-      if (error instanceof ApiError) return false;
+      if (error instanceof ApiError) return null;
       throw error;
     }
-    const card = await db.get(`SELECT c.seq, c.project, c.proj_no FROM cards c JOIN projects p ON p.id = c.project
-      WHERE c.uid = ? AND c.project = ? AND c.type <> ? AND c.created_by = ?
-      AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, g.project, NOTE, g.owner_id, g.workspace_id);
-    return card && pubNo(card) === g.card_number && !!await sharedNumber(g);
+  }
+  // One project is served while both principals are in it, the secretary's
+  // delegation lets it read there and the sharing settings release something of
+  // it; each tool still filters its own data categories. A project the connection
+  // lost (its owner or agent left it, or it was archived) stays lost until the
+  // owner consents again, even when access comes back.
+  async function serves(g, who, project, lost) {
+    if (lost.has(project) || !projectsOf(who.me).includes(project) || !projectsOf(who.ai).includes(project)) return false;
+    return (await filterExternalSharing(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project,
+      service: 'chatgpt', action: 'read' }, sharingCategories.map(c => ({ categories: [c], value: c })))).length > 0;
+  }
+  const lostKey = hash => ['chatgpt-lost:' + hash + ':', 'chatgpt-lost:' + hash + ';'];
+  async function lostOf(g) {
+    if (!g.code_hash) return new Set();
+    const [from, to] = lostKey(g.code_hash);
+    return new Set((await db.all('SELECT key FROM app_settings WHERE key >= ? AND key < ?', from, to)).map(r => r.key.slice(from.length)));
+  }
+  // Every project the connection serves now, in board order. A grant that carries
+  // a test card serves nothing once the card's project is not served or the card
+  // can no longer be shared, as when it was bound to that one project.
+  async function served(g) {
+    const who = await principals(g);
+    if (!who) return [];
+    const lost = await lostOf(g);
+    const rows = await db.all(`SELECT id FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
+      AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, g.workspace_id, JSON.stringify(projectsOf(who.ai)));
+    const out = [];
+    for (const { id } of rows) if (await serves(g, who, id, lost)) out.push(id);
+    if (g.card_uid) {
+      const card = await heldCard(g);
+      if (!card || !out.includes(card.project) || !await sharedNumber(g)) return [];
+    }
+    return out;
+  }
+  // The connection is usable while it serves at least one project.
+  async function connected(g) {
+    return (await served(g)).length > 0;
+  }
+  // The connection serves the grant's project now.
+  async function allowed(g) {
+    return !!g && typeof g.project === 'string' && !!g.project && (await served(g)).includes(g.project);
   }
 
   route('POST', '/api/chatgpt/consent', async ({ req, me }) => {
@@ -200,14 +339,27 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     if (!requested.includes('cards.read') || requested.some(s => !scopes.includes(s))) return bad('invalid_scope');
     const redirect = fields => json(200, { redirect: CALLBACK + '?' + new URLSearchParams({ ...fields, state: q.state, iss: issuer }) });
     if (body.decision === 'deny') return redirect({ error: 'access_denied' });
-    if (body.decision !== 'allow' || ![body.aiId, body.project, body.cardId].every(v => typeof v === 'string' && v)) return bad();
-    const seq = await seqOfCardId(body.cardId);
-    const card = Number.isSafeInteger(seq) && await db.get('SELECT uid FROM cards WHERE seq = ?', seq);
-    const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: body.project,
-      card_uid: card?.uid, card_number: body.cardId, resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
-    if (!card || !await allowed(g)) return json(403, { error: 'access_denied' });
+    const text = v => typeof v === 'string' && v;
+    if (body.decision !== 'allow' || !text(body.aiId) || (body.project !== undefined && !text(body.project))
+      || (body.cardId !== undefined && !text(body.cardId))) return bad();
+    // The connection serves every project the delegation and sharing allow; the
+    // chosen project is only its default. A test card is optional.
+    const g = { ai_id: body.aiId, owner_id: me.id, workspace_id: workspaceOf(me), provider: me.loginProvider, project: '',
+      card_uid: '', card_number: '', resource, scope: q.scope, expires_at: Date.now() + GRANT_MS };
+    const projects = await served(g);
+    g.project = body.project ?? projects[0];
+    if (!projects.includes(g.project)) return json(403, { error: 'access_denied' });
+    if (body.cardId) {
+      const seq = await seqOfCardId(body.cardId);
+      const card = Number.isSafeInteger(seq) && await db.get('SELECT uid, project FROM cards WHERE seq = ?', seq);
+      if (!card || card.project !== g.project) return json(403, { error: 'access_denied' });
+      Object.assign(g, { card_uid: card.uid, card_number: body.cardId });
+      if (!await allowed(g)) return json(403, { error: 'access_denied' });
+    }
     const code = newToken();
+    const old = await db.get('SELECT code_hash FROM chatgpt_grants WHERE ai_id = ?', g.ai_id);
     await db.batch([
+      ...(old?.code_hash ? [['DELETE FROM app_settings WHERE key >= ? AND key < ?', lostKey(old.code_hash)]] : []),
       forget(g.ai_id),
       [`INSERT INTO chatgpt_grants (ai_id, owner_id, workspace_id, provider, project, card_uid, card_number, resource, scope, challenge, code_hash, code_until, expires_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [g.ai_id, g.owner_id, g.workspace_id, g.provider, g.project, g.card_uid, g.card_number,
@@ -221,6 +373,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   async function revoke(g, reason) {
     if (g) await db.batch([
       ['DELETE FROM chatgpt_grants WHERE code_hash = ?', [g.code_hash]],
+      ['DELETE FROM app_settings WHERE key >= ? AND key < ?', lostKey(g.code_hash)],
       record(g, 'disconnect', reason),
     ]);
   }
@@ -241,7 +394,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   }, open);
 
   async function rotate(g, previous) {
-    if (!await allowed(g)) return invalidGrant();
+    if (!await connected(g)) return invalidGrant();
     const access = newToken(), refresh = newToken();
     const until = Math.min(Date.now() + ACCESS_SECONDS * 1000, g.expires_at);
     // Retain the code digest as a grant identifier. Only the first exchange can set access_hash.
@@ -304,17 +457,20 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       if (tunnel) Object.assign(it.external, { tunnelId: tunnel.id, diagnostics: report });
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
         it.participantId, it.ownerParticipantId, it.workspaceId);
-      if (!grant?.access_hash || !await allowed(grant)) continue;
+      const projects = grant?.access_hash ? await served(grant) : [];
+      if (!projects.length) continue;
       let connection = 'connected';
       if (tunnel && !report) connection = 'unverified';
       else if (report && (report.oauth !== 'reachable' || report.tunnel !== 'polling')) connection = 'unavailable';
       it.external.connection = connection;
       it.external.verifiedAt = grant.verified_at;
-      it.external.cardId = grant.card_number;
+      // The projects this one connection serves now; the first is its default.
+      it.external.projects = [...projects.filter(p => p === grant.project), ...projects.filter(p => p !== grant.project)];
+      if (grant.card_number) it.external.cardId = grant.card_number;
       it.expiresAt = new Date(grant.expires_at).toISOString();
       it.status = connection;
     }
   }
-  return { decorate, forget, allowed, trackBlocked: tracking.kick, scanBlocked: tracking.scan,
+  return { decorate, forget, allowed, connected, served, trackBlocked: tracking.kick, scanBlocked: tracking.scan,
     runStanding: at => cardWrites.runStanding?.(at) ?? null };
 }

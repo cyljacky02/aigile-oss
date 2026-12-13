@@ -54,11 +54,20 @@ export function endStanding({ project, participantId, grantId, agentId, ownerId,
   const steps = [[`UPDATE standing_grants SET ended_at = ?, reason = ? WHERE ${tests.join(" AND ")}${guard}`, [...params, ...args]],
     [`UPDATE suggestions SET state = 'skipped', resolved_at = ? WHERE state = 'pending'
       AND json_extract(payload, '$.grantId') IN (SELECT id FROM standing_grants WHERE ended_at = ?)`, [at, at]]];
-  if (disconnect) {
+  // A ChatGPT connection serves several projects. Losing one project marks it lost
+  // for the connections in scope, so it stays stopped there even if access comes
+  // back, while the connection keeps serving its other projects. Only a scope
+  // without a project ends the connection itself.
+  if (disconnect && project !== undefined) {
+    const filters = ["code_hash IS NOT NULL"], values = [];
+    if (participantId) { filters.push("(owner_id = ? OR ai_id = ?)"); values.push(participantId, participantId); }
+    if (workspaceId) { filters.push("workspace_id = ?"); values.push(workspaceId); }
+    steps.push([`INSERT INTO app_settings (key, value) SELECT 'chatgpt-lost:' || code_hash || ':' || ?, '1' FROM chatgpt_grants
+      WHERE ${filters.join(" AND ")}${guard} ON CONFLICT(key) DO NOTHING`, [project, ...values, ...args]]);
+  } else if (disconnect) {
     const filters = [], values = [];
     if (participantId) { filters.push("(owner_id = ? OR ai_id = ?)"); values.push(participantId, participantId); }
     if (workspaceId) { filters.push("workspace_id = ?"); values.push(workspaceId); }
-    if (project) { filters.push("project = ?"); values.push(project); }
     if (!filters.length) throw new Error("Missing connection scope");
     steps.push([`DELETE FROM chatgpt_grants WHERE ${filters.join(" AND ")}${guard}`, [...values, ...args]]);
   }

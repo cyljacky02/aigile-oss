@@ -260,7 +260,7 @@ export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, sel
   async function grantOf(plan) {
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
-      && grant.project === plan.project && grant.scope.split(' ').includes('cards.write') && await allowed(grant);
+      && grant.scope.split(' ').includes('cards.write') && await allowed({ ...grant, project: plan.project });
   }
   const shared = async identity => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
     [{ categories: CATEGORIES, value: true }])).length === 1;

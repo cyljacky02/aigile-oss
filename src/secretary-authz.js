@@ -182,12 +182,17 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       basis: 'owner', result: 'allowed', before: { preset: state.grant?.preset, enabled: !!state.selected.length },
       after: { preset: grant.preset, enabled: !!projects.length } };
     const ended = [];
+    // One connection serves every delegated project. Narrowing one project marks it
+    // lost for the connection, so it stays stopped there until the owner consents
+    // again, while the others keep working. The connection ends when no project is left to read.
+    const actionsOf = project => (overrides[project] ?? scope).actions ?? presets[(overrides[project] ?? scope).preset];
+    if (!projects.some(project => actionsOf(project).includes("read"))) ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ?", [agentId]]);
     for (const project of state.selected) {
-      const next = overrides[project] ?? scope;
-      const actions = next.actions ?? presets[next.preset];
+      const actions = actionsOf(project);
       if (!projects.includes(project) || !actions.includes("read")
         || (state.effective[project].includes("monitor") && !actions.includes("monitor"))) {
-        ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ? AND project = ?", [agentId, project]]);
+        ended.push([`INSERT INTO app_settings (key, value) SELECT 'chatgpt-lost:' || code_hash || ':' || ?, '1' FROM chatgpt_grants
+          WHERE ai_id = ? AND code_hash IS NOT NULL ON CONFLICT(key) DO NOTHING`, [project, agentId]]);
       }
       if (!projects.includes(project) || !actions.includes("dispatch.plan")
         || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
