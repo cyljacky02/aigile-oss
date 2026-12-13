@@ -29,6 +29,7 @@ import { registerSecretaryActivity } from './secretary-activity.js';
 import { endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerSecretaryRules } from './secretary-rules.js';
 import { registerSecretaryRecovery } from './secretary-recovery.js';
+import { registerSecretaryBackup } from './secretary-backup.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -5453,8 +5454,10 @@ ${ending}`;
     anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
   const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
     actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+  const secretaryBackup = registerSecretaryBackup({ db, route, owned: secretary.owned, readJson, invalid, ApiError, cloud: () => cloudApi,
+    withWorkspaceWrite });
   const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.allowed(g),
-    withWorkspaceWrite, secondaryWritesReady });
+    withWorkspaceWrite, secondaryWritesReady, backup: item => secretaryBackup.takeOver(item) });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });

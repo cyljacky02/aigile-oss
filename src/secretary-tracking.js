@@ -594,6 +594,11 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
         await act('refused', { before: { task: task.state } });
         return fail('TASK_CLOSED', 'This task already has a result and cannot change.', { task });
       }
+      // A backup the owner designated holds the task exclusively while its claim lasts.
+      if (row.task_surface === 'backup' && task.state === 'in_progress' && row.task_position !== reader.position) {
+        await act('refused', { before: { task: task.state } });
+        return fail('TASK_CHANGED', `A backup cloud agent the owner designated is handling this task. Do not act on it; re-read with ${READ} later.`, { task });
+      }
       if (task.version !== args.taskVersion || attempt) {
         await act('refused', { before: { task: task.state } });
         return fail('TASK_CHANGED', `The task changed since you read it. Re-read with ${READ} before acting.`, { task });

@@ -33,7 +33,9 @@ function liveReason(task, claimUntil, deliveries, reads, at) {
 
 // `backup` is where a fee-authorized cloud backup may take over an overdue item
 // before the owner is reminded. It is off unless provided, and must return true
-// only once the backup accepted the item.
+// only once the backup accepted the item, or 'busy' when another executor holds
+// it right now (nothing to chase then). A backup that later fails hands the item
+// back with the reason 'backup_failed', and the owner is reminded as usual.
 export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed, withWorkspaceWrite, secondaryWritesReady, backup = null }) {
   const identity = row => ({ workspaceId: row.workspace_id, agentId: row.agent_id, ownerId: row.owner_id });
   const activity = (who, event) => recordSecretaryActivity(db, { ...who, source: 'background', ...event });
@@ -82,7 +84,8 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
   function reminderText(a, reason) {
     if (reason === 'awaiting_owner') return `[追蹤] ${a.card_number} 的受阻提醒正等你決定，祕書已標示待你處理，時限已過。請到 Aigile 查看。`;
     const why = reason === 'agent_unreachable' ? '，祕書的事件訂閱已過期，無法再通知'
-      : reason === 'not_delivered' ? '，通知一直沒有送達祕書' : '';
+      : reason === 'not_delivered' ? '，通知一直沒有送達祕書'
+        : reason === 'backup_failed' ? '，你指定的雲端備援也沒能完成' : '';
     const again = a.wake_round ? `（已重新通知祕書 ${a.wake_round} 次）` : '';
     return `[追蹤] ${a.card_number} 的受阻提醒在時限內沒有祕書的處理結果${again}${why}。請到 Aigile 查看。`;
   }
@@ -191,7 +194,7 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
       return 0;
     }
     if (SETTLED.includes(a.f_state)) {
-      if (a.f_reason !== reason && !['agent_unreachable'].includes(a.f_reason)) await mark(a, at, { reason });
+      if (a.f_reason !== reason && !['agent_unreachable', 'backup'].includes(a.f_reason)) await mark(a, at, { reason });
       return 0;
     }
     if (policy.onTimeout === 'expire') {
@@ -208,11 +211,13 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
       await activity(who, { ...base, action: 'tracking.renotify', result: 'retry', after: { state: 'no_response', cardId: a.card_number } });
       return 1;
     }
-    if (backup && await backup({ ...who, kind: 'alert', itemId: a.id, project: a.project })) {
-      await mark(a, at, { state: 'handed_off', reason });
+    const taken = backup ? await backup({ ...who, kind: 'alert', itemId: a.id, project: a.project, reason, basis: base.basis }) : false;
+    if (taken === 'busy') return 0;
+    if (taken) {
+      await mark(a, at, { state: 'handed_off', reason: 'backup' });
       return 1;
     }
-    const why = reason === 'awaiting_owner' || reachable ? reason : 'agent_unreachable';
+    const why = a.f_reason === 'backup_failed' ? 'backup_failed' : reason === 'awaiting_owner' || reachable ? reason : 'agent_unreachable';
     // The notice keys on the reminder, so a concurrent pass cannot send a second one.
     const [first] = await db.batch([
       [`UPDATE secretary_followups SET state = 'owner_reminded', owner_reminded_at = ?, reason = ?, updated_at = ?
@@ -276,19 +281,20 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
     for (const a of alerts) {
       const ds = of(deliveries, a.id), rs = of(reads, a.id);
       const result = a.task_state === 'completed'
-        ? (a.wake_round > 0 || a.owner_reminded_at || ['comment', 'rule_run_retry'].includes(a.evidence) ? 'recovered' : 'completed')
+        ? (a.wake_round > 0 || a.owner_reminded_at || ['comment', 'rule_run_retry', 'backup'].includes(a.evidence) ? 'recovered' : 'completed')
         : a.task_state === 'failed' ? 'failed'
           : a.resolved_at ? (a.resolution === 'unblocked' ? 'resolved' : 'stopped')
             : a.f_state === 'expired' ? 'expired' : a.task_state === 'awaiting_owner' ? 'awaiting_owner' : 'open';
       let reason = null;
       if (result === 'stopped') reason = HOLDS.includes(a.f_reason) ? a.f_reason : 'tracking_stopped';
       else if (!['completed', 'recovered', 'failed', 'resolved'].includes(result)) {
-        reason = [...HOLDS, 'agent_unreachable'].includes(a.f_reason) ? a.f_reason : liveReason(a.task_state, a.claim_until ?? '', ds, rs, at);
+        reason = a.f_state === 'handed_off' ? 'backup'
+          : [...HOLDS, 'agent_unreachable', 'backup_failed'].includes(a.f_reason) ? a.f_reason : liveReason(a.task_state, a.claim_until ?? '', ds, rs, at);
       }
       items.push({ kind: 'alert', itemId: a.id, project: a.project, cardId: a.card_number, occurredAt: a.blocked_since, detectedAt: a.detected_at,
         delivered: !!firstAccepted(ds), deliveredAt: firstAccepted(ds), readBack: rs.length > 0 || a.task_version > 0, readAt: rs[0]?.read_at ?? null,
         task: a.task_state, result, reason, renotified: a.wake_round, ownerRemindedAt: a.owner_reminded_at ?? null,
-        evidence: a.evidence === 'comment' ? 'comment' : a.evidence ? 'rule_run' : null, resultAt: a.task_at ?? a.resolved_at ?? null });
+        evidence: ['comment', 'backup'].includes(a.evidence) ? a.evidence : a.evidence ? 'rule_run' : null, resultAt: a.task_at ?? a.resolved_at ?? null });
     }
     for (const r of runs) {
       const ds = of(deliveries, r.id), rs = of(reads, r.id);
