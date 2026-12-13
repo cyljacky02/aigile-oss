@@ -115,7 +115,7 @@ const earliest = list => list.filter(Boolean).sort()[0] ?? null;
 // lost(grant) is the set of projects the connection lost for good.
 // gateFor(grant) is the connection's release gate for project identity.
 export function registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-  audit, allowed, kept = allowed, lost = async () => new Set(), gateFor = async () => ({ leaks: () => false }), served, pubNo, ApiError, ready,
+  audit, allowed, kept = allowed, lost = async () => new Set(), gateFor = async () => ({ leaks: () => false }), visibleFor = null, served, pubNo, ApiError, ready,
   withWorkspaceWrite }) {
   const identity = row => ({ agentId: row.agent_id ?? row.ai_id, ownerId: row.owner_id, workspaceId: row.workspace_id });
   const record = (g, action, detail) => audit({ id: g.ai_id ?? g.agent_id, workspace_id: g.workspace_id },
@@ -341,6 +341,16 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const sent = new Set(alerts.map(a => a.alertId));
     const withheld = claimed.filter(a => !sent.has(a.id)).map(a => a.id);
     if (withheld.length) await release(withheld);
+    // Every project this wake-up carries must still be visible as it is sent; otherwise nothing is sent.
+    const sources = new Set([...alerts.map(a => a.project), ...runProjects]);
+    if (visibleFor) {
+      const fresh = new Set(await visibleFor(g));
+      if ([...sources].some(p => !fresh.has(p))) {
+        await release([...sent]);
+        await releaseRuns();
+        return 0;
+      }
+    }
     let status = null;
     try {
       const destination = JSON.parse(await decrypt(live.sealed));

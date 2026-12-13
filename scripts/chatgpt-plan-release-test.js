@@ -97,6 +97,33 @@ try {
   await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
   console.log('Timing: sharing revoked while a resume runs withholds the reply');
 
+  // ===== A revocation right before the final check withholds what a call read, even a project it named =====
+  // The final check starts by reading the connection again; revoke B at each such read in turn, the last included.
+  const finalCheck = /FROM chatgpt_grants WHERE access_hash = \? AND access_until > \?/;
+  const unknownCall = async (name, args) => (await rpc('tools/call', { name, arguments: args })).text;
+  for (const [name, args, unknownArgs] of [
+    ['aigile_project_summary', { project: B }, { project: 'nope' }],
+    ['aigile_project_panel', { project: B }, { project: 'nope' }],
+    ['aigile_cross_project_share_preview', { projects: [A, B], targetProject: A }, { projects: [A, 'nope'], targetProject: A }],
+  ]) {
+    let seen = 0;
+    hook = async sql => { if (finalCheck.test(sql)) seen++; };
+    const open = (await rpc('tools/call', { name, arguments: args })).text;
+    hook = null;
+    assert.ok(open.includes('Blocked in B'), `${name} reads B while it is visible: ${open.slice(0, 200)}`);
+    assert.ok(seen >= 1, name + ' rechecks the connection');
+    for (let k = 1; k <= seen; k++) {
+      let n = 0;
+      hook = async sql => { if (finalCheck.test(sql) && ++n === k) await hideB(); };
+      const text = (await rpc('tools/call', { name, arguments: args })).text;
+      hook = null;
+      for (const s of ['Blocked in B', 'Waiting on B vendor']) assert.ok(!text.includes(s), `${name}: B revoked at check ${k} of ${seen} still released ${s}`);
+      if (k === seen) assert.equal(text, await unknownCall(name, unknownArgs), `${name}: revoked right before sending, it answers like an unknown project`);
+      await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+    }
+  }
+  console.log('Timing: B revoked at any recheck, the last one included, withholds summary, panel and share preview even when the call named B');
+
   // ===== A revocation after a wake-up is assembled keeps that project out of it =====
   const sub = (await rpc('events/subscribe', { name: 'aigile.blocked_cards', arguments: {},
     delivery: { mode: 'webhook', url: 'https://connectors.api.openai.com/hooks/dot', secret: 'whsec_' + Buffer.alloc(32, 7).toString('base64') } })).body.result;
@@ -142,6 +169,17 @@ try {
   await api(owner.token, secretary, 'PUT', { preset: 'Manager', projects: [A, B] });
   await api(owner.token, secretary, 'PUT', { preset: 'Manager', projects: [A, B, keptId] });
   await withheld(kept, 'Kept', 'project.create of a lost project');
+  // Filed for an administrator's review, then created by the administrator outside the delegation.
+  await api(admin.token, '/api/workspace/settings', 'PUT', { createProjects: 'approval' });
+  const filed = data(await tool('aigile_preview_project', { requestId: 'filed', name: 'Filed', columns, includeInDelegation: false }));
+  assert.equal(filed.state, 'pending', JSON.stringify(filed));
+  await decide(filed);
+  const filedDone = data(await tool('aigile_resume_approval', { id: filed.id, version: filed.version }));
+  assert.equal(filedDone.state, 'completed', JSON.stringify(filedDone));
+  assert.equal(filedDone.result.mode, 'request');
+  await api(admin.token, `/api/project-creation-requests/${filedDone.result.creationRequestId}/approve`, 'POST', {});
+  await withheld(filed, 'Filed', 'project.create approved by an administrator');
+  await api(admin.token, '/api/workspace/settings', 'PUT', { createProjects: 'members' });
   console.log('Create: a created project kept out of the delegation or lost makes its plan answer like an unknown one');
 
   // ===== A built project is part of the plan, in its receipt and in later rounds =====
@@ -158,7 +196,23 @@ try {
   // A later round of the same build reads the built project back: it is withheld too.
   const round2 = (await rpc('tools/call', { name: 'aigile_build_project', arguments: buildArgs })).text;
   assert.ok(!round2.includes(builtId), 'a later round released the built project id: ' + round2.slice(0, 300));
-  assert.ok(!round2.includes('First built card') || !round2.includes(builtId));
+  const unknownBuild = { jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Access denied' } };
+  assert.deepEqual(JSON.parse(round2), unknownBuild, 'a later round of a build whose project is not visible is refused whole');
+  // Archived, the built project is still the build's: the same build is refused, not reported as PROJECT_GONE.
+  await api(owner.token, `/api/projects/${encodeURIComponent(builtId)}/archive`, 'POST', {});
+  const archivedRound = (await rpc('tools/call', { name: 'aigile_build_project', arguments: buildArgs })).text;
+  assert.deepEqual(JSON.parse(archivedRound), unknownBuild, 'an archived build answers like an unknown one: ' + archivedRound.slice(0, 300));
+  assert.ok(!archivedRound.includes(built.id), 'the earlier approval is not named');
+  await withheld(built, 'Built', 'project.build after archive');
+  // The same for a delegated build archived later.
+  const openArgs = { requestId: 'build2', project: { name: 'Built open', columns, includeInDelegation: true } };
+  const openBuild = data(await tool('aigile_build_project', openArgs));
+  await decide(openBuild);
+  assert.equal(data(await tool('aigile_resume_approval', { id: openBuild.id, version: openBuild.version })).state, 'completed');
+  const openId = await hiddenOf('Built open');
+  await api(owner.token, `/api/projects/${encodeURIComponent(openId)}/archive`, 'POST', {});
+  assert.deepEqual(JSON.parse((await rpc('tools/call', { name: 'aigile_build_project', arguments: openArgs })).text), unknownBuild);
+  assert.equal(await resumeText(openBuild), (await unknown(openBuild))[0], 'its plan answers like an unknown one');
   console.log('Build: a built project kept out of the delegation is withheld from its plan, its receipt and later rounds');
 } finally {
   await raw.close();

@@ -190,7 +190,8 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
    * define({ action, authorize(plan) → boolean, execute(plan) → receipt, result(receipt) → agent-safe object,
    *   before?(plan) → audited state before execution, categories?: external sharing categories of the plan,
    *   sources?(payload) → other projects whose data the stored plan carries,
-   *   receiptSources?(receipt) → projects the run created or wrote into, named by its receipt,
+   *   receiptSources?(receipt, plan) → projects the run created or wrote into, named by its receipt (may be async),
+   *   payload sources and receipt sources stay part of the plan whatever happens to those projects later,
    *   authored?(payload) → strings in the stored plan that the agent itself wrote, never data rendered by Aigile })
    * authorize must recheck the owner's, the agent's and the connection's current rights.
    */
@@ -217,16 +218,16 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
   }
   // What a stored plan refers to, for a connection deciding whether it may show it:
   // every project whose data it carries, and the strings the agent itself wrote into it.
-  function scope(plan) {
+  async function scope(plan) {
     const read = text => { try { return JSON.parse(text); } catch { return null; } };
-    return scopeOf(plan.action, read(plan.payload), plan.receipt ? read(plan.receipt) : null, plan.project);
+    return scopeOf(plan.action, read(plan.payload), plan.receipt ? read(plan.receipt) : null, plan.project, plan);
   }
   // The same for a plan shown without its stored row: an action with its change, and its receipt if any.
-  function scopeOf(action, payload, receipt, project) {
+  async function scopeOf(action, payload, receipt, project, plan = null) {
     const kind = kinds.get(action);
     const strings = list => (Array.isArray(list) ? list : []).filter(v => typeof v === 'string' && v);
-    return { projects: [...(project ? [project] : []), ...strings(payload && kind?.sources?.(payload)),
-      ...strings(receipt && kind?.receiptSources?.(receipt))], authored: strings(payload && kind?.authored?.(payload)) };
+    return { projects: [...(project ? [project] : []), ...strings(payload && await kind?.sources?.(payload, plan)),
+      ...strings(receipt && await kind?.receiptSources?.(receipt, plan))], authored: strings(payload && kind?.authored?.(payload)) };
   }
   return { define, request, resume, categories, revalidate, scope, scopeOf };
 }

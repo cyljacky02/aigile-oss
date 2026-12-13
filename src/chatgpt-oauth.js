@@ -13,6 +13,7 @@ import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
 import { chatGPTBuild } from './chatgpt-build.js';
 import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
+import { recordSource, traced, tracedSources, untraced } from './release-provenance.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -85,6 +86,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ?', hash);
     if (!grant || grant.access_until <= Date.now()) return challenge();
     limit(grant.ai_id);
+    // Every reply records where its data came from; see release-provenance.js.
+    const who = { agentId: grant.ai_id, ownerId: grant.owner_id };
+    return (await traced(who, () => answer(req, base, hash, grant, who))).value;
+  }, open);
+
+  async function answer(req, base, hash, grant, who) {
     // A pause keeps the connection: the token still authenticates and each tool refuses on its own.
     const projects = await held(grant);
     if (!projects.length) return challenge();
@@ -104,7 +111,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const visible = await visibleOf(grant);
     const gate = await releaseGate(grant, visible);
     const scope = async () => { const now = await current(); return now ? visibleOf(now) : []; };
-    const options = project => toolsFor({ ...grant, project }, { hash, base, hints, projects, visible, scope, subscribe, current, modern });
+    // Building the tool families reads nothing out; only running a tool does.
+    const options = project => untraced(() => toolsFor({ ...grant, project }, { hash, base, hints, projects, visible, scope, subscribe, current, modern }));
     const valid = msg?.jsonrpc === '2.0' && msg.id != null;
     const denial = () => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32001, message: 'Access denied' } });
     const echoed = new Set();
@@ -115,15 +123,20 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     supplied(msg?.params?.arguments);
     // Visibility as it is when the reply leaves, not as it was when the call arrived.
     const visibleNow = async () => { const now = await current(); return now ? visibleOf(now) : []; };
+    // The whole reply is withheld unless every project it read from is still visible as it
+    // leaves; a project the call named itself is no exception. Ids are also never named.
     const reply = async out => {
       if (!out) return new Response(null, { status: 202 });
-      const fresh = await visibleNow();
-      if (!(await releaseGate(grant, fresh)).leaks(out, echoed) && await plansShown(grant, out, fresh)) return json(200, out);
+      const sources = tracedSources();
+      const fresh = await untraced(visibleNow);
+      const released = [...sources].every(p => fresh.includes(p))
+        && await untraced(async () => !(await releaseGate(grant, fresh)).leaks(out, echoed) && await plansShown(grant, out, fresh));
+      if (released) return json(200, out);
       await db.batch([record(grant, 'release', 'withheld')]);
       return json(200, denial());
     };
 
-    if (valid && msg.method === 'tools/list') {
+    if (valid && msg.method === 'tools/list') return untraced(async () => {
       // The same tool may be listed for several projects; the first listing wins.
       const homeOptions = await options(home);
       const first = await chatGPTMcp(msg, homeOptions);
@@ -142,28 +155,35 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       const gateNow = await releaseGate(grant, await visibleNow());
       first.result.tools = first.result.tools.filter(tool => !gate.leaks(tool) && !gateNow.leaks(tool));
       return json(200, first);
-    }
+    });
     if (valid && msg.method === 'tools/call') {
       const name = msg.params?.name, args = msg.params?.arguments;
       const homeOptions = await options(home);
       // Refuse before resolving anything: a project, card, plan or rule run this call may
       // not name now (unknown, hidden, lost, unshared or paused) gets one and the same answer.
-      if (plain(args) && await outside(grant, name, args, visible)) return json(200, denial());
+      if (plain(args) && await untraced(() => outside(grant, name, args, visible))) return json(200, denial());
       // The parts of a plan this secretary wrote itself may be repeated back; nothing Aigile rendered into it.
+      // Every project the plan carries is a source of the reply.
       const planId = name === 'aigile_resume_approval' ? args?.id : name === PANEL_TOOL && plain(args?.approval) ? args.approval.id : null;
       const plan = typeof planId === 'string' && await planOf(grant, planId);
-      if (plan) for (const s of approvals.scope(plan).authored) echoed.add(s);
+      if (plan) {
+        const { projects: carried, authored } = await untraced(() => approvals.scope(plan));
+        for (const s of authored) echoed.add(s);
+        recordSource(who, ...carried);
+      }
       if (!homeOptions.scoped.has(name) || !plain(args)) return reply(await chatGPTMcp(msg, homeOptions));
       const own = OWN_PROJECT.has(name);
       if (!own && args.project !== undefined && typeof args.project !== 'string') return json(200, denial());
       // A plan always runs in its own project; a card number or rule run names its project.
       const project = typeof args.project === 'string' ? args.project
         : await planProject(grant, name, args) ?? await projectOf(grant, name, args) ?? home;
+      // The tool acts in this project: its reply depends on it staying visible.
+      recordSource(who, project);
       const call = own ? msg : { ...msg, params: { ...msg.params, arguments: Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'project')) } };
       return reply(await chatGPTMcp(call, project === home ? homeOptions : await options(project)));
     }
     return reply(await chatGPTMcp(msg, await options(home)));
-  }, open);
+  }
 
   // The projects this connection may name now: served under the current rights (so
   // none while paused, none it lost) and with their project data released.
@@ -190,7 +210,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const planId = name === 'aigile_resume_approval' ? args.id : name === PANEL_TOOL && plain(args.approval) ? args.approval.id : undefined;
     if (typeof planId === 'string') {
       const plan = await planOf(g, planId);
-      if (!plan || !approvals.scope(plan).projects.every(p => shown.has(p))) return true;
+      if (!plan || !(await approvals.scope(plan)).projects.every(p => shown.has(p))) return true;
     }
     if (name === 'aigile_rule_run_complete' && typeof args.runId === 'string' && !shown.has(await projectOf(g, name, { runId: args.runId }))) return true;
     return false;
@@ -213,7 +233,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     for (const v of found) {
       const plan = typeof v.id === 'string' && await planOf(g, v.id);
       // A stored plan by its row, receipt included; a preview without one by what it shows.
-      const { projects } = plan ? approvals.scope(plan) : approvals.scopeOf(v.action, v.change, v.result ?? null, null);
+      const { projects } = plan ? await approvals.scope(plan) : await approvals.scopeOf(v.action, v.change, v.result ?? null, null);
       if (!projects.every(p => shown.has(p))) return false;
     }
     return true;
@@ -266,8 +286,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   }
   // One sharing category of one project is released to this connection now, under the current rights.
   async function releases(g, project, category) {
-    return (await filterExternalSharing(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project,
-      service: 'chatgpt', action: 'read' }, [{ categories: [category], value: project }])).length > 0;
+    return untraced(async () => (await filterExternalSharing(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project,
+      service: 'chatgpt', action: 'read' }, [{ categories: [category], value: project }])).length > 0);
   }
 
   // The project of the secretary's own plan a call continues or shows, if any.
@@ -375,7 +395,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
   const tracking = registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
     audit, allowed: connected, kept: async g => (await held(g)).length > 0, lost: lostOf,
-    gateFor: async g => releaseGate(g, await visibleOf(g)), served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
+    gateFor: async g => releaseGate(g, await visibleOf(g)), visibleFor: visibleOf, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
 
   // The test card a grant may carry, in the project it was consented in.
   async function heldCard(g) {
@@ -432,7 +452,11 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // a test card serves nothing once the card's project is not served or the card
   // can no longer be shared, as when it was bound to that one project.
   // rightsOnly ignores the owner's pause: see held().
-  async function served(g, { rightsOnly = false } = {}) {
+  // Deciding what is served releases nothing, so it is never a source.
+  function served(g, options) {
+    return untraced(() => servedNow(g, options));
+  }
+  async function servedNow(g, { rightsOnly = false } = {}) {
     const who = await principals(g);
     if (!who) return [];
     const lost = await lostOf(g);

@@ -59,10 +59,11 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     JSON.stringify([...new Set(ids.filter(Boolean))]))).map(p => [p.id, p]));
 
   // Delegated projects the secretary may monitor and may share, in board order.
-  async function monitored(identity) {
+  // within: for an external connection, the only projects it may read from now.
+  async function monitored(identity, within) {
     const agent = await agentOf(identity);
     if (!agent) return { agent: null, projects: [] };
-    const ids = String(agent.projects ?? '').split(',').filter(Boolean);
+    const ids = String(agent.projects ?? '').split(',').filter(p => p && (!within || within.includes(p)));
     const rows = await db.all(`SELECT id, name FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
       AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, identity.workspaceId, JSON.stringify(ids));
     const projects = [];
@@ -263,8 +264,8 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     const external = !visible;
     const release = (project, categories, values) => external ? share(identity, project, categories, values) : values;
     const settings = await monitorSettings(db, identity);
-    const { projects } = await monitored(identity);
-    const list = projects.filter(p => (!visible || visible.has(p.id)) && (!within || within.includes(p.id)));
+    const { projects } = await monitored(identity, within);
+    const list = projects.filter(p => !visible || visible.has(p.id));
     const found = [], gaps = [];
     for (const p of list) {
       const out = await detectProject(identity, p.id, settings, now);

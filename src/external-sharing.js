@@ -1,5 +1,6 @@
 import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { recordSource } from './release-provenance.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
 const categories = [...standard, 'attachments', 'dms', 'otherMemory'];
@@ -77,7 +78,7 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
   )
     return [];
   const attachments = policy.categories.includes('attachments') && personal.includes('attachments');
-  return fields
+  const released = fields
     .filter(
       field =>
         Array.isArray(field?.categories) &&
@@ -85,6 +86,9 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
         field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
     )
     .map(field => (attachments ? field.value : withholdAttachments(field.value)));
+  // A reply that carries this project's data must still be allowed to when it leaves.
+  if (released.length && !rightsOnly) recordSource(identity, project);
+  return released;
 }
 
 export function registerExternalSharing({

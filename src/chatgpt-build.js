@@ -6,6 +6,7 @@ import { BUILD_ACTION } from './secretary-build.js';
 import { memberSchema } from './chatgpt-team.js';
 import { flowSchema, fits, workflowText } from './chatgpt-workflows.js';
 import { hasScope } from './chatgpt-scope.js';
+import { recordSource } from './release-provenance.js';
 
 // One request, one build plan for a ChatGPT connection. The owner decides each
 // version in Aigile; a later round continues the same build where it stopped.
@@ -113,9 +114,11 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
   approvals.define({
     action: BUILD_ACTION,
     categories: CATEGORIES,
-    // Later rounds and the receipt carry the built project's name, workflow and cards.
-    sources: payload => (payload.items ?? []).map(i => i?.ref?.projectId),
-    receiptSources: receipt => [receipt.projectId, ...(receipt.items ?? []).map(i => i?.ref?.projectId)],
+    // Later rounds and the receipt carry the built project's name, workflow and cards; the
+    // built project stays part of every round, archived or not.
+    sources: payload => [payload.builtProject, ...(payload.items ?? []).map(i => i?.ref?.projectId)],
+    receiptSources: async (receipt, plan) => [receipt.projectId, ...(receipt.items ?? []).map(i => i?.ref?.projectId),
+      ...(plan && receipt.build ? [await builder.projectOf(identityOf(plan), receipt.build)] : [])],
     // The connection, its write scope and the owner are current; each item rechecks its own rights when it runs.
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
@@ -136,6 +139,9 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
       // One build per request: its id keys every write, across versions and rounds.
       const build = (await sha256(identity.agentId + '\n' + args.requestId)).slice(0, 32);
       const base = 'b' + (await sha256(args.requestId)).slice(0, 40);
+      // Once the build made a project, everything about this build is that project's data.
+      const builtProject = await builder.projectOf(identity, build);
+      if (builtProject) recordSource(identity, builtProject);
       const rounds = await db.all(`SELECT * FROM secretary_approvals WHERE agent_id = ? AND action = ? AND request_id LIKE ?
         ORDER BY created_at DESC`, identity.agentId, BUILD_ACTION, base + '-%');
       const latest = rounds[0];
@@ -156,7 +162,7 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
       }
       const next = latest?.state === 'completed' ? round + 1 : round;
       const out = await approvals.request(identity, { action: BUILD_ACTION, connection, requestId: base + '-' + next,
-        payload: { ...change, round: next }, version: next === round ? args.version : undefined });
+        payload: { ...change, round: next, ...(builtProject ? { builtProject } : {}) }, version: next === round ? args.version : undefined });
       const plan = out.change ? out : out.current;
       return plan ? { ...out, text: buildText(plan.change, STATUS[plan.state] ?? plan.state, plan.result) } : out;
     }
