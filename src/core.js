@@ -28,6 +28,7 @@ import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecreta
 import { registerSecretaryActivity } from './secretary-activity.js';
 import { endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerSecretaryRules } from './secretary-rules.js';
+import { registerSecretaryRecovery } from './secretary-recovery.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -5447,6 +5448,8 @@ ${ending}`;
     anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
   const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
     actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.allowed(g),
+    withWorkspaceWrite, secondaryWritesReady });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5789,7 +5792,9 @@ ${ending}`;
     if (await backup.restoring()) return { skipped: 'restore-in-progress' };
     return restoreWrites.run(generation, async () => {
       await loadProjects();
-      const out = await secretaryRules.run(now ?? Date.now());
+      // Catch-up first, so a result recorded on a reminder closes the rule's run before the rule times it out.
+      const recovery = await secretaryRecovery.run(now ?? Date.now()).catch(e => { console.error('secretary recovery failed:', e.message); return null; });
+      const out = { ...await secretaryRules.run(now ?? Date.now()), recovery };
       const coordinated = await coordination.run(now ?? Date.now()).catch(e => { console.error('coordination failed:', e.message); return null; });
       // Standing work assigned at its scheduled time, rechecked against its original grant.
       const standing = await chatGPT.runStanding(now ?? Date.now()).catch(e => { console.error('standing dispatch failed:', e.message); return null; });

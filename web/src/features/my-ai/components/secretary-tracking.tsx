@@ -37,6 +37,35 @@ interface Alert {
     readAt: string | null;
   }[];
 }
+interface Recovery {
+  totals: {
+    events: number;
+    delivered: number;
+    readBack: number;
+    results: Partial<Record<RecoveryResult, number>>;
+  };
+  items: {
+    kind: 'alert' | 'rule_run';
+    itemId: string;
+    project: string;
+    cardId?: string;
+    result: RecoveryResult;
+    reason: string | null;
+    renotified: number;
+    ownerRemindedAt: string | null;
+  }[];
+}
+type RecoveryResult =
+  | 'completed'
+  | 'recovered'
+  | 'failed'
+  | 'resolved'
+  | 'stopped'
+  | 'expired'
+  | 'timed_out'
+  | 'missed'
+  | 'awaiting_owner'
+  | 'open';
 interface Tracking {
   query: { available: boolean; verifiedAt: string | null };
   tracking: { available: boolean; active: number; paused: boolean };
@@ -79,6 +108,64 @@ const deliveryState = {
   failed: '通知失敗',
 };
 const time = (at: string | null) => (at ? new Date(at).toLocaleString() : '—');
+// A delivered reminder is not handled work; catch-up completions are shown apart from normal ones.
+const recoveryResult: Record<RecoveryResult, string> = {
+  completed: '正常完成',
+  recovered: '補查完成',
+  failed: '處理失敗',
+  resolved: '已解除，不再催辦',
+  stopped: '已停止',
+  expired: '逾時結束',
+  timed_out: '逾時已通知你',
+  missed: '已錯過',
+  awaiting_owner: '待你決定',
+  open: '未完成',
+};
+const recoveryReason: Record<string, string> = {
+  not_delivered: '通知未送達',
+  no_follow_up: '已送達但沒有後續動作',
+  read_no_result: '已查回但沒有處理結果',
+  claim_expired: '處理中斷',
+  in_progress: '處理中',
+  awaiting_owner: '等你決定',
+  paused: '祕書已暫停',
+  revoked: '權限已撤銷',
+  tracking_ended: '追蹤已停止',
+  tracking_stopped: '追蹤已停止',
+  agent_unreachable: '事件訂閱已過期',
+  missed: '規則未按時執行',
+  rule_stopped: '規則已停止',
+};
+
+function SecretaryRecovery({ id, projects }: { id: string; projects: MyProjects }) {
+  const query = useQuery({
+    queryKey: [...keys.myAis(), id, 'recovery'],
+    queryFn: () => api<Recovery>(`/api/my-ais/${encodeURIComponent(id)}/secretary/recovery`),
+  });
+  const data = query.data;
+  if (!data || !data.totals.events) return null;
+  const { totals } = data;
+  const done = (totals.results.completed ?? 0) + (totals.results.recovered ?? 0);
+  return (
+    <div className="stack" data-testid="secretary-recovery">
+      <div>
+        {t('補查與逾時（近 7 天）')}：{t('事件')} {totals.events} · {t('已送達')} {totals.delivered} ·{' '}
+        {t('已查回')} {totals.readBack} · {t('正常完成')} {totals.results.completed ?? 0} · {t('補查完成')}{' '}
+        {totals.results.recovered ?? 0} · {t('尚未完成')} {totals.events - done}
+      </div>
+      <ul className="plain-list">
+        {data.items.slice(0, 10).map(item => (
+          <li key={item.itemId} data-testid="recovery-item">
+            {item.cardId ?? t('規則工作')} · {projects.name(item.project)} · {t(recoveryResult[item.result])}
+            {item.reason && recoveryReason[item.reason] ? `（${t(recoveryReason[item.reason])}）` : ''}
+            {item.renotified > 0 ? ` · ${t('已重新通知祕書')}` : ''}
+            {item.ownerRemindedAt ? ` · ${t('已提醒你')} ${time(item.ownerRemindedAt)}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 // Query and tracking are separate capabilities: a working lookup does not mean
 // background tracking runs, and a delivered event does not mean it was handled.
@@ -168,6 +255,7 @@ export function SecretaryTracking({ id, projects }: { id: string; projects: MyPr
         </ul>
       )}
       {stop.error && <p role="alert">{stop.error.message}</p>}
+      <SecretaryRecovery id={id} projects={projects} />
     </div>
   );
 }

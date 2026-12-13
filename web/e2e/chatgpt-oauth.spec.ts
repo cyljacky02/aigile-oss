@@ -101,8 +101,43 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
       },
     });
   });
+  // Catch-up report: every eligible event counts; catch-up completions are shown apart.
+  // The shape is the server's (scripts/event-recovery-test.js).
+  await expect(page.getByTestId('secretary-recovery')).toHaveCount(0);
+  await page.route('**/secretary/recovery', async route => {
+    const live = await (await route.fetch()).json();
+    expect(live.totals.events).toBe(0);
+    const item = (itemId: string, result: string, reason: string | null, extra = {}) => ({
+      kind: 'alert',
+      itemId,
+      project,
+      cardId: card.cardId,
+      result,
+      reason,
+      renotified: 0,
+      ownerRemindedAt: null,
+      ...extra,
+    });
+    await route.fulfill({
+      json: {
+        ...live,
+        totals: { events: 3, delivered: 2, readBack: 2, results: { completed: 1, recovered: 1, open: 1 } },
+        items: [
+          item('alert-a', 'completed', null),
+          item('alert-b', 'recovered', null, { renotified: 1 }),
+          item('alert-c', 'open', 'no_follow_up', { renotified: 1, ownerRemindedAt: at }),
+        ],
+      },
+    });
+  });
   await page.reload();
   await open();
+  const recovery = page.getByTestId('secretary-recovery');
+  await expect(recovery).toContainText('事件 3 · 已送達 2 · 已查回 2 · 正常完成 1 · 補查完成 1 · 尚未完成 1');
+  await expect(page.getByTestId('recovery-item').nth(1)).toContainText('補查完成 · 已重新通知祕書');
+  await expect(page.getByTestId('recovery-item').nth(2)).toContainText('未完成（已送達但沒有後續動作）');
+  await expect(page.getByTestId('recovery-item').nth(2)).toContainText('已提醒你');
+  await page.unroute('**/secretary/recovery');
   await expect(page.getByTestId('tracking-subscription')).toHaveCount(2);
   await expect(page.getByTestId('tracking-subscription').first()).toContainText('Web Work');
   await expect(page.getByTestId('tracking-subscription').last()).toContainText('dots');
