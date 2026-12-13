@@ -92,9 +92,10 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
   }
 
   // One version-checked write closes the shared task, exactly like a surface would.
+  // Only a surface closes work awaiting the owner: the decision is the owner's.
   const closeTask = (a, state, position, text, at) => db.run(`UPDATE secretary_alerts SET task_state = ?, task_version = task_version + 1,
       task_surface = 'unknown', task_position = ?, task_note = ?, task_at = ?, claim_until = NULL
-    WHERE id = ? AND task_version = ? AND task_state NOT IN ('completed', 'failed')`, state, position, text, at, a.id, a.task_version);
+    WHERE id = ? AND task_version = ? AND task_state NOT IN ('completed', 'failed', 'awaiting_owner')`, state, position, text, at, a.id, a.task_version);
   const close = (a, at, extra = {}) => db.run(`UPDATE secretary_followups SET closed_at = ?, updated_at = ?,
       reason = COALESCE(?, reason), evidence = COALESCE(?, evidence) WHERE item_id = ? AND closed_at IS NULL`,
   at, at, extra.reason ?? null, extra.evidence ?? null, a.id);
@@ -154,7 +155,8 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
         if (a.f_state !== 'by_rule') await mark(a, at, { state: 'by_rule' });
         return 0;
       }
-      if (CLOSED.includes(run.state)) {
+      // A closed run means the agent handled the wake-up, not the owner's decision; awaiting_owner stays open.
+      if (CLOSED.includes(run.state) && a.task_state !== 'awaiting_owner') {
         if ((await closeTask(a, run.state, 'rule_run', 'Recorded on the standing-rule run for this card.', at)).changes) {
           await close(a, at, { evidence: run.wake_round > 0 ? 'rule_run_retry' : 'rule_run' });
         }
@@ -186,7 +188,7 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
     const comment = await db.get(`SELECT m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
       WHERE cm.card_seq = ? AND m.author_id = ? AND m.project = ? AND m.workspace_id = ? AND m.deleted_at IS NULL AND m.created_at >= ?
       ORDER BY m.seq LIMIT 1`, card.seq, who.agentId, a.project, who.workspaceId, a.detected_at);
-    if (comment) {
+    if (comment && a.task_state !== 'awaiting_owner') {
       if ((await closeTask(a, 'completed', 'recovery', 'Aigile found the secretary\'s comment on this card after the time limit.', at)).changes) {
         await close(a, at, { evidence: 'comment' });
         await activity(who, { ...base, action: 'tracking.recover', result: 'allowed', after: { task: 'completed', cardId: a.card_number } });

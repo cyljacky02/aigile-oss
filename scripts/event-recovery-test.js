@@ -321,6 +321,49 @@ try {
   assert.ok(runs.some(i => i.result === 'completed'), JSON.stringify(runs));
   console.log('Recovery: rules set the limit and disposition; a card is chased one way only');
 
+  // The owner must decide: the dot marks the reminder awaiting_owner, comments on the card and closes the
+  // rule's wake-up run for the same card. Neither the closed run nor the comment finishes the owner's decision.
+  const runOf = async cardId => (await tool('aigile_rule_runs', {}, D)).items.find(i => JSON.stringify(i.digest ?? '').includes(cardId));
+  const taskOf = async cardId => itemOf(await read(D), cardId).task.state;
+  const before = (await chases()).length;
+  const o = await block('Owner decides');
+  await tick(minutes(1));
+  const oAlert = o.woke[0].body.data.alerts[0].alertId;
+  await update(oAlert, 'in_progress', 0, D);
+  assert.equal((await update(oAlert, 'awaiting_owner', 1, D, { note: 'Asked the owner whether to buy a key' })).task.state, 'awaiting_owner');
+  const oCtx = await tool('aigile_card_context', { cardId: o.card.cardId }, D);
+  assert.ok((await tool('aigile_card_comment', { project: A, cardId: o.card.cardId, version: oCtx.card?.version ?? oCtx.version,
+    requestId: 'comment-owner', confirmed: true, text: 'Asked the owner to decide' }, D)).messageId);
+  const oRun = await runOf(o.card.cardId);
+  assert.ok(oRun, 'the rule woke the agent for this card');
+  assert.equal((await tool('aigile_rule_run_complete', { runId: oRun.runId, outcome: 'done' }, D)).state, 'completed');
+  await tick(minutes(2));
+  assert.equal(await taskOf(o.card.cardId), 'awaiting_owner', 'a closed rule run does not finish the owner\'s decision');
+  mark = posts.length;
+  await tick(minutes(32));
+  await tick(minutes(64));
+  assert.equal(await taskOf(o.card.cardId), 'awaiting_owner', 'a comment does not finish the owner\'s decision');
+  assert.deepEqual(cardsIn(wakes(mark)), [], 'work waiting on the owner is not re-notified');
+  told = (await chases()).filter(t => t.preview.includes(o.card.cardId));
+  assert.deepEqual([told.length, (await chases()).length], [1, before + 1], 'the owner is reminded once');
+  assert.match(told[0].preview, new RegExp(o.card.cardId + '.*正等你決定'));
+  item = await reportOf(o.card.cardId);
+  assert.deepEqual([item.result, item.reason, !!item.ownerRemindedAt], ['awaiting_owner', 'awaiting_owner', true]);
+  await tick(minutes(200));
+  assert.equal((await chases()).length, before + 1);
+  // Work still in the secretary's hands is finished by the closed rule run, as before.
+  for (const [title, claim] of [['Rule closes pending', false], ['Rule closes claimed', true]]) {
+    const k = await block(title);
+    await tick(minutes(1));
+    if (claim) await update(k.woke[0].body.data.alerts[0].alertId, 'in_progress', 0, D);
+    assert.equal((await tool('aigile_rule_run_complete', { runId: (await runOf(k.card.cardId)).runId, outcome: 'done' }, D)).state, 'completed');
+    await tick(minutes(2));
+    assert.equal(await taskOf(k.card.cardId), 'completed', title);
+    assert.equal((await reportOf(k.card.cardId)).evidence, 'rule_run', title);
+  }
+  assert.equal((await chases()).length, before + 1);
+  console.log('Recovery: a closed rule run or a comment never finishes work awaiting the owner; the owner is reminded once');
+
   // The report counts every eligible event: received, read back, result and why it is not done.
   const all = await report();
   const alerts = await db.all('SELECT id FROM secretary_alerts WHERE agent_id = ?', agentId);
