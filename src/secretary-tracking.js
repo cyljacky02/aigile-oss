@@ -630,7 +630,9 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const signal = !args.eventId ? 'absent' : reader.kind === 'subscription' ? 'matched' : 'different';
     await db.batch([record(g, 'read', { alerts: seen.map(r => r.id), signal, surface: reader.surface, reader: reader.kind })]);
     for (const project of ordered) await activity(who, { action: 'tracking.read', project, result: 'allowed', ...trace });
-    return { tracking: true, generatedAt: at, trackedProjects: ordered, complete: !gaps.length, gaps, blocked, resolved,
+    // With a gap the lists are unknown, never an empty "nothing blocked".
+    return { tracking: true, generatedAt: at, trackedProjects: ordered, complete: !gaps.length, gaps,
+      blocked: gaps.length ? null : blocked, resolved: gaps.length ? null : resolved,
       reader: { surface: reader.surface, source: reader.source, position: reader.kind },
       next: `Other surfaces of this secretary may hold the same tasks. Before acting, claim a task with ${TASK} (state in_progress and task.version); `
         + 'skip tasks another surface is handling or has finished, and record awaiting_owner, completed or failed. '

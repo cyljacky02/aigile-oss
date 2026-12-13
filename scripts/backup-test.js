@@ -156,8 +156,9 @@ try {
   assert.equal(noFiles.tables.kb_chunks, undefined, '不含附件：文件抽出的文字也不帶'); assert.equal(noFiles.tables.kb_pages?.length, 1, '不含附件：知識頁照樣帶');
   assert.ok(noFiles.tables.file_chunks.every(c => c.file_id.startsWith('skillpack_')) && noFiles.tables.file_chunks.length, '不含附件時只帶技能包');
 
-  // 3. 不是空站不能匯入
-  assert.equal((await A.call(liu.token, '/api/admin/restore/begin', 'POST', backup)).body.error?.code, 'NOT_EMPTY');
+  // 3. 不是空站不能匯入（restore/begin 只讀備份檔頭，跟網頁一樣只送檔頭；整份備份會超過請求上限）
+  const head = { format: backup.format, formatVersion: backup.formatVersion, appVersion: backup.appVersion };
+  assert.equal((await A.call(liu.token, '/api/admin/restore/begin', 'POST', head)).body.error?.code, 'NOT_EMPTY');
 
   // ---- 站 B：新站，管理員同名（要能避開撞名）----
   const B = await site('b');
@@ -171,11 +172,11 @@ try {
   assert.ok(String(dev).startsWith('dv_'), '裝置登入');
   const bInfo = (await B.call(dev, '/api/admin/backup')).body;
   assert.equal(bInfo.empty, true, '新站是空站（可匯入）');
-  assert.equal((await B.call(dev, '/api/admin/restore/begin', 'POST', { ...backup, format: 'x' })).status, 400, '不是備份檔');
-  assert.equal((await B.call(dev, '/api/admin/restore/begin', 'POST', { ...backup, appVersion: '9.0.0' })).body.error?.code, 'BACKUP_TOO_NEW');
+  assert.equal((await B.call(dev, '/api/admin/restore/begin', 'POST', { ...head, format: 'x' })).status, 400, '不是備份檔');
+  assert.equal((await B.call(dev, '/api/admin/restore/begin', 'POST', { ...head, appVersion: '9.0.0' })).body.error?.code, 'BACKUP_TOO_NEW');
   assert.equal((await B.call(dev, '/api/admin/restore/rows', 'POST', { table: 'messages', rows: [] })).body.error?.code, 'NOT_RESTORING', '沒開始不能送資料');
   // 中途失敗：送一半就停，再從頭來一次
-  const legacyStart = await B.call(dev, '/api/admin/restore/begin', 'POST', backup);
+  const legacyStart = await B.call(dev, '/api/admin/restore/begin', 'POST', head);
   assert.equal(legacyStart.status, 200);
   assert.deepEqual((await B.call(dev, '/api/admin/backup/status')).body, {
     empty: true, restoring: true, restoreId: legacyStart.body.restoreId, backupDigest: null,

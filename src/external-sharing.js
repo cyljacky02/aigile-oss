@@ -42,22 +42,60 @@ const attachmentBlock = /\[文件\][\s\S]*$/;
 const attachmentTraces = /\/api\/files\/[A-Za-z0-9_-]+|SHA-256 [0-9a-f]+…?/g;
 const withholdAttachments = text => text.replace(attachmentBlock, ATTACHMENT_WITHHELD).replace(attachmentTraces, ATTACHMENT_WITHHELD);
 
-// Card titles and card text also reach messages: the platform posts card notices
-// "[通知] 【project】MAIN-12 title：blocker, decision note…" (likewise [退回] and
-// [交接]), and notices and members quote a card as MAIN-12「title」. Without the
-// cards category, everything after the card number of such a notice, and the
-// quoted text, becomes one marker. Card numbers stay: they identify, they do not
-// describe. A member's own words stay as written; a title typed freely in them is
-// an accepted residual. A message in the shape of a card notice is treated as
-// one whoever wrote it.
+// Card titles and card text also reach group messages: platform notices, review
+// requests, forwarded summaries and AI posts are composed from cards. What a message
+// may carry is decided by who wrote its body, never by its wording. Only a body a
+// human member typed in a message route (messages.human_text = 1) is that member's
+// own words and leaves as written; a card title typed into it is an accepted
+// residual. Every other body, including rows from before authorship was recorded,
+// counts as composed by Aigile: without the cards category it is replaced by its
+// tag, the message's card numbers and one marker. Card numbers stay: they
+// identify a card, they do not describe it, and they leave only with projects.
 export const CARD_WITHHELD = '[card withheld]';
-const cardKey = '[A-Z]{1,5}-\\d+';
-const cardNotice = new RegExp(`^(\\[(?:通知|退回|交接)\\] (?:【[^】\\n]*】)?${cardKey})(?![\\d-])[\\s\\S]*$`);
-const cardQuote = new RegExp(`(${cardKey}\\s*「)[^」]*(」)`, 'g');
-const withholdCards = text => {
-  const notice = cardNotice.exec(text);
-  return notice ? `${notice[1]} ${CARD_WITHHELD}` : text.replace(cardQuote, `$1${CARD_WITHHELD}$2`);
+const TAGS = ['接單', '進度', '完成', '需確認', '受阻', '交接', '通知', '回覆', '決策紀錄', '退回', '規則'];
+const tagOf = text => {
+  const m = /^\[([^\]\n]{1,6})\]/.exec(text);
+  return m && TAGS.includes(m[1]) ? m[0] : null;
 };
+const plainObject = value => {
+  const proto = value && typeof value === 'object' && !Array.isArray(value) ? Object.getPrototypeOf(value) : undefined;
+  return proto === Object.prototype || proto === null;
+};
+const isMessage = value => plainObject(value) && typeof value.messageId === 'string' && typeof value.text === 'string';
+const cardIdsOf = m => (Array.isArray(m.cardIds) ? m.cardIds.filter(id => typeof id === 'string') : []);
+
+// Replace every message object inside a value; unchanged values keep their identity.
+function mapMessages(value, edit) {
+  if (isMessage(value)) return edit(value);
+  if (Array.isArray(value)) {
+    const out = value.map(v => mapMessages(v, edit));
+    return out.some((v, i) => v !== value[i]) ? out : value;
+  }
+  if (!plainObject(value)) return value;
+  let changed = false;
+  const out = Object.fromEntries(Object.entries(value).map(([k, v]) => {
+    const next = mapMessages(v, edit);
+    changed ||= next !== v;
+    return [k, next];
+  }));
+  return changed ? out : value;
+}
+function messagesIn(value) {
+  const found = [];
+  mapMessages(value, m => (found.push(m), m));
+  return found;
+}
+const withholdCards = m => {
+  if (!m.text) return m;
+  const { truncated, ...rest } = m;
+  return { ...rest, text: [tagOf(m.text), ...cardIdsOf(m), CARD_WITHHELD].filter(Boolean).join(' ') };
+};
+async function humanWritten(db, messages) {
+  const ids = [...new Set(messages.map(m => m.messageId))];
+  if (!ids.length) return new Set();
+  const rows = await db.all('SELECT id FROM messages WHERE human_text = 1 AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
+  return new Set(rows.map(r => r.id));
+}
 
 // Apply a text redaction to every string of a plain value; unchanged values keep their identity.
 function redact(value, edit) {
@@ -69,8 +107,7 @@ function redact(value, edit) {
     const out = value.map(v => redact(v, edit));
     return out.some((v, i) => v !== value[i]) ? out : value;
   }
-  const proto = value && typeof value === 'object' ? Object.getPrototypeOf(value) : undefined;
-  if (proto !== Object.prototype && proto !== null) return value;
+  if (!plainObject(value)) return value;
   let changed = false;
   const out = Object.fromEntries(Object.entries(value).map(([k, v]) => {
     const next = redact(v, edit);
@@ -101,21 +138,20 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
   const kept = fields.filter(
     field => Array.isArray(field?.categories) && field.categories.length > 0 && field.categories.every(shared),
   );
-  // Text that needs a category not shared now is redacted; text that would have been needs it.
-  const embedded = [
-    ['attachments', withholdAttachments],
-    ['cards', withholdCards],
-  ];
-  const released = kept.map(field =>
-    embedded.reduce((value, [category, edit]) => (shared(category) ? value : redact(value, edit)), field.value),
-  );
+  const attachments = shared('attachments'), cards = shared('cards');
+  // Attachment metadata is platform-written in a fixed form; without the category it is cut from the text.
+  const values = kept.map(field => (attachments ? field.value : redact(field.value, withholdAttachments)));
+  const messages = values.flatMap(messagesIn);
+  const human = messages.length ? await humanWritten(db, messages) : new Set();
+  const composed = m => !human.has(m.messageId);
+  const released = cards ? values : values.map(value => mapMessages(value, m => (composed(m) ? withholdCards(m) : m)));
   // A reply that carries this data must still be allowed to when it leaves: record the
-  // project, the action and every category the released values needed, embedded ones included.
+  // project, the action and every category the released values needed, embedded ones included:
+  // attachments for attachment metadata, cards for any message Aigile composed or that names a card.
   if (released.length && !rightsOnly) {
     const needed = new Set(kept.flatMap(field => field.categories));
-    for (const [category, edit] of embedded) {
-      if (shared(category) && kept.some(field => redact(field.value, edit) !== field.value)) needed.add(category);
-    }
+    if (attachments && kept.some(field => redact(field.value, withholdAttachments) !== field.value)) needed.add('attachments');
+    if (cards && messages.some(m => composed(m) || cardIdsOf(m).length)) needed.add('cards');
     recordSource(identity, project, [...needed], identity.action, identity.workId);
   }
   return released;

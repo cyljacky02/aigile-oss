@@ -869,7 +869,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   // ---------- 訊息 ----------
   // checkProject：成員發文時檢查收件人是否屬於訊息的專案；伺服器代發的通知不檢查
-  async function createMessage(ctx, me, body, { fileId = null, fileIds = null, docIds = null, checkProject = false, systemNotice = false, deliveryCardSeq, allowSelfRecipient = false } = {}) {
+  // humanText: the body is what a human member typed in a message route, not text Aigile composed.
+  async function createMessage(ctx, me, body, { fileId = null, fileIds = null, docIds = null, checkProject = false, systemNotice = false, deliveryCardSeq, allowSelfRecipient = false, humanText = false } = {}) {
     if (fileIds?.length) fileId = fileIds[0]; // 多檔時 messages.file_id 放第一個
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!text || text.length > MAX_TEXT) throw invalid(`text 需為 1～${MAX_TEXT} 字`);
@@ -1043,8 +1044,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       reasons.set(replyTo.author_id, [...(reasons.get(replyTo.author_id) || []), 'reply']);
     }
     const stmts = [[
-      `INSERT INTO messages (id, author_id, text, reply_to, request_id, audience, payload_hash, file_id, created_at, project, workspace_id, reply_from, doc_ids)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, me.id, text, replyTo?.id ?? null, requestId, audience, payloadHash, fileId, createdAt, project, workspaceOf(me), ask ? JSON.stringify(ask) : null, docIds ? JSON.stringify(docIds) : null]]];
+      `INSERT INTO messages (id, author_id, text, reply_to, request_id, audience, payload_hash, file_id, created_at, project, workspace_id, reply_from, doc_ids, human_text)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, me.id, text, replyTo?.id ?? null, requestId, audience, payloadHash, fileId, createdAt, project, workspaceOf(me), ask ? JSON.stringify(ask) : null, docIds ? JSON.stringify(docIds) : null, humanText && me.kind === 'human' ? 1 : null]]];
     for (const fid of fileIds?.length ? fileIds : fileId ? [fileId] : []) stmts.push(['UPDATE files SET message_id = ? WHERE id = ?', [id, fid]]);
     for (const rid of recipientIds) stmts.push(['INSERT INTO message_recipients (message_id, participant_id) VALUES (?,?)', [id, rid]]);
     for (const [rid, rs] of reasons) {
@@ -4415,7 +4416,7 @@ ${ending}`;
     const parent = me.kind === 'human' && typeof body.replyToMessageId === 'string'
       ? await db.get('SELECT id, author_id, text, project, created_at FROM messages WHERE id = ?', body.replyToMessageId) : null;
     if (parent && await canSeeMessage(me, parent)) await approvalsApi.assertBatchReply(parent, body.text);
-    const r = await createMessage(ctx, me, body, { checkProject: true, fileIds, docIds: readDocIds(body.docIds), deliveryCardSeq: cardSeq });
+    const r = await createMessage(ctx, me, body, { checkProject: true, fileIds, docIds: readDocIds(body.docIds), deliveryCardSeq: cardSeq, humanText: true });
     const askWarn = askChk && !r.duplicate ? await reviewsApi.recordCommitAsk(me, askChk, r.message.messageId) : null; // 版本比對結果記在這則請示上，網頁照著顯示
     const flowNote = me.kind === 'human' && !r.duplicate && r.message.replyToMessageId ? await approvalsApi.recordReply(me, r.message, await db.get('SELECT id, author_id, text, project FROM messages WHERE id = ?', r.message.replyToMessageId)) : null; // 回傳算進流程了沒
     let cardLinked = cardMismatch ? false : undefined;
@@ -4958,7 +4959,7 @@ ${ending}`;
       recipientIds: recipientIds.length ? recipientIds : undefined,
       audience: q.get('audience') === 'all' ? 'all' : undefined,
       project: q.get('project') || undefined,
-    }, { fileId: id, checkProject: true, deliveryCardSeq: null });
+    }, { fileId: id, checkProject: true, deliveryCardSeq: null, humanText: true });
     return { __status: 201, file: fileView(file), message };
   }
 

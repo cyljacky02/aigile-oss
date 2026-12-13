@@ -122,7 +122,7 @@ try {
   priorSchema = priorSchema.replace(/^CREATE VIEW IF NOT EXISTS pending_response_messages[^;]+;\n/m, '');
   priorSchema = withoutColumns(priorSchema, 'projects', ['visibility', 'board_revision', 'deleted_at', 'deleted_by', 'purge_at', 'paused_ais', 'purged_at']);
   priorSchema = withoutColumns(priorSchema, 'workspaces', ['recovery_days_override', 'secretary_enabled', 'external_sharing']);
-  priorSchema = withoutColumns(priorSchema, 'messages', ['deleted_at', 'deleted_by', 'purge_at', 'clear_id', 'purged_at']);
+  priorSchema = withoutColumns(priorSchema, 'messages', ['deleted_at', 'deleted_by', 'purge_at', 'clear_id', 'purged_at', 'human_text']);
   priorSchema = withoutColumns(priorSchema, 'devices', ['reauth_at', 'login_provider']);
   priorSchema = withoutColumns(priorSchema, 'participants', ['workspace_removed_at', 'is_external']);
   priorSchema = withoutColumns(priorSchema, 'invites', ['workspace_id', 'admission']);
@@ -155,9 +155,11 @@ try {
         '034_audit_log.sql', '035_device_reauth.sql', '036_message_recovery.sql', '037_project_recovery.sql', '038_workspace_delete_policy.sql',
         '039_project_creation_requests.sql', '040_project_identity_claims.sql', '041_directory_identities.sql', '042_account_review_actors.sql',
         '043_workspace_attachments.sql', '044_workspace_admission.sql', '045_recovery_purge.sql', '046_clear_stale_flow_asks.sql', '047_shared_skills.sql', '048_push_subscriptions.sql',
-        '049_pending_response_messages.sql', '050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql', '058_standing_grants.sql', '059_secretary_approvals.sql', '060_secretary_rules.sql', '061_secretary_requests.sql', '062_secretary_tracking.sql', '063_secretary_shared_tasks.sql', '064_secretary_coordination.sql', '065_standing_dispatches.sql', '066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql']);
+        '049_pending_response_messages.sql', '050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql', '058_standing_grants.sql', '059_secretary_approvals.sql', '060_secretary_rules.sql', '061_secretary_requests.sql', '062_secretary_tracking.sql', '063_secretary_shared_tasks.sql', '064_secretary_coordination.sql', '065_standing_dispatches.sql', '066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql', '069_message_human_text.sql']);
     assert.ok(hasTable(legacy, 'secretary_approvals'));
     assert.equal(parentColumn().name, 'parent_seq');
+    // 069: authorship of earlier messages is unknown, so they count as composed by Aigile.
+    assert.equal(legacy.prepare("SELECT human_text FROM messages WHERE id = 'migration-msg'").get().human_text, null);
     assert.equal(legacy.prepare("SELECT recipient_id FROM pending_response_messages WHERE notification_id = 'migration-notif'").get().recipient_id, 'p_one');
     legacy.prepare("UPDATE notifications SET status = 'acked' WHERE id = 'migration-notif'").run();
     assert.equal(legacy.prepare("SELECT 1 FROM pending_response_messages WHERE notification_id = 'migration-notif'").get(), undefined);
@@ -202,7 +204,7 @@ try {
   };
   // The schema before 050: the secretary tables come from their own migrations, not from schema.sql.
   const beforeReleaseDir = migrationsThrough('before-release', 49);
-  const beforeRelease = withoutColumns(withoutColumns(withoutColumns(BASE, 'workspaces', ['secretary_enabled', 'external_sharing']), 'participants', ['is_external']), 'cloud_runs', ['takeover_id'])
+  const beforeRelease = withoutColumns(withoutColumns(withoutColumns(withoutColumns(BASE, 'workspaces', ['secretary_enabled', 'external_sharing']), 'participants', ['is_external']), 'cloud_runs', ['takeover_id']), 'messages', ['human_text'])
     .replace(/CREATE TABLE IF NOT EXISTS secretary_work[^;]+;/, '')
     .replace(/CREATE TABLE IF NOT EXISTS secretary_rule(s|_runs)[^;]+;/g, '')
     .replace(/CREATE (UNIQUE )?INDEX IF NOT EXISTS idx_rule(s|_runs)_[a-z]+ ON secretary_rule[^;]+;/g, '')
@@ -220,7 +222,7 @@ try {
     try {
       migrateNode(sqlite, { schema: beforeRelease, dir: beforeReleaseDir });
       sqlite.exec(releaseFixture);
-      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql', '058_standing_grants.sql', '059_secretary_approvals.sql', '060_secretary_rules.sql', '061_secretary_requests.sql', '062_secretary_tracking.sql', '063_secretary_shared_tasks.sql', '064_secretary_coordination.sql', '065_standing_dispatches.sql', '066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql']);
+      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql', '058_standing_grants.sql', '059_secretary_approvals.sql', '060_secretary_rules.sql', '061_secretary_requests.sql', '062_secretary_tracking.sql', '063_secretary_shared_tasks.sql', '064_secretary_coordination.sql', '065_standing_dispatches.sql', '066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql', '069_message_human_text.sql']);
       assert.ok(hasTable(sqlite, 'secretary_work'));
       assert.ok(hasTable(sqlite, 'secretary_rules') && hasTable(sqlite, 'secretary_rule_runs'));
       assert.deepEqual(sqlite.prepare(releaseSelection).all().map(row => ({ ...row })), backfilled);
@@ -281,7 +283,7 @@ try {
       { id: 'alert-read', accepted_at: null, read_at: '2026-01-01T00:30:00.000Z', ...openTask },
     ], '063: existing reminders become open shared tasks');
     await exec(deliveriesBefore066);
-    assert.deepEqual(await migrate(BASE, builtinDir), ['066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql']);
+    assert.deepEqual(await migrate(BASE, builtinDir), ['066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql', '069_message_human_text.sql']);
     assert.deepEqual(await all('SELECT DISTINCT retry_at FROM secretary_deliveries'), [{ retry_at: null }], '068: existing deliveries have no retry wait');
     assert.deepEqual(await all('SELECT subscription_id, item_id, accepted_at, first_accepted_at, wake_round FROM secretary_deliveries ORDER BY subscription_id, item_id'), [
       { subscription_id: 'sub-live', item_id: 'alert-accepted', accepted_at: '2026-01-01T00:11:05.000Z', first_accepted_at: '2026-01-01T00:11:05.000Z', wake_round: 0 },
