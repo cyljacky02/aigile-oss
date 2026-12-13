@@ -32,8 +32,15 @@ for (const bad of [{ APP_URL: 'http://issuer.example' }, { CHATGPT_TUNNEL_ID: se
 }
 console.log('Tunnel: loopback profile, public issuer, environment reference only');
 
+// Like the other certificate tests: without OpenSSL the HTTPS half is skipped, unless CI requires it.
+function requireTool(available, reason) {
+  if (available) return;
+  if (process.env.TUNNEL_SMOKE_REQUIRED === '1') assert.fail('chatgpt-tunnel-test: ' + reason);
+  console.log('chatgpt-tunnel-test: HTTPS checks skipped (' + reason + ')');
+  process.exit(0);
+}
 const pki = createTestPki('aigile-tunnel-');
-assert.ok(pki, 'OpenSSL is required for the local HTTPS test');
+requireTool(Boolean(pki), 'OpenSSL CLI is required for the local HTTPS test');
 const kids = [];
 let polling = true, oauthUp = true, tokenUp = true, callback = 'echo', base;
 const health = http.createServer((req, res) => {
