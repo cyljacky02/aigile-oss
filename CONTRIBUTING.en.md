@@ -44,7 +44,7 @@ Based on 1.0 `src/schema.sql`, schema changes must always update both places tog
 
 - Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
 - Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.
-- Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
+- Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations. When you add a migration, verify once in `migrations-test` or another test that existing data survives the upgrade and the program reads the new columns.
 
 ## Manual checks after release
 
