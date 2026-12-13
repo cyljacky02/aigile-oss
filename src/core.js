@@ -4240,7 +4240,8 @@ ${ending}`;
     if (!changes[locks.length]) throw new ApiError(409, 'ADMIN_REQUIRED', '不能停用最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
-    for (const workspace of new Set([workspaceOf(t), ...scopes])) await accessChanged(workspace, at);
+    // The ended standing grants are audited once; every affected workspace is rechecked.
+    for (const [i, workspace] of [...new Set([workspaceOf(t), ...scopes])].entries()) await accessChanged(workspace, i ? null : at);
     for (const id of [t.id, ...ais.map(ai => ai.id)]) live?.dropPerson(id);
     for (const workspace of scopes) await notifyProjectRequests(ctx, { ...me, selectedWorkspaceId: workspace });
     console.log(`成員已停用：${t.name}（${me.name} 操作）`);
