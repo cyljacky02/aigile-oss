@@ -296,7 +296,7 @@ try {
   assert.deepEqual(byKey(rp.change.items, "project").reasons, [{ code: "ADMIN_REVIEW" }]);
   for (const k of ["member:HelpAI", "card:faq"]) {
     assert.equal(byKey(rp.change.items, k).state, "needs_approval", k);
-    assert.deepEqual(byKey(rp.change.items, k).reasons.map(x => x.code), ["ADMIN_REVIEW", "PROJECT_NOT_DELEGATED"]);
+    assert.deepEqual(byKey(rp.change.items, k).reasons.map(x => x.code), ["ADMIN_REVIEW"]);
   }
   assert.equal((await decide(rp, "approve")).status, 200);
   const filed = await resume(rp);
@@ -308,11 +308,8 @@ try {
   const requestId = filed.result.items[0].ref.creationRequestId;
   const approvedRequest = await ok(`/api/project-creation-requests/${requestId}/approve`, admin.token, {});
   const helpId = approvedRequest.projectId;
-  // The new project is outside the delegation until the owner adds it.
-  const outside = await build("reviewed", reviewed);
-  assert.equal(outside.state, "nothing_to_confirm");
-  assert.deepEqual(byKey(outside.change.items, "member:HelpAI").reasons, [{ code: "SECRETARY_NOT_ALLOWED", action: "team.plan" }]);
-  await secretary("Manager", [...await delegated(), helpId]);
+  // The owner chose to include the project, so the admin's approval also delegates it.
+  assert.ok((await delegated()).includes(helpId), "the include choice applies once the admin approves");
   const resumedBuild = await build("reviewed", reviewed);
   assert.equal(resumedBuild.state, "pending", JSON.stringify(resumedBuild));
   assert.deepEqual(resumedBuild.change.items.map(i => [i.key, i.state]), [["project", "done"], ["member:HelpAI", "executable"], ["card:faq", "executable"]]);
