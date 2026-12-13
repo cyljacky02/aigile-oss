@@ -83,7 +83,7 @@ try {
     decisionTitle: 'CANARY-T2-merger-choice', lateTitle: 'CANARY-T3-late-block', lateBlocker: 'CANARY-B3-late-reason',
     reviewNote: 'CANARY-R1-review-note', duplicate: 'CANARY-T5 duplicate login page',
     confirm: 'CANARY-Q1-confirm-reason', corner: 'CANARY-Q2-corner-quote', nested: 'CANARY-Q3-nested', newline: 'CANARY-Q4-newline-notice',
-    legacy: 'CANARY-L1-legacy-row',
+    legacy: 'CANARY-L1-legacy-row', fileOne: 'CANARY-F1-upload.txt', fileTwo: 'CANARY-F2-attached.txt',
   };
   const blocked = await api(dev.token, '/api/cards', 'POST', { project: A, requestId: 'blocked', title: canary.blockedTitle,
     status: '進行中', ownerId: devId, next: canary.next });
@@ -106,6 +106,16 @@ try {
   const free = await api(dev.token, '/api/messages', 'POST', { project: A, cardId: k, requestId: 'free', text: 'Vendor still silent, chasing today' });
   const humanQuote = `Please read ${k}「member typed this」 before Friday`;
   await api(dev.token, '/api/messages', 'POST', { project: A, requestId: 'quote', text: humanQuote });
+  // Files with a member's caption: Aigile appends the file description after it, in both upload paths.
+  const upload = (name, query) => api(dev.token, `/api/files?project=${encodeURIComponent(A)}&name=${name}&declared=true${query}`,
+    'POST', 'canary file body', true);
+  const posted = (await upload(canary.fileOne, '&text=' + encodeURIComponent('Caption one'))).message;
+  const stored = (await upload(canary.fileTwo, '&post=false')).file;
+  const attached = await api(dev.token, '/api/messages', 'POST', { project: A, requestId: 'attached', text: 'Caption two', fileIds: [stored.fileId] });
+  const typedChars = async id => (await db.get('SELECT human_text FROM messages WHERE id = ?', id)).human_text;
+  assert.equal(await typedChars(posted.messageId), 'Caption one'.length, 'only the caption of an upload is the member\'s');
+  assert.equal(await typedChars(attached.messageId), 'Caption two'.length, 'only the note of a message with files is the member\'s');
+  assert.equal(await typedChars(free.messageId), 'Vendor still silent, chasing today'.length);
   // A row from before authorship was recorded, by a human author.
   await db.run(`INSERT INTO messages (id, author_id, text, project, workspace_id, created_at) VALUES (?,?,?,?,?,?)`,
     'msg_legacy_1', devId, `${k} ${canary.legacy}`, A, 'default', new Date().toISOString());
@@ -142,8 +152,9 @@ try {
   assert.ok(groups.some(m => m.text.startsWith('跨專案進度摘要') && m.text.includes(canary.blocker)), 'a forwarded cross-project summary');
   assert.ok(groups.some(m => m.project === B && m.text.includes(canary.duplicate)), 'a forwarded improvement suggestion');
 
-  // Cards off, projects, workflows and messages shared.
-  await api(owner.token, `/api/my-ais/${agentId}/external-sharing`, 'PUT', { categories: ['projects', 'workflows', 'messages'] });
+  // Cards off; projects, workflows, messages and attachments shared.
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', { enabled: true, services: ['chatgpt'], projects: 'all', categories: [...standard, 'attachments'] });
+  await api(owner.token, `/api/my-ais/${agentId}/external-sharing`, 'PUT', { categories: ['projects', 'workflows', 'messages', 'attachments'] });
   const mark = posts.length;
   // A block while cards are withheld must not wake ChatGPT with its title or reason.
   const late = await api(dev.token, '/api/cards', 'POST', { project: A, requestId: 'late', title: canary.lateTitle, status: '受阻',
@@ -170,7 +181,7 @@ try {
   // Composed messages keep only tag, card numbers and the marker; a member's words stay as written.
   for (const list of [summary.messages, summaryB.messages, panel.summary.messages]) {
     for (const m of list) {
-      if (m.text === 'Vendor still silent, chasing today' || m.text === humanQuote) continue;
+      if (['Vendor still silent, chasing today', humanQuote].includes(m.text) || m.text.startsWith('Caption ')) continue;
       assert.match(m.text, MARKED, `composed message ${m.messageId}: ${m.text}`);
       assert.ok(!m.truncated);
     }
@@ -184,6 +195,8 @@ try {
   assert.ok(texts.some(t => t.startsWith('[交接]') && t.endsWith(WITHHELD)), 'the review request keeps only its tag and numbers');
   assert.ok(texts.includes(WITHHELD) || texts.some(t => MARKED.test(t)), 'the legacy row is withheld');
   assert.ok(summaryB.messages.some(m => m.text === WITHHELD || MARKED.test(m.text)), 'the forwarded suggestion is withheld');
+  // The caption stays; the file description Aigile appended is withheld even though attachments are shared.
+  assert.ok(texts.includes(`Caption one\n${WITHHELD}`) && texts.includes(`Caption two\n${WITHHELD}`), JSON.stringify(texts));
   console.log('Cards withheld: composed messages carry only tag, card numbers and the marker, whatever their wording; member text stays');
 
   // Everything counted from cards is unknown, never an empty "nothing waiting".
@@ -192,6 +205,7 @@ try {
     assert.ok(s.gaps.some(g => g.stream === 'cards' && g.reason === 'not_shared'));
     assert.equal(s.blockedCount, null);
     assert.equal(s.waitingOnOwner, null, 'waitingOnOwner is unknown, not an empty list');
+    assert.equal(s.cards, null, 'the card list is unknown, not an empty list');
   }
   const section = cross.projects.find(p => p.project === A);
   assert.ok(section, JSON.stringify(cross));
@@ -209,6 +223,12 @@ try {
   const run = history.items.find(i => i.project === A);
   assert.ok(run && run.digest === null && run.gap === 'not_shared', JSON.stringify(history));
   console.log('Cards withheld: waiting, blocked, open, suggestion and tracking lists and counts are unknown with a gap');
+
+  // Attachments withheld as well: the caption keeps the attachment marker it already has.
+  await api(owner.token, `/api/my-ais/${agentId}/external-sharing`, 'PUT', { categories: ['projects', 'workflows', 'messages'] });
+  const noFiles = (await tool('aigile_project_summary')).messages.map(m => m.text);
+  assert.ok(noFiles.includes('Caption one\n[attachment withheld]') && noFiles.includes('Caption two\n[attachment withheld]'), JSON.stringify(noFiles));
+  assert.deepEqual(leaks(noFiles), []);
 
   // Sharing cards again restores the composed messages and the waiting list.
   await api(owner.token, `/api/my-ais/${agentId}/external-sharing`, 'PUT', { categories: standard });

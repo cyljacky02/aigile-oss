@@ -235,7 +235,7 @@ try {
   assert.deepEqual(without(noCards.summary), without(await summary()));
   assert.equal(noCards.summary.complete, false);
   assert.equal(noCards.summary.blockedCount, null);
-  assert.deepEqual(noCards.summary.cards, []);
+  assert.equal(noCards.summary.cards, null, "withheld cards are unknown, not an empty list");
   assert.ok(noCards.summary.gaps.some(g => g.stream === "cards" && g.reason === "not_shared"));
   assert.equal(noCards.context, null);
   assert.ok(view.context.projectName);

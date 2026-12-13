@@ -431,11 +431,13 @@ test('cards withheld from ChatGPT: card counts and lists are unknown, never zero
     complete: boolean;
     blockedCount: number | null;
     waitingOnOwner: string[] | null;
+    cards: unknown[] | null;
     gaps: { stream: string; reason: string }[];
   };
   expect(text.complete).toBe(false);
   expect(text.blockedCount).toBeNull();
   expect(text.waitingOnOwner).toBeNull();
+  expect(text.cards).toBeNull();
   expect(text.gaps).toContainEqual({ stream: 'cards', reason: 'not_shared' });
 
   const expected = {

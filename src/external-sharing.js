@@ -44,13 +44,16 @@ const withholdAttachments = text => text.replace(attachmentBlock, ATTACHMENT_WIT
 
 // Card titles and card text also reach group messages: platform notices, review
 // requests, forwarded summaries and AI posts are composed from cards. What a message
-// may carry is decided by who wrote its body, never by its wording. Only a body a
-// human member typed in a message route (messages.human_text = 1) is that member's
-// own words and leaves as written; a card title typed into it is an accepted
-// residual. Every other body, including rows from before authorship was recorded,
-// counts as composed by Aigile: without the cards category it is replaced by its
-// tag, the message's card numbers and one marker. Card numbers stay: they
-// identify a card, they do not describe it, and they leave only with projects.
+// may carry is decided by who wrote its body, never by its wording. What a human
+// member typed and sent in a message route (messages.human_text: how many leading
+// characters) is that member's own words and leaves as written, even when the
+// member sent a draft Aigile pre-filled; a card title in it is an accepted residual.
+// Everything else, including the attachment description Aigile appends after a
+// member's caption and rows from before authorship was recorded, counts as composed
+// by Aigile: without the cards category a wholly composed body becomes its tag, the
+// message's card numbers and one marker, and a composed remainder after a caption
+// becomes the marker. Card numbers stay: they identify a card, they do not describe
+// it, and they leave only with projects.
 export const CARD_WITHHELD = '[card withheld]';
 const TAGS = ['接單', '進度', '完成', '需確認', '受阻', '交接', '通知', '回覆', '決策紀錄', '退回', '規則'];
 const tagOf = text => {
@@ -85,16 +88,20 @@ function messagesIn(value) {
   mapMessages(value, m => (found.push(m), m));
   return found;
 }
-const withholdCards = m => {
-  if (!m.text) return m;
+// typed: how many leading characters of m.text the member wrote.
+const withholdCards = (m, typed) => {
+  if (!m.text || typed >= m.text.length) return m;
   const { truncated, ...rest } = m;
-  return { ...rest, text: [tagOf(m.text), ...cardIdsOf(m), CARD_WITHHELD].filter(Boolean).join(' ') };
+  if (!typed) return { ...rest, text: [tagOf(m.text), ...cardIdsOf(m), CARD_WITHHELD].filter(Boolean).join(' ') };
+  const tail = m.text.slice(typed).trim();
+  // An attachment description already reduced to its own marker says nothing more.
+  return tail === ATTACHMENT_WITHHELD ? m : { ...rest, text: `${m.text.slice(0, typed)}\n${CARD_WITHHELD}` };
 };
 async function humanWritten(db, messages) {
   const ids = [...new Set(messages.map(m => m.messageId))];
-  if (!ids.length) return new Set();
-  const rows = await db.all('SELECT id FROM messages WHERE human_text = 1 AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
-  return new Set(rows.map(r => r.id));
+  if (!ids.length) return new Map();
+  const rows = await db.all('SELECT id, human_text FROM messages WHERE human_text > 0 AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
+  return new Map(rows.map(r => [r.id, Number(r.human_text)]));
 }
 
 // Apply a text redaction to every string of a plain value; unchanged values keep their identity.
@@ -142,9 +149,10 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
   // Attachment metadata is platform-written in a fixed form; without the category it is cut from the text.
   const values = kept.map(field => (attachments ? field.value : redact(field.value, withholdAttachments)));
   const messages = values.flatMap(messagesIn);
-  const human = messages.length ? await humanWritten(db, messages) : new Set();
-  const composed = m => !human.has(m.messageId);
-  const released = cards ? values : values.map(value => mapMessages(value, m => (composed(m) ? withholdCards(m) : m)));
+  const human = messages.length ? await humanWritten(db, messages) : new Map();
+  const typed = m => human.get(m.messageId) ?? 0;
+  const composed = m => typed(m) < m.text.length;
+  const released = cards ? values : values.map(value => mapMessages(value, m => withholdCards(m, typed(m))));
   // A reply that carries this data must still be allowed to when it leaves: record the
   // project, the action and every category the released values needed, embedded ones included:
   // attachments for attachment metadata, cards for any message Aigile composed or that names a card.

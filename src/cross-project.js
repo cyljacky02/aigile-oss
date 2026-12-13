@@ -50,11 +50,11 @@ function section(row, data) {
   const known = data.blockedCount !== null;
   // Withheld cards are unknown: their lists are null, never an empty "nothing blocked".
   const withheld = data.gaps.some(g => g.stream === 'cards' && g.reason === 'not_shared');
-  const open = data.cards.filter(c => OPEN_STATUSES.includes(c.status));
   if (withheld) {
     return { project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps, lastUpdatedAt: data.lastUpdatedAt,
       cardsUpdatedAt: null, counts: { read: null, total: null, open: null, blocked: null }, blocked: null, waitingOnOwner: null, cards: null };
   }
+  const open = data.cards.filter(c => OPEN_STATUSES.includes(c.status));
   return {
     project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps, lastUpdatedAt: data.lastUpdatedAt,
     cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null,

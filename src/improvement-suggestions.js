@@ -346,7 +346,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
       for (const { row, access } of list) {
         const data = await projectSummary({ db, grant: { ...grant, project: row.id }, agent: ai, pubNo, access, maxPages, ...summarySources });
         projects.push({ project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps,
-          cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null, cards: data.cards, members: data.members });
+          cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null, cards: data.cards ?? [], members: data.members });
       }
       // A revocation during the read must not release anything.
       if (!await released()) return null;

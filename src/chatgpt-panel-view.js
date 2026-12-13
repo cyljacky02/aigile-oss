@@ -231,7 +231,7 @@ function panelMain() {
       const merge = (a, b, key) => { const seen = new Map(a.map(x => [x[key], x])); for (const x of b) seen.set(x[key], x); return [...seen.values()]; };
       // Each page lists only the cards it read; null from either page stays unknown.
       const waitingOnOwner = s.waitingOnOwner && more.waitingOnOwner ? [...new Set([...s.waitingOnOwner, ...more.waitingOnOwner])] : null;
-      state.data.summary = { ...more, waitingOnOwner, cards: merge(s.cards || [], more.cards || [], 'cardId'), messages: merge(s.messages || [], more.messages || [], 'messageId'),
+      state.data.summary = { ...more, waitingOnOwner, cards: s.cards == null && more.cards == null ? null : merge(s.cards || [], more.cards || [], 'cardId'), messages: merge(s.messages || [], more.messages || [], 'messageId'),
         members: more.members?.length ? more.members : s.members };
     } catch (error) {
       state.notice = { tone: 'err', text: t('netError', { message: error.message }) };
