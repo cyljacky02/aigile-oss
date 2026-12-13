@@ -1,0 +1,12 @@
+{
+  "action": "block",
+  "cardId": "ZZJ-213",
+  "createdAt": "2026-12-13T03:36:46.580Z",
+  "duplicate": false,
+  "alertId": "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+  "deliveredAt": [
+    "dot@2026-12-13T03:36:47.467Z"
+  ],
+  "paused": true,
+  "pausedAt": "2026-12-13T03:36:47.687Z"
+}
