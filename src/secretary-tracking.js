@@ -23,7 +23,7 @@ const TASKS = ['in_progress', 'awaiting_owner', 'completed', 'failed'], CLOSED =
 const CLAIM_MS = 15 * 60_000, NOTE_MAX = 500;
 const BLOCKED = '受阻';
 const MAX_TTL = 30 * 60 * 1000, MAX_SUBS = 4, MAX_PROJECTS = 20, PER_EVENT = 10, MAX_ATTEMPTS = 5;
-const LEASE_MS = 60_000, RESOLVED_MS = 24 * 3600_000, KEEP_MS = 30 * 86400_000, REASON_MAX = 300, TEXT_MAX = 1000;
+const LEASE_MS = 60_000, BACKOFF_MAX_MS = 30 * 60_000, RESOLVED_MS = 24 * 3600_000, KEEP_MS = 30 * 86400_000, REASON_MAX = 300, TEXT_MAX = 1000;
 const scopes = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
 const projectList = { type: 'array', minItems: 1, maxItems: MAX_PROJECTS, uniqueItems: true,
   items: { type: 'string', minLength: 1, maxLength: 80 },
@@ -158,6 +158,8 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       const ok = await canSecretary(db, { ...who, project, action: 'monitor', workId: work[project] })
         && await canSecretary(db, { ...who, project, action: 'read' });
       if (!ok) {
+        // A pause that lands mid-check also fails these checks; it withholds, never ends tracking.
+        if (!await secretaryRunning(db, who)) return { paused: true, projects: [] };
         await activity(who, { action: 'tracking.stop', project, result: 'refused', workId: work[project], state: 'stopped', after: { state: 'stopped' } });
         continue;
       }
@@ -240,8 +242,9 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
   // runner lists them with aigile_rule_runs; the event carries only run ids.
   // Each subscription is reminded on its own until that subscription accepted it.
   // A catch-up re-notification raises the item's wake round and reminds every subscription once more.
+  // A refused callback waits until its retry time, so later writes and scans neither re-post it nor burn attempts.
   const undelivered = item => `(d.item_id IS NULL OR d.wake_round < ${item}.wake_round
-    OR (d.accepted_at IS NULL AND d.attempts < ? AND (d.sent_at IS NULL OR d.sent_at < ?)))`;
+    OR (d.accepted_at IS NULL AND d.attempts < ? AND (d.sent_at IS NULL OR d.sent_at < ?) AND (d.retry_at IS NULL OR d.retry_at <= ?)))`;
   async function ruleRuns(who, g, subId) {
     const project = g.project;
     if (!await canSecretary(db, { ...who, project, action: 'read' }) || !await shareable(who, project)) return [];
@@ -249,17 +252,22 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       LEFT JOIN secretary_deliveries d ON d.subscription_id = ? AND d.item_id = r.id
       WHERE s.workspace_id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.project = ? AND s.status = 'active' AND r.state = 'pending'
         AND s.notify LIKE ? AND r.due_at > ? AND ${undelivered('r')}
-      ORDER BY r.created_at, r.id`, subId, who.workspaceId, who.agentId, who.ownerId, project, '%"agent"%', iso(), MAX_ATTEMPTS, iso(Date.now() - LEASE_MS));
+      ORDER BY r.created_at, r.id`, subId, who.workspaceId, who.agentId, who.ownerId, project, '%"agent"%', iso(), MAX_ATTEMPTS, iso(Date.now() - LEASE_MS), iso());
   }
+  // After the n-th refused attempt the next one waits LEASE_MS * 2^(n-1), capped.
+  const waits = Array.from({ length: MAX_ATTEMPTS - 1 }, (_, i) => Math.min(LEASE_MS * 2 ** i, BACKOFF_MAX_MS));
+  const backoff = `CASE ${waits.map((_, i) => `WHEN attempts <= ${i + 1} THEN ?`).join(' ')} ELSE ? END`;
+  const retryTimes = from => [...waits, BACKOFF_MAX_MS].map(ms => iso(from + ms));
   // A new wake round starts a fresh set of attempts; the first acceptance is kept.
   const take = (subId, itemId, kind, eventId, sentAt, lease, round) => db.run(`INSERT INTO secretary_deliveries
       (subscription_id, item_id, kind, event_id, attempts, sent_at, wake_round) VALUES (?,?,?,?,1,?,?)
-    ON CONFLICT(subscription_id, item_id) DO UPDATE SET event_id = excluded.event_id, sent_at = excluded.sent_at, accepted_at = NULL,
+    ON CONFLICT(subscription_id, item_id) DO UPDATE SET event_id = excluded.event_id, sent_at = excluded.sent_at, accepted_at = NULL, retry_at = NULL,
       attempts = CASE WHEN secretary_deliveries.wake_round < excluded.wake_round THEN 1 ELSE secretary_deliveries.attempts + 1 END,
       wake_round = excluded.wake_round
     WHERE secretary_deliveries.wake_round < excluded.wake_round OR (secretary_deliveries.accepted_at IS NULL
-      AND secretary_deliveries.attempts < ? AND (secretary_deliveries.sent_at IS NULL OR secretary_deliveries.sent_at < ?))`,
-  subId, itemId, kind, eventId, sentAt, Number(round ?? 0), MAX_ATTEMPTS, lease);
+      AND secretary_deliveries.attempts < ? AND (secretary_deliveries.sent_at IS NULL OR secretary_deliveries.sent_at < ?)
+      AND (secretary_deliveries.retry_at IS NULL OR secretary_deliveries.retry_at <= ?))`,
+  subId, itemId, kind, eventId, sentAt, Number(round ?? 0), MAX_ATTEMPTS, lease, sentAt);
 
   async function deliver(entry) {
     const { sub, auth, grant } = entry, who = identity(sub);
@@ -271,7 +279,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       WHERE a.workspace_id = ? AND a.agent_id = ? AND a.owner_id = ? AND a.resolved_at IS NULL
         AND (a.task_state = 'pending' OR (a.task_state = 'in_progress' AND a.claim_until <= ?))
         AND ${undelivered('a')} AND a.project IN (SELECT value FROM json_each(?))
-      ORDER BY a.detected_at, a.id`, sub.id, who.workspaceId, who.agentId, who.ownerId, now, MAX_ATTEMPTS, lease, JSON.stringify(auth.projects)) : [];
+      ORDER BY a.detected_at, a.id`, sub.id, who.workspaceId, who.agentId, who.ownerId, now, MAX_ATTEMPTS, lease, now, JSON.stringify(auth.projects)) : [];
     const runs = await ruleRuns(who, grant, sub.id);
     if (!rows.length && !runs.length) return 0;
     const eventId = crypto.randomUUID(), sentAt = iso();
@@ -315,13 +323,14 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
         data: { alerts, ruleRuns: claimedRuns.map(runId => ({ runId })), more: rows.length > claimed.length || runs.length > claimedRuns.length },
         cursor: null });
     } catch { /* Never log URLs, secrets, or raw receiver errors. */ }
-    const accepted = status >= 200 && status < 300, at = iso();
+    const done = Date.now(), accepted = status >= 200 && status < 300, at = iso(done);
     const ids = JSON.stringify([...sent, ...claimedRuns]);
     await db.batch([
       accepted
         ? [`UPDATE secretary_deliveries SET accepted_at = ?, first_accepted_at = COALESCE(first_accepted_at, ?), last_status = ?
           WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [at, at, status, sub.id, eventId, ids]]
-        : ['UPDATE secretary_deliveries SET sent_at = NULL, last_status = ? WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))', [status, sub.id, eventId, ids]],
+        : [`UPDATE secretary_deliveries SET sent_at = NULL, retry_at = ${backoff}, last_status = ?
+          WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [...retryTimes(done), status, sub.id, eventId, ids]],
       ['UPDATE secretary_subscriptions SET last_sent_at = ?, last_status = ? WHERE id = ?', [at, status, sub.id]],
       record(sub, 'callback', { id: sub.id, eventId, alerts: [...sent], ruleRuns: claimedRuns, status, accepted }),
     ]);
@@ -659,6 +668,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
         readAt: earliest(rs.map(r => r.read_at)), resolvedAt: a.resolved_at ?? null, task: taskOf(a),
         surfaces: ds.map(d => ({ subscriptionId: d.subscription_id, surface: d.surface ?? 'unknown', delivery: deliveryState(d),
           deliveredAt: d.accepted_at ?? null, attempts: d.attempts, lastStatus: d.last_status ?? null,
+          retryAt: d.accepted_at || d.attempts >= MAX_ATTEMPTS ? null : d.retry_at ?? null,
           readAt: rs.find(r => r.position === d.subscription_id)?.read_at ?? null })),
         otherReads: rs.filter(r => !subIds.has(r.position)).map(r => ({ surface: r.surface, position: kindOf(r.position), readAt: r.read_at })),
       };

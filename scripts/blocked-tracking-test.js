@@ -208,6 +208,57 @@ try {
   assert.ok(after.resolved.some(r => r.cardId === stuck.cardId && r.status === '進行中' && r.stopChasing === true));
   console.log('Tracking: resolved blocks stop chasing, including failed deliveries');
 
+  // A refused callback is retried only after a growing backoff: further writes and
+  // scheduled scans before then re-post nothing and use up no attempts.
+  const realNow = Date.now, t0 = realNow();
+  const at = ms => { Date.now = () => t0 + ms; };
+  try {
+    callbackStatus = 500;
+    mark = posts.length;
+    const outage = await card(dev.token, A, 'Outage block', { status: '受阻', blocker: 'Receiver down' });
+    await settle();
+    assert.equal(wakes(mark).length, 1);
+    const outageAlert = wakes(mark)[0].body.data.alerts[0].alertId;
+    const surfaceOf = async () => (await tracking()).alerts.find(a => a.alertId === outageAlert).surfaces[0];
+    mark = posts.length;
+    await patch(owner.token, anchor.cardId, { title: 'Anchor touched' });
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'a failed callback is not re-posted by the next write or scan');
+    let failed = await surfaceOf();
+    assert.deepEqual([failed.delivery, failed.attempts, failed.lastStatus], ['failed', 1, 500]);
+    assert.ok(Date.parse(failed.retryAt) >= t0 + 55_000, 'the next attempt waits for the backoff');
+    at(30_000);
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'no retry before the backoff ends');
+    at(65_000);
+    await app.runScheduled();
+    await patch(owner.token, anchor.cardId, { title: 'Anchor touched again' });
+    await settle();
+    assert.deepEqual(wakes(mark).map(w => w.body.data.alerts.map(a => a.alertId)), [[outageAlert]], 'retried once after the backoff');
+    failed = await surfaceOf();
+    assert.deepEqual([failed.delivery, failed.attempts], ['failed', 2]);
+    mark = posts.length;
+    at(150_000);
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'the backoff grows with each failed attempt');
+    callbackStatus = 200;
+    at(200_000);
+    await app.runScheduled();
+    await settle();
+    assert.deepEqual(wakes(mark).map(w => w.body.data.alerts.map(a => a.alertId)), [[outageAlert]]);
+    const recovered = await surfaceOf();
+    assert.deepEqual([recovered.delivery, recovered.attempts, recovered.retryAt], ['notified', 3, null]);
+    await patch(dev.token, outage.cardId, { status: '進行中', blocker: '' });
+    await settle();
+  } finally {
+    Date.now = realNow;
+    callbackStatus = 200;
+  }
+  console.log('Tracking: a refused callback backs off before each retry instead of re-posting at once');
+
   // A restart keeps active tracking; a new block after it, and a repeat block, wake again.
   start();
   mark = posts.length;

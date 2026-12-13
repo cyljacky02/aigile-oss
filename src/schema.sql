@@ -1299,6 +1299,7 @@ CREATE TABLE IF NOT EXISTS secretary_deliveries (
   last_status INTEGER,
   wake_round INTEGER NOT NULL DEFAULT 0,
   first_accepted_at TEXT,
+  retry_at TEXT,
   PRIMARY KEY (subscription_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_event ON secretary_deliveries (event_id);
