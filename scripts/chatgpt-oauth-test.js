@@ -10,7 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-chatgpt-'));
 const db = await openTestDb(path.join(dir, 'switch.db'));
 const issuer = 'https://aigile.example';
 const resource = issuer + '/api/chatgpt/mcp';
-const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', appUrl: issuer } });
+const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', appUrl: issuer, chatgptTestTools: '1' } });
 const request = (url, body, bearer) => app(new Request(new URL(url, issuer), {
   method: body ? 'POST' : 'GET',
   headers: bearer ? { Authorization: 'Bearer ' + bearer } : {},

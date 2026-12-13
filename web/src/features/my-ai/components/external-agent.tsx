@@ -215,7 +215,14 @@ function ChatGPTConnection({ ai, projects }: { ai: MyAiItem; projects: MyProject
   return (
     <>
       <div>
-        <b>ChatGPT · OAuth</b> · {info.cardId ?? t('未連接')}
+        <b>ChatGPT · OAuth</b> ·{' '}
+        {hasGrant && info.projects?.length ? (
+          <span data-testid="connection-projects">
+            {t('服務的專案')}：{info.projects.map(id => projects.name(id)).join('、')}
+          </span>
+        ) : (
+          t('未連接')
+        )}
       </div>
       <div>
         {t('唯讀查詢')}：{info.verifiedAt ? new Date(info.verifiedAt).toLocaleString() : t('尚未驗證')} ·{' '}

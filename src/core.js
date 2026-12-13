@@ -4599,6 +4599,7 @@ ${ending}`;
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
+    testTools: ['1', 'true', true].includes(config.chatgptTestTools),
     summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
     crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
@@ -5506,7 +5507,7 @@ ${ending}`;
     actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
   const secretaryBackup = registerSecretaryBackup({ db, route, owned: secretary.owned, readJson, invalid, ApiError, cloud: () => cloudApi,
     withWorkspaceWrite });
-  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.allowed(g),
+  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.connected(g),
     withWorkspaceWrite, secondaryWritesReady, backup: item => secretaryBackup.takeOver(item) });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });

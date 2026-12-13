@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api } from '../../../shared/api/api';
 import { useProjects } from '../../../shared/api/queries';
 import { t } from '../../../shared/i18n';
+import { projectDisplayName } from '../../../shared/permissions/projects';
 import { useMyAis } from '../queries';
 import { Workspace } from './external-agent';
 
@@ -22,19 +23,18 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
     gcTime: 0,
     staleTime: 0,
   });
+  // The connection serves every delegated project whose data may be shared; the choice is only its default.
   const choices = sharing.error
     ? []
-    : (projects.data?.items.filter(p => sharing.data?.effective[p.id]?.includes('cards')) ?? []);
+    : (projects.data?.items.filter(p => !p.archived && sharing.data?.effective[p.id]?.length) ?? []);
   const [selection, setSelection] = useState('');
   const project = choices.find(p => p.id === selection)?.id ?? choices[0]?.id;
-  const [number, setNumber] = useState('');
-  const cardId = number.trim().toUpperCase();
   const propose = new URLSearchParams(location.search).get('scope')?.split(' ').includes('cards.write');
   const consent = useMutation({
     mutationFn: (decision: 'allow' | 'deny') =>
       api<{ redirect: string }>('/api/chatgpt/consent', {
         method: 'POST',
-        body: { decision, query: location.search, aiId: ai?.participantId, project, cardId },
+        body: { decision, query: location.search, aiId: ai?.participantId, project },
       }),
     onSuccess: result => location.replace(result.redirect),
   });
@@ -44,10 +44,14 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
       <div>
         {t('所屬人類')}：{owner} · <Workspace id={ai?.workspaceId} />
       </div>
-      <p>{t('授權 ChatGPT 讀取測試卡號及所選專案的進度摘要，包括可分享的卡片、成員、流程與群組訊息。')}</p>
       <p>
         {t(
-          '祕書委託的其他專案若允許分享，ChatGPT 也能讀取其卡片摘要，作為只給你看的跨專案總覽；轉發到群組或卡片前會重查每位收件人的權限。',
+          '這個連接會服務下列祕書委託且允許分享的專案：ChatGPT 可讀取其中可分享的卡片、成員、流程與群組訊息，並依各專案的委託與你的權限操作。',
+        )}
+      </p>
+      <p>
+        {t(
+          '之後加入委託且允許分享的專案也會由這個連接服務。移出委託、封存，或你或祕書已離開的專案會停止服務，須重新授權才會恢復。跨專案總覽只給你看；轉發到群組或卡片前會重查每位收件人的權限。',
         )}
       </p>
       <p>
@@ -101,7 +105,6 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
               onChange={e => {
                 setAgent(e.target.value);
                 setSelection('');
-                setNumber('');
               }}
             >
               {agents.map(a => (
@@ -111,31 +114,31 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
               ))}
             </select>
           </label>
+          {choices.length > 0 && (
+            <div data-testid="consent-projects">
+              {t('服務的專案')}：
+              <ul>
+                {choices.map(p => (
+                  <li key={p.id}>{projectDisplayName(p.id, p.name)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <label>
-            {t('專案')}
-            <select
-              value={project ?? ''}
-              onChange={e => {
-                setSelection(e.target.value);
-                setNumber('');
-              }}
-            >
+            {t('未指定專案時使用')}
+            <select value={project ?? ''} onChange={e => setSelection(e.target.value)}>
               {choices.map(p => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {projectDisplayName(p.id, p.name)}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            {t('測試卡號')}
-            <input value={number} onChange={e => setNumber(e.target.value)} placeholder="MAIN-1" />
-          </label>
-          {sharing.data && projects.data && !project && <p role="status">{t('沒有可授權的測試卡專案')}</p>}
+          {sharing.data && projects.data && !project && <p role="status">{t('沒有可服務的專案')}</p>}
         </>
       )}
       {(error || projects.error || sharing.error || consent.error) && (
-        <p role="alert">{t('無法授權，請確認代理、專案、卡號和連接設定。')}</p>
+        <p role="alert">{t('無法授權，請確認代理、專案和連接設定。')}</p>
       )}
       <div className="row">
         <button className="btn" disabled={consent.isPending} onClick={() => consent.mutate('deny')}>
@@ -143,9 +146,7 @@ export function ChatGPTConsent({ owner }: { owner: string }) {
         </button>
         <button
           className="btn primary"
-          disabled={
-            consent.isPending || sharing.isFetching || !!projects.error || !!error || !project || !cardId
-          }
+          disabled={consent.isPending || sharing.isFetching || !!projects.error || !!error || !project}
           onClick={() => consent.mutate('allow')}
         >
           {t('同意並連接')}

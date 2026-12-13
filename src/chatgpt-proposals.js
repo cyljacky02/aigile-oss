@@ -34,7 +34,7 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+        || !grant.scope.split(' ').includes('cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       const identity = { agentId: plan.agent_id, ownerId: plan.owner_id, workspaceId: plan.workspace_id, project: plan.project };
       if (!await canSecretary(db, { ...identity, action: ACTION })) return false;
       const agent = await agentOf(plan);

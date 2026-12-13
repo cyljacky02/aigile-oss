@@ -110,8 +110,9 @@ function alertState(a, deliveries, reads) {
 }
 const earliest = list => list.filter(Boolean).sort()[0] ?? null;
 
+// allowed(grant) says the connection is usable; served(grant) lists the projects it serves now.
 export function registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-  audit, allowed, pubNo, ApiError, ready, withWorkspaceWrite }) {
+  audit, allowed, served, pubNo, ApiError, ready, withWorkspaceWrite }) {
   const identity = row => ({ agentId: row.agent_id ?? row.ai_id, ownerId: row.owner_id, workspaceId: row.workspace_id });
   const record = (g, action, detail) => audit({ id: g.ai_id ?? g.agent_id, workspace_id: g.workspace_id },
     'chatgpt.tracking.' + action, g.ai_id ?? g.agent_id, null, { owner: g.owner_id, ...detail });
@@ -238,21 +239,25 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     return { paused, since };
   }
 
-  // Standing-rule runs left for the agent on the connection's own project. The
-  // runner lists them with aigile_rule_runs; the event carries only run ids.
+  // Standing-rule runs left for the agent in every project the connection serves.
+  // The runner lists them with aigile_rule_runs; the event carries only run ids.
   // Each subscription is reminded on its own until that subscription accepted it.
   // A catch-up re-notification raises the item's wake round and reminds every subscription once more.
   // A refused callback waits until its retry time, so later writes and scans neither re-post it nor burn attempts.
   const undelivered = item => `(d.item_id IS NULL OR d.wake_round < ${item}.wake_round
     OR (d.accepted_at IS NULL AND d.attempts < ? AND (d.sent_at IS NULL OR d.sent_at < ?) AND (d.retry_at IS NULL OR d.retry_at <= ?)))`;
   async function ruleRuns(who, g, subId) {
-    const project = g.project;
-    if (!await canSecretary(db, { ...who, project, action: 'read' }) || !await shareable(who, project)) return [];
-    return db.all(`SELECT r.id, r.wake_round FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
+    const projects = [];
+    for (const project of await served(g)) {
+      if (await canSecretary(db, { ...who, project, action: 'read' }) && await shareable(who, project)) projects.push(project);
+    }
+    if (!projects.length) return [];
+    return db.all(`SELECT r.id, r.wake_round, s.project FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
       LEFT JOIN secretary_deliveries d ON d.subscription_id = ? AND d.item_id = r.id
-      WHERE s.workspace_id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.project = ? AND s.status = 'active' AND r.state = 'pending'
-        AND s.notify LIKE ? AND r.due_at > ? AND ${undelivered('r')}
-      ORDER BY r.created_at, r.id`, subId, who.workspaceId, who.agentId, who.ownerId, project, '%"agent"%', iso(), MAX_ATTEMPTS, iso(Date.now() - LEASE_MS), iso());
+      WHERE s.workspace_id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.project IN (SELECT value FROM json_each(?)) AND s.status = 'active'
+        AND r.state = 'pending' AND s.notify LIKE ? AND r.due_at > ? AND ${undelivered('r')}
+      ORDER BY r.created_at, r.id`, subId, who.workspaceId, who.agentId, who.ownerId, JSON.stringify(projects), '%"agent"%', iso(), MAX_ATTEMPTS,
+    iso(Date.now() - LEASE_MS), iso());
   }
   // After the n-th refused attempt the next one waits LEASE_MS * 2^(n-1), capped.
   const waits = Array.from({ length: MAX_ATTEMPTS - 1 }, (_, i) => Math.min(LEASE_MS * 2 ** i, BACKOFF_MAX_MS));
@@ -283,12 +288,15 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const runs = await ruleRuns(who, grant, sub.id);
     if (!rows.length && !runs.length) return 0;
     const eventId = crypto.randomUUID(), sentAt = iso();
-    const claimed = [], claimedRuns = [];
+    const claimed = [], claimedRuns = [], runProjects = new Set();
     for (const a of rows.filter(r => r.status === BLOCKED).slice(0, PER_EVENT)) {
       if ((await take(sub.id, a.id, 'alert', eventId, sentAt, lease, a.wake_round)).changes) claimed.push(a);
     }
     for (const r of runs.slice(0, PER_EVENT)) {
-      if ((await take(sub.id, r.id, 'rule_run', eventId, sentAt, lease, r.wake_round)).changes) claimedRuns.push(r.id);
+      if ((await take(sub.id, r.id, 'rule_run', eventId, sentAt, lease, r.wake_round)).changes) {
+        claimedRuns.push(r.id);
+        runProjects.add(r.project);
+      }
     }
     if (!claimed.length && !claimedRuns.length) return 0;
     const names = new Map((await db.all('SELECT id, name FROM participants WHERE id IN (SELECT value FROM json_each(?))',
@@ -339,7 +347,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       await activity(who, { action: 'tracking.deliver', project: a.project, result: accepted ? 'allowed' : 'failed',
         source: 'background', surface: sub.surface, workId: a.alertId, after: { cardId: a.cardId } });
     }
-    if (claimedRuns.length) await activity(who, { action: 'tracking.deliver', project: g.project, result: accepted ? 'allowed' : 'failed',
+    for (const project of runProjects) await activity(who, { action: 'tracking.deliver', project, result: accepted ? 'allowed' : 'failed',
       source: 'background', surface: sub.surface });
     return alerts.length + claimedRuns.length;
   }

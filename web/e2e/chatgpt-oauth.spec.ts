@@ -5,7 +5,10 @@ import { tokenLogin } from './settings-helpers';
 const issuer = 'https://aigile.example';
 test.use({ env: { APP_URL: issuer } });
 
-test('consent shares one test number and the owner can disconnect in My AI', async ({ page, server }) => {
+test('consent lists the projects the connection serves and the owner can disconnect in My AI', async ({
+  page,
+  server,
+}) => {
   const owner = await server.createAdmin();
   const project = '預設專案';
   await server.post('/api/my-ais', { name: 'Planner', runtime: 'external', projects: [project] }, owner);
@@ -35,7 +38,9 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
   const response = await page.goto(server.url + '/chatgpt/authorize?' + params);
   expect(response?.headers()['content-security-policy']).toContain("form-action 'self' https://chatgpt.com");
   await expect(page.getByRole('main')).toContainText('不保證');
-  await page.getByLabel('測試卡號').fill(card.cardId);
+  // No card number is asked for; the page lists every project the connection will serve.
+  await expect(page.getByLabel('測試卡號')).toHaveCount(0);
+  await expect(page.getByTestId('consent-projects')).toContainText(project);
   await page.getByRole('button', { name: '同意並連接' }).click();
   await page.waitForURL(redirect_uri + '**');
   const code = new URL(page.url()).searchParams.get('code')!;
@@ -53,6 +58,7 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
   await page.goto(server.url + '/my-ai');
   await open();
   await expect(page.getByTestId('ai-row')).toContainText('已連接');
+  await expect(page.getByTestId('connection-projects')).toContainText(project);
   // Without a tunnel, event tracking readiness comes from the real callback and names the
   // reason; lookups stay connected. A refused callback's shape is the server's
   // (scripts/chatgpt-events-test.js); ChatGPT callbacks cannot be reached from this test.

@@ -247,7 +247,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
     const change = JSON.parse(plan.payload);
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-      || !grant.scope.split(' ').includes('cards.write') || !await grantAllowed(grant)) return null;
+      || !grant.scope.split(' ').includes('cards.write') || !await grantAllowed({ ...grant, project: plan.project })) return null;
     const identity = { agentId: plan.agent_id, ownerId: plan.owner_id, workspaceId: plan.workspace_id, project: plan.project };
     if (!await canSecretary(db, { ...identity, action: 'resource.plan' })) return null;
     if ((await share(identity, plan.project, ['projects', 'cards'], [true])).length !== 1) return null;

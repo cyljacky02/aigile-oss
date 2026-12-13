@@ -33,6 +33,7 @@ const app = env => {
     config: {
       roomCode: env.ROOM_CODE,
       appUrl: env.APP_URL,
+      chatgptTestTools: env.AIGILE_CHATGPT_TEST_TOOLS, // 1＝列出 ChatGPT 測試卡號與測試事件（只給測試與真實平台驗收）
       openJoin: env.OPEN_JOIN,
       defaultAdmin: '1', // 新站自動建預設管理員
       adminPassword: env.ADMIN_PASSWORD,

@@ -13,7 +13,7 @@ let db, call;
 async function start() {
   if (db) await db.close();
   db = await openTestDb(path.join(dir, "switch.db"));
-  call = appCaller(createApp({ db, storage: dbStorage(db), docText: "", config: { openJoin: "1", rateLimitPerMin: "10000", appUrl: "https://aigile.example" } }));
+  call = appCaller(createApp({ db, storage: dbStorage(db), docText: "", config: { openJoin: "1", rateLimitPerMin: "10000", appUrl: "https://aigile.example", chatgptTestTools: "1" } }));
 }
 const a = "預設專案", b = "第二專案";
 const join = async name => (await call(null, "/api/join", "POST", { name, role: "PG" })).body;

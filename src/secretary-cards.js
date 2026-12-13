@@ -5,8 +5,8 @@ import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
 import { defineDispatchApproval, dispatchOperations } from './secretary-dispatch.js';
 import { standingDispatcher } from './standing-dispatch.js';
 
-// Card writes by an external secretary (ChatGPT) in the one project chosen at
-// OAuth consent. Every write goes through the same REST routes as the board,
+// Card writes by an external secretary (ChatGPT) in one project its connection
+// serves; each call names that project. Every write goes through the same REST routes as the board,
 // as the secretary's own AI identity, so role, read-only, isolation and card
 // ownership rules apply unchanged. Chat text is never evidence of a change:
 // results are read back from Aigile after the write.
@@ -14,7 +14,7 @@ const RETAIN_MS = 30 * 86400_000;
 // A claim older than this belongs to an attempt that stopped without recording its outcome.
 const STALE_MS = 5 * 60_000;
 const text = (maxLength, description) => ({ type: 'string', minLength: 1, maxLength, ...(description ? { description } : {}) });
-const project = text(80, 'The connected project id from aigile_card_context. Never guess it.');
+const project = text(80, 'The project id from aigile_card_context for the project this change is in. Never guess it.');
 const cardId = text(40, 'The exact card number shown by Aigile, for example MAIN-12. Never guess a number or pick one by title.');
 const version = { type: 'integer', minimum: 0, description: 'The current card version from aigile_card_context.' };
 const requestId = { type: 'string', minLength: 1, maxLength: 96, pattern: '^[A-Za-z0-9_.:-]+$',
@@ -129,11 +129,11 @@ export function secretaryCards(deps) {
   const connected = async plan => {
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     return !!grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
-      && grant.project === plan.project && grant.scope.split(' ').includes('cards.write') && await allowed(grant);
+      && grant.scope.split(' ').includes('cards.write') && await allowed({ ...grant, project: plan.project });
   };
   defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps), takers: deps.takers });
   // Standing work runs as Aigile's own job under the owner's standing grant, not
-  // under one ChatGPT connection, which covers a single project at a time.
+  // under a ChatGPT connection, which may be disconnected while the work waits.
   const standing = standingDispatcher({ db, pubNo, scopeOf: identity => scope(identity, deps), takers: deps.takers,
     withWorkspaceWrite: deps.withWorkspaceWrite ?? ((_, callback) => callback()) });
   // Another member's card changes only after the owner approves this exact change
@@ -331,7 +331,7 @@ function forGrant(grant, deps) {
       const c = await card(args.cardId);
       return c ? outcome('allowed', { project: identity.project, ...view(c) }) : notFound();
     }
-    if (args.project !== identity.project) return clarify('Nothing changed. This connection only covers project ' + identity.project + '. Ask the owner to confirm the project.');
+    if (args.project !== identity.project) return clarify('Nothing changed. This connection does not serve that project. Ask the owner to confirm the project.');
     return once(spec, args);
   }
 

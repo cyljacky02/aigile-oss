@@ -3,6 +3,7 @@ import { recordSecretaryActivity } from './secretary-activity.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
 const categories = [...standard, 'attachments', 'dms', 'otherMemory'];
+export const sharingCategories = categories;
 const services = ['chatgpt'];
 const defaults = { enabled: true, services, projects: 'all', categories: standard };
 const validList = (list, allowed) => Array.isArray(list) && list.every(v => allowed.includes(v));
