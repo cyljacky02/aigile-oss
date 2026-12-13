@@ -121,7 +121,7 @@ ChatGPT 祕書在 `aigile_dispatch_work` 傳入符合持續授權的 `workType` 
 
 規則只決定何時檢查、做什麼和通知誰，**不授予權限**。根路徑 `/api/my-ais/:id/secretary/rules` 只開放給所屬人類（其他成員與管理員皆 403/404）。
 
-- 欄位：`{project, name?, trigger, timezone, action, notify?, timeoutMinutes?, onTimeout?}`。`trigger` 為 `{type:"schedule", days:"daily"|"weekdays"|"weekends"|[1-7], time:"HH:MM"}` 或 `{type:"event", event:"card.blocked"}`；定時規則必須給 IANA `timezone`。`action` 為 `summary`（需 `summary` 權限）或 `blocked`（需 `monitor`）。`notify` 預設 `["owner"]`，可加 `agent`；`timeoutMinutes` 5～1440，預設 60；`onTimeout` 為 `notify_owner`（預設）或 `expire`。
+- 欄位：`{project, name?, trigger, timezone, action, notify?, timeoutMinutes?, onTimeout?}`。`trigger` 為 `{type:"schedule", days:"daily"|"weekdays"|"weekends"|[1-7], time:"HH:MM"}` 或 `{type:"event", event:"card.blocked"}`；定時規則必須給 IANA `timezone`。`action` 為 `summary`（需 `summary` 權限）、`blocked` 或 `anomalies`（皆需 `monitor`；`anomalies` 依主人的異常監控設定列出各監控的卡號）。`notify` 預設 `["owner"]`，可加 `agent`；`timeoutMinutes` 5～1440，預設 60；`onTimeout` 為 `notify_owner`（預設）或 `expire`。
 - `POST /preview`：缺少或含糊的欄位回 `{needsClarification:true, questions:[{field,reason,hint}]}`，不猜時區或時間；完整時回 `previewId`、正規化的 `rule`、`nextRuns`（UTC 與當地時間）及 `allowed`。`POST` 建立須帶相同欄位與 `previewId`，否則 409；同一 `previewId` 重送回原規則（`duplicate:true`）。
 - `GET` 列出規則，含 `status`（`active/paused/suspended`）、`effective`（目前權限能否執行）、`nextRuns`、`lastRun`。`PATCH /:ruleId` 需 `version`，舊版本回 409。`POST /:ruleId/pause`、`/resume`、`DELETE /:ruleId`、`GET /:ruleId/runs`。
 - 執行：伺服器每分鐘（Workers 每次 cron）呼叫 `runRules`。時間以 Aigile 為準，不依賴對話服務的排程。每個時段或每次受阻（卡片恢復前）只產生一筆執行；重啟或多個程序同時檢查不重複。停機超過時限的時段記為 `missed`，不補發。每次執行重查 `canSecretary`（含以規則編號為 `workId` 的事項）；暫停自動化只延後，權限不足則把規則設為 `suspended` 並通知主人，恢復權限不會自動重啟，須主人 `resume`。
@@ -143,6 +143,16 @@ ChatGPT 以 `events.subscribe` 訂閱 MCP 事件 `aigile.blocked_cards`（參數
 - 監控設定：`GET`／`PUT /api/my-ais/:id/secretary/improvement-monitors`，只開放給所屬人類。`PUT` 傳部分設定 `{monitors:{duplicateWork:{enabled,minSimilarity 0.5～1}, roleGap:{enabled,minUnassigned 1～50,minAgeHours 0～720}, bottleneck:{enabled,minWaiting 2～50}, loadImbalance:{enabled,minOpen 2～100,ratio 1.5～10}}}`；未知欄位或超出範圍回 400。
 - ChatGPT：`cards.read` 提供 `aigile_improvement_suggestions`（`days` 1～90，預設 14）。每項建議附 `sources`（專案與卡片更新時間）、`observationWindow`、`affectedWork`（卡號）、`dataGaps` 及 `confidence`（`supported`／`uncertain`）。`conclusion` 為 `suggestions`、`no_findings`（全部讀完才會出現）、`insufficient_evidence` 或 `monitors_off`。沒有自己負責的卡不等於閒置：這些成員列為 `no_observed_work`，不會被當成可接手的人。
 - `cards.write` 另提供 `aigile_improvement_share_preview`／`_publish`：轉發前重查目標群組或卡片目前每位收件人能否看到每個來源專案，只送一次。`aigile_improvement_followup` 只能把建議點名的一張卡改派給同專案成員；需該專案的 `resource.plan`（Manager 且主人是專案負責人或管理員），只建立待核准計畫，主人在 Aigile 核准後以 `aigile_resume_approval` 執行（以主人自己的看板權限修改）。撤權、改卡或拒絕都使計畫失效。測試：`node scripts/improvement-suggestions-test.js`。
+
+#### 異常偵測與主動協調
+
+Aigile 依主人的監控設定，從正式紀錄找出未接單（指派後負責人未認領）、受阻、決策停滯，以及資訊矛盾（卡片仍是「受阻」，但之後有成員留言說已解除）。只看已委託 `monitor` 且外部分享設定放行的專案。留言不會取代正式狀態，祕書也不會因留言改卡。
+
+- 監控設定與改善建議共用 `PUT /api/my-ais/:id/secretary/improvement-monitors`：`notAccepted`、`blocked`、`decisionStall` 各有 `{enabled, ask, minHours 0～720, replyHours 1～168}`，`contradiction` 有 `{enabled, ask, replyHours}`。`ask` 決定祕書能否詢問負責人；`replyHours` 是詢問後多久沒回應就提醒主人。關閉監控會停止它尚未結束的詢問。
+- ChatGPT：`cards.read` 提供唯讀 `aigile_anomalies`。每項附 `sources`（卡片狀態與起始時間；矛盾另附留言的訊息編號、作者、時間與內容）、`responsible`、`canAsk`／`cannotAsk`（`ask_off`、`not_delegated`、`own_card`、`no_responsible_person`、`is_owner`、`already_asked`）及既有詢問。訊息類資料不外送時不報矛盾，`dataGaps` 標示 `messages_not_shared`。
+- `cards.write` 另提供 `aigile_coordination_ask`（只收 `anomalyId`）：須有 `coordinate`（受阻、矛盾）或 `remind`（未接單、決策停滯）委託，即 Coordinator 以上。Aigile 以祕書身分在該卡留言，只 @ 紀錄上的負責人（矛盾問卡片負責人、受阻問等待對象或負責人、未接單問負責人、決策問決策者），附卡號與來源。同一異常只問一次，同一張卡有未結束的詢問時不再問；祕書不能指定或增加對象。
+- 追蹤：`replied`（對象之後在該卡或回覆該詢問的留言）、`accepted`（對象認領）、`awaitingOwnerApproval`（祕書對該卡提出、待主人核准的修改）分開記錄。`stage` 為 `asked`、`replied`、`accepted`、`awaiting_owner`、`no_response`、`resolved`、`stopped`。卡片正式解除（狀態改變、改派或決定）即 `resolved`，不再催辦。逾 `replyHours` 仍無回覆、接單或待核准時，Aigile 在主人收件匣提醒一次（`[祕書協調] …`）。祕書自己的留言不算回覆，也不會形成矛盾。撤權、主人停止該事項或關閉監控即 `stopped`，不再提醒。
+- `GET /api/my-ais/:id/secretary/coordination`（僅所屬人類）：`anomalies`、`asks`、`gaps`、`paused`。活動紀錄動作為 `secretary.coordination.read`、`.ask`、`.track`、`.resolve`、`.timeout`、`.stop`。測試：`node scripts/anomaly-coordination-test.js`。
 
 ### 祕書操作的本人核准
 

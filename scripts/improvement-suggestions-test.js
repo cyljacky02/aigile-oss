@@ -161,7 +161,9 @@ try {
   // ---------- monitors: adjusted or turned off separately, by the owner only ----------
   const monitors = `/api/my-ais/${agentId}/secretary/improvement-monitors`;
   const defaults = (await api(owner.token, monitors)).monitors;
-  assert.deepEqual(Object.keys(defaults).sort(), ["bottleneck", "duplicateWork", "loadImbalance", "roleGap"]);
+  // One settings store also holds the anomaly monitors of the coordination tools.
+  const improvement = ["bottleneck", "duplicateWork", "loadImbalance", "roleGap"];
+  assert.ok(improvement.every(k => Object.hasOwn(defaults, k)), JSON.stringify(Object.keys(defaults)));
   assert.ok(Object.values(defaults).every(m => m.enabled === true));
   assert.deepEqual(result.monitors, defaults, "the result says which monitors were on");
   for (const person of [ada, admin]) {
