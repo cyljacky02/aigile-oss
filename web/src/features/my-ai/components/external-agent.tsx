@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../shared/api/api';
+import { keys } from '../../../shared/api/keys';
 import { t } from '../../../shared/i18n';
 import type { MyProjects } from '../../../shared/permissions/projects';
 import { Modal } from '../../../shared/ui/modal';
@@ -17,7 +18,7 @@ import { SecretaryCoordination } from './secretary-coordination';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
-    queryKey: ['workspaces', 'external-agent'],
+    queryKey: keys.externalAgentWorkspaces(),
     queryFn: () =>
       api<{ currentWorkspaceId: string; items: { id: string; name: string }[] }>('/api/workspaces'),
   });

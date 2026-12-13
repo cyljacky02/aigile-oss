@@ -190,21 +190,32 @@ try {
     { seq: 102, parent_seq: null, is_release: 0, release_card_seq: null },
     { seq: 103, parent_seq: 101, is_release: 0, release_card_seq: 101 },
   ];
+  // Builtin migrations up to `last`, with their PostgreSQL overrides, so an upgrade can stop at any version.
+  const migrationsThrough = (name, last) => {
+    const dir = dirOf(name, Object.fromEntries(builtin.filter(f => Number(f.name.slice(0, 3)) <= last).map(f => [f.name, f.sql])));
+    fs.mkdirSync(path.join(dir, 'pg'));
+    for (const file of builtin.filter(f => Number(f.name.slice(0, 3)) <= last)) {
+      const override = path.join(builtinDir, 'pg', file.name);
+      if (fs.existsSync(override)) fs.copyFileSync(override, path.join(dir, 'pg', file.name));
+    }
+    return dir;
+  };
+  // The schema before 050: the secretary tables come from their own migrations, not from schema.sql.
+  const beforeReleaseDir = migrationsThrough('before-release', 49);
+  const beforeRelease = withoutColumns(withoutColumns(withoutColumns(BASE, 'workspaces', ['secretary_enabled', 'external_sharing']), 'participants', ['is_external']), 'cloud_runs', ['takeover_id'])
+    .replace(/CREATE TABLE IF NOT EXISTS secretary_work[^;]+;/, '')
+    .replace(/CREATE TABLE IF NOT EXISTS secretary_rule(s|_runs)[^;]+;/g, '')
+    .replace(/CREATE (UNIQUE )?INDEX IF NOT EXISTS idx_rule(s|_runs)_[a-z]+ ON secretary_rule[^;]+;/g, '')
+    .replace(/CREATE INDEX IF NOT EXISTS idx_audit_target[^;]+;/, '')
+    .replace(/CREATE TABLE IF NOT EXISTS chatgpt_grants[^;]+;/, '')
+    .replace(/CREATE TABLE IF NOT EXISTS secretary_(subscriptions|alerts)[^;]+;/g, '')
+    .replace(/CREATE (UNIQUE )?INDEX IF NOT EXISTS idx_secretary_(subscriptions|alerts)_[a-z]+ ON [^;]+;/g, '')
+    .replace(/CREATE TABLE IF NOT EXISTS secretary_(deliveries|reads|followups)[^;]+;/g, '')
+    .replace(/CREATE INDEX IF NOT EXISTS idx_secretary_(deliveries|followups)_[a-z]+ ON [^;]+;/g, '')
+    .replace('  is_release INTEGER NOT NULL DEFAULT 0,', '')
+    .replace('  release_card_seq INTEGER REFERENCES cards(seq) ON DELETE SET NULL,', '')
+    .replace(/^CREATE INDEX IF NOT EXISTS idx_cards_release[^;]+;\n/gm, '');
   {
-    const beforeReleaseDir = dirOf('before-release', Object.fromEntries(builtin.filter(f => Number(f.name.slice(0, 3)) < 50).map(f => [f.name, f.sql])));
-    const beforeRelease = withoutColumns(withoutColumns(withoutColumns(BASE, 'workspaces', ['secretary_enabled', 'external_sharing']), 'participants', ['is_external']), 'cloud_runs', ['takeover_id'])
-      .replace(/CREATE TABLE IF NOT EXISTS secretary_work[^;]+;/, '')
-      .replace(/CREATE TABLE IF NOT EXISTS secretary_rule(s|_runs)[^;]+;/g, '')
-      .replace(/CREATE (UNIQUE )?INDEX IF NOT EXISTS idx_rule(s|_runs)_[a-z]+ ON secretary_rule[^;]+;/g, '')
-      .replace(/CREATE INDEX IF NOT EXISTS idx_audit_target[^;]+;/, '')
-      .replace(/CREATE TABLE IF NOT EXISTS chatgpt_grants[^;]+;/, '')
-      .replace(/CREATE TABLE IF NOT EXISTS secretary_(subscriptions|alerts)[^;]+;/g, '')
-      .replace(/CREATE (UNIQUE )?INDEX IF NOT EXISTS idx_secretary_(subscriptions|alerts)_[a-z]+ ON [^;]+;/g, '')
-      .replace(/CREATE TABLE IF NOT EXISTS secretary_(deliveries|reads|followups)[^;]+;/g, '')
-      .replace(/CREATE INDEX IF NOT EXISTS idx_secretary_(deliveries|followups)_[a-z]+ ON [^;]+;/g, '')
-      .replace('  is_release INTEGER NOT NULL DEFAULT 0,', '')
-      .replace('  release_card_seq INTEGER REFERENCES cards(seq) ON DELETE SET NULL,', '')
-      .replace(/^CREATE INDEX IF NOT EXISTS idx_cards_release[^;]+;\n/gm, '');
     const sqlite = new DatabaseSync(':memory:');
     try {
       migrateNode(sqlite, { schema: beforeRelease, dir: beforeReleaseDir });
@@ -213,6 +224,91 @@ try {
       assert.ok(hasTable(sqlite, 'secretary_work'));
       assert.ok(hasTable(sqlite, 'secretary_rules') && hasTable(sqlite, 'secretary_rule_runs'));
       assert.deepEqual(sqlite.prepare(releaseSelection).all().map(row => ({ ...row })), backfilled);
+    } finally {
+      sqlite.close();
+    }
+  }
+  // Secretary data written before 063 and 066 survives the upgrade, and the rows those migrations
+  // back-fill hold what the program reads afterwards: one delivery per live subscription of the same
+  // agent and owner for each accepted reminder, one 'legacy' read per earlier read, and the first
+  // acceptance copied from the acceptance already recorded.
+  const through062 = migrationsThrough('through-062', 62);
+  const through065 = migrationsThrough('through-065', 65);
+  const secretaryFixture = `
+    INSERT INTO secretary_subscriptions (id, grant_hash, workspace_id, agent_id, owner_id, event, projects, work, sealed, started_at, renewed_at, expires_at, ended_at) VALUES
+      ('sub-live', 'grant-1', 'ws-1', 'ai-1', 'owner-1', 'blocked', '["p1"]', '[]', 'sealed-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 1767312000000, NULL),
+      ('sub-ended', 'grant-2', 'ws-1', 'ai-1', 'owner-1', 'blocked', '["p1"]', '[]', 'sealed-2', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 1767312000000, '2026-01-01T06:00:00.000Z'),
+      ('sub-other-owner', 'grant-3', 'ws-1', 'ai-1', 'owner-2', 'blocked', '["p1"]', '[]', 'sealed-3', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 1767312000000, NULL);
+    INSERT INTO secretary_alerts (id, workspace_id, agent_id, owner_id, project, card_uid, card_number, blocked_since, detected_at, event_id, attempts, sent_at, accepted_at, last_status, read_at) VALUES
+      ('alert-accepted', 'ws-1', 'ai-1', 'owner-1', 'p1', 'card-1', 'P1-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:10:00.000Z', 'event-a', 2, '2026-01-01T00:11:00.000Z', '2026-01-01T00:11:05.000Z', 202, '2026-01-01T00:20:00.000Z'),
+      ('alert-open', 'ws-1', 'ai-1', 'owner-1', 'p1', 'card-2', 'P1-2', '2026-01-01T00:00:00.000Z', '2026-01-01T00:12:00.000Z', 'event-b', 1, '2026-01-01T00:12:30.000Z', NULL, 500, NULL),
+      ('alert-read', 'ws-1', 'ai-1', 'owner-1', 'p1', 'card-3', 'P1-3', '2026-01-01T00:00:00.000Z', '2026-01-01T00:13:00.000Z', NULL, 0, NULL, NULL, NULL, '2026-01-01T00:30:00.000Z');
+    INSERT INTO secretary_rules (id, workspace_id, agent_id, owner_id, project, name, trigger_spec, timezone, action, notify, timeout_minutes, on_timeout, status, source, created_at, updated_at, active_since) VALUES
+      ('rule-1', 'ws-1', 'ai-1', 'owner-1', 'p1', 'Morning check', '{"daily":"09:00"}', 'Asia/Taipei', 'check', '["agent"]', 30, 'notify', 'active', 'owner', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO secretary_rule_runs (id, rule_id, slot, slot_at, state, due_at, created_at) VALUES
+      ('run-accepted', 'rule-1', '2026-01-01T09:00', '2026-01-01T01:00:00.000Z', 'pending', '2026-01-01T01:30:00.000Z', '2026-01-01T01:00:00.000Z'),
+      ('run-open', 'rule-1', '2026-01-02T09:00', '2026-01-02T01:00:00.000Z', 'pending', '2026-01-02T01:30:00.000Z', '2026-01-02T01:00:00.000Z');
+    INSERT INTO secretary_rule_wakes (run_id, event_id, attempts, sent_at, accepted_at, last_status) VALUES
+      ('run-accepted', 'event-r', 1, '2026-01-01T01:00:01.000Z', '2026-01-01T01:00:02.000Z', 202),
+      ('run-open', 'event-s', 3, '2026-01-02T01:00:01.000Z', NULL, 503);
+  `;
+  // Rows the program wrote between 063 and 066: one delivery still waiting, one accepted.
+  const deliveriesBefore066 = `
+    INSERT INTO secretary_deliveries (subscription_id, item_id, kind, event_id, attempts, sent_at, accepted_at, last_status) VALUES
+      ('sub-live', 'alert-open', 'alert', 'event-c', 1, '2026-01-01T02:00:00.000Z', NULL, NULL),
+      ('sub-live', 'run-open', 'rule_run', 'event-d', 1, '2026-01-02T02:00:00.000Z', '2026-01-02T02:00:03.000Z', 202);
+  `;
+  async function checkSecretaryBackfill({ migrate, exec, all }) {
+    await migrate(beforeRelease, beforeReleaseDir);
+    assert.deepEqual(await migrate(beforeRelease, through062), ['050_card_releases.sql', '051_external_agents.sql', '052_chatgpt_oauth.sql', '053_chatgpt_refresh.sql', '054_secretary_policy.sql', '055_external_sharing.sql', '056_chatgpt_test_events.sql', '057_secretary_activity.sql', '058_standing_grants.sql', '059_secretary_approvals.sql', '060_secretary_rules.sql', '061_secretary_requests.sql', '062_secretary_tracking.sql']);
+    await exec(secretaryFixture);
+    assert.deepEqual(await migrate(beforeRelease, through065), ['063_secretary_shared_tasks.sql', '064_secretary_coordination.sql', '065_standing_dispatches.sql']);
+    assert.deepEqual(await all('SELECT subscription_id, item_id, kind, event_id, attempts, sent_at, accepted_at, last_status FROM secretary_deliveries ORDER BY subscription_id, item_id'), [
+      { subscription_id: 'sub-live', item_id: 'alert-accepted', kind: 'alert', event_id: 'event-a', attempts: 2, sent_at: '2026-01-01T00:11:00.000Z', accepted_at: '2026-01-01T00:11:05.000Z', last_status: 202 },
+      { subscription_id: 'sub-live', item_id: 'run-accepted', kind: 'rule_run', event_id: 'event-r', attempts: 1, sent_at: '2026-01-01T01:00:01.000Z', accepted_at: '2026-01-01T01:00:02.000Z', last_status: 202 },
+    ], '063: accepted reminders count as delivered to live subscriptions of the same agent and owner only');
+    assert.deepEqual(await all('SELECT item_id, position, surface, read_at FROM secretary_reads ORDER BY item_id'), [
+      { item_id: 'alert-accepted', position: 'legacy', surface: 'unknown', read_at: '2026-01-01T00:20:00.000Z' },
+      { item_id: 'alert-read', position: 'legacy', surface: 'unknown', read_at: '2026-01-01T00:30:00.000Z' },
+    ], '063: earlier reads keep one legacy position');
+    assert.deepEqual(await all('SELECT id, surface FROM secretary_subscriptions ORDER BY id'), [
+      { id: 'sub-ended', surface: 'unknown' }, { id: 'sub-live', surface: 'unknown' }, { id: 'sub-other-owner', surface: 'unknown' },
+    ]);
+    const openTask = { task_state: 'pending', task_version: 0, task_surface: null, task_position: null, task_note: null, task_at: null, claim_until: null };
+    assert.deepEqual(await all('SELECT id, accepted_at, read_at, task_state, task_version, task_surface, task_position, task_note, task_at, claim_until FROM secretary_alerts ORDER BY id'), [
+      { id: 'alert-accepted', accepted_at: '2026-01-01T00:11:05.000Z', read_at: '2026-01-01T00:20:00.000Z', ...openTask },
+      { id: 'alert-open', accepted_at: null, read_at: null, ...openTask },
+      { id: 'alert-read', accepted_at: null, read_at: '2026-01-01T00:30:00.000Z', ...openTask },
+    ], '063: existing reminders become open shared tasks');
+    await exec(deliveriesBefore066);
+    assert.deepEqual(await migrate(BASE, builtinDir), ['066_secretary_followups.sql', '067_secretary_backup.sql']);
+    assert.deepEqual(await all('SELECT subscription_id, item_id, accepted_at, first_accepted_at, wake_round FROM secretary_deliveries ORDER BY subscription_id, item_id'), [
+      { subscription_id: 'sub-live', item_id: 'alert-accepted', accepted_at: '2026-01-01T00:11:05.000Z', first_accepted_at: '2026-01-01T00:11:05.000Z', wake_round: 0 },
+      { subscription_id: 'sub-live', item_id: 'alert-open', accepted_at: null, first_accepted_at: null, wake_round: 0 },
+      { subscription_id: 'sub-live', item_id: 'run-accepted', accepted_at: '2026-01-01T01:00:02.000Z', first_accepted_at: '2026-01-01T01:00:02.000Z', wake_round: 0 },
+      { subscription_id: 'sub-live', item_id: 'run-open', accepted_at: '2026-01-02T02:00:03.000Z', first_accepted_at: '2026-01-02T02:00:03.000Z', wake_round: 0 },
+    ], '066: the first acceptance is the acceptance already recorded');
+    assert.deepEqual(await all('SELECT id, wake_round FROM secretary_alerts ORDER BY id'), [
+      { id: 'alert-accepted', wake_round: 0 }, { id: 'alert-open', wake_round: 0 }, { id: 'alert-read', wake_round: 0 },
+    ]);
+    assert.deepEqual(await all('SELECT id, state, wake_round FROM secretary_rule_runs ORDER BY id'), [
+      { id: 'run-accepted', state: 'pending', wake_round: 0 }, { id: 'run-open', state: 'pending', wake_round: 0 },
+    ]);
+    assert.deepEqual(await all('SELECT run_id, accepted_at FROM secretary_rule_wakes ORDER BY run_id'), [
+      { run_id: 'run-accepted', accepted_at: '2026-01-01T01:00:02.000Z' }, { run_id: 'run-open', accepted_at: null },
+    ], 'old wake records stay');
+    assert.deepEqual(await all('SELECT item_id FROM secretary_followups'), []);
+    assert.deepEqual(await migrate(BASE, builtinDir), [], 'restart does not repeat the back-fill');
+    assert.equal((await all('SELECT item_id FROM secretary_deliveries')).length, 4);
+  }
+  {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      await checkSecretaryBackfill({
+        migrate: (schema, dir) => migrateNode(sqlite, { schema, dir }).applied,
+        exec: sql => sqlite.exec(sql),
+        all: sql => sqlite.prepare(sql).all().map(row => ({ ...row })),
+      });
     } finally {
       sqlite.close();
     }
@@ -253,6 +349,21 @@ try {
       console.log(`PostgreSQL 030→${upgraded.version}: ${upgraded.applied.length} migrations, project and parent card kept`);
     } finally {
       await pgPool.end();
+    }
+    const { typesFor } = await import('../src/db-pg-core.js');
+    const secretaryPool = new pg.Pool({ connectionString, max: 1, types: typesFor(pg) });
+    try {
+      const secretarySchema = testSchemaFor(path.join(tmp, 'secretary-backfill'));
+      await secretaryPool.query(`CREATE SCHEMA ${secretarySchema}`);
+      await secretaryPool.query(`SET search_path TO ${secretarySchema}`);
+      await checkSecretaryBackfill({
+        migrate: async (schema, dir) => (await migratePg(secretaryPool, { schema, dir })).applied,
+        exec: sql => secretaryPool.query(sql),
+        all: async sql => (await secretaryPool.query(sql)).rows,
+      });
+      console.log('PostgreSQL 062→067: secretary reminders, reads and deliveries kept and back-filled');
+    } finally {
+      await secretaryPool.end();
     }
   }
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

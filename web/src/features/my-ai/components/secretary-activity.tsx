@@ -61,7 +61,7 @@ function ActivityDialog({ ai, projects, close }: Props & { close: () => void }) 
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState('');
   const query = useInfiniteQuery({
-    queryKey: [...keys.myAis(), ai.participantId, 'activity', result],
+    queryKey: keys.secretaryActivity(ai.participantId, result),
     initialPageParam: 0,
     queryFn: ({ pageParam }) => api<Activity>(`${path}?before=${pageParam}&result=${result}`),
     getNextPageParam: page => page.nextBefore,

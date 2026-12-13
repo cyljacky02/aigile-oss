@@ -103,7 +103,7 @@ export function SecretaryRules({ ai, projects }: { ai: MyAiItem; projects: MyPro
 
 function RulesDialog({ ai, projects, close }: { ai: MyAiItem; projects: MyProjects; close: () => void }) {
   const path = `/api/my-ais/${encodeURIComponent(ai.participantId)}/secretary/rules`;
-  const queryKey = [...keys.myAis(), ai.participantId, 'rules'];
+  const queryKey = keys.secretaryRules(ai.participantId);
   const list = useQuery({ queryKey, queryFn: () => api<{ items: Rule[] }>(path), gcTime: 0 });
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -188,7 +188,9 @@ function RulesDialog({ ai, projects, close }: { ai: MyAiItem; projects: MyProjec
                 </button>
               </div>
             )}
-            {history === rule.id && <Runs path={`${path}/${rule.id}/runs`} />}
+            {history === rule.id && (
+              <Runs aiId={ai.participantId} ruleId={rule.id} path={`${path}/${rule.id}/runs`} />
+            )}
           </section>
         ))}
         {editing ? (
@@ -214,8 +216,12 @@ function RulesDialog({ ai, projects, close }: { ai: MyAiItem; projects: MyProjec
   );
 }
 
-function Runs({ path }: { path: string }) {
-  const runs = useQuery({ queryKey: [path], queryFn: () => api<{ items: Run[] }>(path), gcTime: 0 });
+function Runs({ aiId, ruleId, path }: { aiId: string; ruleId: string; path: string }) {
+  const runs = useQuery({
+    queryKey: keys.secretaryRuleRuns(aiId, ruleId),
+    queryFn: () => api<{ items: Run[] }>(path),
+    gcTime: 0,
+  });
   if (runs.error) return <p className="error">{runs.error.message}</p>;
   if (!runs.data) return <p role="status">{t('載入中…')}</p>;
   if (!runs.data.items.length) return <p className="muted small">{t('尚未執行')}</p>;

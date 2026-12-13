@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
+import { keys } from '../../../shared/api/keys';
 import { L, t } from '../../../shared/i18n';
 import { BuildPlan, type BuildChange, type BuildResult } from './build-plan';
 import { DispatchPlan, type DispatchChange } from './dispatch-plan';
@@ -238,7 +239,7 @@ export function SecretaryApproval() {
   const id = query.get('id') ?? '';
   const version = Number(query.get('version'));
   const client = useQueryClient();
-  const key = ['secretary-approval', id];
+  const key = keys.secretaryApproval(id);
   const plan = useQuery({
     queryKey: key,
     queryFn: () => api<Approval>('/api/secretary/approvals/' + encodeURIComponent(id)),
