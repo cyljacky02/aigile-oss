@@ -81,10 +81,10 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 
 ### 外部 AI 資料分享
 
-「我的 AI」中的工作區管理員可設定分享上限，所屬人類可再縮小各代理的範圍。這些設定不授予站內存取權，也不會擴大已同意的 OAuth 範圍。現有測試工具只回傳本人選定的一張測試卡號，不含卡片標題。解除連接不能保證收回已送出的資料。
+「我的 AI」中的工作區管理員可設定分享上限，所屬人類可再縮小各代理的範圍。這些設定不授予站內存取權，也不會擴大已同意的 OAuth 範圍。一個 ChatGPT 連接服務祕書委託中所有可分享的專案，每次呼叫逐案重查委託、權限與分享；同意時不需輸入卡號。測試卡號工具與測試事件只在設定 `AIGILE_CHATGPT_TEST_TOOLS=1` 時提供。解除連接不能保證收回已送出的資料。
 
 - `GET` / `PUT /api/workspace/external-sharing`（工作區管理員）：完整設定 `{enabled:true,services:["chatgpt"],projects:"all",categories:["cards","messages"]}`。`projects` 也可指定專案 ID 陣列；`"all"` 只代表政策不另限制專案，並不自動增列代理委託。空陣列表示不允許。
-- `GET` / `PUT /api/my-ais/:id/external-sharing`（所屬人類）：寫入 `{categories:["cards"]}`，回傳個人設定 `categories` 和依目前委託、讀取權限及政策計算的 `effective`（專案 ID → 分類陣列）。首次授權前只列出可分享測試卡號的專案。
+- `GET` / `PUT /api/my-ais/:id/external-sharing`（所屬人類）：寫入 `{categories:["cards"]}`，回傳個人設定 `categories` 和依目前委託、讀取權限及政策計算的 `effective`（專案 ID → 分類陣列）。同意頁以此列出連接會服務的專案。
 - 兩層預設皆允許 `projects`、`cards`、`workflows`、`messages`、`knowledge`、`documents`，預設不允許 `attachments`、`dms`、`otherMemory`。兩層都明確允許仍須檢查資源權限和具體的連接授權。
 
 外送前按專案呼叫 `src/external-sharing.js` 的 `await filterExternalSharing(db, {agentId, ownerId, workspaceId, project, action, service:"chatgpt"}, fields)`。身分、操作及分類由伺服器提供，不能取自模型。每次重新執行 `canSecretary`，再取兩層政策交集。`fields` 為 `[{categories:["cards"],value:cardId},{categories:["cards","attachments"],value:fileName}]`；只回傳通過所有來源分類的值陣列，未知或未分類資料不送出。先檢查連線、資源 ACL、必要核准及實際 OAuth 授權，僅提供明確挑選的欄位，不能傳整筆資料或未分類的混合文字。
@@ -126,7 +126,7 @@ ChatGPT 祕書在 `aigile_dispatch_work` 傳入符合持續授權的 `workType` 
 - `GET` 列出規則，含 `status`（`active/paused/suspended`）、`effective`（目前權限能否執行）、`nextRuns`、`lastRun`。`PATCH /:ruleId` 需 `version`，舊版本回 409。`POST /:ruleId/pause`、`/resume`、`DELETE /:ruleId`、`GET /:ruleId/runs`。
 - 執行：伺服器每分鐘（Workers 每次 cron）呼叫 `runRules`。時間以 Aigile 為準，不依賴對話服務的排程。每個時段或每次受阻（卡片恢復前）只產生一筆執行；重啟或多個程序同時檢查不重複。停機超過時限的時段記為 `missed`，不補發。每次執行重查 `canSecretary`（含以規則編號為 `workId` 的事項）；暫停自動化只延後，權限不足則把規則設為 `suspended` 並通知主人，恢復權限不會自動重啟，須主人 `resume`。
 - 執行狀態：`pending`、`delivered`（已寫入主人的 Aigile 收件匣）、`completed`/`failed`（外部代理回報結果）、`timed_out`、`missed`、`resolved`（條件已解除，不再催辦）、`stopped`。交給外部代理的執行只有收到結果才算完成；連線中斷或逾時不會標示送達或完成，逾時後的晚到結果被拒。
-- ChatGPT（同一 OAuth 授權專案）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
+- ChatGPT（連接服務的任一專案，選填 `project`，未填用預設專案；`aigile_rule_runs` 涵蓋全部）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
 
 #### 受阻卡追蹤
 

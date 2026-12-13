@@ -395,7 +395,8 @@ CREATE TABLE IF NOT EXISTS chatgpt_grants (
   access_until BIGINT,
   expires_at BIGINT NOT NULL,
   verified_at TEXT,
-  test_events TEXT NOT NULL DEFAULT '{}'
+  test_events TEXT NOT NULL DEFAULT '{}',
+  callback_check TEXT
 );
 CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
   token_hash TEXT PRIMARY KEY,
@@ -1299,6 +1300,7 @@ CREATE TABLE IF NOT EXISTS secretary_deliveries (
   last_status INTEGER,
   wake_round INTEGER NOT NULL DEFAULT 0,
   first_accepted_at TEXT,
+  retry_at TEXT,
   PRIMARY KEY (subscription_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_event ON secretary_deliveries (event_id);

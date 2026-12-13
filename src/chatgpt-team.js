@@ -2,6 +2,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { SEPARATE_NEEDS, TEAM_LIMIT, teamRequestDigest } from './secretary-team.js';
 import { SETTING_FIELDS } from './roles.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // An approval-gated AI team for a ChatGPT connection: members are created for the
 // owner in the connected project only after the owner approves the exact version.
@@ -26,7 +27,7 @@ export const memberSchema = {
 };
 const tool = {
   name: 'aigile_propose_ai_team',
-  description: 'Preview AI members for the owner in the connected project: name, role, duties and collaboration. This creates nobody and is not approval, even if the chat says the owner agreed. When the preview is pending, show the members, blockers and separate items with reviewUrl to the owner, then call aigile_resume_approval with id and version. Creating a member never issues a key or token, adds cost, uses extra resources, grants sensitive permissions or starts it; list those in alsoRequested and tell the owner they need a separate decision in Aigile. When state is not_executable, report the blockers. Never put keys or passwords in any field. Reuse requestId unchanged on retries; to revise, send the current version.',
+  description: 'Preview AI members for the owner in the connected project: name, role, duties and collaboration. This creates nobody and is not approval, even if the chat says the owner agreed. When the preview is pending, show the members, blockers and separate items with reviewUrl to the owner, then call aigile_resume_approval with id and version. Creating a member never issues a key or token, adds cost, uses extra resources, grants sensitive permissions or starts it; list those in alsoRequested and tell the owner they need a separate decision in Aigile. When state is not_executable, report the blockers. Never put keys or passwords in any field. Reuse requestId unchanged on retries; to revise, send the current version. A member an earlier version already created is never renamed or removed by a new version: it is listed in kept, and a new name creates a new member, so tell the owner to rename or remove the kept one in Aigile.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['requestId', 'members'], properties: {
     requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' },
     members: { type: 'array', minItems: 1, maxItems: TEAM_LIMIT, items: memberSchema },
@@ -58,7 +59,7 @@ export function chatGPTTeam({ db, approvals, allowed, team }) {
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       return team.check(identityOf(plan), JSON.parse(plan.payload), plan.id);
     },
     execute: plan => team.apply(plan.id, identityOf(plan), JSON.parse(plan.payload)),
@@ -79,7 +80,8 @@ export function chatGPTTeam({ db, approvals, allowed, team }) {
         && JSON.parse(previous.payload).requestDigest === await teamRequestDigest(args.members)) {
         return approvals.request(identity, { action: ACTION, connection, requestId: args.requestId, payload: JSON.parse(previous.payload), version: args.version });
       }
-      const step = await team.preview(identity, args.members, { planId: previous?.id });
+      const step = await team.preview(identity, args.members, { planId: previous?.id,
+        before: previous ? [...JSON.parse(previous.payload).members ?? [], ...JSON.parse(previous.payload).kept ?? []] : [] });
       if (step.executable) {
         return approvals.request(identity, { action: ACTION, connection, requestId: args.requestId, payload: step, version: args.version });
       }

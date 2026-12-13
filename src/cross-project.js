@@ -1,8 +1,9 @@
-import { NOTE } from './cards.js';
+import { NOTE, OPEN_STATUSES } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { projectSummary, summaryAccess } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Cross-project analysis for an external secretary. The overview is private to
 // the owner: it only goes back to the owner's own connection. Sharing it inside
@@ -10,7 +11,6 @@ import { recordSecretaryActivity } from './secretary-activity.js';
 // rechecked against every current recipient of the target, at preview and again
 // at publish. Projects outside the delegation or the sharing policy never appear,
 // not even as a name or a count.
-const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const CARD_LIST = 50, PUBLISHED_BLOCKED = 5, MAX_SOURCES = 20, TEXT_MAX = 2000;
 const read = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const write = [{ type: 'oauth2', scopes: ['cards.read', 'cards.write'] }];
@@ -37,17 +37,18 @@ const previewTool = definition('aigile_cross_project_share_preview',
   + 'A blocked section names the reason; remove it and preview again. Only a fully publishable preview returns a previewId. Nothing is sent.',
   shareProps, ['projects'], { readOnly: true, securitySchemes: write });
 const publishTool = definition('aigile_cross_project_share_publish',
-  'Publish a previewed cross-project share as the secretary, after the owner confirmed this exact preview. Aigile rechecks the recipients and the content; if anything changed, nothing is sent and you must preview again. '
-  + 'The same preview is sent at most once. Never add private discussion.',
-  { ...shareProps, previewId: id(64, 'previewId from aigile_cross_project_share_preview.'),
-    confirmed: { type: 'boolean', const: true, description: 'Send only after the owner explicitly confirmed this preview.' } },
-  ['projects', 'previewId', 'confirmed'], { readOnly: false, securitySchemes: write });
+  'Ask to publish a previewed cross-project share as the secretary. Nothing is sent yet: Aigile records this exact preview as a plan that the owner must approve in Aigile at approval.reviewUrl; '
+  + 'a confirmation in this chat is not an approval. Then call aigile_resume_approval with approval.id and approval.version. Aigile rechecks the recipients and the content at approval and at sending; '
+  + 'if anything changed, nothing is sent and you must preview again. The same preview is sent at most once. Never add private discussion.',
+  { ...shareProps, previewId: id(64, 'previewId from aigile_cross_project_share_preview.') },
+  ['projects', 'previewId'], { readOnly: false, securitySchemes: write });
+export const CROSS_PUBLISH = 'cross_project.publish';
 
 const clean = value => String(value ?? '').replace(/[@＠]/g, '＠').replace(/\s+/g, ' ').trim();
 
 function section(row, data) {
   const known = data.blockedCount !== null;
-  const open = data.cards.filter(c => OPEN.includes(c.status));
+  const open = data.cards.filter(c => OPEN_STATUSES.includes(c.status));
   return {
     project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps, lastUpdatedAt: data.lastUpdatedAt,
     cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null,
@@ -93,9 +94,30 @@ export async function shareTarget(db, identity, args, { seqOfCardId, pubNo }) {
   return { project, ...(cardId ? { cardId } : {}) };
 }
 
-export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released }) {
+/**
+ * Publishing a share is an owner-approved plan. forPlan(plan) gives the crossProject
+ * operations of the plan's ChatGPT connection, or null when it is gone or not allowed.
+ */
+export function defineCrossPublish({ approvals, ApiError, forPlan }) {
+  approvals.define({
+    action: CROSS_PUBLISH,
+    categories: ['projects', 'cards', 'messages'],
+    async authorize(plan) {
+      const ops = await forPlan(plan);
+      return !!ops && await ops.mayPublish(JSON.parse(plan.payload));
+    },
+    async execute(plan) {
+      const ops = await forPlan(plan);
+      if (!ops) throw new ApiError(403, 'ACCESS_DENIED', '祕書目前不能分享');
+      return ops.send(JSON.parse(plan.payload));
+    },
+    result: receipt => ({ published: true, ...receipt }),
+  });
+}
+
+export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released, approvals, ApiError }) {
   const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
-  const writes = grant.scope.split(' ').includes('cards.write');
+  const writes = hasScope(grant, 'cards.write');
   const agent = () => db.get("SELECT * FROM participants WHERE id = ? AND owner_id = ? AND workspace_id = ? AND kind = 'ai' AND is_external = 1",
     identity.agentId, identity.ownerId, identity.workspaceId);
 
@@ -185,8 +207,12 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
         : 'Nothing can be shared as selected. Remove the blocked projects or pick another target, then preview again.' } };
   }
 
+  const selectionOf = payload => ({ projects: payload.projects,
+    ...(payload.target.cardId ? { targetCardId: payload.target.cardId } : { targetProject: payload.target.project }) });
+
+  // Record this exact preview as a plan for the owner to approve in Aigile. Nothing is sent here.
   async function publish(args) {
-    const { previewId, confirmed: _c, ...selection } = args;
+    const { previewId, ...selection } = args;
     const out = await judge(selection);
     if (out.error) return { result: out.error === 'ACCESS_DENIED' ? 'refused' : 'failed', project: out.target?.project, value: out };
     // Membership, visibility or content changed since the preview: decide again, send nothing.
@@ -194,16 +220,37 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
       return { result: 'refused', project: out.target.project, value: { error: 'PREVIEW_STALE', target: out.target, sections: out.sections,
         publishable: out.publishable, next: 'Nothing was shared. Show the new result to the owner and preview again.' } };
     }
+    const plan = await approvals.request({ ...identity, project: out.target.project }, { action: CROSS_PUBLISH, connection: grant.code_hash,
+      requestId: 'x' + previewId, payload: { projects: selection.projects, target: out.target, previewId, text: out.text } });
+    if (plan.error) return { result: plan.error === 'ACCESS_DENIED' ? 'refused' : 'failed', project: out.target.project,
+      value: { error: plan.error, next: 'Nothing was shared. ' + plan.next } };
+    // The request itself is in the activity history as an approval request.
+    return { audited: true, value: { published: plan.state === 'completed', target: out.target, approval: plan,
+      ...(plan.state === 'completed' ? plan.result : {}),
+      next: plan.state === 'completed' ? 'Already published.' : plan.next } };
+  }
+
+  // Whether the secretary may still publish into the plan's target.
+  const mayPublish = async payload => !!await target(selectionOf(payload));
+
+  // Send an approved plan: judged again now, posted once under the preview's request key.
+  async function send(payload) {
+    const out = await judge(selectionOf(payload));
+    const event = { ...identity, action: CROSS_PUBLISH, basis: 'consent', approval: 'approved', source: 'unknown', project: out.target?.project ?? null };
+    if (out.error || !out.publishable || out.previewId !== payload.previewId) {
+      await recordSecretaryActivity(db, { ...event, result: 'refused' });
+      throw new ApiError(409, 'PREVIEW_STALE', '分享內容或收件人已變更，未送出');
+    }
     const ai = await agent();
-    const r = ai ? await actAs(ai, 'POST', '/api/messages', { project: out.target.project, text: out.text, requestId: 'xproj_' + previewId,
+    const r = ai ? await actAs(ai, 'POST', '/api/messages', { project: out.target.project, text: out.text, requestId: 'xproj_' + payload.previewId,
       ...(out.target.cardId ? { cardId: out.target.cardId } : {}) }) : { status: 403 };
     if (r.status >= 300 || !r.body?.messageId) {
-      return { result: r.status === 403 ? 'refused' : 'failed', project: out.target.project,
-        value: { error: 'NOT_SHARED', code: typeof r.body?.error?.code === 'string' ? r.body.error.code : undefined, next: 'Nothing was shared. Explain this to the owner.' } };
+      await recordSecretaryActivity(db, { ...event, result: r.status === 403 ? 'refused' : 'failed' });
+      throw new ApiError(r.status === 403 ? 403 : 409, 'NOT_SHARED', '未送出');
     }
     const duplicate = r.status === 200;
-    return { result: duplicate ? 'duplicate' : 'allowed', project: out.target.project, after: out.target.cardId ? { cardId: out.target.cardId } : null,
-      value: { published: true, messageId: r.body.messageId, target: out.target, sections: out.sections, ...(duplicate ? { duplicate: true } : {}) } };
+    await recordSecretaryActivity(db, { ...event, result: duplicate ? 'duplicate' : 'allowed', after: out.target.cardId ? { cardId: out.target.cardId } : null });
+    return { messageId: r.body.messageId, target: out.target, sections: out.sections, ...(duplicate ? { duplicate: true } : {}) };
   }
 
   const tools = [
@@ -212,6 +259,7 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
       { def: publishTool, audit: 'cross_project.publish', run: publish }] : []),
   ];
   return {
+    mayPublish, send,
     names: tools.map(t => t.def.name),
     async tools() {
       return (await sources()).list.length ? tools.map(t => t.def) : [];
@@ -227,6 +275,7 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
         out = { result: 'failed', value: { error: 'FAILED', next: 'The result is unknown. Do not report success.' } };
       }
       const event = { ...identity, action: spec.audit, basis: 'consent', source: 'unknown', result: out.result };
+      if (out.audited) return out.value;
       for (const project of out.projects?.length ? out.projects : [out.project ?? null]) {
         await recordSecretaryActivity(db, { ...event, project, after: out.after ?? null });
       }

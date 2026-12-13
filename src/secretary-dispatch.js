@@ -2,6 +2,28 @@ import { canSecretary } from './secretary-authz.js';
 import { canPropose, eligibleTarget } from './standing-grants.js';
 import { CLAIM_LOG } from './cards.js';
 import { STANDING_ID, dueTime } from './standing-dispatch.js';
+import { hasV2, isDecision, isV2 } from './flow-v2.js';
+import { ownersOf, typeFlow } from './workflow.js';
+
+/**
+ * The first-step executors a project's workflow would hand a new card of `type` to instead of
+ * `ownerId`, or null when the assignee keeps it. The engine moves a card to whoever does the
+ * step that is up, so a dispatch to anyone else would end up with someone the owner did not approve.
+ * workflow: { read(project), v2On(project) }; roleNamesIn(person, project) lists the person's roles there.
+ */
+export async function workflowTakers({ workflow, people, roleNamesIn }, { project, type, ownerId }) {
+  if (!await workflow.v2On(project)) return null;
+  const definition = await workflow.read(project);
+  const flowId = typeFlow(definition, type);
+  const flow = flowId && definition.flows.find(f => f.id === flowId);
+  if (!flow || !hasV2(flow)) return null;
+  const person = people.get(ownerId);
+  const fits = o => (o.kind === 'person' ? o.id === ownerId : o.kind === 'role' && !!person && roleNamesIn(person, project).includes(o.id));
+  const first = flow.steps.filter(s => isV2(s) && !s.dependsOn?.length && !isDecision(s) && !s.auto && s.scope !== 'batch');
+  const takers = first.filter(s => ownersOf(s).length && !ownersOf(s).some(fits));
+  if (!takers.length) return null;
+  return [...new Set(takers.flatMap(s => ownersOf(s).map(o => (o.kind === 'person' ? people.get(o.id)?.name ?? '' : o.id))))];
+}
 
 // New work for another project member, proposed by the external secretary.
 //
@@ -59,19 +81,22 @@ export async function assignees(act, identity) {
  * request key, so a retry returns the same card instead of a second one.
  * scope: { act, card } of the secretary in the target project.
  */
-export async function dispatchCard({ act, card }, { pubNo, ApiError }, { approvalId, key, project, work, ownerId }) {
+export async function dispatchCard({ act, card }, { pubNo, ApiError, takers }, { approvalId, key, project, work, ownerId }) {
+  // Refuse before anything exists when the workflow would hand the card to someone else.
+  if (takers && await takers({ project, type: '工作', ownerId })) throw new ApiError(409, 'WORKFLOW_ASSIGNS', '流程會把新卡交給別人，未派工');
   const r = await act('POST', '/api/cards', { project, type: '工作', status: '待處理', ...pick(work, WORK), ownerId, requestId: key },
     { id: approvalId, dispatch: { ownerId, project } });
   const c = r.status < 300 && await card(r.body.cardId);
-  if (!c || c.owner_id !== ownerId) throw new ApiError(r.status >= 300 && r.status < 500 ? r.status : 409, r.body?.error?.code || 'REFUSED', '核准的派工未執行');
-  return { cardId: pubNo(c), status: c.status, version: c.version };
+  if (!c) throw new ApiError(r.status >= 300 && r.status < 500 ? r.status : 409, r.body?.error?.code || 'REFUSED', '核准的派工未執行');
+  // The card exists: report it as it is, even if the workflow has since moved it to someone else.
+  return { cardId: pubNo(c), status: c.status, version: c.version, ...(c.owner_id !== ownerId ? { reassigned: true } : {}) };
 }
 
 /**
  * Register the approval-gated dispatch. connected(plan) rechecks the ChatGPT
  * connection; scopeOf(identity) gives { card, act } for the plan's secretary.
  */
-export function defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, scopeOf, identityOf }) {
+export function defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, scopeOf, identityOf, takers }) {
   approvals.define({
     action: DISPATCH,
     async authorize(plan) {
@@ -84,14 +109,14 @@ export function defineDispatchApproval({ db, approvals, ApiError, pubNo, connect
     // Aigile's own request key makes a retry return the same card.
     async execute(plan) {
       const p = JSON.parse(plan.payload);
-      return dispatchCard(scopeOf(identityOf(plan)), { pubNo, ApiError }, { approvalId: plan.id, key: 'dispatch:' + plan.id,
+      return dispatchCard(scopeOf(identityOf(plan)), { pubNo, ApiError, takers }, { approvalId: plan.id, key: 'dispatch:' + plan.id,
         project: plan.project, work: p, ownerId: p.assignee.participantId });
     },
     result: receipt => receipt,
   });
 }
 
-export function dispatchOperations({ db, pubNo, sha256, approvals, standing, identity, connection, act, card, share, outcome, clarify, failure }) {
+export function dispatchOperations({ db, pubNo, sha256, approvals, standing, identity, connection, act, card, share, outcome, clarify, failure, takers }) {
   const { agentId, ownerId, workspaceId, project } = identity;
   const names = async ids => new Map((await db.all('SELECT id, name, kind FROM participants WHERE id IN (SELECT value FROM json_each(?))',
     JSON.stringify([...new Set(ids.filter(Boolean))]))).map(p => [p.id, { name: p.name, memberType: p.kind }]));
@@ -109,6 +134,9 @@ export function dispatchOperations({ db, pubNo, sha256, approvals, standing, ide
     const assignee = { name: target.name, mention: target.mention, memberType: target.memberType };
     const due = dueTime(args.notBefore);
     if (due === undefined) return clarify('Nothing changed. notBefore must be an ISO 8601 time with an offset, at most 30 days ahead.');
+    const to = takers && await takers({ project, type: '工作', ownerId: target.participantId });
+    if (to) return outcome('refused', { error: 'WORKFLOW_ASSIGNS', to, project, assignee, work, started: false,
+      next: 'Nothing changed. This project\'s workflow hands new work to its first step\'s executor (to), so the card would not stay with this assignee. Dispatch to one of them, or ask the owner to change the workflow in Aigile.' });
     const grantId = args.workType !== undefined && await covering(args.workType, target.participantId);
     if (grantId) {
       const made = await standing.create(identity, { grantId, workType: args.workType, targetId: target.participantId, connection,

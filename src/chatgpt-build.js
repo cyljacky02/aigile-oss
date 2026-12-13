@@ -5,6 +5,7 @@ import { SEPARATE_NEEDS, TEAM_LIMIT } from './secretary-team.js';
 import { BUILD_ACTION } from './secretary-build.js';
 import { memberSchema } from './chatgpt-team.js';
 import { flowSchema, fits, workflowText } from './chatgpt-workflows.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // One request, one build plan for a ChatGPT connection. The owner decides each
 // version in Aigile; a later round continues the same build where it stopped.
@@ -116,7 +117,7 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       return builder.check(identityOf(plan), JSON.parse(plan.payload));
     },
     execute: plan => builder.execute(identityOf(plan), JSON.parse(plan.payload), plan.id),

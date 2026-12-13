@@ -1,6 +1,7 @@
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
+import { workflowTakers } from './secretary-dispatch.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { registerForceStop } from './force-stop.js';
@@ -26,7 +27,7 @@ import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } 
 import { registerExternalSharing } from './external-sharing.js';
 import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
 import { registerSecretaryActivity } from './secretary-activity.js';
-import { endStanding, registerStandingGrants } from "./standing-grants.js";
+import { auditEndedStanding, endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerSecretaryRules } from './secretary-rules.js';
 import { registerSecretaryRecovery } from './secretary-recovery.js';
 import { registerSecretaryBackup } from './secretary-backup.js';
@@ -60,9 +61,9 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
-import { projectBuilder } from './chatgpt-projects.js';
+import { REQUEST_DELEGATION, projectBuilder } from './chatgpt-projects.js';
 import { secretaryBuild } from './secretary-build.js';
-import { crossProject } from './cross-project.js';
+import { crossProject, defineCrossPublish } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
 import { registerImprovements } from './improvement-suggestions.js';
 import { secretaryCards } from './secretary-cards.js';
@@ -73,6 +74,7 @@ import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
 import { inspectFile, cleanFileName, formatBytes, FileRejected, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './files.js';
+import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一次在線時間（原 30 秒門檻配 20 秒寫入）
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
@@ -1552,12 +1554,14 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function setAiStatus(ctx, me, id, status) {
     const ai = await myAi(me, id, { allowExternal: true });
     if (ai.is_external && status === 'active') status = 'disconnected';
+    const at = nowIso();
     await db.batch([
-      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), ai.id]],
-      ...(status === "disabled" ? endStanding({ participantId: ai.id }, nowIso()) : []),
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, at, ai.id]],
+      ...(status === "disabled" ? endStanding({ participantId: ai.id }, at) : []),
       ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
     ]);
     invalidatePeople();
+    if (status === 'disabled') await accessChanged(workspaceOf(me), at);
     return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
 
@@ -2396,6 +2400,7 @@ ${ending}`;
     }
     invalidatePeople();
     ctx.people = null; // 同一請求接下來要讀到更新後的成員（例如回應裡的 projects）
+    if (plan.some(x => x.removed.length)) await accessChanged(workspaceOf(me), at);
     // 移出某專案，那個專案的角色一起清掉（之後再加入＝未設定）
     const rmRoles = plan.filter(x => x.removed.length && projRoles[x.target.id]);
     if (rmRoles.length) {
@@ -2614,6 +2619,7 @@ ${ending}`;
       await db.batch(stmts);
       await loadReadOnly(true);
       invalidatePeople();
+      if (roChanges.some(c => c.readOnly)) await accessChanged(workspaceOf(me), at);
     }
     if (!dryRun && roleChanges.length) {
       await loadProjectRoles(true); // applyMembership 可能清掉了移出專案的角色
@@ -2634,6 +2640,7 @@ ${ending}`;
       }
       if (stmts.length) await db.batch(stmts);
       await loadCrossRoles(true); await loadLeaders(true);
+      if (leaderChanges.some(c => !c.leader) || crossChanges.some(c => !c.crossRole)) await accessChanged(workspaceOf(me), at);
       // leader 改的成員：通知管理員（訊息發在該專案）
       if (!isAdmin && impact.length && admin) {
         for (const pj of myLead) {
@@ -2985,7 +2992,11 @@ ${ending}`;
       if (p.kind === 'human') owners.add(p.id);
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
     }
-    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at));
+    const parseSetting = text => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+    // A secretary whose owner chose, in an approved plan, to delegate this requested project.
+    const chosen = approval ? parseSetting((await db.get('SELECT value FROM app_settings WHERE key = ?', REQUEST_DELEGATION + approval.request.id))?.value) : null;
+    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at,
+      new Set(chosen?.ownerId === me.id && chosen.workspaceId === workspaceOf(me) ? [chosen.agentId] : [])));
     if (approval || !workspaceAdmin(me)) {
       const leaders = await loadLeaders(true);
       stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -3573,8 +3584,10 @@ ${ending}`;
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, nowIso()), projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
+    const archivedAt = nowIso();
+    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, archivedAt), projEvent(row.id, me.id, `${me.name} 封存專案`, archivedAt)]);
     invalidateProjects();
+    await accessChanged(workspaceOf(me), archivedAt);
     return projectsResponse(ctx);
   });
   route('POST', '/api/projects/:id/unarchive', async ({ ctx, me, params }) => {
@@ -4120,6 +4133,7 @@ ${ending}`;
     invalidatePeople();
     pendCache = { at: 0, rows: null };
     ctx.people = null;
+    await accessChanged(workspace, at);
     for (const worker of workers) live?.dropPerson(worker.id, workspace);
     await notifyProjectRequests(ctx, me);
     return { ok: true, participantId: person.id };
@@ -4156,6 +4170,7 @@ ${ending}`;
         adminRoleNotice(params.id, granting, me),
       ]);
       invalidateTeam();
+      if (!granting) await accessChanged(workspace);
       await notifyProjectRequests(ctx, me);
       return { participantId: params.id, role };
     }
@@ -4186,6 +4201,7 @@ ${ending}`;
     if (!count) throw new ApiError(409, isPlatform ? 'LAST_PLATFORM_ADMIN' : 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    if (!granting) await accessChanged(workspace);
     await notifyProjectRequests(ctx, me);
     return { participantId: target.id, role };
   }
@@ -4224,6 +4240,8 @@ ${ending}`;
     if (!changes[locks.length]) throw new ApiError(409, 'ADMIN_REQUIRED', '不能停用最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    // The ended standing grants are audited once; every affected workspace is rechecked.
+    for (const [i, workspace] of [...new Set([workspaceOf(t), ...scopes])].entries()) await accessChanged(workspace, i ? null : at);
     for (const id of [t.id, ...ais.map(ai => ai.id)]) live?.dropPerson(id);
     for (const workspace of scopes) await notifyProjectRequests(ctx, { ...me, selectedWorkspaceId: workspace });
     console.log(`成員已停用：${t.name}（${me.name} 操作）`);
@@ -4277,6 +4295,7 @@ ${ending}`;
     ]);
     if (!recorded) throw new ApiError(409, 'ADMIN_CHANGED', '管理員或接任成員的狀態已變更，請重新整理');
     invalidatePeople();
+    await accessChanged(workspace);
     console.log(`群組管理員：${me.name} → ${to.name}`);
     return { adminId: to.id, adminName: to.name };
   });
@@ -4577,24 +4596,38 @@ ${ending}`;
   // One request builds a project, its team, workflow and first cards through the builders above.
   const secretaryBuilds = secretaryBuild({ db, projects: secretaryProjects, team: secretaryTeamPlans, workflows: () => workflow,
     ownerOf: ownerIn, seqOfCardId, pubNo, ApiError,
-    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) });
+    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) });
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
+    testTools: ['1', 'true', true].includes(config.chatgptTestTools),
     summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
-    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
+    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
     anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
     cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
-      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
+      takers: async input => workflowTakers({ workflow, people: await peopleMap({}), roleNamesIn }, input),
+      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
     workflows: () => workflow, actAs, trackingReady: async () => !await backup.restoring(), buildPlanner: secretaryBuilds, sha256 });
+  // An approved cross-project share is sent from the plan's own ChatGPT connection, rechecked then.
+  const liveGrant = async plan => {
+    const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
+    return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
+      && hasScope(grant, 'cards.write') && await chatGPT.allowed({ ...grant, project: plan.project }) ? grant : null;
+  };
+  defineCrossPublish({ approvals, ApiError, forPlan: async plan => {
+    const grant = await liveGrant(plan);
+    return grant && crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError, summarySources,
+      maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan),
+      actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
+  } });
   const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
-    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || 'http://aigile.local', seqOfCardId, pubNo, sha256,
+    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || INTERNAL_ORIGIN, seqOfCardId, pubNo, sha256,
     audience: projectAudience, summarySources, maxPages: summaryMaxPages });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
@@ -4682,6 +4715,7 @@ ${ending}`;
     }
     await db.batch(stmts);
     invalidatePeople();
+    await accessChanged(workspaceOf(me), at);
     let noticed = false;
     if (cards.length) {
       const people = await peopleMap({});
@@ -5332,7 +5366,7 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
+    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, accessChanged,
     notify: notifyProjectRequests });
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
@@ -5444,19 +5478,38 @@ ${ending}`;
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
-  registerExternalSharing({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError });
+  // A right that was cut ends at once what it carried: the standing grants ended in the same batch are
+  // audited here, and open approvals, standing rules and backup authorizations that fail now end for good,
+  // so restoring the right later revives none of them. The scheduler repeats this as a safety net.
+  async function accessChanged(workspaceId, at = null) {
+    if (at) await auditEndedStanding(db, at);
+    await approvals.revalidate(workspaceId);
+    await secretaryRules.revalidate(workspaceId);
+    await secretaryBackup.revalidate(workspaceId);
+  }
+  async function sweepAccess() {
+    const secondary = await secondaryWritesReady();
+    const rows = await db.all(`SELECT workspace_id FROM secretary_approvals WHERE state IN ('pending', 'approved')
+      UNION SELECT workspace_id FROM secretary_rules WHERE status = 'active'
+      UNION SELECT workspace_id FROM secretary_backups WHERE ended_at IS NULL`);
+    for (const { workspace_id: workspace } of rows) {
+      if (workspace === 'default' || secondary) await withWorkspaceWrite(workspace, () => accessChanged(workspace));
+    }
+  }
+  const auditEvent = (...args) => recovery.event(...args);
+  registerExternalSharing({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, auditEvent, accessChanged });
   registerSecretaryActivity({ db, route, workspaceOf, requireHuman, requireAdmin, ApiError, myAi, canSecretary, seqOfCardId, pubNo, readJson, randId });
   const secretary = registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-    assertNameFree, invalidatePeople, nowIso, endStanding });
+    assertNameFree, invalidatePeople, nowIso, endStanding, auditEvent, accessChanged });
   registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
   const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
     cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady,
     anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
   const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
-    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
   const secretaryBackup = registerSecretaryBackup({ db, route, owned: secretary.owned, readJson, invalid, ApiError, cloud: () => cloudApi,
     withWorkspaceWrite });
-  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.allowed(g),
+  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.connected(g),
     withWorkspaceWrite, secondaryWritesReady, backup: item => secretaryBackup.takeOver(item) });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
@@ -5800,6 +5853,8 @@ ${ending}`;
     if (await backup.restoring()) return { skipped: 'restore-in-progress' };
     return restoreWrites.run(generation, async () => {
       await loadProjects();
+      // Safety net for a cut that reached no accessChanged call: end what lost its right before anything runs.
+      await sweepAccess().catch(e => console.error('access recheck failed:', e.message));
       // Catch-up first, so a result recorded on a reminder closes the rule's run before the rule times it out.
       const recovery = await secretaryRecovery.run(now ?? Date.now()).catch(e => { console.error('secretary recovery failed:', e.message); return null; });
       const out = { ...await secretaryRules.run(now ?? Date.now()), recovery };

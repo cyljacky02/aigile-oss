@@ -57,7 +57,7 @@ try {
   assert.deepEqual([extra.status, extra.body], [400, { error: "invalid_scope" }]);
   assert.deepEqual((await tool()).securitySchemes, [{ type: "oauth2", scopes: ["cards.read"] }]);
   assert.equal((await tool()).annotations.readOnlyHint, true);
-  assert.ok((await rpc({ project: hidden })).error);
+  assert.ok((await rpc({ project: "no-such-project" })).error);
   assert.equal((await rpc({ cursor: "not-a-cursor" })).error.message, "Invalid cursor");
   const first = await summary();
   assert.equal(first.project, project);

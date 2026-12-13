@@ -30,8 +30,7 @@ test('workspace and owner sharing controls stay separate', async ({ page, server
   expect(await noHScroll(page)).toBe(true);
   await page.goto(server.url + '/chatgpt/authorize?state=preview');
   await expect(page.getByRole('main')).toContainText('不保證');
-  await page.getByLabel('測試卡號').fill('MAIN-1');
-  await expect(page.getByRole('button', { name: '同意並連接' })).toBeDisabled();
-  await expect(page.getByRole('main')).toContainText('沒有可授權的測試卡專案');
-  await expect(page.getByRole('option', { name: '預設專案' })).toHaveCount(0);
+  // Cards are not shared, but the project's other data is: the connection still serves it.
+  await expect(page.getByLabel('測試卡號')).toHaveCount(0);
+  await expect(page.getByTestId('consent-projects')).toContainText('預設專案');
 });

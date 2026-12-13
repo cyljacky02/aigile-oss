@@ -18,7 +18,7 @@ const app = () =>
       storage: dbStorage(db),
       docStorage: dirStorage(path.join(dir, 'docs')),
       docText: '',
-      config: { openJoin: '1', appUrl: issuer },
+      config: { openJoin: '1', appUrl: issuer, chatgptTestTools: '1' },
     }),
   );
 let call = app();
@@ -183,7 +183,7 @@ try {
     assert.deepEqual(denied.body, { error: 'invalid_token' });
     assert.deepEqual((await consent()).body, { error: 'access_denied' });
     assert.equal((await delegate({ preset: 'Observer', projects: [project, other] })).status, 200);
-    // Narrowing revoked the grant (#10); restoring the delegation needs a new connection.
+    // Narrowing revoked the connection; restoring the delegation needs a new connection.
     assert.equal((await rpc()).status, 401);
     access = await authorize();
     assert.equal((await rpc()).status, 200);

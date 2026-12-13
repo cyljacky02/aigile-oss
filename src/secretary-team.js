@@ -76,7 +76,7 @@ export function secretaryTeam({ db, ownerOf, projectName, projectRoles, ownerRea
    * One plan step for the members as requested. identity: { workspaceId, project, ownerId, agentId }.
    * planId marks members an earlier run of the same plan already created.
    */
-  async function preview(identity, members, { planId } = {}) {
+  async function preview(identity, members, { planId, before = [] } = {}) {
     const { project, ownerId } = identity;
     const owner = await ownerOf(identity);
     const blockers = [];
@@ -87,11 +87,19 @@ export function secretaryTeam({ db, ownerOf, projectName, projectRoles, ownerRea
     const out = [];
     for (const input of members) out.push(await member(input, context));
     const create = blockers.length ? 0 : out.filter(m => m.state === 'executable').length;
+    // Members an earlier version of this plan already created and this version no longer names.
+    // They are never renamed or removed here; the owner changes them in My AI.
+    const kept = [];
+    for (const name of new Set(before.map(m => m?.name).filter(n => typeof n === 'string' && !out.some(m => m.name === n)))) {
+      const memberId = planId && await plannedMemberId(planId, name);
+      const row = memberId && await memberOf(memberId);
+      if (row && row.owner_id === ownerId && row.status !== 'deleted') kept.push({ name: row.name, memberId });
+    }
     return {
       step: 'ai-team', action: 'team.create',
       owner: { participantId: ownerId, name: owner?.name ?? '' },
       project: { id: project, name: await projectName(project) },
-      members: out, blockers,
+      members: out, kept, blockers,
       executable: !blockers.length && out.some(m => ['executable', 'created'].includes(m.state)),
       // Creating members never issues a token, launches, adds cost or grants a sensitive permission.
       impact: { members: create, tokens: 0, launches: 0, paidResources: 0, sensitivePermissions: 0 },

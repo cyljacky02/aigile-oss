@@ -42,6 +42,10 @@ const api = async (token, p, method = 'GET', body, raw) => {
   return res.body;
 };
 const settle = async () => { await app.flushBackground(); await app.flushBackground(); };
+// The clock only moves forward, so every later timestamp stays consistent.
+const realNow = Date.now;
+let skew = 0;
+const skip = ms => { skew += ms; Date.now = () => realNow() + skew; };
 function signed(post) {
   const hook = post.destination === work.delivery.url ? work : dot;
   const headers = new Headers(post.headers);
@@ -163,6 +167,7 @@ try {
   assert.deepEqual(shown.surfaces.map(s => [s.surface, s.delivery]).sort(), [['dot', 'failed'], ['work', 'notified']]);
   status[dot.delivery.url] = 200;
   mark = posts.length;
+  skip(61_000); // A refused callback is retried once its backoff has passed.
   await app.runScheduled();
   await settle();
   woke = wakes(mark);

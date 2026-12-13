@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../shared/api/api';
+import { keys } from '../../../shared/api/keys';
 import { t } from '../../../shared/i18n';
 import type { MyProjects } from '../../../shared/permissions/projects';
 import { Modal } from '../../../shared/ui/modal';
@@ -17,7 +18,7 @@ import { SecretaryCoordination } from './secretary-coordination';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
-    queryKey: ['workspaces', 'external-agent'],
+    queryKey: keys.externalAgentWorkspaces(),
     queryFn: () =>
       api<{ currentWorkspaceId: string; items: { id: string; name: string }[] }>('/api/workspaces'),
   });
@@ -181,6 +182,29 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
   );
 }
 
+// Without a tunnel there is no diagnostic check: readiness comes from the last real
+// callback verification or delivery. Lookups keep working whatever it says.
+const notReady = {
+  never_verified: '事件追蹤：未就緒（尚未驗證回呼）',
+  verification_failed: '事件追蹤：未就緒（回呼驗證失敗）',
+  outbound_refused: '事件追蹤：未就緒（對外回呼遭拒）',
+  restoring: '事件追蹤：未就緒（資料還原中）',
+} as const;
+function CallbackReadiness({ readiness }: { readiness: NonNullable<MyAiItem['external']>['eventTracking'] }) {
+  // A missing scope is already shown by the tracking capability line.
+  if (!readiness || readiness.reason === 'scope_missing') return null;
+  if (readiness.ready) return <> · {t('事件追蹤：回呼已就緒')}</>;
+  const text = readiness.reason ? notReady[readiness.reason] : notReady.never_verified;
+  return (
+    <span data-testid="callback-readiness">
+      {' '}
+      · {t(text)}
+      {typeof readiness.detail === 'number' && readiness.detail > 0 && ` · HTTP ${readiness.detail}`}
+      {readiness.checkedAt && ` · ${new Date(readiness.checkedAt).toLocaleString()}`}
+    </span>
+  );
+}
+
 function ChatGPTConnection({ ai, projects }: { ai: MyAiItem; projects: MyProjects }) {
   const write = useAiWrite();
   const { reload } = useMyAis();
@@ -191,12 +215,20 @@ function ChatGPTConnection({ ai, projects }: { ai: MyAiItem; projects: MyProject
   return (
     <>
       <div>
-        <b>ChatGPT · OAuth</b> · {info.cardId ?? t('未連接')}
+        <b>ChatGPT · OAuth</b> ·{' '}
+        {hasGrant && info.projects?.length ? (
+          <span data-testid="connection-projects">
+            {t('服務的專案')}：{info.projects.map(id => projects.name(id)).join('、')}
+          </span>
+        ) : (
+          t('未連接')
+        )}
       </div>
       <div>
         {t('唯讀查詢')}：{info.verifiedAt ? new Date(info.verifiedAt).toLocaleString() : t('尚未驗證')} ·{' '}
         {t('寫入：未驗證')}
         {report?.eventTracking === 'not_ready' && <> · {t('事件追蹤：未就緒')}</>}
+        {!info.tunnelId && <CallbackReadiness readiness={info.eventTracking} />}
       </div>
       {hasGrant && <SecretaryTracking id={ai.participantId} projects={projects} />}
       {info.tunnelId && (

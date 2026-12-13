@@ -1,4 +1,5 @@
 import { canSecretary } from './secretary-authz.js';
+import { hasScope } from './chatgpt-scope.js';
 
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
 const channel = { type: 'string', enum: ['work', 'dot'] };
@@ -66,6 +67,29 @@ export async function signedPost(eventFetch, id, { url, secret }, value) {
   return response.status;
 }
 
+// The latest outcome of contacting a connection's ChatGPT callback, kept on the grant:
+// a verification challenge or an event delivery, whichever happened last. Only the
+// outcome, a short reason or HTTP status and the time are stored; never a URL or secret.
+export function callbackOutcome(codeHash, outcome, detail = null) {
+  const check = { outcome, detail: detail ?? null, at: new Date().toISOString() };
+  return ['UPDATE chatgpt_grants SET callback_check = ? WHERE code_hash = ?', [JSON.stringify(check), codeHash]];
+}
+const READY = ['verified', 'delivered'];
+const NOT_READY = { verification_failed: 'verification_failed', refused: 'outbound_refused' };
+
+// Whether background event tracking can work on this connection, and why not.
+// Lookups do not depend on it: a refused callback leaves the connection usable.
+export function trackingReadiness(grant, { restoring = false } = {}) {
+  const off = (reason, detail = null, checkedAt = null) => ({ ready: false, reason, detail, checkedAt });
+  if (!String(grant?.scope ?? '').split(' ').includes('events.subscribe')) return off('scope_missing');
+  if (restoring) return off('restoring');
+  let check = null;
+  try { check = JSON.parse(grant.callback_check ?? 'null'); } catch { /* treated as never checked */ }
+  if (!check?.at) return off('never_verified');
+  if (READY.includes(check.outcome)) return { ready: true, reason: null, detail: null, checkedAt: check.at };
+  return off(NOT_READY[check.outcome] ?? 'never_verified', check.detail ?? null, check.at);
+}
+
 export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, tokenKey, audit, allowed,
   requireHuman, myAi, workspaceOf, json, readJson }) {
   const can = (g, action) => canSecretary(db, { agentId: g.ai_id, ownerId: g.owner_id,
@@ -102,9 +126,10 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
       if (error.name === 'TimeoutError' || error.name === 'AbortError') reason = 'timeout';
     }
     if (status < 200 || status >= 300) {
-      await db.batch([record(g, 'verification', { channel, id, reason })]);
+      await db.batch([record(g, 'verification', { channel, id, reason }), callbackOutcome(g.code_hash, 'verification_failed', reason)]);
       return callbackError(reason);
     }
+    await db.batch([callbackOutcome(g.code_hash, 'verified')]);
     const expires = Math.min(Date.now() + Math.min(ttl, maxTTL), g.expires_at);
     const sealed = await encrypt(JSON.stringify({ url: delivery.url, secret: delivery.secret }));
     if (!await allowed(g) || !await can(g, 'monitor') || !await save(g, channel, { ...(active ? current : {}), id, expires, sealed })) return denied;
@@ -130,7 +155,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (!channel) return json(400, { error: 'invalid_channel' });
     const g = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
       ai.id, me.id, workspaceOf(me));
-    if (!g?.access_hash || !g.scope.split(' ').includes('events.subscribe') || !await allowed(g) || !await can(g, 'monitor')) {
+    if (!g?.access_hash || !hasScope(g, 'events.subscribe') || !await allowed(g) || !await can(g, 'monitor')) {
       return json(403, { error: 'access_denied' });
     }
     const current = JSON.parse(g.test_events)[channel];
@@ -149,7 +174,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
         { eventId, name: event.name, timestamp, data: { signal }, cursor: null });
     } catch { /* Never log URLs, secrets, or raw receiver errors. */ }
     const receipt = { ...detail, status, accepted: status >= 200 && status < 300 };
-    await db.batch([record(g, 'callback', receipt)]);
+    await db.batch([record(g, 'callback', receipt), callbackOutcome(g.code_hash, receipt.accepted ? 'delivered' : 'refused', receipt.accepted ? null : status)]);
     return receipt;
   });
   return { event, pending, subscription, read };

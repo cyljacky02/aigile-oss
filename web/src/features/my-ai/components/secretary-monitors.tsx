@@ -72,7 +72,7 @@ const monitors: {
 function Editor({ id, close }: { id: string; close: () => void }) {
   const path = `/api/my-ais/${encodeURIComponent(id)}/secretary/improvement-monitors`;
   const client = useQueryClient();
-  const queryKey = [...keys.myAis(), id, 'improvement-monitors'];
+  const queryKey = keys.secretaryMonitors(id);
   const { data, error, isFetching } = useQuery({
     queryKey,
     queryFn: () => api<{ monitors: Monitors }>(path),

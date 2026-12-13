@@ -86,6 +86,14 @@ try {
   assert.ok(!(await rpc('tools/list')).result.tools.some(t => t.name === 'aigile_blocked_cards'));
   assert.ok((await rpc('tools/call', { name: 'aigile_blocked_cards', arguments: {} })).error);
   assert.equal((await rpc('events/subscribe', { name: 'aigile.blocked_cards', arguments: {}, delivery })).error, 'insufficient_scope');
+  const external = async () => (await api(owner.token, '/api/my-ais')).items.find(i => i.participantId === agentId).external;
+  const readiness = async () => {
+    const info = await external();
+    assert.equal(info.connection, 'connected', 'callback trouble never disconnects lookups');
+    const { ready, reason, detail } = info.eventTracking;
+    return { ready, reason, detail };
+  };
+  assert.deepEqual(await readiness(), { ready: false, reason: 'scope_missing', detail: null });
   const view0 = await tracking();
   assert.equal(view0.query.available, true, 'query capability is shown on its own');
   assert.equal(view0.tracking.available, false, 'tracking needs the events scope');
@@ -107,6 +115,11 @@ try {
   for (const bad of [[C], ['nope'], [A, C]]) assert.equal((await subscribe({ projects: bad })).error.code, -32001);
   assert.equal((await subscribe({ projects: [A], channel: 'dot' })).error.code, -32602);
   assert.equal(posts.length, 0, 'refused subscriptions never contact the callback');
+  assert.deepEqual(await readiness(), { ready: false, reason: 'never_verified', detail: null });
+  callbackStatus = 500;
+  assert.equal((await subscribe({}, { ttlMs: 600000 })).error.code, -32015);
+  callbackStatus = 200;
+  assert.deepEqual(await readiness(), { ready: false, reason: 'verification_failed', detail: 'challenge_failed' });
   const sub = (await subscribe({}, { ttlMs: 600000 })).result;
   assert.ok(sub.id && Date.parse(sub.refreshBefore) > Date.now() + 590000);
   assert.equal(signed(posts.at(-1)).body.type, 'verification');
@@ -118,6 +131,7 @@ try {
   assert.equal(view.tracking.available, true);
   assert.deepEqual(view.subscriptions.map(s => [s.id, s.state, s.projects]), [[sub.id, 'active', [A, B]]]);
   assert.equal(view.subscriptions[0].refreshBefore, renewed.refreshBefore);
+  assert.deepEqual(await readiness(), { ready: true, reason: null, detail: null });
   console.log('Tracking: choose delegated projects, refuse others, verify the callback and renew in place');
 
   // Another member blocks a card that names nobody; only that new block wakes the secretary.
@@ -207,6 +221,59 @@ try {
   assert.deepEqual(after.blocked, []);
   assert.ok(after.resolved.some(r => r.cardId === stuck.cardId && r.status === '進行中' && r.stopChasing === true));
   console.log('Tracking: resolved blocks stop chasing, including failed deliveries');
+
+  // A refused callback is retried only after a growing backoff: further writes and
+  // scheduled scans before then re-post nothing and use up no attempts.
+  const realNow = Date.now, t0 = realNow();
+  const at = ms => { Date.now = () => t0 + ms; };
+  try {
+    callbackStatus = 500;
+    mark = posts.length;
+    const outage = await card(dev.token, A, 'Outage block', { status: '受阻', blocker: 'Receiver down' });
+    await settle();
+    assert.equal(wakes(mark).length, 1);
+    const outageAlert = wakes(mark)[0].body.data.alerts[0].alertId;
+    const surfaceOf = async () => (await tracking()).alerts.find(a => a.alertId === outageAlert).surfaces[0];
+    mark = posts.length;
+    await patch(owner.token, anchor.cardId, { title: 'Anchor touched' });
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'a failed callback is not re-posted by the next write or scan');
+    let failed = await surfaceOf();
+    assert.deepEqual([failed.delivery, failed.attempts, failed.lastStatus], ['failed', 1, 500]);
+    assert.ok(Date.parse(failed.retryAt) >= t0 + 55_000, 'the next attempt waits for the backoff');
+    assert.deepEqual(await readiness(), { ready: false, reason: 'outbound_refused', detail: 500 });
+    at(30_000);
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'no retry before the backoff ends');
+    at(65_000);
+    await app.runScheduled();
+    await patch(owner.token, anchor.cardId, { title: 'Anchor touched again' });
+    await settle();
+    assert.deepEqual(wakes(mark).map(w => w.body.data.alerts.map(a => a.alertId)), [[outageAlert]], 'retried once after the backoff');
+    failed = await surfaceOf();
+    assert.deepEqual([failed.delivery, failed.attempts], ['failed', 2]);
+    mark = posts.length;
+    at(150_000);
+    await app.runScheduled();
+    await settle();
+    assert.equal(wakes(mark).length, 0, 'the backoff grows with each failed attempt');
+    callbackStatus = 200;
+    at(200_000);
+    await app.runScheduled();
+    await settle();
+    assert.deepEqual(wakes(mark).map(w => w.body.data.alerts.map(a => a.alertId)), [[outageAlert]]);
+    const recovered = await surfaceOf();
+    assert.deepEqual([recovered.delivery, recovered.attempts, recovered.retryAt], ['notified', 3, null]);
+    assert.deepEqual(await readiness(), { ready: true, reason: null, detail: null }, 'an accepted delivery makes tracking ready again');
+    await patch(dev.token, outage.cardId, { status: '進行中', blocker: '' });
+    await settle();
+  } finally {
+    Date.now = realNow;
+    callbackStatus = 200;
+  }
+  console.log('Tracking: a refused callback backs off before each retry instead of re-posting at once');
 
   // A restart keeps active tracking; a new block after it, and a repeat block, wake again.
   start();

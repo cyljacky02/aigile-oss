@@ -2,6 +2,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { boardRules, explainColumns } from './project-board.js';
 import { canSecretary } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // A new project with its own board, planned by an external secretary.
 //
@@ -42,6 +43,8 @@ const previewTool = {
   annotations, securitySchemes, _meta: { securitySchemes },
 };
 const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+// app_settings key prefix: the secretary to delegate a requested project to once an admin approves it.
+export const REQUEST_DELEGATION = 'secretary-request:';
 
 /**
  * The project step of a build plan, independent of how it is approved.
@@ -58,10 +61,12 @@ export function projectBuilder({ db, creationMode, checkName, createProject, sub
     try { return JSON.parse((await db.get('SELECT value FROM app_settings WHERE key = ?', 'grants:' + agentId))?.value ?? 'null'); }
     catch { return null; }
   };
-  // A standing choice to include future projects wins; a request adds nothing until an admin approves it.
+  // A standing choice to include future projects wins. A request delegates nothing until an
+  // admin approves it; then the owner's choice applies to the project the approval creates.
   async function delegationOf(identity, mode, include) {
     if ((await grantOf(identity.agentId))?.includeFuture === true) return 'future';
-    return include && mode === 'create' ? 'included' : 'excluded';
+    if (!include) return 'excluded';
+    return mode === 'create' ? 'included' : 'on_approval';
   }
   async function basis(identity) {
     if (!await canSecretary(db, { ...identity, action: BASIS })) return null;
@@ -122,6 +127,10 @@ export function projectBuilder({ db, creationMode, checkName, createProject, sub
     if (step.mode === 'request') {
       const filed = await submitRequest(identity, { requestId: 'secretary-' + key, name: step.name, reason: step.goal,
         visibility: step.visibility, statuses: step.columns });
+      if (step.delegation === 'on_approval') {
+        await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', REQUEST_DELEGATION + filed.id,
+          JSON.stringify({ agentId: identity.agentId, ownerId: identity.ownerId, workspaceId: identity.workspaceId }));
+      }
       return { mode: 'request', creationRequestId: filed.id, status: filed.status };
     }
     let done = await db.get('SELECT value FROM app_settings WHERE key = ?', marker(key));
@@ -152,7 +161,7 @@ export function chatGPTProjects({ db, approvals, allowed, builder }) {
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || grant.project !== plan.project || !grant.scope.split(' ').includes('cards.write') || !await allowed(grant)) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       return builder.authorize(identityOf(plan), JSON.parse(plan.payload));
     },
     execute: plan => builder.apply(identityOf(plan), JSON.parse(plan.payload), plan.id),

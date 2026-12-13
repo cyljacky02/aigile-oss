@@ -249,8 +249,15 @@ try {
   await secretary("Manager");
   const members2 = [{ name: "GammaAI", roleKey: "PG", duties: "Build" }, { name: "DeltaAI", roleKey: "QA", duties: "Test" }];
   assert.equal((await propose("split", members2)).error, "APPROVAL_CHANGED", "the preview changed: a created member");
-  const next = await propose("split", members2, { version: split.version });
-  assert.equal(next.version, split.version + 1);
+  // Renaming a member this plan already created does not rename it: the preview says it is kept as it is.
+  const renamed = await propose("split", [{ name: "GammaPrime", roleKey: "PG", duties: "Build" }, members2[1]], { version: split.version });
+  assert.equal(renamed.version, split.version + 1, JSON.stringify(renamed));
+  assert.deepEqual(renamed.change.kept.map(m => m.name), ["GammaAI"], "the created member is listed as kept, not renamed");
+  assert.match(renamed.change.kept[0].memberId, /^p_/);
+  assert.equal(renamed.change.members.find(m => m.name === "GammaPrime").state, "executable", "the new name would be a new member");
+  const next = await propose("split", members2, { version: renamed.version });
+  assert.equal(next.version, split.version + 2);
+  assert.deepEqual(next.change.kept, []);
   const gamma = next.change.members.find(m => m.name === "GammaAI");
   assert.equal(gamma.state, "created");
   assert.match(gamma.memberId, /^p_/);

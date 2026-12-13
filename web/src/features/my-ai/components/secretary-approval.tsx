@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
+import { keys } from '../../../shared/api/keys';
 import { L, t } from '../../../shared/i18n';
 import { BuildPlan, type BuildChange, type BuildResult } from './build-plan';
 import { DispatchPlan, type DispatchChange } from './dispatch-plan';
@@ -36,9 +37,12 @@ interface Approval {
     change?: Record<string, string>;
     owner?: { name: string };
     members?: TeamMember[];
+    kept?: { name: string; memberId: string }[];
     preview?: WorkflowPreview;
     fromName?: string | null;
     toName?: string;
+    text?: string;
+    target?: { project: string; cardId?: string };
   } & Partial<ProjectChange> &
     Partial<DispatchChange>;
   expiresAt: string;
@@ -57,7 +61,7 @@ interface ProjectChange {
   goal: string;
   visibility: string;
   columns: { name: string; category: string }[];
-  delegation: 'included' | 'excluded' | 'future';
+  delegation: 'included' | 'excluded' | 'future' | 'on_approval';
 }
 
 const ACTIONS: Record<string, string> = {
@@ -69,6 +73,7 @@ const ACTIONS: Record<string, string> = {
   'workflow.apply': '套用工作流程',
   'project.build': '一次建置新專案',
   'improvement.reassign': '改派工作卡（改善建議的後續）',
+  'cross_project.publish': '在 Aigile 分享跨專案摘要',
 };
 // Field labels for a change to an existing card, in board order.
 const FIELDS: [string, string][] = [
@@ -87,6 +92,7 @@ const DELEGATION: Record<ProjectChange['delegation'], string> = {
   included: '納入祕書委託',
   excluded: '不納入祕書委託',
   future: '依「包含日後新增專案」設定納入祕書委託',
+  on_approval: '管理員核准建案後納入祕書委託',
 };
 const RESULTS: Record<ProjectChange['mode'], string> = { create: '專案已建立', request: '已提交建案申請' };
 
@@ -159,7 +165,15 @@ const NEEDS: Record<string, string> = {
   otherProjects: '加入其他專案',
 };
 
-function TeamPlan({ owner, members }: { owner?: { name: string }; members: TeamMember[] }) {
+function TeamPlan({
+  owner,
+  members,
+  kept = [],
+}: {
+  owner?: { name: string };
+  members: TeamMember[];
+  kept?: { name: string; memberId: string }[];
+}) {
   return (
     <>
       <div>
@@ -202,6 +216,12 @@ function TeamPlan({ owner, members }: { owner?: { name: string }; members: TeamM
               </li>
             ))}
           </ul>
+          {kept.length > 0 && (
+            <p data-testid="team-kept">
+              {t('先前版本已建立、這次不會改名或移除（請到「我的 AI」修改）：')}
+              {kept.map(m => m.name).join(L('、', ', '))}
+            </p>
+          )}
           <p>
             {t(
               '建立 AI 成員不會發出 Token 或金鑰、啟動執行環境、產生費用、使用額外資源或授予敏感權限；這些請另外在「我的 AI」決定。',
@@ -219,7 +239,7 @@ export function SecretaryApproval() {
   const id = query.get('id') ?? '';
   const version = Number(query.get('version'));
   const client = useQueryClient();
-  const key = ['secretary-approval', id];
+  const key = keys.secretaryApproval(id);
   const plan = useQuery({
     queryKey: key,
     queryFn: () => api<Approval>('/api/secretary/approvals/' + encodeURIComponent(id)),
@@ -263,10 +283,24 @@ export function SecretaryApproval() {
             />
           ) : p.action === 'project.create' ? (
             <ProjectPlan change={p.change as ProjectChange} />
+          ) : p.action === 'cross_project.publish' && p.change.text !== undefined ? (
+            <>
+              <div>
+                <dt>{t('分享到')}</dt>
+                <dd>{p.change.target?.cardId ?? p.change.target?.project}</dd>
+              </div>
+              <div>
+                <dt>{t('分享內容')}</dt>
+                <dd>
+                  <pre data-testid="share-text">{p.change.text}</pre>
+                  <p>{t('核准後以祕書身分發出這段由 Aigile 產生的文字；發送前會再檢查收件人與內容。')}</p>
+                </dd>
+              </div>
+            </>
           ) : p.action === 'card.dispatch' && p.change.assignee ? (
             <DispatchPlan change={p.change as DispatchChange} />
           ) : p.change.members ? (
-            <TeamPlan owner={p.change.owner} members={p.change.members} />
+            <TeamPlan owner={p.change.owner} members={p.change.members} kept={p.change.kept} />
           ) : p.change.change ? (
             <>
               <div>

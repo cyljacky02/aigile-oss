@@ -208,7 +208,7 @@ try {
   assert.equal((await decide(revoked, "approve")).status, 200);
   await ok(`/api/my-ais/${ai.participantId}/secretary/activity/revoke`, owner.token, {});
   assert.equal((await resume(revoked)).httpStatus, 401, "a revoked secretary cannot continue the setup");
-  assert.equal((await call(`/api/secretary/approvals/${revoked.id}`, owner.token)).body.state, "approved");
+  assert.equal((await call(`/api/secretary/approvals/${revoked.id}`, owner.token)).body.state, "invalidated", "the revocation ended the consent at once");
   await secretary("Manager");
   token = await connect();
   assert.equal((await resume(revoked)).error, "APPROVAL_CHANGED", "a new connection cannot pick up the old consent");
@@ -223,7 +223,7 @@ try {
   await policy("approval");
   const asked = await preview("asked", { name: "Asked" });
   assert.equal(asked.change.mode, "request");
-  assert.equal(asked.change.delegation, "excluded", "a request does not delegate a project that does not exist yet");
+  assert.equal(asked.change.delegation, "on_approval", "the owner's choice applies once an admin approves the request");
   assert.equal((await decide(asked, "approve")).status, 200);
   const filed = await resume(asked);
   assert.equal(filed.state, "completed", JSON.stringify(filed));
@@ -239,6 +239,15 @@ try {
   const requested = await ok(`/api/projects/${approved.projectId}/statuses`, owner.token);
   assert.deepEqual(requested.items.map(c => [c.name, c.category]),
     [["待辦", "待處理"], ["開發中", "進行中"], ["等 QA", "進行中"], ["完成", "已完成"]]);
+  const delegated = await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token);
+  assert.ok(delegated.projects.includes(approved.projectId), "the owner's include choice applies after the admin's approval");
+  // Without the owner's include choice the approved project stays outside the delegation.
+  const apart = await preview("apart", { name: "Apart", includeInDelegation: false });
+  assert.equal(apart.change.delegation, "excluded");
+  assert.equal((await decide(apart, "approve")).status, 200);
+  const apartFiled = await resume(apart);
+  const apartProject = (await ok(`/api/project-creation-requests/${apartFiled.result.creationRequestId}/approve`, admin.token, {})).projectId;
+  assert.ok(!(await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(apartProject));
   console.log("Where review is required the secretary only files a request, once, with the same board");
 
   await policy("members");

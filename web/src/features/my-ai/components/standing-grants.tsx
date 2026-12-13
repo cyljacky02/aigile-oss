@@ -16,18 +16,20 @@ type Grant = {
 type Member = { participantId: string; name: string; role: string };
 
 export function StandingGrants({
+  aiId,
   path,
   available,
   effective,
   editing,
 }: {
+  aiId: string;
   path: string;
   available: { id: string; name: string }[];
   effective: Record<string, string[]>;
   editing: boolean;
 }) {
   const endpoint = path + '/standing-grants';
-  const queryKey = [...keys.myAis(), endpoint];
+  const queryKey = keys.standingGrants(aiId);
   const grants = useQuery({ queryKey, queryFn: () => api<{ items: Grant[] }>(endpoint), gcTime: 0 });
   const projects = available.filter(p => effective[p.id]?.includes('dispatch.plan'));
   const [selected, setProject] = useState('');
@@ -36,7 +38,7 @@ export function StandingGrants({
   const [workType, setWork] = useState('');
   const [expires, setExpires] = useState('');
   const team = useQuery({
-    queryKey: [...queryKey, project],
+    queryKey: keys.standingGrantMembers(aiId, project),
     enabled: !!project,
     gcTime: 0,
     queryFn: () => api<{ members: Member[] }>(`/api/projects/${encodeURIComponent(project)}/members`),

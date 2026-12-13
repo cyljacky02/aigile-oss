@@ -310,6 +310,43 @@ try {
   assert.equal(stepped.started, false);
   console.log("Workflow step executors and approvers follow the project's roles and are listed apart from the card owner");
 
+  // A workflow whose first step belongs to someone else would take the card away from the assignee:
+  // the dispatch is refused before any card exists, and tracking says nothing was assigned.
+  const P = encodeURIComponent(project);
+  const v2 = (stepId, assignee) => ({ id: stepId, name: stepId, scope: "card", version: 2, action: "custom", skipWhen: "never", dependsOn: [],
+    assignee, approval: { required: false, count: 1, allowAuthor: false, eligibleIds: [] } });
+  const publish = async step => {
+    const { revision } = await api(`/api/projects/${P}/workflow`, "GET", undefined, admin);
+    await api(`/api/projects/${P}/workflow`, "PUT", { mode: "configured", baseRevision: revision, repositories: [], flows: [
+      { id: "f", name: "Flow", emergency: false, isDefault: true, cardTypes: ["工作"], steps: [step] }] }, admin);
+  };
+  await api(`/api/projects/${P}/flow-v2`, "PUT", { on: true }, admin);
+  await publish(v2("triage", { kind: "person", id }));
+  await secretary({ preset: "Coordinator", projects: [project, other] });
+  const taken = await dispatch({ ...base, requestId: "flow-takes", title: "Taken by the flow" });
+  assert.equal(taken.error, "WORKFLOW_ASSIGNS", JSON.stringify(taken));
+  assert.deepEqual(taken.to, ["Planner"]);
+  assert.equal(taken.approval, undefined, "no plan to approve");
+  assert.equal((await titled("Taken by the flow")).length, 0);
+  // The step's own executor keeps the card, so dispatching to them is fine.
+  const planner = members.find(m => m.name === "Planner").mention;
+  assert.equal((await dispatch({ ...base, assignee: planner, requestId: "flow-keeps", title: "Kept by the flow" })).path, "approval");
+  // A plan approved before the workflow changed is refused at resume, still before any card exists.
+  await publish(v2("dev2", { kind: "role", id: "PG" }));
+  const early = await dispatch({ ...base, requestId: "flow-early", title: "Approved before the flow changed" });
+  assert.equal(early.path, "approval", JSON.stringify(early));
+  assert.equal((await decide(early.approval, "approve")).status, 200);
+  await publish(v2("triage2", { kind: "person", id }));
+  const refusedLate = await resume(early.approval);
+  assert.equal(refusedLate.state, "invalidated", JSON.stringify(refusedLate));
+  assert.equal((await titled("Approved before the flow changed")).length, 0, "no orphan card");
+  const lateStatus = await status(early.dispatchId);
+  assert.equal(lateStatus.stage, "expired");
+  assert.equal(lateStatus.card, undefined);
+  await api(`/api/projects/${P}/flow-v2`, "PUT", { on: false }, admin);
+  await secretary({ preset: "Assistant", projects: [project, other] });
+  console.log("A workflow that would re-own the card refuses the dispatch before any card is created");
+
   // Every attempt is attributed: the secretary proposes, a person adopts or rejects.
   const history = await activity();
   const seen = action => history.filter(e => e.action === "secretary." + action);

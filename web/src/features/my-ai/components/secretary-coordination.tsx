@@ -59,7 +59,7 @@ const time = (at: string | null | undefined) => (at ? new Date(at).toLocaleStrin
 // acceptance and a pending owner approval are separate facts, shown apart.
 export function SecretaryCoordination({ id, projects }: { id: string; projects: MyProjects }) {
   const query = useQuery({
-    queryKey: [...keys.myAis(), id, 'coordination'],
+    queryKey: keys.secretaryCoordination(id),
     queryFn: () => api<Coordination>(`/api/my-ais/${encodeURIComponent(id)}/secretary/coordination`),
   });
   if (query.error) return <p role="alert">{query.error.message}</p>;

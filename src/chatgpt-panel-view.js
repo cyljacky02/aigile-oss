@@ -206,7 +206,9 @@ function panelMain() {
 
   async function refresh(focusKey) {
     try {
-      const data = await callTool('aigile_project_panel', state.cardId ? { cardId: state.cardId } : {});
+      // Stay in the panel's project: one connection may serve several.
+      const project = state.data?.summary?.project;
+      const data = await callTool('aigile_project_panel', { ...(project ? { project } : {}), ...(state.cardId ? { cardId: state.cardId } : {}) });
       if (data?.view === 'aigile.project-panel') { state.data = { ...data, focus: state.data?.focus || {} }; state.error = null; }
       else if (data?.error) fail(data.next || data.error);
     } catch (error) {
@@ -218,7 +220,7 @@ function panelMain() {
   async function continueReading() {
     const s = state.data.summary;
     try {
-      const more = await callTool('aigile_project_summary', { cursor: s.nextCursor });
+      const more = await callTool('aigile_project_summary', { project: s.project, cursor: s.nextCursor });
       if (!more || more.error) throw new Error(more?.next || more?.error || 'error');
       const merge = (a, b, key) => { const seen = new Map(a.map(x => [x[key], x])); for (const x of b) seen.set(x[key], x); return [...seen.values()]; };
       state.data.summary = { ...more, cards: merge(s.cards || [], more.cards || [], 'cardId'), messages: merge(s.messages || [], more.messages || [], 'messageId'),
@@ -238,14 +240,14 @@ function panelMain() {
     state.busy = true; render();
     try {
       if (d.kind === 'create') {
-        const ctx = await callTool('aigile_card_context', {});
+        const ctx = await callTool('aigile_card_context', { project: state.data.summary.project });
         if (ctx?.error) throw Object.assign(new Error(ctx.error), { result: ctx });
         if (d.boardVersion != null && ctx.boardVersion !== d.boardVersion) state.notice = { tone: 'warn', text: t('staleBoard') };
         d.boardVersion = ctx.boardVersion;
         d.args = { project: ctx.project, boardVersion: ctx.boardVersion, title: d.values.title.trim(),
           ...(d.values.next?.trim() ? { next: d.values.next.trim() } : {}), ...(d.values.criteria?.trim() ? { criteria: d.values.criteria.trim() } : {}) };
       } else {
-        const ctx = await callTool('aigile_card_context', { cardId: d.cardId });
+        const ctx = await callTool('aigile_card_context', { project: state.data.summary.project, cardId: d.cardId });
         if (ctx?.error) throw Object.assign(new Error(ctx.error), { result: ctx });
         if (ctx.version !== d.version) {
           await reloadCard(d, ctx.version);
@@ -369,7 +371,7 @@ function panelMain() {
   async function loadWorkflows() {
     state.busy = true; render();
     try {
-      const out = await callTool('aigile_workflow_read', {});
+      const out = await callTool('aigile_workflow_read', { project: state.data.summary.project });
       if (out?.error) state.notice = { tone: 'err', text: t('refused', { code: out.code || out.error, next: out.next || '' }) };
       else state.workflows = out;
     } catch (error) {

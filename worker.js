@@ -1,6 +1,7 @@
 // Cloudflare Workers 入口：/api/* 交給 core，其餘由靜態資源（public/）提供。
 import { createApp } from './src/core.js';
 import { dohGuard } from './src/cloud-ai.js'; // 雲端 AI：連線前查 DNS，指到內網或 metadata 就不連
+import { guardedFetch, scheduledJobs } from './src/worker-jobs.js';
 import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { wrapD1 } from './src/db-d1.js';
 import { hyperdriveDb, withPg } from './src/db-pg-hyperdrive.js'; // 有綁 HYPERDRIVE 才用 Postgres
@@ -32,6 +33,7 @@ const app = env => {
     config: {
       roomCode: env.ROOM_CODE,
       appUrl: env.APP_URL,
+      chatgptTestTools: env.AIGILE_CHATGPT_TEST_TOOLS, // 1＝列出 ChatGPT 測試卡號與測試事件（只給測試與真實平台驗收）
       openJoin: env.OPEN_JOIN,
       defaultAdmin: '1', // 新站自動建預設管理員
       adminPassword: env.ADMIN_PASSWORD,
@@ -44,6 +46,8 @@ const app = env => {
       hosted: true,
       masterKey: env.AIGILE_MASTER_KEY,
       cloudGuard: dohGuard({ hosted: true }),
+      // External agent event callbacks (ChatGPT) go out through the same host check.
+      eventFetch: guardedFetch(dohGuard({ hosted: true })),
       cloudKick: () => (env.SELF ? env.SELF.fetch(new Request('https://self/api/cloud-ai/kick', { method: 'POST' })).then(r => r.text()) : null),
       humanTokenTtlHours: env.HUMAN_TOKEN_TTL_HOURS,
       fileTtlHours: env.FILE_TTL_HOURS,
@@ -88,9 +92,9 @@ const worker = {
     }
     return app(env)(request, url.origin, ctx); // 門鈴用這次請求自己的 waitUntil
   },
-  // 排程（每 10 分鐘）：清除過期文件、Token 到期提醒
+  // 排程：每 10 分鐘清除過期文件、Token 到期提醒等；長期管理規則另有每分鐘的排程
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(app(env).runScheduled().then(() => app(env).runRules()).then(() => app(env).flushBells()));
+    ctx.waitUntil(scheduledJobs(app(env), event.cron));
   },
 };
 

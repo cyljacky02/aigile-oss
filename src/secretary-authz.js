@@ -30,7 +30,8 @@ export function initialSecretaryGrant(ownerId, workspaceId, projects) {
 
 // Enrol explicitly opted-in agents in the same transaction that creates the
 // project. Later changes to a member list cannot widen a snapshot delegation.
-export async function enrollSecretaries(db, workspaceId, project, owners, at) {
+// chosen: agents whose owner chose, in an approved plan, to delegate this new project.
+export async function enrollSecretaries(db, workspaceId, project, owners, at, chosen = new Set()) {
   const agents = await db.all(`SELECT ai.id, ai.owner_id, ai.projects, g.value FROM participants ai
     JOIN app_settings g ON g.key = 'grants:' || ai.id
     WHERE ai.is_external = 1 AND ai.workspace_id = ? AND ai.status IN ('active', 'disconnected')`, workspaceId);
@@ -38,7 +39,7 @@ export async function enrollSecretaries(db, workspaceId, project, owners, at) {
   for (const agent of agents) {
     if (!owners.has(agent.owner_id)) continue;
     const grant = setting(agent.value);
-    if (grant?.includeFuture !== true || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
+    if (!grant || (grant.includeFuture !== true && !chosen.has(agent.id)) || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
     grant.projects.push(project);
     // Compare the grant to avoid overwriting a concurrent change or revocation.
     changes.push(['UPDATE app_settings SET value = ? WHERE key = ? AND value = ?', [JSON.stringify(grant), 'grants:' + agent.id, agent.value]],
@@ -95,18 +96,23 @@ async function snapshot(db, { agentId, ownerId, workspaceId, project }) {
 
 // Pass only server-authenticated identities. Recheck at execution; do not cache
 // a settings preview. Callers still enforce resource ACLs and external consent.
-async function decision(db, { agentId, ownerId, workspaceId, project, action, workId }) {
+async function decision(db, { agentId, ownerId, workspaceId, project, action, workId }, running = true) {
   if (![agentId, ownerId, workspaceId, project, action].every(v => typeof v === 'string' && v)) return { allowed: false };
   const state = await snapshot(db, { agentId, ownerId, workspaceId, project });
   if (!state || !Object.hasOwn(state.effective, project)) return { allowed: false };
   const basisId = scopeOf(state.grant.overrides[project] ?? state.grant)?.preset;
   const allowed = state.effective[project].includes(action)
-    && await secretaryRunning(db, { workspaceId, agentId, ownerId, project, workId });
+    && (!running || await secretaryRunning(db, { workspaceId, agentId, ownerId, project, workId }));
   return { allowed, basisId };
 }
 
 export async function canSecretary(db, request) {
   return (await decision(db, request)).allowed;
+}
+
+// The rights alone, ignoring the owner's pause switch: a pause defers work, a lost right ends it.
+export async function secretaryHasRight(db, request) {
+  return (await decision(db, request, false)).allowed;
 }
 
 /**
@@ -124,7 +130,7 @@ export async function plannedProjectActions(db, { agentId, ownerId, workspaceId 
 }
 
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-  assertNameFree, invalidatePeople, nowIso, endStanding }) {
+  assertNameFree, invalidatePeople, nowIso, endStanding, auditEvent, accessChanged }) {
   const url = '/api/my-ais/:id/secretary';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
   const policyUrl = '/api/workspace/secretary-policy';
@@ -138,10 +144,14 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     await requireAdmin(ctx, me, '管理祕書權限');
     const enabled = (await readJson(req))?.enabled;
     if (typeof enabled !== 'boolean') throw invalid('祕書委託設定錯誤');
+    const workspaceId = workspaceOf(me), at = nowIso();
+    const before = (await db.get('SELECT secretary_enabled FROM workspaces WHERE id = ?', workspaceId))?.secretary_enabled === 1;
     await db.batch([
-      ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceOf(me)]],
-      ...(!enabled ? endStanding({ workspaceId: workspaceOf(me), disconnect: true }, nowIso()) : []),
+      ['UPDATE workspaces SET secretary_enabled = ?, revision = revision + 1 WHERE id = ?', [enabled ? 1 : 0, workspaceId]],
+      ...(!enabled ? endStanding({ workspaceId, disconnect: true }, at) : []),
+      auditEvent(me, 'secretary.policy', workspaceId, null, { before, enabled }, at),
     ]);
+    if (!enabled) await accessChanged(workspaceId, at);
     return { enabled };
   });
   async function owned({ me, params }) {
@@ -181,17 +191,22 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
     const event = { ...identity, action: revoke ? 'revoke' : 'delegate', executorId: ownerId, source: 'interactive',
       basis: 'owner', result: 'allowed', before: { preset: state.grant?.preset, enabled: !!state.selected.length },
       after: { preset: grant.preset, enabled: !!projects.length } };
-    const ended = [];
+    const ended = [], at = nowIso();
+    // One connection serves every delegated project. Narrowing one project marks it
+    // lost for the connection, so it stays stopped there until the owner consents
+    // again, while the others keep working. The connection ends when no project is left to read.
+    const actionsOf = project => (overrides[project] ?? scope).actions ?? presets[(overrides[project] ?? scope).preset];
+    if (!projects.some(project => actionsOf(project).includes("read"))) ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ?", [agentId]]);
     for (const project of state.selected) {
-      const next = overrides[project] ?? scope;
-      const actions = next.actions ?? presets[next.preset];
+      const actions = actionsOf(project);
       if (!projects.includes(project) || !actions.includes("read")
         || (state.effective[project].includes("monitor") && !actions.includes("monitor"))) {
-        ended.push(["DELETE FROM chatgpt_grants WHERE ai_id = ? AND project = ?", [agentId, project]]);
+        ended.push([`INSERT INTO app_settings (key, value) SELECT 'chatgpt-lost:' || code_hash || ':' || ?, '1' FROM chatgpt_grants
+          WHERE ai_id = ? AND code_hash IS NOT NULL ON CONFLICT(key) DO NOTHING`, [project, agentId]]);
       }
       if (!projects.includes(project) || !actions.includes("dispatch.plan")
         || ["suggest", "card.create"].some(a => state.effective[project].includes(a) && !actions.includes(a))) {
-        ended.push(...endStanding({ agentId, project }, nowIso()));
+        ended.push(...endStanding({ agentId, project }, at));
       }
     }
     await recordSecretaryActivity(db, event, [
@@ -205,6 +220,7 @@ export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi,
       [nowIso(), agentId, ownerId, workspaceId, JSON.stringify(projects)]],
     ]);
     invalidatePeople();
+    await accessChanged(workspaceId, at);
     return view(identity);
   }
   route('PUT', url, args => saveDelegation(args));
