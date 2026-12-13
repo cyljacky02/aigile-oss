@@ -130,6 +130,14 @@ export interface MyAiItem extends MyAi {
       callback: 'verified' | 'not_configured' | 'unreachable' | 'refused';
       eventTracking: 'unverified' | 'not_ready';
     } | null;
+    /** 真實回呼的結果（不論有無隧道）：最近一次驗證或投遞 */
+    eventTracking?: {
+      ready: boolean;
+      reason:
+        'scope_missing' | 'never_verified' | 'verification_failed' | 'outbound_refused' | 'restoring' | null;
+      detail: string | number | null;
+      checkedAt: string | null;
+    };
     serverUrl?: string;
     verifiedAt?: string;
     cardId?: string;

@@ -2,7 +2,7 @@ import { NOTE } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
-import { safeURL, secretBytes, signedPost } from './chatgpt-events.js';
+import { callbackOutcome, safeURL, secretBytes, signedPost } from './chatgpt-events.js';
 
 // Blocked-card tracking for an external secretary. Aigile detects blocks itself,
 // whoever made them and whether or not anyone mentioned the secretary. An event
@@ -332,6 +332,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
         : [`UPDATE secretary_deliveries SET sent_at = NULL, retry_at = ${backoff}, last_status = ?
           WHERE subscription_id = ? AND event_id = ? AND item_id IN (SELECT value FROM json_each(?))`, [...retryTimes(done), status, sub.id, eventId, ids]],
       ['UPDATE secretary_subscriptions SET last_sent_at = ?, last_status = ? WHERE id = ?', [at, status, sub.id]],
+      callbackOutcome(sub.grant_hash, accepted ? 'delivered' : 'refused', accepted ? null : status),
       record(sub, 'callback', { id: sub.id, eventId, alerts: [...sent], ruleRuns: claimedRuns, status, accepted }),
     ]);
     for (const a of alerts) {
@@ -433,9 +434,10 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       if (error.name === 'TimeoutError' || error.name === 'AbortError') reason = 'timeout';
     }
     if (status < 200 || status >= 300) {
-      await db.batch([record(g, 'verification', { id, reason })]);
+      await db.batch([record(g, 'verification', { id, reason }), callbackOutcome(g.code_hash, 'verification_failed', reason)]);
       return callbackError(reason);
     }
+    await db.batch([callbackOutcome(g.code_hash, 'verified')]);
     if (!await allowed(g)) return denied;
     const now = iso(), expires = Math.min(Date.now() + Math.min(ttl, MAX_TTL), g.expires_at);
     const sealed = await encrypt(JSON.stringify({ url: delivery.url, secret: delivery.secret }));

@@ -72,6 +72,19 @@ try {
   const { owner, token, ai, authorize } = await connect('Tester');
   const sub = { name: 'aigile.test', arguments: { channel: 'work' }, delivery };
   const subscribe = changes => rpc(token, 'events/subscribe', { ...sub, ...changes });
+  // Without a tunnel, My AI still says whether event tracking is ready and why not;
+  // lookups keep working while the callback is refused.
+  const external = async () => (await (await request('/api/my-ais', undefined, owner)).json()).items.find(i => i.participantId === ai).external;
+  const readiness = async () => {
+    const info = await external();
+    assert.equal(info.connection, 'connected', 'callback trouble never disconnects lookups');
+    assert.equal(info.tunnelId, undefined);
+    const context = await rpc(token, 'tools/call', { name: 'aigile_test_card', arguments: {} });
+    assert.ok(!context.error && !context.result.isError, 'cards.read tools stay usable');
+    const { ready, reason, detail } = info.eventTracking;
+    return { ready, reason, detail };
+  };
+  assert.deepEqual(await readiness(), { ready: false, reason: 'never_verified', detail: null });
   for (const bad of ['http://connectors.api.openai.com', 'https://127.0.0.1', url + '#fragment', 'blob:' + url,
     'https://connectors.api.openai.com.example', 'https://user@connectors.api.openai.com', 'https://connectors.api.openai.com:8443']) {
     assert.equal((await subscribe({ delivery: { ...delivery, url: bad } })).error.code, -32602);
@@ -83,8 +96,10 @@ try {
   assert.equal((await subscribe()).error.code, -32015);
   const logAfterError = (await (await request('/api/audit-log', undefined, owner)).json()).items;
   assert.ok(logAfterError.some(e => e.action === 'chatgpt.test.verification' && e.detail.reason === 'challenge_failed'));
+  assert.deepEqual(await readiness(), { ready: false, reason: 'verification_failed', detail: 'challenge_failed' });
   echo = true;
   const { result } = await subscribe({ ttlMs: 300000 });
+  assert.deepEqual(await readiness(), { ready: true, reason: null, detail: null });
   assert.equal(result.resultType, 'complete');
   assert.ok(Date.parse(result.refreshBefore) > Date.now() + 290000);
   const challenge = verify(posts.at(-1), result.id);
@@ -124,6 +139,8 @@ try {
   const failed = await (await send('dot')).json();
   assert.equal(failed.status, 410);
   assert.equal(failed.accepted, false);
+  assert.deepEqual(await readiness(), { ready: false, reason: 'outbound_refused', detail: 410 });
+  assert.ok(Date.parse((await external()).eventTracking.checkedAt) > Date.now() - 10000);
   assert.notEqual(failed.item, sent.item);
   assert.equal((await read(dot.arguments)).result.content[0].text, failed.item);
   responseStatus = 200;
@@ -131,11 +148,13 @@ try {
   try {
     Date.now = () => now() + 120000;
     assert.ok((await subscribe({ ...dot, ttlMs: 1000 })).result);
+    assert.equal((await external()).eventTracking.ready, true, 'a verified callback makes tracking ready again');
     Date.now = () => now() + 121001;
     assert.ok((await read(dot.arguments)).error);
     assert.equal((await send('dot')).status, 409);
   } finally { Date.now = now; }
   console.log('MCP events: one-shot delivery, callback refused, dot isolation and expiry');
+  console.log('MCP events: without a tunnel My AI reports event tracking readiness and why it is not ready');
   const before = posts.length;
   for (let n = 0; n < 2; n++) assert.ok((await rpc(token, 'events/unsubscribe', sub)).result);
   assert.equal((await send()).status, 409);

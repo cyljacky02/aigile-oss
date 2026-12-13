@@ -53,6 +53,31 @@ test('consent shares one test number and the owner can disconnect in My AI', asy
   await page.goto(server.url + '/my-ai');
   await open();
   await expect(page.getByTestId('ai-row')).toContainText('已連接');
+  // Without a tunnel, event tracking readiness comes from the real callback and names the
+  // reason; lookups stay connected. A refused callback's shape is the server's
+  // (scripts/chatgpt-events-test.js); ChatGPT callbacks cannot be reached from this test.
+  await expect(page.getByTestId('callback-readiness')).toContainText('事件追蹤：未就緒（尚未驗證回呼）');
+  await page.route('**/api/my-ais', async route => {
+    const live = await (await route.fetch()).json();
+    for (const item of live.items) {
+      if (item.external?.eventTracking) {
+        item.external.eventTracking = {
+          ready: false,
+          reason: 'outbound_refused',
+          detail: 500,
+          checkedAt: new Date().toISOString(),
+        };
+      }
+    }
+    await route.fulfill({ json: live });
+  });
+  await page.reload();
+  await open();
+  await expect(page.getByTestId('callback-readiness')).toContainText(
+    '事件追蹤：未就緒（對外回呼遭拒） · HTTP 500',
+  );
+  await expect(page.getByTestId('ai-row')).toContainText('已連接');
+  await page.unroute('**/api/my-ais');
   // Lookup and tracking are shown separately; a working lookup is not tracking.
   const tracking = page.getByTestId('secretary-tracking');
   await expect(tracking).toContainText('查詢能力：可查詢');
