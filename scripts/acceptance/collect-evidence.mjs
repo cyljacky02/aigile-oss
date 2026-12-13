@@ -280,6 +280,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error("[evidence] failed:", error.stack);
+  console.error("[evidence] failed:", error.message);
   process.exit(1);
 });

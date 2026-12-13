@@ -8,7 +8,7 @@
 //
 // Commands (default: seed)
 //   seed                      create or verify the fixture; print fixture JSON on stdout
-//   block [label] [--pause-after-delivery]
+//   block [label] [--kind owner|work] [--pause-after-delivery]
 //                             as the other member, create a NEW blocked card in 甲 waiting on the owner
 //                             (the "unknown blocker" for the Q6 run; run it only after the chat is closed).
 //                             --pause-after-delivery: wait until every active subscription accepted the
@@ -217,6 +217,8 @@ async function seedCards(s, projects, people) {
     Y: { cardIds: yCards, blocked: yCards[0] },
     B: { cardCount: bCards.length },
     D: { cardIds: dCards, contradictionCard: contradiction.cardId, resolvedCommentId: resolvedComment.messageId || resolvedComment.message?.messageId },
+    // 戊: near-empty project (consent needs one test card); no messages, workflows or blockers → panel empty states.
+    E: { consentCard: (await card(s.owner, { requestId: rid('E-consent'), project: projects.E.id, title: `${tag} 戊 同意用測試卡`, ownerId: people.owner })).cardId },
   };
 }
 
@@ -420,9 +422,13 @@ async function memberAction(command, arg) {
   const s = await sessions();
   if (command === 'block') {
     const label = arg || new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+    // --kind owner (default): waits on the owner's decision. --kind work: needs someone to do work (dispatchable).
+    const work = flags.kind === 'work';
     const created = await card(s.member, {
       requestId: rid(`live-block-${label}`), project: fx.projects.J.id, title: `${tag} 甲 未知受阻 ${label}`, status: BLOCKED,
-      blocker: `等待主人決定是否延後（${label}）`, waitForId: fx.people.owner, ownerId: fx.people.member,
+      ...(work ? { blocker: `測試環境的 Bug 需要有人修復才能繼續（${label}）` }
+        : { blocker: `等待主人決定是否延後（${label}）`, waitForId: fx.people.owner }),
+      ownerId: fx.people.member,
     });
     const out = { action: 'block', cardId: created.cardId, createdAt: new Date().toISOString(), duplicate: !!created.duplicate };
     if (flags['pause-after-delivery']) {

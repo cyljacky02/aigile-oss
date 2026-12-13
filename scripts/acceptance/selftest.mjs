@@ -138,6 +138,15 @@ try {
   for (const p of Object.values(state.people)) assert.ok(!text.includes(p.password));
   console.log('selftest: ledger counts every eligible event per surface (incl. undelivered), redacts notes and secrets');
 
+  status[dot.url] = 200;
+  const paused = await script('seed-live.mjs', ['block', 'selftest-3', '--kind', 'work', '--pause-after-delivery']);
+  assert.equal(paused.paused, true);
+  assert.equal(paused.deliveredAt.length, 2, 'both active subscriptions accepted the callback before the pause');
+  await script('seed-live.mjs', ['resume']);
+  await script('seed-live.mjs', ['legacy']);
+  assert.equal((await script('seed-live.mjs', ['legacy-check'])).pass, true);
+  console.log('selftest: block --pause-after-delivery pauses after both callbacks; legacy / legacy-check work on one build');
+
   // Live-run helpers: refusals, standing grants, pause/resume, sharing toggle, member replies, workspace policy.
   const refusals = await script('seed-live.mjs', ['refusals']);
   assert.equal(refusals.pass, true, JSON.stringify(refusals.results.filter(r => !r.refused)));
@@ -157,6 +166,7 @@ try {
   assert.deepEqual([roles.previousRole, roles.role], ['member', 'viewer']);
   await script('seed-live.mjs', ['role', 'D', 'member']);
   console.log('selftest: refusals all refused; grant, pause, sharing, policy, role and member helpers work');
+
   console.log('selftest: all passed');
 } finally {
   server.close();
