@@ -74,8 +74,11 @@ try {
   assert.equal(info.secretary.participantId, aiId);
   assert.ok(Number.isInteger(info.boardVersion));
   const input = { project, boardVersion: info.boardVersion, requestId: "create-1", title: "Release checklist", confirmed: true };
-  const [created, concurrent] = await Promise.all([create(input), create(input)]);
-  assert.ok(created.cardId, JSON.stringify(created));
+  // Either copy may claim the request first: on Postgres they run on separate connections.
+  const pair = await Promise.all([create(input), create(input)]);
+  const created = pair.find(r => r.cardId);
+  assert.ok(created, JSON.stringify(pair));
+  const concurrent = pair[1 - pair.indexOf(created)];
   assert.ok(concurrent.cardId === created.cardId || concurrent.error === "IN_PROGRESS", JSON.stringify(concurrent));
   const card = await board(created.cardId);
   assert.equal(card.title, input.title);
