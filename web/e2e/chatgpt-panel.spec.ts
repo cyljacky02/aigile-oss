@@ -13,7 +13,7 @@ test.use({ env: { APP_URL: issuer } });
 
 type Call = { name: string; arguments: Record<string, unknown> };
 
-async function connect(server: Server, scope: string) {
+async function connect(server: Server, scope: string, { testCard = true } = {}) {
   const owner = await server.createAdmin();
   const auth = { Authorization: 'Bearer ' + owner };
   const json = async (path: string, method: string, body: unknown, token = owner) => {
@@ -63,7 +63,13 @@ async function connect(server: Server, scope: string) {
   });
   const { redirect } = await server.post(
     '/api/chatgpt/consent',
-    { query: query.toString(), aiId: ai.participantId, project, cardId: sample.cardId, decision: 'allow' },
+    {
+      query: query.toString(),
+      aiId: ai.participantId,
+      project,
+      ...(testCard ? { cardId: sample.cardId } : {}),
+      decision: 'allow',
+    },
     owner,
   );
   const tokens = await fetch(server.url + '/api/chatgpt/token', {
@@ -223,6 +229,9 @@ test('the panel shows progress, members, cards and sources, and its writes match
   await expect(frame.locator('.stat').filter({ hasText: '受阻' }).first()).toContainText(
     String(text.blockedCount),
   );
+  // With every card read, zero and "none" are facts, not gaps.
+  await expect(frame.locator('.stat b')).toHaveText(['2', '1', '1', '0', '0', '0', '0']);
+  await expect(frame.getByRole('tabpanel').getByText('沒有', { exact: true })).toHaveCount(1);
 
   // Keyboard: arrow keys move between tabs.
   await frame.getByRole('tab', { name: '概覽' }).focus();
@@ -402,6 +411,71 @@ test('a read-only connection, an English host and an unavailable summary', async
   await expect(again.frame.getByRole('heading', { name: 'The panel could not load' })).toBeVisible();
   await expect(again.frame.getByText(/ask the Aigile secretary in text/)).toBeVisible();
   await expect(again.frame.getByText('Waiting on vendor')).toHaveCount(0);
+});
+
+test('cards withheld from ChatGPT: card counts and lists are unknown, never zero or none, in both languages', async ({
+  page,
+  server,
+}) => {
+  // A connection with a test card stops serving once cards are withheld; a real ChatGPT connection has none.
+  const env = await connect(server, 'cards.read cards.write', { testCard: false });
+  // A project name that differs from its id, so the title shows which one the panel uses.
+  await env.json(`/api/projects/${encodeURIComponent(project)}`, 'PATCH', { name: 'Launch plan' });
+  await env.json(`/api/my-ais/${env.ai.participantId}/external-sharing`, 'PUT', {
+    categories: ['projects', 'messages'],
+  });
+  const read = (await env.rpc('tools/call', { name: 'aigile_project_summary', arguments: {} })) as {
+    result: { content: { text: string }[] };
+  };
+  const text = JSON.parse(read.result.content[0].text) as {
+    complete: boolean;
+    blockedCount: number | null;
+    gaps: { stream: string; reason: string }[];
+  };
+  expect(text.complete).toBe(false);
+  expect(text.blockedCount).toBeNull();
+  expect(text.gaps).toContainEqual({ stream: 'cards', reason: 'not_shared' });
+
+  const expected = {
+    'en-US': {
+      incomplete: 'Incomplete data: do not conclude there are no issues',
+      unknown: 'unknown',
+      none: 'None',
+      gap: 'Cards not shared with ChatGPT',
+      members: 'Members',
+      owned: 'Open cards: unknown',
+      zero: '0 open cards',
+    },
+    'zh-TW': {
+      incomplete: '資料不完整：不能據此判斷沒有問題',
+      unknown: '未知',
+      none: '沒有',
+      gap: '卡片未分享給 ChatGPT',
+      members: '成員',
+      owned: '未結案卡數：未知',
+      zero: '負責 0 張未結案',
+    },
+  };
+  for (const [locale, t] of Object.entries(expected)) {
+    const tab = locale === 'en-US' ? page : await page.context().newPage();
+    const { frame, problems } = await openPanel(tab, env.rpc, { locale });
+    // The project category is still shared: the title is its name, not its id.
+    await expect(frame.getByRole('heading', { level: 1 })).toHaveText('Launch plan');
+    await expect(frame.getByText(t.incomplete)).toBeVisible();
+    // Every count that depends on cards is unknown, like the blocked count.
+    const stats = frame.locator('.stat b');
+    await expect(stats).toHaveCount(7);
+    await expect(stats).toHaveText(Array(7).fill(t.unknown));
+    // The blocked, waiting and recent lists say the cards are not shared instead of "none".
+    const panel = frame.getByRole('tabpanel');
+    await expect(panel.getByText(t.gap, { exact: true })).toHaveCount(3);
+    await expect(panel.getByText(t.none, { exact: true })).toHaveCount(0);
+    await frame.getByRole('tab', { name: t.members }).click();
+    await expect(panel).toContainText('Mira');
+    await expect(panel).toContainText(t.owned);
+    await expect(panel).not.toContainText(t.zero);
+    expect(problems).toEqual([]);
+  }
 });
 
 test('workflows in the panel: the current set and a previewed plan that only the owner can apply', async ({

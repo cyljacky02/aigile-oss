@@ -67,12 +67,15 @@ export function validPanelArgs(args) {
  * readSummary(cursor) → { data } | null is the project summary tool's own reader;
  * context() → the card context tool's result, or null when writes are not connected.
  * tools() → the names this connection lists right now, so the panel offers only those actions.
+ * projectName() → the project's display name; called only after the summary was released,
+ * which already required the projects category, so the title survives withheld cards.
  */
-export async function projectPanel({ issuer, args, readSummary, context, tools }) {
+export async function projectPanel({ issuer, args, readSummary, context, tools, projectName }) {
   const out = await readSummary(undefined);
   if (!out?.data) return { error: 'ACCESS_DENIED', next: 'Nothing can be shown here. The owner has not shared this project with ChatGPT.' };
   const summary = out.data;
   const ctx = context ? await context() : null;
+  const name = projectName ? await projectName() : null;
   const names = new Set(await tools());
   const ready = !!ctx && !ctx.error;
   const can = { create: ready && names.has('aigile_card_create'), update: ready && names.has('aigile_card_update'),
@@ -82,6 +85,7 @@ export async function projectPanel({ issuer, args, readSummary, context, tools }
   return {
     view: 'aigile.project-panel',
     summary,
+    ...(name ? { projectName: name } : {}),
     context: ready ? ctx : null,
     can,
     links: { app: site, board: `${site}/p/${project}/work`, card: `${site}/p/${project}/work#card/{cardId}`,

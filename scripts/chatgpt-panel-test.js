@@ -34,10 +34,10 @@ try {
   const blocked = await api("/api/cards", "POST", { project, requestId: "blocked", title: "Waiting on vendor", status: "受阻", blocker: "Vendor quote", ownerId: mateId }, mate);
   await api("/api/messages", "POST", { project, cardId: blocked.cardId, text: "Vendor has not replied yet", requestId: "m1" }, mate);
   const oauth = { client_id: "https://chatgpt.com/oauth/client.json", redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect", resource: appUrl + mcp };
-  async function connect(scope) {
+  async function connect(scope, { card = true } = {}) {
     const query = new URLSearchParams({ ...oauth, response_type: "code", state: "opaque", scope,
       code_challenge_method: "S256", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" }).toString();
-    const allow = await api("/api/chatgpt/consent", "POST", { decision: "allow", query, project, aiId, cardId: sample.cardId });
+    const allow = await api("/api/chatgpt/consent", "POST", { decision: "allow", query, project, aiId, ...(card ? { cardId: sample.cardId } : {}) });
     const code = new URL(allow.redirect).searchParams.get("code");
     const result = await call(null, "/api/chatgpt/token", "POST", new URLSearchParams({ ...oauth, code, grant_type: "authorization_code",
       code_verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" }), true);
@@ -227,6 +227,19 @@ try {
   assert.deepEqual(limited.summary.messages, []);
   assert.ok(!JSON.stringify(limited).includes("Vendor has not replied yet"));
   assert.deepEqual(limited.can, { create: true, update: true, comment: false, resume: true, workflows: false });
+  // Cards withheld: nothing about cards is known, but the project itself is shared, so its name still titles the panel.
+  // A connection with a test card stops serving once cards are withheld, so this one has none, like a real ChatGPT connection.
+  token = await connect("cards.read events.subscribe cards.write", { card: false });
+  await sharing(["projects", "messages"]);
+  const noCards = await panel();
+  assert.deepEqual(without(noCards.summary), without(await summary()));
+  assert.equal(noCards.summary.complete, false);
+  assert.equal(noCards.summary.blockedCount, null);
+  assert.deepEqual(noCards.summary.cards, []);
+  assert.ok(noCards.summary.gaps.some(g => g.stream === "cards" && g.reason === "not_shared"));
+  assert.equal(noCards.context, null);
+  assert.ok(view.context.projectName);
+  assert.equal(noCards.projectName, view.context.projectName);
   await sharing(["projects", "cards", "workflows", "messages", "knowledge", "documents"]);
   console.log("Sharing limits reach the panel as the same gaps as the text summary");
 
