@@ -28,13 +28,6 @@ This one-shot diagnostic is not project monitoring. Aigile does not start a clou
 
 Run node scripts/chatgpt-oauth-test.js and node scripts/chatgpt-events-test.js. These exercise HTTP, OAuth and MCP with a local replacement for the external receiver, **not ChatGPT**. The receiver independently verifies HMAC signatures. Cases include wrong echo, blocked destination, renewal, app restart, other owner, 200 before any read, reads with and without signal, 410 with the item still retrievable, duplicate trigger, expiry, removed delegation, unsubscribe and disconnect.
 
-## Live attempt, 2026-12-12 UTC
+## Live status
 
-The public test station upgraded from 876855a to 1aa0e10 without resetting the grant. Both scopes and the original test card survived. The private plugin's Refresh tools action was invoked; event discovery was not independently verified. Dot onboarding used the default name, skipped Google, and did not enable local computer access. The meter showed 7% five-hour and 85% weekly remaining before setup. At 19:57 UTC Web Work disabled Send and displayed an out-of-usage prompt until 04:52 local time. All ChatGPT interaction stopped before either request was submitted. No post-run meter reading. No cloud agent, paid usage or task creation.
-
-| Surface | Subscription | Callback sent / accepted | Agent ran | Tool / item | Send-to-read |
-| --- | --- | --- | --- | --- | --- |
-| Web Work | Not submitted: usage limit | No / n/a | Not tested | None | n/a |
-| Dot | Not submitted: same stop condition | No / n/a | Not tested | None | n/a |
-
-At 19:57:50 UTC the station had zero nonempty test subscriptions and zero chatgpt.test.* audit entries. No test identifiers were generated. Neither surface passed live acceptance. Repeat the steps above on the integrated RBAC build once usage is available.
+A live attempt with Web Work and a dot stopped at ChatGPT's usage limit before either subscription was submitted, so no event was sent and neither surface has passed live acceptance. Upgrading the station kept the grant, both scopes and the test card; after an upgrade use Refresh tools and check event discovery yourself. Repeat the steps above once usage is available.
