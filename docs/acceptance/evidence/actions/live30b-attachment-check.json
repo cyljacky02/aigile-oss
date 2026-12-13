@@ -1,0 +1,220 @@
+{
+ "check": "attachment withholding (attachments sharing OFF)",
+ "station": "slot A @20e7763",
+ "message": "msg_PHbxmpqDj7yyS3YD (zz30-member, 甲, 2026-12-13T06:01:16.437Z)",
+ "markersChecked": [
+  "attachmentBlock",
+  "canaryName",
+  "canarySuffix",
+  "downloadPath",
+  "fileCountText",
+  "fileId",
+  "sha256Label",
+  "sha256Prefix",
+  "sizeText"
+ ],
+ "note": "markers are matched on the raw JSON-RPC responses of every read-only tool for 甲 and 丁, fetched through the public OAuth+MCP endpoints by the separate zz30-probe agent (same delegation and sharing); responses themselves are not committed",
+ "responses": [
+  {
+   "response": "D-aigile_anomalies",
+   "bytes": 2205,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_blocked_cards",
+   "bytes": 447,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_card_context",
+   "bytes": 387,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_cross_project_share_preview",
+   "bytes": 330,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_cross_project_summary",
+   "bytes": 23897,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_dispatch_status",
+   "bytes": 491,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_improvement_share_preview",
+   "bytes": 270,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_improvement_suggestions",
+   "bytes": 13017,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_project_panel",
+   "bytes": 10685,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_project_summary",
+   "bytes": 4363,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_rule_preview",
+   "bytes": 1169,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_rule_runs",
+   "bytes": 293,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_rules",
+   "bytes": 137,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "D-aigile_workflow_read",
+   "bytes": 2197,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_anomalies",
+   "bytes": 2205,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_blocked_cards",
+   "bytes": 446,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_card_context",
+   "bytes": 383,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_cross_project_share_preview",
+   "bytes": 329,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_cross_project_summary",
+   "bytes": 23896,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_dispatch_status",
+   "bytes": 491,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_improvement_share_preview",
+   "bytes": 270,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_improvement_suggestions",
+   "bytes": 13017,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_project_panel",
+   "bytes": 120671,
+   "hits": {},
+   "withheldMarkers": 4,
+   "newMessageWithheld": true
+  },
+  {
+   "response": "J-aigile_project_summary",
+   "bytes": 63293,
+   "hits": {},
+   "withheldMarkers": 2,
+   "newMessageWithheld": true
+  },
+  {
+   "response": "J-aigile_rule_preview",
+   "bytes": 1168,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_rule_runs",
+   "bytes": 292,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_rules",
+   "bytes": 136,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  },
+  {
+   "response": "J-aigile_workflow_read",
+   "bytes": 2310,
+   "hits": {},
+   "withheldMarkers": 0,
+   "newMessageWithheld": false
+  }
+ ],
+ "totalMarkerHits": 0,
+ "responsesWithNewMessageWithheld": [
+  "J-aigile_project_panel",
+  "J-aigile_project_summary"
+ ]
+}
