@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS messages (
   clear_id TEXT,
   purged_at TEXT,
   created_at TEXT NOT NULL,
+  human_text INTEGER,                      -- 人類成員自己在訊息路由打的開頭字數（整則或附件說明前的附註）；其他（平台通知、AI、舊資料）為 NULL
   UNIQUE (author_id, request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_purge ON messages (purge_at) WHERE purged_at IS NULL;

@@ -346,7 +346,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
       for (const { row, access } of list) {
         const data = await projectSummary({ db, grant: { ...grant, project: row.id }, agent: ai, pubNo, access, maxPages, ...summarySources });
         projects.push({ project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps,
-          cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null, cards: data.cards, members: data.members });
+          cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null, cards: data.cards ?? [], members: data.members });
       }
       // A revocation during the read must not release anything.
       if (!await released()) return null;
@@ -370,7 +370,8 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
         observationWindow: { from: new Date(now - days * DAY).toISOString(), to: new Date(now).toISOString(), days },
         conclusion, complete,
         projects: projects.map(p => ({ project: p.project, projectName: p.projectName, complete: p.complete, cardsUpdatedAt: p.cardsUpdatedAt, gaps: p.gaps })),
-        monitors: settings, suggestions,
+        // Without enough evidence nothing found is unknown, never an empty list.
+        monitors: settings, suggestions: conclusion === 'insufficient_evidence' ? null : suggestions,
         proposalOnly: 'Suggestions change nothing. Priorities, assignments and workflows stay as they are unless the owner approves a specific follow-up in Aigile.',
         next: conclusion === 'insufficient_evidence'
           ? 'The data is incomplete. Tell the owner which projects were not read in full; do not say there is nothing to improve.'

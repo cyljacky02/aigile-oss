@@ -229,7 +229,9 @@ function panelMain() {
       const more = await callTool('aigile_project_summary', { project: s.project, cursor: s.nextCursor });
       if (!more || more.error) throw new Error(more?.next || more?.error || 'error');
       const merge = (a, b, key) => { const seen = new Map(a.map(x => [x[key], x])); for (const x of b) seen.set(x[key], x); return [...seen.values()]; };
-      state.data.summary = { ...more, cards: merge(s.cards || [], more.cards || [], 'cardId'), messages: merge(s.messages || [], more.messages || [], 'messageId'),
+      // Each page lists only the cards it read; null from either page stays unknown.
+      const waitingOnOwner = s.waitingOnOwner && more.waitingOnOwner ? [...new Set([...s.waitingOnOwner, ...more.waitingOnOwner])] : null;
+      state.data.summary = { ...more, waitingOnOwner, cards: s.cards == null && more.cards == null ? null : merge(s.cards || [], more.cards || [], 'cardId'), messages: merge(s.messages || [], more.messages || [], 'messageId'),
         members: more.members?.length ? more.members : s.members };
     } catch (error) {
       state.notice = { tone: 'err', text: t('netError', { message: error.message }) };
@@ -492,7 +494,12 @@ function panelMain() {
   function overview() {
     const s = state.data.summary, all = cards(), open = all.filter(c => OPEN.includes(c.status)), gap = cardGap();
     const blocked = open.filter(c => c.status === '受阻');
+    // null: cards or workflows are withheld, so who waits on the owner is unknown, never "None".
     const waiting = (s.waitingOnOwner || []).map(findCard).filter(Boolean);
+    const flowGap = (s.gaps || []).find(g => g.stream === 'workflows');
+    const waitingUnknown = s.waitingOnOwner == null
+      ? gap ? cardGapText(gap) : h('p', { class: 'warn' }, flowGap ? t('gapShared', { stream: t('streams.workflows') }) : t('unknown'))
+      : null;
     const recent = [...all].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 5);
     const stat = (label, value) => h('div', { class: 'stat' }, h('b', {}, gap ? t('unknown') : value), label);
     const list = (items, extra) => (items.length ? h('ul', {}, items.map(c => h('li', {}, cardButton(c, extra?.(c)))))
@@ -501,7 +508,7 @@ function panelMain() {
       h('div', { class: 'stats' }, stat(t('open'), open.length), stat(t('blockedCount'), s.blockedCount ?? t('unknown')),
         ...OPEN.filter(st => st !== '受阻').map(st => stat(statusName(st), open.filter(c => c.status === st).length)), stat(t('done'), all.filter(c => c.status === '已完成').length)),
       h('h2', {}, t('blockedList')), list(blocked, c => c.blocker),
-      h('h2', {}, t('waitingMe')), list(waiting),
+      h('h2', {}, t('waitingMe')), waitingUnknown || list(waiting),
       h('h2', {}, t('recent')), list(recent, c => when(c.updatedAt)),
     ];
   }

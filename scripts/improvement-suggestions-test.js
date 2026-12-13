@@ -343,7 +343,7 @@ try {
   await api(owner.token, monitors, "PUT", { monitors: { duplicateWork: { enabled: false }, bottleneck: { enabled: false },
     loadImbalance: { enabled: false }, roleGap: { minUnassigned: 50 } } });
   const unsure = await suggest();
-  assert.deepEqual([unsure.conclusion, unsure.suggestions.length], ["insufficient_evidence", 0]);
+  assert.deepEqual([unsure.conclusion, unsure.suggestions], ["insufficient_evidence", null]);
   assert.match(unsure.next, /incomplete/);
   await api(owner.token, delegation, "PUT", { preset: "Manager", projects: [A] });
   const clear = await suggest();
