@@ -85,7 +85,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ?', hash);
     if (!grant || grant.access_until <= Date.now()) return challenge();
     limit(grant.ai_id);
-    const projects = await served(grant);
+    // A pause keeps the connection: the token still authenticates and each tool refuses on its own.
+    const projects = await held(grant);
     if (!projects.length) return challenge();
     const msg = await readJson(req, 256 * 1024);
     const has = scope => hasScope(grant, scope);
@@ -256,7 +257,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   const testEvents = testTools && registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
     eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
   const tracking = registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-    audit, allowed: connected, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
+    audit, allowed: connected, kept: async g => (await held(g)).length > 0, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
 
   // The test card a grant may carry, in the project it was consented in.
   async function heldCard(g) {
@@ -265,13 +266,13 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       AND p.workspace_id = ? AND p.deleted_at IS NULL AND p.archived = 0`, g.card_uid, NOTE, g.owner_id, g.workspace_id);
     return card && pubNo(card) === g.card_number ? card : null;
   }
-  async function sharedNumber(g) {
+  async function sharedNumber(g, rightsOnly = false) {
     const card = g.card_uid && await heldCard(g);
     if (!card) return null;
     const [number] = await filterExternalSharing(db, {
       agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project: card.project,
       service: 'chatgpt', action: 'read',
-    }, [{ categories: ['cards'], value: g.card_number }]);
+    }, [{ categories: ['cards'], value: g.card_number }], { rightsOnly });
     return number;
   }
 
@@ -298,10 +299,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // it; each tool still filters its own data categories. A project the connection
   // lost (its owner or agent left it, or it was archived) stays lost until the
   // owner consents again, even when access comes back.
-  async function serves(g, who, project, lost) {
+  async function serves(g, who, project, lost, rightsOnly) {
     if (lost.has(project) || !projectsOf(who.me).includes(project) || !projectsOf(who.ai).includes(project)) return false;
     return (await filterExternalSharing(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project,
-      service: 'chatgpt', action: 'read' }, sharingCategories.map(c => ({ categories: [c], value: c })))).length > 0;
+      service: 'chatgpt', action: 'read' }, sharingCategories.map(c => ({ categories: [c], value: c })), { rightsOnly })).length > 0;
   }
   const lostKey = hash => ['chatgpt-lost:' + hash + ':', 'chatgpt-lost:' + hash + ';'];
   async function lostOf(g) {
@@ -312,19 +313,26 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // Every project the connection serves now, in board order. A grant that carries
   // a test card serves nothing once the card's project is not served or the card
   // can no longer be shared, as when it was bound to that one project.
-  async function served(g) {
+  // rightsOnly ignores the owner's pause: see held().
+  async function served(g, { rightsOnly = false } = {}) {
     const who = await principals(g);
     if (!who) return [];
     const lost = await lostOf(g);
     const rows = await db.all(`SELECT id FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
       AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, g.workspace_id, JSON.stringify(projectsOf(who.ai)));
     const out = [];
-    for (const { id } of rows) if (await serves(g, who, id, lost)) out.push(id);
+    for (const { id } of rows) if (await serves(g, who, id, lost, rightsOnly)) out.push(id);
     if (g.card_uid) {
       const card = await heldCard(g);
-      if (!card || !out.includes(card.project) || !await sharedNumber(g)) return [];
+      if (!card || !out.includes(card.project) || !await sharedNumber(g, rightsOnly)) return [];
     }
     return out;
+  }
+  // The projects the connection keeps, by rights alone. A pause defers work, a lost
+  // right ends it: while paused the token still authenticates and refreshes, and
+  // every tool refuses through served(), allowed() or its own secretary checks.
+  async function held(g) {
+    return served(g, { rightsOnly: true });
   }
   // The connection is usable while it serves at least one project.
   async function connected(g) {
@@ -401,7 +409,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   }, open);
 
   async function rotate(g, previous) {
-    if (!await connected(g)) return invalidGrant();
+    if (!(await held(g)).length) return invalidGrant();
     const access = newToken(), refresh = newToken();
     const until = Math.min(Date.now() + ACCESS_SECONDS * 1000, g.expires_at);
     // Retain the code digest as a grant identifier. Only the first exchange can set access_hash.
@@ -464,7 +472,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       if (tunnel) Object.assign(it.external, { tunnelId: tunnel.id, diagnostics: report });
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
         it.participantId, it.ownerParticipantId, it.workspaceId);
-      const projects = grant?.access_hash ? await served(grant) : [];
+      // A paused connection is still connected; the activity view shows the pause.
+      const projects = grant?.access_hash ? await held(grant) : [];
       if (!projects.length) continue;
       let connection = 'connected';
       if (tunnel && !report) connection = 'unverified';

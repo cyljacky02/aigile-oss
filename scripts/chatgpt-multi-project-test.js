@@ -56,13 +56,17 @@ try {
   const consent = fields => call(owner.token, '/api/chatgpt/consent', 'POST', { decision: 'allow', aiId: agentId, ...fields,
     query: new URLSearchParams({ ...params, scope: 'cards.read cards.write events.subscribe', response_type: 'code', state: 's',
       code_challenge_method: 'S256', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' }).toString() });
+  let refresh;
   const connect = async fields => {
     const res = await consent(fields);
     assert.equal(res.status, 200, res.text);
     const code = new URL(res.body.redirect).searchParams.get('code');
-    return (await api(null, '/api/chatgpt/token', 'POST', new URLSearchParams({ ...params, code,
-      grant_type: 'authorization_code', code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' }), true)).access_token;
+    const issued = await api(null, '/api/chatgpt/token', 'POST', new URLSearchParams({ ...params, code,
+      grant_type: 'authorization_code', code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' }), true);
+    refresh = issued.refresh_token;
+    return issued.access_token;
   };
+  const renew = () => call(null, '/api/chatgpt/token', 'POST', new URLSearchParams({ ...params, grant_type: 'refresh_token', refresh_token: refresh }), true);
   const rpc = async (token, method, p) => (await call(token, endpoint, 'POST', { jsonrpc: '2.0', id: 1, method, params: p }));
   const tool = async (token, name, args = {}) => (await rpc(token, 'tools/call', { name, arguments: args })).body;
   const data = out => out.result.structuredContent ?? JSON.parse(out.result.content[0].text);
@@ -141,6 +145,73 @@ try {
   assert.deepEqual(data(await tool(token, 'aigile_rule_run_complete', { runId: runIds[0], outcome: 'done' })), { runId: runIds[0], state: 'completed' });
   console.log('Rules: a rule for the second project, its wake-up and its result through one connection');
 
+  // A pause defers work; it is not a lost connection. The token still authenticates
+  // and lists tools, every tool refuses without reading or writing anything, the
+  // token still refreshes and tracking stays subscribed. Resuming needs no reconnect.
+  const everyTool = (await rpc(token, 'tools/list')).body.result.tools.map(t => t.name);
+  const boardA = data(await tool(token, 'aigile_card_context', { project: A })).boardVersion;
+  const reblocked = await card(dev.token, B, 'Second block in B', { status: '受阻', blocker: 'Vendor' });
+  await app.runRules({ now: later + 60_000 });
+  await app.flushBackground();
+  const pendingRun = data(await tool(token, 'aigile_rule_runs')).items.map(r => r.runId);
+  assert.equal(pendingRun.length, 1, 'a run is waiting before the pause');
+  const boardOf = async () => JSON.stringify((await api(owner.token, '/api/cards?scope=project&project=' + encodeURIComponent(A))).items);
+  const boardBefore = await boardOf();
+  const sensitive = ['Alpha work', 'Beta work', 'Made in B', 'Blocked in B', 'Waiting', 'Watch B', 'Second block', 'Vendor', runIds[0], pendingRun[0], reblocked.cardId, cardA.cardId, cardB.cardId, madeB.cardId, blocked.cardId];
+  const withholds = (out, what) => {
+    const text = JSON.stringify(out);
+    for (const s of sensitive) assert.ok(!text.includes(s), `${what} returned ${s} while paused: ${text}`);
+  };
+  await api(owner.token, `${secretary}/activity/pause`, 'POST', {});
+  const pausedList = await rpc(token, 'tools/list');
+  assert.equal(pausedList.status, 200, 'a pause never challenges the token: ' + pausedList.text);
+  withholds(pausedList.body, 'tools/list');
+  assert.equal((await rpc(token, 'initialize', {})).status, 200);
+  const refusals = [
+    ['aigile_project_summary', {}], ['aigile_project_summary', { project: B }], ['aigile_card_context', { project: A }],
+    ['aigile_card_context', { cardId: cardA.cardId }], ['aigile_cross_project_summary', {}], ['aigile_anomalies', {}],
+    ['aigile_rules', { project: B }], ['aigile_rule_run_complete', { project: B, runId: pendingRun[0], outcome: 'done' }],
+    ['aigile_card_create', { project: A, boardVersion: boardA, requestId: 'paused1', confirmed: true, title: 'Paused write' }],
+  ];
+  for (const [name, args] of refusals) {
+    const res = await rpc(token, 'tools/call', { name, arguments: args });
+    assert.equal(res.status, 200, `${name} is refused by the tool, not by a token challenge: ${res.status}`);
+    const out = res.body;
+    assert.ok(out.error || out.result?.isError || out.result?.structuredContent?.error, `${name} refuses while paused: ${JSON.stringify(out)}`);
+    withholds(out, name);
+  }
+  // Waiting rule runs are withheld, not handled.
+  assert.deepEqual(data(await tool(token, 'aigile_rule_runs')).items, []);
+  const blockedPaused = await tool(token, 'aigile_blocked_cards');
+  assert.equal(JSON.parse(blockedPaused.result.content[0].text).tracking, 'paused', JSON.stringify(blockedPaused));
+  withholds(blockedPaused, 'aigile_blocked_cards');
+  // Every other listed tool, called bare, returns nothing either.
+  for (const name of everyTool) withholds(await tool(token, name), name);
+  assert.equal(await boardOf(), boardBefore, 'nothing is written while paused');
+  // The connection, its token refresh and its subscription survive the pause.
+  assert.equal((await mine()).connection, 'connected');
+  const renewed = await renew();
+  assert.equal(renewed.status, 200, 'a paused connection still refreshes its token: ' + renewed.text);
+  token = renewed.body.access_token;
+  refresh = renewed.body.refresh_token;
+  assert.equal((await rpc(token, 'tools/list')).status, 200);
+  assert.equal((await api(owner.token, `${secretary}/tracking`)).subscriptions.find(s => s.id === sub.id).state, 'active');
+  // ChatGPT renews a subscription every half hour at most; a longer pause must not let it lapse.
+  const pausedMark = posts.length;
+  const renewal = (await rpc(token, 'events/subscribe', { name: 'aigile.blocked_cards', arguments: {}, delivery })).body;
+  assert.equal(renewal.result?.id, sub.id, 'a paused connection renews its subscription: ' + JSON.stringify(renewal));
+  assert.deepEqual(posts.slice(pausedMark).map(p => p.type), ['verification'], 'a renewal while paused delivers nothing');
+  await app.runScheduled();
+  await app.flushBackground();
+  assert.equal(posts.filter(p => p.name === 'aigile.blocked_cards').length, posts.slice(0, pausedMark).filter(p => p.name === 'aigile.blocked_cards').length);
+  await api(owner.token, `${secretary}/activity/resume`, 'POST', {});
+  assert.equal(JSON.parse((await tool(token, 'aigile_project_summary', { project: B })).result.content[0].text).project, B);
+  assert.deepEqual(data(await tool(token, 'aigile_rule_runs')).items.map(r => r.runId), pendingRun, 'the run waited through the pause');
+  assert.equal(data(await tool(token, 'aigile_rule_run_complete', { runId: pendingRun[0], outcome: 'done' })).state, 'completed');
+  assert.equal(data(await tool(token, 'aigile_card_context', { project: A })).project, A);
+  assert.deepEqual((await mine()).projects, [A, B]);
+  console.log('Pause: the token keeps authenticating and refreshing, tools refuse without data; resume works without reconnecting');
+
   // Per project, the delegation still gates: Observer in B reads but cannot write there.
   await api(owner.token, secretary, 'PUT', { preset: 'Assistant', projects: [A, B], overrides: { [B]: { preset: 'Observer' } } });
   const ctxA = data(await tool(token, 'aigile_card_context', { project: A }));
@@ -216,6 +287,26 @@ try {
   assert.equal((await consent({ project: B, cardId: cardA.cardId })).status, 403, 'a test card must be in the chosen project');
   assert.equal((await consent({ project: 'nope' })).status, 403);
   console.log('Compatibility: a single-project grant with a test card keeps working');
+
+  // A lost right still ends service during a pause, exactly as without one.
+  await api(owner.token, `${secretary}/activity/pause`, 'POST', {});
+  assert.equal((await rpc(legacy, 'tools/list')).status, 200);
+  await api(owner.token, secretary, 'PUT', { preset: 'Assistant', projects: [A] });
+  assert.equal((await rpc(legacy, 'tools/list')).status, 401, 'losing the test card\'s project ends a paused connection');
+  await api(owner.token, `${secretary}/activity/resume`, 'POST', {});
+  await api(owner.token, secretary, 'PUT', { preset: 'Assistant', projects: [A, B] });
+  token = await connect({});
+  await api(owner.token, `${secretary}/activity/pause`, 'POST', {});
+  assert.equal((await rpc(token, 'tools/list')).status, 200);
+  const sharing = await api(admin.token, '/api/workspace/external-sharing');
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', { ...sharing, enabled: false });
+  assert.equal((await rpc(token, 'tools/list')).status, 401, 'sharing turned off stops a paused connection');
+  assert.equal((await renew()).status, 400, 'and its token no longer refreshes');
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', sharing);
+  assert.equal((await rpc(token, 'tools/list')).status, 200);
+  assert.equal((await call(admin.token, '/api/workspace/secretary-policy', 'PUT', { enabled: false })).status, 200);
+  assert.equal((await rpc(token, 'tools/list')).status, 401, 'the workspace policy off ends a paused connection');
+  console.log('Pause: a lost right (delegation, sharing, workspace policy) still ends a paused connection');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });

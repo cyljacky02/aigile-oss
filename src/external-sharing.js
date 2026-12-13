@@ -1,4 +1,4 @@
-import { canSecretary } from './secretary-authz.js';
+import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
@@ -33,9 +33,12 @@ async function settings(db, identity) {
 
 // Classify each independently releasable value at its source, before aggregation.
 // Only projected values cross this boundary, never the input rows or rejection reasons.
-export async function filterExternalSharing(db, identity, fields) {
+// rightsOnly ignores the owner's pause switch: it answers whether the connection may
+// stay, never whether data may be released now.
+export async function filterExternalSharing(db, identity, fields, { rightsOnly = false } = {}) {
   const { service, project } = identity;
-  if (!services.includes(service) || !(await canSecretary(db, identity))) return [];
+  const permitted = rightsOnly ? secretaryHasRight : canSecretary;
+  if (!services.includes(service) || !(await permitted(db, identity))) return [];
   const state = await settings(db, identity);
   if (!state) return [];
   const { policy, personal } = state;

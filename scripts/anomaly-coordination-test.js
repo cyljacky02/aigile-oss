@@ -306,7 +306,9 @@ try {
   const beforePause = (await messages(A)).length;
   const paused = await call(token, endpoint, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call",
     params: { name: "aigile_coordination_ask", arguments: { anomalyId: laterAnomaly.anomalyId } } });
-  assert.equal(paused.status, 401, "a paused secretary cannot use the connection");
+  // A pause keeps the connection; the tool itself refuses and posts nothing.
+  assert.equal(paused.status, 200, "a pause is not a lost connection");
+  assert.ok(paused.body.error || paused.body.result?.isError, "a paused secretary cannot ask: " + JSON.stringify(paused.body));
   assert.equal((await messages(A)).length, beforePause);
   await api(owner.token, `/api/my-ais/${agentId}/secretary/activity/resume`, "POST", {});
   const laterAsk = await tool("aigile_coordination_ask", { anomalyId: laterAnomaly.anomalyId });

@@ -111,8 +111,9 @@ function alertState(a, deliveries, reads) {
 const earliest = list => list.filter(Boolean).sort()[0] ?? null;
 
 // allowed(grant) says the connection is usable; served(grant) lists the projects it serves now.
+// kept(grant) says the connection keeps its rights, ignoring the owner's pause.
 export function registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-  audit, allowed, served, pubNo, ApiError, ready, withWorkspaceWrite }) {
+  audit, allowed, kept = allowed, served, pubNo, ApiError, ready, withWorkspaceWrite }) {
   const identity = row => ({ agentId: row.agent_id ?? row.ai_id, ownerId: row.owner_id, workspaceId: row.workspace_id });
   const record = (g, action, detail) => audit({ id: g.ai_id ?? g.agent_id, workspace_id: g.workspace_id },
     'chatgpt.tracking.' + action, g.ai_id ?? g.agent_id, null, { owner: g.owner_id, ...detail });
@@ -423,9 +424,10 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const active = row && !row.ended_at;
     let projects;
     if (active) {
-      const auth = await authorize(row);
+      // A pause defers work: renewing keeps the subscription alive, and delivery stays withheld until resumed.
+      await authorize(row);
       const current = await db.get('SELECT projects, ended_at FROM secretary_subscriptions WHERE id = ?', id);
-      if (auth.paused || current.ended_at) return denied;
+      if (current.ended_at) return denied;
       projects = parse(current.projects);
     } else {
       const allowedNow = await trackable(g);
@@ -446,7 +448,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       return callbackError(reason);
     }
     await db.batch([callbackOutcome(g.code_hash, 'verified')]);
-    if (!await allowed(g)) return denied;
+    if (!await (active ? kept : allowed)(g)) return denied;
     const now = iso(), expires = Math.min(Date.now() + Math.min(ttl, MAX_TTL), g.expires_at);
     const sealed = await encrypt(JSON.stringify({ url: delivery.url, secret: delivery.secret }));
     if (active) {
