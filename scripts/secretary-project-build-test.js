@@ -257,7 +257,7 @@ try {
   await policy("members");
   const sharing = categories => ok(`/api/my-ais/${ai.participantId}/external-sharing`, owner.token, { categories }, "PUT");
   await sharing(["cards"]);
-  assert.equal((await preview("unshared", { name: "Unshared" })).error, "ACCESS_DENIED", "no project plan leaves Aigile when projects are not shared");
+  assert.deepEqual((await preview("unshared", { name: "Unshared" })).error, { code: -32001, message: "Access denied" }, "no project plan leaves Aigile when projects are not shared");
   await sharing(["projects", "cards"]);
   const history = (await ok(`/api/my-ais/${ai.participantId}/secretary/activity?limit=100`, owner.token)).items;
   const runs = history.filter(e => e.action === "secretary.project.create");
