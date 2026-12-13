@@ -311,7 +311,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     if (!claimed.length && !claimedRuns.length) return 0;
     const names = new Map((await db.all('SELECT id, name FROM participants WHERE id IN (SELECT value FROM json_each(?))',
       JSON.stringify(claimed.map(a => a.wait_for_id).filter(Boolean)))).map(p => [p.id, p.name]));
-    let alerts = [];
+    const alerts = [];
     for (const a of claimed) {
       const [core] = await share(who, a.project, ['projects', 'cards'], [{ alertId: a.id, project: a.project, cardId: a.card_number,
         reason: clip(a.blocker, REASON_MAX), blockedAt: a.blocked_since }]);
@@ -331,26 +331,18 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       await releaseRuns();
       return 0;
     }
-    // The same release gate as every reply of the connection.
+    // Every record that shaped this wake-up is a source, whether it is sent or only counted in
+    // `more`. Unless each claimed item could be released and every source is still visible as the
+    // wake-up leaves, the whole batch waits for the next scan, which reads only what is visible then.
+    const sources = new Set([...rows.map(r => r.project), ...runs.map(r => r.project)]);
     const gate = await gateFor(g);
-    alerts = alerts.filter(a => !gate.leaks(a));
-    if (!alerts.length && !claimedRuns.length) {
+    const fresh = visibleFor ? new Set(await visibleFor(g)) : null;
+    if (alerts.length !== claimed.length || alerts.some(a => gate.leaks(a)) || (fresh && [...sources].some(p => !fresh.has(p)))) {
       await release(claimed.map(a => a.id));
+      await releaseRuns();
       return 0;
     }
     const sent = new Set(alerts.map(a => a.alertId));
-    const withheld = claimed.filter(a => !sent.has(a.id)).map(a => a.id);
-    if (withheld.length) await release(withheld);
-    // Every project this wake-up carries must still be visible as it is sent; otherwise nothing is sent.
-    const sources = new Set([...alerts.map(a => a.project), ...runProjects]);
-    if (visibleFor) {
-      const fresh = new Set(await visibleFor(g));
-      if ([...sources].some(p => !fresh.has(p))) {
-        await release([...sent]);
-        await releaseRuns();
-        return 0;
-      }
-    }
     let status = null;
     try {
       const destination = JSON.parse(await decrypt(live.sealed));

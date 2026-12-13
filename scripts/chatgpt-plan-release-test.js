@@ -99,6 +99,7 @@ try {
 
   // ===== A revocation right before the final check withholds what a call read, even a project it named =====
   // The final check starts by reading the connection again; revoke B at each such read in turn, the last included.
+  let seen = 0;
   const finalCheck = /FROM chatgpt_grants WHERE access_hash = \? AND access_until > \?/;
   const unknownCall = async (name, args) => (await rpc('tools/call', { name, arguments: args })).text;
   for (const [name, args, unknownArgs] of [
@@ -106,7 +107,7 @@ try {
     ['aigile_project_panel', { project: B }, { project: 'nope' }],
     ['aigile_cross_project_share_preview', { projects: [A, B], targetProject: A }, { projects: [A, 'nope'], targetProject: A }],
   ]) {
-    let seen = 0;
+    seen = 0;
     hook = async sql => { if (finalCheck.test(sql)) seen++; };
     const open = (await rpc('tools/call', { name, arguments: args })).text;
     hook = null;
@@ -140,6 +141,65 @@ try {
   for (const s of [B, 'Blocked again in B']) assert.ok(!sent.includes(s), `a wake-up assembled before the revocation sent ${s}`);
   await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
   console.log('Timing: sharing revoked right before a wake-up is sent keeps that project out of it');
+
+  // ===== A wake-up carrying A and B is withheld whole when B is revoked right before it is sent =====
+  await api(owner.token, `${secretary}/activity/pause`, 'POST', {});
+  const cardA = await card(dev.token, A, 'Blocked in A mixed', { status: '受阻', blocker: 'A vendor' });
+  await card(dev.token, B, 'Blocked in B mixed', { status: '受阻', blocker: 'B vendor' });
+  await app.flushBackground();
+  const mixedMark = posts.length;
+  armed = true;
+  hook = async sql => { if (armed && /SELECT sealed FROM secretary_subscriptions/.test(sql)) { armed = false; await hideB(); } };
+  await api(owner.token, `${secretary}/activity/resume`, 'POST', {});
+  await app.flushBackground();
+  hook = null;
+  assert.equal(armed, false, 'the revocation landed right before sending');
+  assert.deepEqual(posts.slice(mixedMark).filter(p => p.name === 'aigile.blocked_cards'), [], 'a batch with a revoked project is not sent at all');
+  // The next wake-up carries only what may be released, and nothing derived from B.
+  await app.runScheduled();
+  await app.flushBackground();
+  const later = posts.slice(mixedMark).filter(p => p.name === 'aigile.blocked_cards');
+  assert.deepEqual(later.flatMap(p => p.data.alerts.map(a => a.cardId)), [cardA.cardId], JSON.stringify(later));
+  assert.ok(later.every(p => p.data.more === false), 'more counts only released records');
+  assert.ok(!JSON.stringify(later).includes(B));
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  console.log('Timing: a mixed wake-up is withheld whole when one of its projects is revoked right before sending');
+
+  // ===== A team preview in A never reads back B's earlier plan =====
+  await api(admin.token, '/api/members/matrix', 'PUT', { changes: [{ id: ownerId, leaderOf: [A, B] }] });
+  const teamB = data(await tool('aigile_propose_ai_team', { project: B, requestId: 'team1', members: [{ name: 'BeeAI', roleKey: 'PG', duties: 'Work in B' }] }));
+  assert.equal(teamB.state, 'pending', JSON.stringify(teamB).slice(0, 300));
+  await decide(teamB);
+  const teamDone = data(await tool('aigile_resume_approval', { id: teamB.id, version: teamB.version }));
+  assert.equal(teamDone.state, 'completed', JSON.stringify(teamDone).slice(0, 300));
+  const beeId = teamDone.result.memberIds[0];
+  await hideB();
+  const teamA = (await rpc('tools/call', { name: 'aigile_propose_ai_team', arguments: { requestId: 'team1',
+    members: [{ name: 'Ghost', roleKey: 'ZZZ', duties: 'Undefined role' }] } })).text;
+  for (const s of ['BeeAI', beeId, B]) assert.ok(!teamA.includes(s), `a team preview in A read back ${s} from B's plan: ${teamA.slice(0, 300)}`);
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  console.log('Team: a preview in one project never reads back another project\'s earlier plan');
+
+  // ===== Discovery lists projects as visible when the list is sent =====
+  // One project's name equals another's id, so no string check can tell them apart.
+  const decoy = (await api(admin.token, '/api/projects', 'POST', { name: 'Decoy source', code: 'DCYSR' })).items.find(p => p.name === 'Decoy source').id;
+  const mirror = (await api(admin.token, '/api/projects', 'POST', { name: decoy, code: 'MIRRR' })).items.find(p => p.name === decoy).id;
+  await api(admin.token, `/api/participants/${ownerId}/projects`, 'PUT', { projects: [A, B, decoy, mirror] });
+  await api(owner.token, secretary, 'PUT', { preset: 'Manager', projects: [A, B, decoy, mirror] });
+  const enumOf = text => JSON.parse(text).result.tools.find(t => t.name === 'aigile_project_summary').inputSchema.properties.project.enum ?? [];
+  hook = async sql => { if (finalCheck.test(sql)) seen++; };
+  seen = 0;
+  const listed = (await rpc('tools/list', {})).text;
+  hook = null;
+  assert.ok(enumOf(listed).includes(decoy), 'the decoy is listed while visible: ' + JSON.stringify(enumOf(listed)));
+  const hideDecoy = () => raw.run('UPDATE workspaces SET external_sharing = ? WHERE id = ?', JSON.stringify({ ...policy, projects: [A, B, mirror] }), 'default');
+  let n = 0;
+  hook = async sql => { if (finalCheck.test(sql) && ++n === seen) await hideDecoy(); };
+  const late = (await rpc('tools/list', {})).text;
+  hook = null;
+  assert.ok(!enumOf(late).includes(decoy), 'a project revoked right before the list is sent is not listed: ' + JSON.stringify(enumOf(late)));
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  console.log('Discovery: the project enum is built from visibility as the list is sent');
 
   // ===== A created project is part of the plan: kept out of the delegation, its plan answers like an unknown one =====
   const columns = [{ name: 'Todo', category: '待處理' }, { name: 'Doing', category: '進行中' }, { name: 'Done', category: '已完成' }];

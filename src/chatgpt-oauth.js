@@ -107,9 +107,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const hints = { userAgent: req.headers.get('user-agent'), session: plain(meta) ? meta['openai/session'] : undefined };
     const current = async () => db.get('SELECT * FROM chatgpt_grants WHERE access_hash = ? AND access_until > ?', hash, Date.now());
     const modern = req.headers.get('MCP-Protocol-Version') === '2026-07-28';
-    // The projects this call may name, and the gate every reply passes.
+    // The projects this call may name; every reply is checked again as it leaves.
     const visible = await visibleOf(grant);
-    const gate = await releaseGate(grant, visible);
     const scope = async () => { const now = await current(); return now ? visibleOf(now) : []; };
     // Building the tool families reads nothing out; only running a tool does.
     const options = project => untraced(() => toolsFor({ ...grant, project }, { hash, base, hints, projects, visible, scope, subscribe, current, modern }));
@@ -148,12 +147,14 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
         const more = await options(project);
         add((await chatGPTMcp(msg, more)).result.tools, more.scoped);
       }
-      // Discovery names a project only while its project data may be shared now, so never while paused.
+      // Discovery names a project only while its project data may be shared as the list is sent,
+      // so never while paused: every enum and default is built from visibility read last.
       const list = [...tools.values()];
-      first.result.tools = list.map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, visible, home) : tool);
-      // A tool whose own text would name another project is not listed at all.
-      const gateNow = await releaseGate(grant, await visibleNow());
-      first.result.tools = first.result.tools.filter(tool => !gate.leaks(tool) && !gateNow.leaks(tool));
+      const fresh = await visibleNow();
+      first.result.tools = list.map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, fresh, home) : tool);
+      // A tool whose own text would still name another project is not listed at all.
+      const gateNow = await releaseGate(grant, fresh);
+      first.result.tools = first.result.tools.filter(tool => !gateNow.leaks(tool));
       return json(200, first);
     });
     if (valid && msg.method === 'tools/call') {

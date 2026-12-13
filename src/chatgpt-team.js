@@ -2,6 +2,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { SEPARATE_NEEDS, TEAM_LIMIT, teamRequestDigest } from './secretary-team.js';
 import { SETTING_FIELDS } from './roles.js';
+import { recordSource } from './release-provenance.js';
 import { hasScope } from './chatgpt-scope.js';
 
 // An approval-gated AI team for a ChatGPT connection: members are created for the
@@ -76,8 +77,10 @@ export function chatGPTTeam({ db, approvals, allowed, team }) {
     const share = async value => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
       [{ categories: ['projects'], value }]))[0];
     async function run(args) {
-      const previous = await db.get('SELECT id, state, payload FROM secretary_approvals WHERE agent_id = ? AND action = ? AND request_id = ?',
-        identity.agentId, ACTION, args.requestId);
+      // Only this project's earlier plan is read back; another project's plan is never consulted.
+      const previous = await db.get(`SELECT * FROM secretary_approvals WHERE agent_id = ? AND action = ? AND request_id = ?
+        AND project = ? AND owner_id = ? AND workspace_id = ?`, identity.agentId, ACTION, args.requestId, identity.project, identity.ownerId, identity.workspaceId);
+      if (previous) recordSource(identity, ...(await approvals.scope(previous)).projects);
       // A resent request for a decided or running plan returns that plan, not a fresh preview.
       if (previous && ['completed', 'rejected', 'executing'].includes(previous.state)
         && JSON.parse(previous.payload).requestDigest === await teamRequestDigest(args.members)) {
