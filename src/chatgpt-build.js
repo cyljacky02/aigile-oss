@@ -141,8 +141,9 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
       }
       const change = await builder.preview(identity, args, { build });
       if (!change.summary.executable) {
-        await recordSecretaryActivity(db, { ...identity, action: 'build.preview', result: 'refused', basis: 'delegation' });
         const finished = latest?.state === 'completed';
+        // A resend after the build ran is a duplicate, not a refusal.
+        await recordSecretaryActivity(db, { ...identity, action: 'build.preview', result: finished ? 'duplicate' : 'refused', basis: 'delegation' });
         return { state: finished ? 'nothing_to_confirm' : 'not_executable', action: BUILD_ACTION, change,
           ...(latest ? { lastRound: { id: latest.id, version: latest.version, state: latest.state } } : {}),
           text: buildText(change, finished ? '目前沒有可確認的項目' : '不可執行，沒有送出核准'),

@@ -7610,5 +7610,6 @@ window.AIGILE_EN = {
     "這次核准只涵蓋標為「這次核准後執行」的項目。待另外核准的項目仍需各自決定；有項目失敗時，依賴它的項目不會執行。建立 AI 成員不會發出 Token、啟動執行環境或產生費用。": "This approval covers only the items marked \"Runs after this approval\". Items that need a separate approval still need their own decision; if an item fails, the items that depend on it do not run. Creating AI members issues no tokens, starts no runtime and adds no cost.",
     "一次建置新專案": "Build a new project in one plan",
     "尚有 {n} 項未完成，可在 ChatGPT 用同一個請求接續。": "{n} items are not done yet; continue in ChatGPT with the same request.",
+    "計畫摘要": "Plan summary",
   },
 };

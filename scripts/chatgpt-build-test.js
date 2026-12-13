@@ -384,7 +384,8 @@ try {
   assert.equal(runs.filter(e => e.action === "secretary.build.dispatch" && e.result === "allowed").length, 1);
   assert.equal(runs.filter(e => e.action === "secretary.build.card" && e.result === "allowed").length, 1);
   assert.ok(log.some(e => e.approvalId === lp.id && e.action === "secretary.build.team" && e.result === "refused"));
-  assert.ok(log.some(e => e.action === "secretary.build.preview" && e.result === "refused"));
+  assert.ok(log.some(e => e.action === "secretary.build.preview" && e.result === "refused"), "a build with nothing allowed is a refusal");
+  assert.ok(log.some(e => e.action === "secretary.build.preview" && e.result === "duplicate"), "a resend after the build ran is a duplicate");
   assert.ok(!JSON.stringify(log).includes("商品目錄頁"), "history keeps references, not plan content");
   console.log("Each built, refused and failed item is recorded with its approval");
 } finally {

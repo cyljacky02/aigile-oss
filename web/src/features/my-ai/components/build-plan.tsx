@@ -126,7 +126,7 @@ export function BuildPlan({ change, result }: { change: BuildChange; result?: Bu
         <dd>{change.projectName}</dd>
       </div>
       <div>
-        <dt>{t('摘要')}</dt>
+        <dt>{t('計畫摘要')}</dt>
         <dd>
           {t('可執行 {a} 項、待另外核准 {b} 項、不可執行 {c} 項、已完成 {d} 項', {
             a: s.executable,
