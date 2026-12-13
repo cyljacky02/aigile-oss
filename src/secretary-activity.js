@@ -48,6 +48,11 @@ export async function recordSecretaryActivity(db, event, changes = []) {
     owner: ownerId, result,
     basis, approval, source, ...(surface ? { surface } : {}), before: change(event.before), after: change(event.after),
   };
+  // A bounded reason code, such as why a backup took over or was refused.
+  if (event.reason != null) {
+    if (typeof event.reason !== 'string' || !/^[a-z][a-z_]{0,39}$/.test(event.reason)) throw new TypeError('Invalid activity reason');
+    detail.reason = event.reason;
+  }
   for (const key of ['workId', 'basisId', 'approvalId']) {
     if (event[key] == null) continue;
     if (typeof event[key] !== 'string' || !/^[\w-]{1,96}$/.test(event[key])) throw new TypeError('Invalid activity reference');
@@ -71,7 +76,8 @@ function entry(row) {
   return { id: row.seq, at: row.at, action: row.action, project: row.project, ownerId: d.owner,
     agentId: row.target_id, executorId: row.actor_id, source: d.source ?? 'unknown', surface: d.surface ?? null,
     basis: d.basis ?? 'consent', approval: d.approval ?? 'unknown', result: d.result,
-    workId: d.workId, approvalId: d.approvalId, basisId: d.basisId, before: change(d.before), after: change(d.after) };
+    workId: d.workId, approvalId: d.approvalId, basisId: d.basisId, before: change(d.before), after: change(d.after),
+    ...(d.reason ? { reason: d.reason } : {}) };
 }
 
 export function registerSecretaryActivity({ db, route, workspaceOf, requireHuman, requireAdmin, ApiError, myAi, canSecretary, seqOfCardId, pubNo, readJson, randId }) {

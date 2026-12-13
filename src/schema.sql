@@ -836,7 +836,8 @@ CREATE TABLE IF NOT EXISTS cloud_runs (
   state TEXT NOT NULL DEFAULT '',           -- 跑到一半的對話（JSON）；結束清空
   lease_until INTEGER NOT NULL DEFAULT 0,   -- 有程式正在跑這一步
   retry_at INTEGER NOT NULL DEFAULT 0,      -- 連不到時排定的重試時間
-  retries INTEGER NOT NULL DEFAULT 0
+  retries INTEGER NOT NULL DEFAULT 0,
+  takeover_id TEXT                          -- 備援接手祕書逾時工作的那一輪（secretary_takeovers）
 );
 CREATE INDEX IF NOT EXISTS idx_cloud_runs_ai ON cloud_runs (ai_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_cloud_runs_result ON cloud_runs (result, lease_until);
@@ -1325,6 +1326,42 @@ CREATE TABLE IF NOT EXISTS secretary_followups (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_secretary_followups_agent ON secretary_followups (workspace_id, agent_id, owner_id, closed_at);
+-- Cloud-agent backup: off unless the owner designated one of their cloud agents for a project
+-- and authorized the extra model cost on the terms recorded here.
+CREATE TABLE IF NOT EXISTS secretary_backups (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  backup_id TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  daily_limit INTEGER NOT NULL,
+  authorized_at TEXT NOT NULL,
+  ended_at TEXT,
+  end_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_backups_active ON secretary_backups (agent_id, owner_id, project) WHERE ended_at IS NULL;
+-- At most one takeover per reminder, whatever retries, processes or late executors do.
+CREATE TABLE IF NOT EXISTS secretary_takeovers (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL UNIQUE,
+  backup_config TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  backup_id TEXT NOT NULL,
+  card_number TEXT NOT NULL,
+  reason TEXT,
+  basis TEXT NOT NULL,
+  task_version INTEGER NOT NULL,
+  run_id TEXT,
+  state TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_takeovers_agent ON secretary_takeovers (workspace_id, agent_id, owner_id, created_at);
 
 -- Questions an external secretary asked about anomalies (work not accepted,
 -- blocked work, stalled decisions, card and message contradictions), with the

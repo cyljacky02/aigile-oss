@@ -28,7 +28,7 @@ interface Alert {
   resolvedAt: string | null;
   task: {
     state: 'pending' | 'in_progress' | 'awaiting_owner' | 'completed' | 'failed';
-    surface: Surface | null;
+    surface: Surface | 'backup' | null;
   };
   surfaces: {
     subscriptionId: string;
@@ -93,7 +93,7 @@ const alertState = {
   stopped: '已停止追蹤',
 };
 // Labels from client hints only; an unknown surface stays unknown.
-const surfaceName = { work: 'Web Work', dot: 'dots', unknown: '未知執行端' };
+const surfaceName = { work: 'Web Work', dot: 'dots', unknown: '未知執行端', backup: '雲端備援' };
 const taskState = {
   pending: '待處理',
   in_progress: '處理中',
@@ -133,6 +133,8 @@ const recoveryReason: Record<string, string> = {
   tracking_ended: '追蹤已停止',
   tracking_stopped: '追蹤已停止',
   agent_unreachable: '事件訂閱已過期',
+  backup: '雲端備援處理中',
+  backup_failed: '雲端備援未能完成',
   missed: '規則未按時執行',
   rule_stopped: '規則已停止',
 };
