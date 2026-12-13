@@ -1,4 +1,4 @@
-import { canSecretary } from './secretary-authz.js';
+import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 
@@ -285,6 +285,24 @@ export function registerSecretaryBackup({ db, route, owned, readJson, invalid, A
     return view(who, args.me);
   });
 
+  // Right after a right was cut: end every cost authorization the owner's secretary can no longer
+  // use, so a later restore needs the owner to authorize again. The pause switch only defers, and
+  // the backup agent's own availability is checked at each takeover instead.
+  async function revalidate(workspaceId) {
+    const rows = await db.all('SELECT * FROM secretary_backups WHERE workspace_id = ? AND ended_at IS NULL ORDER BY authorized_at, id', workspaceId);
+    for (const row of rows) {
+      const who = identity(row);
+      const rights = await secretaryHasRight(db, { ...who, project: row.project, action: 'read' })
+        && await secretaryHasRight(db, { ...who, project: row.project, action: 'comment' });
+      const why = !rights ? 'not_permitted' : !await shareable(who, row.project, ['projects', 'cards']) ? 'sharing' : null;
+      if (!why) continue;
+      await recordSecretaryActivity(db, { ...who, project: row.project, action: 'backup.end', executorId: who.agentId, source: 'background',
+        basis: 'owner', basisId: row.id, result: 'refused', reason: why, before: { enabled: true }, after: { enabled: false } }, [
+        ["UPDATE secretary_backups SET ended_at = ?, end_reason = 'access_lost' WHERE id = ? AND ended_at IS NULL", [iso(), row.id]],
+      ]);
+    }
+  }
+
   cloud().setBackupHooks({ holds, gate, done });
-  return { takeOver };
+  return { takeOver, revalidate };
 }

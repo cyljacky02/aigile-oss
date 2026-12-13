@@ -208,7 +208,7 @@ try {
   assert.equal((await decide(revoked, "approve")).status, 200);
   await ok(`/api/my-ais/${ai.participantId}/secretary/activity/revoke`, owner.token, {});
   assert.equal((await resume(revoked)).httpStatus, 401, "a revoked secretary cannot continue the setup");
-  assert.equal((await call(`/api/secretary/approvals/${revoked.id}`, owner.token)).body.state, "approved");
+  assert.equal((await call(`/api/secretary/approvals/${revoked.id}`, owner.token)).body.state, "invalidated", "the revocation ended the consent at once");
   await secretary("Manager");
   token = await connect();
   assert.equal((await resume(revoked)).error, "APPROVAL_CHANGED", "a new connection cannot pick up the old consent");

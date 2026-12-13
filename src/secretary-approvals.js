@@ -28,18 +28,18 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     request: ['allowed', 'pending'], approve: ['allowed', 'approved'], reject: ['refused', 'refused'], expire: ['refused', 'expired'],
     invalidate: ['refused', 'refused'], refuse: ['refused', 'unknown'], execute: ['allowed', 'approved'], fail: ['failed', 'approved'],
   };
-  const record = (plan, actor, name, after, before = null) => {
+  const record = (plan, actor, name, after, before = null, extra = {}) => {
     const [result, approval] = outcomes[name];
     const human = actor !== plan.agent_id;
     return recordSecretaryActivity(db, { workspaceId: plan.workspace_id, ownerId: plan.owner_id, agentId: plan.agent_id,
       executorId: actor, project: plan.project, action: name === 'execute' || name === 'fail' ? plan.action : 'approval.' + name,
       result, approval, basis: human || ['execute', 'fail'].includes(name) ? 'consent' : 'delegation',
-      source: human ? 'interactive' : 'unknown', approvalId: plan.id, before, after: { version: plan.version, ...after } });
+      source: human ? 'interactive' : 'unknown', approvalId: plan.id, before, after: { version: plan.version, ...after }, ...extra });
   };
-  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN, after = () => ({}), before = null) => {
+  const transition = async (plan, actor, name, state, set = '', args = [], from = OPEN, after = () => ({}), before = null, extra = {}) => {
     const { changes } = await db.run(`UPDATE secretary_approvals SET state = ?, updated_at = ?${set}
       WHERE id = ? AND version = ? AND state IN (${from.map(() => '?').join(',')})`, state, now(), ...args, plan.id, plan.version, ...from);
-    if (changes) await record(plan, actor, name, after(state), before);
+    if (changes) await record(plan, actor, name, after(state), before, extra);
     return changes > 0;
   };
 
@@ -193,5 +193,24 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
    */
   const define = kind => { kinds.set(kind.action, kind); };
   const categories = action => kinds.get(action)?.categories ?? ['projects', 'cards'];
-  return { define, request, resume, categories };
+
+  /**
+   * Recheck every open plan of a workspace right after a right was cut, so a plan that
+   * fails now ends for good and a later restore of the right cannot revive it. A plan
+   * that is executing finishes or fails on its own.
+   */
+  async function revalidate(workspaceId) {
+    const open = await db.all(`SELECT * FROM secretary_approvals WHERE workspace_id = ? AND state IN ('pending', 'approved')
+      ORDER BY created_at, id`, workspaceId);
+    let ended = 0;
+    for (const row of open) {
+      const plan = await load('id = ?', row.id);
+      const kind = kinds.get(plan?.action);
+      if (!kind || !['pending', 'approved'].includes(plan.state) || await authorized(plan, kind)) continue;
+      if (await transition(plan, plan.agent_id, 'invalidate', 'invalidated', '', [], ['pending', 'approved'], () => ({}), null,
+        { source: 'background', reason: 'access_lost' })) ended++;
+    }
+    return ended;
+  }
+  return { define, request, resume, categories, revalidate };
 }

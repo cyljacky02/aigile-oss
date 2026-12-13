@@ -1,4 +1,5 @@
 import { canSecretary } from './secretary-authz.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
 const categories = [...standard, 'attachments', 'dms', 'otherMemory'];
@@ -63,6 +64,8 @@ export function registerExternalSharing({
   readJson,
   invalid,
   ApiError,
+  auditEvent,
+  accessChanged,
 }) {
   const workspace = '/api/workspace/external-sharing';
   const personal = '/api/my-ais/:id/external-sharing';
@@ -81,11 +84,11 @@ export function registerExternalSharing({
           const ids = rows.map(p => p.id);
           if (!validList(policy.projects, ids)) throw malformed();
         }
-        await db.run(
-          'UPDATE workspaces SET external_sharing = ?, revision = revision + 1 WHERE id = ?',
-          JSON.stringify(policy),
-          workspaceId,
-        );
+        await db.batch([
+          ['UPDATE workspaces SET external_sharing = ?, revision = revision + 1 WHERE id = ?', [JSON.stringify(policy), workspaceId]],
+          auditEvent(me, 'secretary.sharing.workspace', workspaceId, null, { enabled: policy.enabled }),
+        ]);
+        await accessChanged(workspaceId);
         return policy;
       }
       const state = await settings(db, { workspaceId });
@@ -106,11 +109,17 @@ export function registerExternalSharing({
       if (method === 'PUT') {
         const body = await readJson(req);
         if (!validList(body?.categories, categories) || Object.keys(body).length !== 1) throw malformed();
-        await db.run(
-          'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-          key(identity),
-          JSON.stringify(body.categories),
+        await recordSecretaryActivity(
+          db,
+          { ...identity, action: 'sharing', executorId: me.id, result: 'allowed', basis: 'owner', source: 'interactive' },
+          [
+            [
+              'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+              [key(identity), JSON.stringify(body.categories)],
+            ],
+          ],
         );
+        await accessChanged(identity.workspaceId);
       }
       const state = await settings(db, identity);
       if (!state) throw denied();

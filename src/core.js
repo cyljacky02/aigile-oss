@@ -26,7 +26,7 @@ import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } 
 import { registerExternalSharing } from './external-sharing.js';
 import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
 import { registerSecretaryActivity } from './secretary-activity.js';
-import { endStanding, registerStandingGrants } from "./standing-grants.js";
+import { auditEndedStanding, endStanding, registerStandingGrants } from "./standing-grants.js";
 import { registerSecretaryRules } from './secretary-rules.js';
 import { registerSecretaryRecovery } from './secretary-recovery.js';
 import { registerSecretaryBackup } from './secretary-backup.js';
@@ -1552,12 +1552,14 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function setAiStatus(ctx, me, id, status) {
     const ai = await myAi(me, id, { allowExternal: true });
     if (ai.is_external && status === 'active') status = 'disconnected';
+    const at = nowIso();
     await db.batch([
-      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), ai.id]],
-      ...(status === "disabled" ? endStanding({ participantId: ai.id }, nowIso()) : []),
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, at, ai.id]],
+      ...(status === "disabled" ? endStanding({ participantId: ai.id }, at) : []),
       ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
     ]);
     invalidatePeople();
+    if (status === 'disabled') await accessChanged(workspaceOf(me), at);
     return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
 
@@ -2396,6 +2398,7 @@ ${ending}`;
     }
     invalidatePeople();
     ctx.people = null; // 同一請求接下來要讀到更新後的成員（例如回應裡的 projects）
+    if (plan.some(x => x.removed.length)) await accessChanged(workspaceOf(me), at);
     // 移出某專案，那個專案的角色一起清掉（之後再加入＝未設定）
     const rmRoles = plan.filter(x => x.removed.length && projRoles[x.target.id]);
     if (rmRoles.length) {
@@ -2614,6 +2617,7 @@ ${ending}`;
       await db.batch(stmts);
       await loadReadOnly(true);
       invalidatePeople();
+      if (roChanges.some(c => c.readOnly)) await accessChanged(workspaceOf(me), at);
     }
     if (!dryRun && roleChanges.length) {
       await loadProjectRoles(true); // applyMembership 可能清掉了移出專案的角色
@@ -2634,6 +2638,7 @@ ${ending}`;
       }
       if (stmts.length) await db.batch(stmts);
       await loadCrossRoles(true); await loadLeaders(true);
+      if (leaderChanges.some(c => !c.leader) || crossChanges.some(c => !c.crossRole)) await accessChanged(workspaceOf(me), at);
       // leader 改的成員：通知管理員（訊息發在該專案）
       if (!isAdmin && impact.length && admin) {
         for (const pj of myLead) {
@@ -3573,8 +3578,10 @@ ${ending}`;
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, nowIso()), projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
+    const archivedAt = nowIso();
+    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, archivedAt), projEvent(row.id, me.id, `${me.name} 封存專案`, archivedAt)]);
     invalidateProjects();
+    await accessChanged(workspaceOf(me), archivedAt);
     return projectsResponse(ctx);
   });
   route('POST', '/api/projects/:id/unarchive', async ({ ctx, me, params }) => {
@@ -4120,6 +4127,7 @@ ${ending}`;
     invalidatePeople();
     pendCache = { at: 0, rows: null };
     ctx.people = null;
+    await accessChanged(workspace, at);
     for (const worker of workers) live?.dropPerson(worker.id, workspace);
     await notifyProjectRequests(ctx, me);
     return { ok: true, participantId: person.id };
@@ -4224,6 +4232,7 @@ ${ending}`;
     if (!changes[locks.length]) throw new ApiError(409, 'ADMIN_REQUIRED', '不能停用最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    for (const workspace of new Set([workspaceOf(t), ...scopes])) await accessChanged(workspace, at);
     for (const id of [t.id, ...ais.map(ai => ai.id)]) live?.dropPerson(id);
     for (const workspace of scopes) await notifyProjectRequests(ctx, { ...me, selectedWorkspaceId: workspace });
     console.log(`成員已停用：${t.name}（${me.name} 操作）`);
@@ -4682,6 +4691,7 @@ ${ending}`;
     }
     await db.batch(stmts);
     invalidatePeople();
+    await accessChanged(workspaceOf(me), at);
     let noticed = false;
     if (cards.length) {
       const people = await peopleMap({});
@@ -5444,10 +5454,29 @@ ${ending}`;
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
-  registerExternalSharing({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError });
+  // A right that was cut ends at once what it carried: the standing grants ended in the same batch are
+  // audited here, and open approvals, standing rules and backup authorizations that fail now end for good,
+  // so restoring the right later revives none of them. The scheduler repeats this as a safety net.
+  async function accessChanged(workspaceId, at = null) {
+    if (at) await auditEndedStanding(db, at);
+    await approvals.revalidate(workspaceId);
+    await secretaryRules.revalidate(workspaceId);
+    await secretaryBackup.revalidate(workspaceId);
+  }
+  async function sweepAccess() {
+    const secondary = await secondaryWritesReady();
+    const rows = await db.all(`SELECT workspace_id FROM secretary_approvals WHERE state IN ('pending', 'approved')
+      UNION SELECT workspace_id FROM secretary_rules WHERE status = 'active'
+      UNION SELECT workspace_id FROM secretary_backups WHERE ended_at IS NULL`);
+    for (const { workspace_id: workspace } of rows) {
+      if (workspace === 'default' || secondary) await withWorkspaceWrite(workspace, () => accessChanged(workspace));
+    }
+  }
+  const auditEvent = (...args) => recovery.event(...args);
+  registerExternalSharing({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, auditEvent, accessChanged });
   registerSecretaryActivity({ db, route, workspaceOf, requireHuman, requireAdmin, ApiError, myAi, canSecretary, seqOfCardId, pubNo, readJson, randId });
   const secretary = registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
-    assertNameFree, invalidatePeople, nowIso, endStanding });
+    assertNameFree, invalidatePeople, nowIso, endStanding, auditEvent, accessChanged });
   registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
   const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
     cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady,
@@ -5800,6 +5829,8 @@ ${ending}`;
     if (await backup.restoring()) return { skipped: 'restore-in-progress' };
     return restoreWrites.run(generation, async () => {
       await loadProjects();
+      // Safety net for a cut that reached no accessChanged call: end what lost its right before anything runs.
+      await sweepAccess().catch(e => console.error('access recheck failed:', e.message));
       // Catch-up first, so a result recorded on a reminder closes the rule's run before the rule times it out.
       const recovery = await secretaryRecovery.run(now ?? Date.now()).catch(e => { console.error('secretary recovery failed:', e.message); return null; });
       const out = { ...await secretaryRules.run(now ?? Date.now()), recovery };

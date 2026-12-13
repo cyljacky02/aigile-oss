@@ -1,4 +1,17 @@
 import { canSecretary } from "./secretary-authz.js";
+import { recordSecretaryActivity } from "./secretary-activity.js";
+
+const grantEvent = (row, action, extra) => ({ workspaceId: row.workspace_id, ownerId: row.owner_id, agentId: row.agent_id,
+  project: row.project, action, basisId: row.id, ...extra });
+
+// Audit the standing grants a revocation batch ended at `at` because a right was lost.
+export async function auditEndedStanding(db, at, executorId = null) {
+  const rows = await db.all("SELECT * FROM standing_grants WHERE ended_at = ? AND reason = 'invalidated' ORDER BY id", at);
+  for (const row of rows) {
+    await recordSecretaryActivity(db, grantEvent(row, "standing.end", { executorId: executorId ?? row.agent_id, result: "refused",
+      reason: "access_lost", basis: "owner", source: executorId ? "interactive" : "background", before: { enabled: true }, after: { enabled: false } }));
+  }
+}
 
 // A standing grant narrows the saved secretary preset. It lets the secretary
 // assign only new work of its project, work type and assignee without asking
@@ -91,13 +104,21 @@ export function registerStandingGrants({ db, route, url, owned, view, denied, in
     if (!await canSecretary(db, { ...identity, project, action: "dispatch.plan" })
       || !await eligibleTarget(db, { workspaceId, project, targetId })) throw denied();
     const id = crypto.randomUUID();
-    await db.run(`INSERT INTO standing_grants (id, workspace_id, agent_id, owner_id, project, work_type, target_id, created_at, expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?)`, id, workspaceId, agentId, ownerId, project, workType, targetId, nowIso(), expiresAt ? new Date(expiresAt).toISOString() : null);
+    await recordSecretaryActivity(db, grantEvent({ id, workspace_id: workspaceId, owner_id: ownerId, agent_id: agentId, project }, "standing.create",
+      { executorId: ownerId, result: "allowed", basis: "owner", source: "interactive", after: { enabled: true } }), [
+      [`INSERT INTO standing_grants (id, workspace_id, agent_id, owner_id, project, work_type, target_id, created_at, expires_at)
+        VALUES (?,?,?,?,?,?,?,?,?)`, [id, workspaceId, agentId, ownerId, project, workType, targetId, nowIso(), expiresAt ? new Date(expiresAt).toISOString() : null]],
+    ]);
     return { __status: 201, ...detail(await db.get("SELECT * FROM standing_grants WHERE id = ?", id)) };
   });
   route("DELETE", path + "/:grantId", async args => {
     const { agentId, ownerId, workspaceId } = await owned(args);
-    await db.batch(endStanding({ grantId: args.params.grantId, agentId, ownerId, workspaceId }, nowIso(), "revoked"));
+    const row = await db.get(`SELECT * FROM standing_grants WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ? AND ended_at IS NULL`,
+      args.params.grantId, agentId, ownerId, workspaceId);
+    const steps = endStanding({ grantId: args.params.grantId, agentId, ownerId, workspaceId }, nowIso(), "revoked");
+    if (row) await recordSecretaryActivity(db, grantEvent(row, "standing.revoke", { executorId: ownerId, result: "allowed", basis: "owner",
+      source: "interactive", before: { enabled: true }, after: { enabled: false } }), steps);
+    else await db.batch(steps);
     return { ok: true };
   });
   route("POST", path + "/:grantId/proposals", async args => {

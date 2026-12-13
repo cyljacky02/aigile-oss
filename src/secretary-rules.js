@@ -1,5 +1,5 @@
 import { NOTE } from './cards.js';
-import { canSecretary } from './secretary-authz.js';
+import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { latestSlot, localTime, nextSlots, validTimeZone } from './rule-schedule.js';
@@ -563,5 +563,14 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
     };
   }
 
-  return { run, forGrant };
+  // Right after a right was cut: suspend every active rule that lost its permission, so a
+  // later restore leaves it off until the owner turns it on again. Paused rules are deferred, not lost.
+  async function revalidate(workspaceId) {
+    const rows = await db.all("SELECT * FROM secretary_rules WHERE workspace_id = ? AND status = 'active' ORDER BY created_at, id", workspaceId);
+    for (const row of rows) {
+      if (!await secretaryHasRight(db, { ...identityOf(row), project: row.project, action: permissionOf[row.action] })) await suspend(row, nowIso());
+    }
+  }
+
+  return { run, forGrant, revalidate };
 }

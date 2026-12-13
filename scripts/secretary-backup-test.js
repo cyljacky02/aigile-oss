@@ -343,7 +343,9 @@ try {
 
   // ---- The owner's view and the audit trail ----
   view = await api(owner.token, backupUrl);
-  assert.deepEqual(view.items.map(i => i.project), [B]);
+  // The downgrade in B ended B's cost authorization; restoring the delegation did not revive it.
+  assert.deepEqual(view.items.map(i => i.project), []);
+  assert.ok((await backupLog()).some(x => x.action === 'secretary.backup.end' && x.project === B && x.reason === 'not_permitted'));
   assert.ok(view.takeovers.some(t => t.cardId === take.cardId && t.state === 'completed' && t.name === 'BackupA'));
   assert.ok(view.takeovers.some(t => t.cardId === inB.cardId && t.state === 'failed'));
   assert.ok(modelCalls.every(c => c.url === 'https://api.openai.com/v1/chat/completions'), 'only the local fake endpoint answered');

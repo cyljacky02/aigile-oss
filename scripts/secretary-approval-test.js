@@ -186,7 +186,8 @@ try {
   await matrix([]);
   const pendingDowngrade = await propose("pending-downgrade", "Decided after downgrade");
   await secretary("Observer");
-  assert.equal((await decide(pendingDowngrade, "approve")).status, 403);
+  // The downgrade itself ended the pending plan, so there is nothing left to approve.
+  assert.equal((await decide(pendingDowngrade, "approve")).status, 409);
   assert.equal((await propose("observer", "No right to preview")).error, "ACCESS_DENIED");
   await secretary("Assistant");
   assert.equal((await decide(pendingDowngrade, "approve")).status, 409);
