@@ -53,6 +53,7 @@ interface Recovery {
     reason: string | null;
     renotified: number;
     ownerRemindedAt: string | null;
+    evidence?: string | null;
   }[];
 }
 type RecoveryResult =
@@ -160,6 +161,7 @@ function SecretaryRecovery({ id, projects }: { id: string; projects: MyProjects 
           <li key={item.itemId} data-testid="recovery-item">
             {item.cardId ?? t('規則工作')} · {projects.name(item.project)} · {t(recoveryResult[item.result])}
             {item.reason && recoveryReason[item.reason] ? `（${t(recoveryReason[item.reason])}）` : ''}
+            {item.evidence === 'backup' ? ` · ${t('已由備援完成')}` : ''}
             {item.renotified > 0 ? ` · ${t('已重新通知祕書')}` : ''}
             {item.ownerRemindedAt ? ` · ${t('已提醒你')} ${time(item.ownerRemindedAt)}` : ''}
           </li>

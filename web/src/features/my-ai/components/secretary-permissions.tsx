@@ -5,6 +5,7 @@ import { keys } from '../../../shared/api/keys';
 import { t } from '../../../shared/i18n';
 import { Modal } from '../../../shared/ui/modal';
 import { StandingGrants } from './standing-grants';
+import { SecretaryBackup } from './secretary-backup';
 
 const labels: Record<string, string> = {
   read: '查詢',
@@ -197,6 +198,7 @@ function Editor({ id, close }: { id: string; close: () => void }) {
             effective={data.effective}
             editing={!!draft}
           />
+          <SecretaryBackup path={path} available={data.available} editing={!!draft} />
         </fieldset>
       )}
     </Modal>
