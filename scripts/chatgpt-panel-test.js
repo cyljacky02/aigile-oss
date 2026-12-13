@@ -137,8 +137,11 @@ try {
   const viaPanel = { project, boardVersion: ctx.boardVersion, title: "Panel checklist", next: "Draft it", requestId: "panel-create-1", confirmed: true };
   const viaText = { project, boardVersion: ctx.boardVersion, title: "Text checklist", next: "Draft it", requestId: "create-1", confirmed: true };
   // A double click sends the same request twice: one card, never two.
-  const [made, again] = await Promise.all([run("aigile_card_create", viaPanel), run("aigile_card_create", viaPanel)]);
-  assert.ok(made.cardId, JSON.stringify(made));
+  // Either click may claim the request first: on Postgres they run on separate connections.
+  const clicks = await Promise.all([run("aigile_card_create", viaPanel), run("aigile_card_create", viaPanel)]);
+  const made = clicks.find(r => r.cardId);
+  assert.ok(made, JSON.stringify(clicks));
+  const again = clicks[1 - clicks.indexOf(made)];
   assert.ok(again.cardId === made.cardId || again.error === "IN_PROGRESS", JSON.stringify(again));
   assert.equal((await run("aigile_card_create", viaPanel)).duplicate, true);
   assert.equal((await titled("Panel checklist")).length, 1);
