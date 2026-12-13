@@ -132,6 +132,8 @@ export interface MyAiItem extends MyAi {
     } | null;
     serverUrl?: string;
     verifiedAt?: string;
+    /** 這個連接目前服務的專案，第一個是未指定專案時使用的 */
+    projects?: string[];
     cardId?: string;
   };
   ownerName?: string;
