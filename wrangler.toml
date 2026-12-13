@@ -45,8 +45,9 @@ binding = "DOCS"
 bucket_name = "aigile-switch-docs"
 
 # 上傳文件（方案 B）：檔案存 D1；每 10 分鐘清除超過保存期限的檔案
+# 每分鐘那一個只跑長期管理規則（和 Node 版一樣每分鐘檢查）
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/10 * * * *", "* * * * *"]
 
 # 選用：設定後，每個人自己註冊都要輸入這個代碼。正式環境建議改用 `wrangler secret put ROOM_CODE`
 # OPEN_JOIN：沒設＝開放自己註冊；要改成只能用邀請連結加入，設 OPEN_JOIN = "0"
