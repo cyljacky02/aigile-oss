@@ -317,7 +317,8 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
     });
   };
 
-  function forGrant(grant, base, released) {
+  // scope() lists the projects the connection may name now; nothing outside it is read or shared.
+  function forGrant(grant, base, released, scope = async () => []) {
     const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
     const writes = hasScope(grant, 'cards.write');
     const offered = tools.filter(t => writes || t.name === 'aigile_improvement_suggestions');
@@ -325,7 +326,8 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
     // Delegated projects the secretary may monitor and may share, in board order.
     async function sources() {
       const ai = await agentOf(identity);
-      const ids = String(ai?.projects ?? '').split(',').filter(Boolean);
+      const within = await scope();
+      const ids = String(ai?.projects ?? '').split(',').filter(p => within.includes(p));
       const rows = await db.all(`SELECT id, name FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
         AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, identity.workspaceId, JSON.stringify(ids));
       const out = [];
@@ -348,8 +350,8 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
       }
       // A revocation during the read must not release anything.
       if (!await released()) return null;
-      const kept = [];
-      for (const p of projects) if (await canSecretary(db, { ...identity, project: p.project, action: 'monitor' })
+      const kept = [], within = await scope();
+      for (const p of projects) if (within.includes(p.project) && await canSecretary(db, { ...identity, project: p.project, action: 'monitor' })
         && await summaryAccess(db, { ...grant, project: p.project })) kept.push(p);
       const now = Date.now();
       const suggestions = await analyse({ projects: kept, settings, now, days, agentId: identity.agentId, ownerId: identity.ownerId });
@@ -392,7 +394,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
     }
 
     async function judge(args) {
-      const where = await shareTarget(db, identity, args, { seqOfCardId, pubNo });
+      const where = await shareTarget(db, identity, args, { seqOfCardId, pubNo, within: await scope() });
       if (!where) return { error: 'TARGET_UNAVAILABLE', next: 'Nothing was shared. Ask the owner for a project or exact card number the secretary may comment on.' };
       const state = await current(args.days);
       if (!state) return { error: 'ACCESS_DENIED', next: 'Nothing was shared. The connection is no longer authorized.' };

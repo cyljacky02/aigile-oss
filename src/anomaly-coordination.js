@@ -59,10 +59,11 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     JSON.stringify([...new Set(ids.filter(Boolean))]))).map(p => [p.id, p]));
 
   // Delegated projects the secretary may monitor and may share, in board order.
-  async function monitored(identity) {
+  // within: for an external connection, the only projects it may read from now.
+  async function monitored(identity, within) {
     const agent = await agentOf(identity);
     if (!agent) return { agent: null, projects: [] };
-    const ids = String(agent.projects ?? '').split(',').filter(Boolean);
+    const ids = String(agent.projects ?? '').split(',').filter(p => p && (!within || within.includes(p)));
     const rows = await db.all(`SELECT id, name FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
       AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, identity.workspaceId, JSON.stringify(ids));
     const projects = [];
@@ -252,7 +253,8 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
   // One consistent view: anomalies now, with the questions already asked.
   // External output passes the sharing policy; the owner's own view in Aigile
   // shows every question in projects the owner can see.
-  async function overview(identity, { now = Date.now(), source = 'unknown', visible } = {}) {
+  // within: for an external connection, the only projects it may name now.
+  async function overview(identity, { now = Date.now(), source = 'unknown', visible, within } = {}) {
     // Where this deployment cannot write the workspace, the view is shown as last recorded.
     try {
       await withWorkspaceWrite(identity.workspaceId, () => settle(identity, now, source));
@@ -262,8 +264,8 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     const external = !visible;
     const release = (project, categories, values) => external ? share(identity, project, categories, values) : values;
     const settings = await monitorSettings(db, identity);
-    const { projects } = await monitored(identity);
-    const list = visible ? projects.filter(p => visible.has(p.id)) : projects;
+    const { projects } = await monitored(identity, within);
+    const list = projects.filter(p => !visible || visible.has(p.id));
     const found = [], gaps = [];
     for (const p of list) {
       const out = await detectProject(identity, p.id, settings, now);
@@ -278,7 +280,9 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     const people = await nameMap([...found.flatMap(a => [a.targetId, a.message?.author_id]), ...asks.map(a => a.target_id)]);
     const person = async (project, id) => id ? (await release(project, ['projects'], [{ participantId: id, name: people.get(id)?.name ?? null }]))[0] ?? null : null;
     const anomalies = [];
-    for (const a of found.slice(0, LIST_MAX)) {
+    // Every anomaly is judged for release before the list is cut, so truncated counts only released ones.
+    for (const a of found) {
+      if (anomalies.length > LIST_MAX) break;
       const c = a.card;
       const cardSource = { kind: 'card', cardId: pubNo(c), title: c.title, status: c.status, since: a.since, version: c.version, updatedAt: c.updated_at,
         ...(c.status === BLOCKED && c.blocker ? { reason: clip(c.blocker, TEXT_MAX) } : {}) };
@@ -303,7 +307,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
       const [item] = await release(a.project, ['projects', 'cards'], [askView(a, people)]);
       if (item) shown.push(item);
     }
-    return { settings, projects: list, anomalies, asks: shown, gaps, truncated: found.length > LIST_MAX, found };
+    return { settings, projects: list, anomalies: anomalies.slice(0, LIST_MAX), asks: shown, gaps, truncated: anomalies.length > LIST_MAX, found };
   }
 
   function askText(a, target, people) {
@@ -323,13 +327,17 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
 
   // Ask the responsible person about one anomaly. Aigile picks the person and
   // writes the question; one question per anomaly, whoever retries.
-  async function ask(identity, anomalyId, { source = 'unknown' } = {}) {
+  async function ask(identity, anomalyId, { source = 'unknown', within } = {}) {
     const fail = (error, next, extra = {}) => ({ result: error === 'ACCESS_DENIED' || error === 'PAUSED' ? 'refused' : 'failed',
       value: { error, ...extra, next: 'Nothing was posted. ' + next } });
     if (!await secretaryRunning(db, identity)) return fail('PAUSED', 'The owner paused the secretary. Do nothing until resumed.');
     const id = 'ask_' + anomalyId.slice(4);
     const prior = await db.get(`SELECT * FROM secretary_asks WHERE ${scope} AND id = ?`, ...keys(identity), id);
-    const state = await overview(identity, { source });
+    const state = await overview(identity, { source, within });
+    // A question in a project the connection may not name looks like an unknown anomaly.
+    if (prior?.message_id && within && !within.includes(prior.project)) {
+      return fail('ANOMALY_STALE', 'The anomaly no longer matches the records (it may be resolved). Read aigile_anomalies again.');
+    }
     if (prior?.message_id) {
       const [view] = await share(identity, prior.project, ['projects', 'cards'], [askView(
         await db.get('SELECT * FROM secretary_asks WHERE id = ?', id), await nameMap([prior.target_id]))]);
@@ -444,12 +452,13 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
       required: ['anomalyId'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true }, ...schemes(['cards.read', 'cards.write']) };
 
-  function forGrant(grant, released) {
+  // scope() lists the projects the connection may name now; nothing outside it is read or asked about.
+  function forGrant(grant, released, scope = async () => []) {
     const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
     const writes = hasScope(grant, 'cards.write');
     const offered = writes ? [listTool, askTool] : [listTool];
     async function list() {
-      const state = await overview(identity);
+      const state = await overview(identity, { within: await scope() });
       if (!await released()) return { result: 'refused', value: { error: 'ACCESS_DENIED' } };
       const on = ANOMALY_MONITORS.filter(m => state.settings[m].enabled);
       const complete = !state.truncated && !state.gaps.length;
@@ -464,7 +473,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     }
     async function askCall(args) {
       if (!writes) return { result: 'refused', value: { error: 'ACCESS_DENIED' } };
-      const out = await ask(identity, args.anomalyId);
+      const out = await ask(identity, args.anomalyId, { within: await scope() });
       if (!await released()) return { result: 'refused', project: out.project, value: { error: 'ACCESS_DENIED' } };
       return out;
     }

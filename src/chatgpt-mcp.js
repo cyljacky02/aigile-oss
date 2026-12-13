@@ -1,4 +1,5 @@
 import { panelTool, panelAccess, panelResource, validPanelArgs, isPanelUri, PANEL_TOOL } from './chatgpt-panel.js';
+import { untraced } from './release-provenance.js';
 
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const testCard = {
@@ -82,7 +83,8 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, s
         { owns: () => approvals && approvals.tools.some(tool => tool.name === name), call: () => approvals.call(name, args), required: true },
       ];
       for (const family of families) {
-        if (!await family.owns()) continue;
+        // Finding the family that owns a tool releases nothing.
+        if (!await untraced(family.owns)) continue;
         if (family.valid && !family.valid(args)) return fail(-32602, 'Invalid tool or arguments');
         const data = await family.call();
         if (!data && family.required) return fail(-32602, 'Invalid tool or arguments');

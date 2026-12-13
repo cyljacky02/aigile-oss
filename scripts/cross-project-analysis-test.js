@@ -123,11 +123,13 @@ try {
     { project: B, status: "blocked", reason: "recipients_cannot_see_source", recipientsWithoutAccess: 1 }]);
   const forced = await publish({ projects: [A, B], targetProject: A, previewId: "0".repeat(40) });
   assert.equal(forced.error, "PREVIEW_STALE");
-  // A hidden or unknown source and an unknown target look the same and are never echoed back as data.
-  const unknown = await preview({ projects: [A, C], targetProject: A });
-  assert.deepEqual(unknown.sections[1], { project: C, status: "blocked", reason: "source_unavailable" });
-  assert.deepEqual(await preview({ projects: [A], targetProject: C }), await preview({ projects: [A], targetProject: "Nowhere" }));
-  assert.equal((await preview({ projects: [A], targetProject: C })).error, "TARGET_UNAVAILABLE");
+  // A hidden or unknown source or target is refused before anything is read, the same way, and never echoed back.
+  const refusal = async args => JSON.stringify(await rpc("tools/call", { name: "aigile_cross_project_share_preview", arguments: args }));
+  for (const args of [{ projects: [A, C], targetProject: A }, { projects: [A], targetProject: C }]) {
+    const hidden = await refusal(args);
+    assert.equal(hidden, JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Access denied" } }));
+    assert.equal(hidden, await refusal(JSON.parse(JSON.stringify(args).replace(JSON.stringify(C), '"Nowhere"'))));
+  }
   assert.equal((await preview({ projects: [A], targetProject: A, targetCardId: anchor.cardId })).error, "TARGET_UNAVAILABLE");
   assert.equal((await preview({ projects: [A], targetProject: A, note: "from my private chat" })).error, "INVALID_ARGUMENTS");
   assert.deepEqual([await messagesIn(owner.token, A), await messagesIn(owner.token, B)].map(l => l.length), groupBefore);
@@ -225,8 +227,9 @@ try {
   const limited = await tool("aigile_cross_project_summary");
   assert.deepEqual(limited.projects.map(p => p.project), [A]);
   assert.ok(!JSON.stringify(limited).includes("Beta"));
-  assert.deepEqual((await preview({ projects: [B], targetProject: A })).sections, [{ project: B, status: "blocked", reason: "source_unavailable" }]);
-  assert.equal((await preview({ projects: [A], targetProject: B })).error, "TARGET_UNAVAILABLE");
+  for (const args of [{ projects: [B], targetProject: A }, { projects: [A], targetProject: B }]) {
+    assert.equal(await refusal(args), JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Access denied" } }));
+  }
   console.log("Changed content, read-only targets and the sharing policy stop publication");
 
   const activity = (await api(owner.token, `/api/my-ais/${agentId}/secretary/activity?limit=100`)).items;

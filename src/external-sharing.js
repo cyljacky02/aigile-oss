@@ -1,5 +1,6 @@
-import { canSecretary } from './secretary-authz.js';
+import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { recordSource, untraced } from './release-provenance.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
 const categories = [...standard, 'attachments', 'dms', 'otherMemory'];
@@ -61,9 +62,12 @@ function withholdAttachments(value) {
 
 // Classify each independently releasable value at its source, before aggregation.
 // Only projected values cross this boundary, never the input rows or rejection reasons.
-export async function filterExternalSharing(db, identity, fields) {
+// rightsOnly ignores the owner's pause switch: it answers whether the connection may
+// stay, never whether data may be released now.
+export async function filterExternalSharing(db, identity, fields, { rightsOnly = false } = {}) {
   const { service, project } = identity;
-  if (!services.includes(service) || !(await canSecretary(db, identity))) return [];
+  const permitted = rightsOnly ? secretaryHasRight : canSecretary;
+  if (!services.includes(service) || !(await permitted(db, identity))) return [];
   const state = await settings(db, identity);
   if (!state) return [];
   const { policy, personal } = state;
@@ -74,14 +78,30 @@ export async function filterExternalSharing(db, identity, fields) {
   )
     return [];
   const attachments = policy.categories.includes('attachments') && personal.includes('attachments');
-  return fields
-    .filter(
-      field =>
-        Array.isArray(field?.categories) &&
-        field.categories.length > 0 &&
-        field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
-    )
-    .map(field => (attachments ? field.value : withholdAttachments(field.value)));
+  const kept = fields.filter(
+    field =>
+      Array.isArray(field?.categories) &&
+      field.categories.length > 0 &&
+      field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
+  );
+  const released = kept.map(field => (attachments ? field.value : withholdAttachments(field.value)));
+  // A reply that carries this data must still be allowed to when it leaves: record the
+  // project, the action and every category the released values needed, attachments included.
+  if (released.length && !rightsOnly) {
+    const needed = new Set(kept.flatMap(field => field.categories));
+    if (attachments && kept.some(field => withholdAttachments(field.value) !== field.value)) needed.add('attachments');
+    recordSource(identity, project, [...needed], identity.action, identity.workId);
+  }
+  return released;
+}
+
+// Make every recorded release decision again, now. entries: [{ identity, categories }].
+export async function stillReleasable(db, entries) {
+  for (const { identity, categories } of entries) {
+    const out = await untraced(() => filterExternalSharing(db, identity, [{ categories, value: true }]));
+    if (out.length !== 1) return false;
+  }
+  return true;
 }
 
 export function registerExternalSharing({

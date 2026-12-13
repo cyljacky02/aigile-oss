@@ -90,8 +90,18 @@ test('the owner reviews a project plan with its board columns in Aigile before i
   await page.getByRole('button', { name: '核准', exact: true }).click();
   await expect(details.getByRole('status')).toContainText('已核准');
 
-  const done = await tool('aigile_resume_approval', { id: plan.id, version: plan.version });
-  expect(done.state).toBe('completed');
+  // The project is kept out of the delegation, so once it exists the plan is outside the
+  // connection and answers like an unknown one; the owner sees the result in Aigile.
+  const done = await page.request.post(server.url + '/api/chatgpt/mcp', {
+    headers: { Authorization: 'Bearer ' + access },
+    data: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'aigile_resume_approval', arguments: { id: plan.id, version: plan.version } },
+    },
+  });
+  expect((await done.json()).error).toEqual({ code: -32001, message: 'Access denied' });
   await page.reload();
   await expect(details.getByRole('status')).toContainText('專案已建立');
 });

@@ -482,8 +482,12 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
     const watching = async () => await can(identity, { project: grant.project, action: 'summary' })
       || await can(identity, { project: grant.project, action: 'blocked' });
     const fail = (code, message, extra = {}) => ({ error: { code, message, ...extra } });
+    // Rule metadata names its project: it leaves only while that project's data may be shared.
+    const named = async project => (await filterExternalSharing(db, { ...identity, project, service: 'chatgpt', action: 'read' },
+      [{ categories: ['projects'], value: true }])).length === 1;
     async function call(name, args) {
       if (!names.includes(name) || !record(args) || (name !== 'aigile_rule_runs' && !await watching())) return fail('ACCESS_DENIED', 'Access denied');
+      if (name !== 'aigile_rule_runs' && !await named(grant.project)) return fail('ACCESS_DENIED', 'Access denied');
       try {
         if (name === 'aigile_rule_preview' || name === 'aigile_rule_create') {
           if (args.project !== undefined && args.project !== grant.project) return fail('ACCESS_DENIED', 'This connection does not serve that project');
@@ -506,9 +510,12 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
             ORDER BY r.created_at`, identity.agentId, identity.ownerId, identity.workspaceId, JSON.stringify(hints.projects ?? [grant.project]));
           const items = [];
           for (const run of rows.filter(r => JSON.parse(r.notify).includes('agent'))) {
-            if (!await can(identity, { project: run.rule_project, action: run.rule_action }, run.rule_id)) continue;
+            if (!await can(identity, { project: run.rule_project, action: run.rule_action }, run.rule_id) || !await named(run.rule_project)) continue;
             const d = run.digest ? JSON.parse(run.digest) : null;
-            const [shared] = d ? await share(run.rule_project, [d]) : [];
+            // An anomaly digest counts contradictions found in messages: it leaves only with messages shared too.
+            const needs = d?.anomalies?.contradiction?.length ? ['projects', 'cards', 'messages'] : ['projects', 'cards'];
+            const [shared] = d ? await filterExternalSharing(db, { ...identity, project: run.rule_project, service: 'chatgpt', action: 'read' },
+              [{ categories: needs, value: d }]) : [];
             items.push({ runId: run.id, ruleId: run.rule_id, ruleName: run.name, project: run.rule_project, slot: run.slot_at, dueAt: run.due_at,
               digest: shared ?? null, ...(d && !shared ? { gap: 'not_shared' } : !d ? { gap: 'not_ready' } : {}) });
           }

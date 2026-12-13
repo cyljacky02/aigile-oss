@@ -139,6 +139,10 @@ try {
     assert.equal(exchange.status, 200, exchange.text);
     return exchange.body.access_token;
   }
+  // A card number names its project, so it leaves only with the projects category.
+  const shared = { ...policy, categories: ['projects', ...policy.categories] };
+  assert.equal((await configure(shared)).status, 200);
+  assert.equal((await choose(['projects', 'cards'])).status, 200);
   let access = await authorize();
   const rpc = (name = 'aigile_test_card') =>
     call(access, '/api/chatgpt/mcp', 'POST', {
@@ -152,6 +156,9 @@ try {
     id: 1,
     result: { content: [{ type: 'text', text: card.cardId }] },
   });
+  assert.equal((await choose(['cards'])).status, 200);
+  assert.deepEqual((await rpc()).body, { jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Access denied' } });
+  assert.equal((await choose(['projects', 'cards'])).status, 200);
   for (const tool of ['aigile_dm', 'aigile_memory', 'aigile_doc_read', 'aigile_kb_search', 'aigile_team']) {
     assert.deepEqual((await rpc(tool)).body, {
       jsonrpc: '2.0',
@@ -165,7 +172,7 @@ try {
     assert.deepEqual((await rpc()).body, { error: 'invalid_token' });
     assert.equal((await consent()).status, 403);
     assert.match((await call(owner.token, agent + `/secretary/cards?project=${project}`)).text, /Private title/);
-    await configure(policy);
+    await configure(shared);
   }
   assert.equal((await choose([])).status, 200);
   assert.equal((await rpc()).status, 401);

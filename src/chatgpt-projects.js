@@ -151,13 +151,18 @@ export function projectBuilder({ db, creationMode, checkName, createProject, sub
 
 const shown = receipt => receipt.mode === 'request'
   ? { mode: 'request', creationRequestId: receipt.creationRequestId, status: receipt.status }
-  : { mode: 'create', projectId: receipt.projectId, delegated: receipt.delegated };
+  // A project the owner kept out of the delegation is not named to the secretary.
+  : { mode: 'create', projectId: receipt.delegated ? receipt.projectId : null, delegated: receipt.delegated };
 
 /** ChatGPT tools for the project step, approved through the shared secretary approvals. */
 export function chatGPTProjects({ db, approvals, allowed, builder }) {
   const identityOf = plan => ({ workspaceId: plan.workspace_id, project: plan.project, ownerId: plan.owner_id, agentId: plan.agent_id });
   approvals.define({
     action: PROJECT_ACTION,
+    // The created project is part of the plan from the moment it exists, also when an
+    // administrator created it from the filed request, and whether or not it is archived later.
+    receiptSources: async receipt => receipt.mode === 'create' ? [receipt.projectId]
+      : [(await db.get('SELECT project_id FROM project_creation_requests WHERE id = ?', receipt.creationRequestId))?.project_id],
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id

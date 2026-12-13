@@ -93,9 +93,9 @@ try {
     'aigile_improvement_suggestions', 'aigile_anomalies']);
   assert.equal(list[1].annotations.readOnlyHint, true);
   assert.equal(list[0].annotations.readOnlyHint, true);
-  for (const params of [{ name: 'aigile_card_create' }, { ...tool, arguments: { cardId: 'OTHER-1' } }]) {
-    assert.equal((await (await rpc(token, 'tools/call', params)).json()).error.code, -32602);
-  }
+  assert.equal((await (await rpc(token, 'tools/call', { name: 'aigile_card_create' })).json()).error.code, -32602);
+  // A card number the connection cannot resolve to a project it may name is refused before anything else.
+  assert.equal((await (await rpc(token, 'tools/call', { ...tool, arguments: { cardId: 'OTHER-1' } })).json()).error.code, -32001);
   assert.deepEqual((await (await read(token)).json()).result.content, [{ type: 'text', text: card.cardId }]);
   assert.equal((await request('/api/me', undefined, token)).status, 401);
   assert.equal((await read(owner.token)).status, 401);

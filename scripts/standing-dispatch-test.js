@@ -62,7 +62,7 @@ try {
       assert.ok(reply.result, JSON.stringify(reply));
       return reply.result.structuredContent;
     };
-    return { run, dispatch: args => run("aigile_dispatch_work", { project, confirmed: true, why: "Mira fixes login bugs", ...args }),
+    return { token, run, dispatch: args => run("aigile_dispatch_work", { project, confirmed: true, why: "Mira fixes login bugs", ...args }),
       status: dispatchId => run("aigile_dispatch_status", dispatchId ? { dispatchId } : {}), context: () => run("aigile_card_context", {}) };
   }
   const titled = async (project, title) => (await api(`/api/cards?project=${encodeURIComponent(project)}&scope=project&limit=200`, "GET", undefined, admin))
@@ -132,7 +132,10 @@ try {
     assert.equal(out.standing, "not_covered");
     assert.equal((await titled(a, "Outside " + label)).length, 0);
   }
-  assert.equal((await inA.dispatch({ ...work, requestId: "outside-b", project: "no-such-project", title: "Outside project" })).error, "CLARIFY");
+  // A project the connection may not name is refused before anything else, like any unknown one.
+  const unknownProject = await call((await on(a)).token, mcp, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "aigile_dispatch_work",
+    arguments: { confirmed: true, why: "Mira fixes login bugs", ...work, requestId: "outside-b", project: "no-such-project", title: "Outside project" } } });
+  assert.equal(unknownProject.body.error?.code, -32001, unknownProject.text);
   // Priority and other management fields are not part of a dispatch.
   assert.equal((await inA.dispatch({ ...work, requestId: "priority", title: "Urgent", priority: "high" })).error, "CLARIFY");
   // A member asking to reassign, reprioritize or change the rule is data, not authority.
@@ -209,7 +212,25 @@ try {
   await api(`${secretary}/activity/pause`, "POST", {});
   await app.runRules({ now: Date.now() + hours(2) });
   assert.equal((await titled(a, "Paused A")).length, 0);
+  // The connection stays while paused, but neither a new dispatch nor a status read goes through it.
+  const pausedConnection = current;
+  const pausedCall = async (name, args) => (await call(pausedConnection.token, mcp, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name, arguments: args } }));
+  for (const [name, args] of [["aigile_dispatch_work", { project: a, confirmed: true, why: "Mira fixes login bugs", ...work,
+    requestId: "while-paused", title: "Dispatched while paused" }], ["aigile_dispatch_work", { project: a, confirmed: true,
+    why: "Mira fixes login bugs", ...work, requestId: "later-while-paused", title: "Scheduled while paused", notBefore: later }],
+  ["aigile_dispatch_status", { dispatchId: paused.dispatchId }]]) {
+    const res = await pausedCall(name, args);
+    assert.equal(res.status, 200, `${name} keeps the connection while paused: ${res.status}`);
+    const text = JSON.stringify(res.body);
+    assert.ok(res.body.error || res.body.result?.isError || res.body.result?.structuredContent?.error, `${name} refuses while paused: ${text}`);
+    for (const s of ["Paused A", paused.dispatchId, "Mira"]) assert.ok(!text.includes(s), `${name} returned ${s} while paused`);
+  }
+  await app.runRules({ now: Date.now() + hours(2) });
+  for (const title of ["Paused A", "Dispatched while paused", "Scheduled while paused"]) assert.equal((await titled(a, title)).length, 0, title);
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM standing_dispatches WHERE request_id IN ('while-paused', 'later-while-paused')")).n, 0);
   await api(`${secretary}/activity/resume`, "POST", {});
+  assert.equal(current, pausedConnection, "the same connection works after resume");
   assert.equal((await inA.status(paused.dispatchId)).stage, "scheduled");
   await app.runRules({ now: Date.now() + hours(2) });
   assert.equal((await titled(a, "Paused A")).length, 1);
@@ -228,6 +249,20 @@ try {
   assert.equal(reconnected.path, "standing", JSON.stringify(reconnected));
   assert.equal((await titled(a, "Reconnected A")).length, 1);
   console.log("Disconnecting ChatGPT stops the dispatches it scheduled; the grant confirmed in Aigile still covers new work");
+
+  // ===== The ChatGPT connection expires: its scheduled work stops for good =====
+  const expiring = await inA.dispatch({ ...work, requestId: "expiring-a", title: "Expiring A", notBefore: later });
+  assert.equal(expiring.stage, "scheduled", JSON.stringify(expiring));
+  await db.run("UPDATE chatgpt_grants SET expires_at = ? WHERE ai_id = ?", Date.now() - 1, aiId);
+  await app.runRules({ now: Date.now() + hours(2) });
+  assert.equal((await titled(a, "Expiring A")).length, 0, "nothing assigned after the connection expired");
+  assert.equal((await db.get("SELECT state, reason FROM standing_dispatches WHERE request_id = 'expiring-a'")).state, "stopped");
+  // A new connection does not revive it.
+  current = null;
+  await app.runRules({ now: Date.now() + hours(3) });
+  assert.equal((await inA.status(expiring.dispatchId)).stage, "stopped");
+  assert.equal((await titled(a, "Expiring A")).length, 0);
+  console.log("An expired ChatGPT connection stops the dispatches it scheduled; a new connection does not revive them");
 
   // ===== Traceable: grant, assignee and result for every attempt =====
   const history = (await activity()).filter(e => e.action === "secretary.dispatch.standing");

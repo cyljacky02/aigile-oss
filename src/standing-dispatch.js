@@ -24,10 +24,11 @@ async function grantActive(db, row) {
   const [guard, params] = standingGuard(jobOf(row));
   return !!await db.get(`SELECT 1 WHERE ${guard}`, ...params);
 }
-// The ChatGPT connection that asked for the work still exists. A disconnected or revoked
-// connection may not leave work running behind it; the owner's grant itself stays.
+// The ChatGPT connection that asked for the work still exists and has not expired. A
+// disconnected, revoked or expired connection may not leave work running behind it;
+// the owner's grant itself stays.
 async function connectionLive(db, row) {
-  return !row.connection_id || !!await db.get('SELECT 1 AS x FROM chatgpt_grants WHERE code_hash = ?', row.connection_id);
+  return !row.connection_id || !!await db.get('SELECT 1 AS x FROM chatgpt_grants WHERE code_hash = ? AND expires_at > ?', row.connection_id, Date.now());
 }
 
 // The time a scheduled dispatch may run: now when absent, otherwise an ISO time

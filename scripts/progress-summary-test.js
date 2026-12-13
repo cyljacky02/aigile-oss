@@ -78,8 +78,11 @@ try {
   assert.ok(await tool());
   const activity = `/api/my-ais/${agent.participantId}/secretary/activity`;
   await api(owner.token, activity + "/pause", "POST", {});
-  assert.equal((await call(token, endpoint, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call",
-    params: { name, arguments: {} } })).status, 401);
+  // A pause keeps the connection; the summary tool refuses and returns nothing.
+  const paused = await call(token, endpoint, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } });
+  assert.equal(paused.status, 200);
+  assert.ok(paused.body.error, JSON.stringify(paused.body));
+  assert.ok(!JSON.stringify(paused.body).includes(blocked.cardId));
   await api(owner.token, activity + "/resume", "POST", {});
   assert.ok(await tool());
   const read = (await api(owner.token, activity)).items.find(i => i.action === "secretary.summary");

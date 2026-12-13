@@ -459,5 +459,14 @@ export function secretaryBuild({ db, projects, team, workflows, ownerOf, actAs, 
       items: list, remaining: list.filter(r => r.kind !== 'authorization' && !ran(r.result)).length };
   }
 
-  return { preview, check, execute };
+  // The project this build created, whether by itself or through an approved request,
+  // and whatever happened to it since (archived, deleted): it stays the build's project.
+  async function projectOf(identity, build) {
+    const done = await setting(marker(build, 'project'));
+    if (done?.projectId) return done.projectId;
+    return (await db.get(`SELECT project_id FROM project_creation_requests WHERE workspace_id = ? AND requester_id = ? AND request_id = ?`,
+      identity.workspaceId, identity.ownerId, 'secretary-' + keyOf(build, 'project')))?.project_id ?? null;
+  }
+
+  return { preview, check, execute, projectOf };
 }

@@ -77,7 +77,8 @@ function render(sections) {
 
 // A share target is a project group or a card the secretary may comment on and
 // may send messages about. Unknown and hidden targets look the same: null.
-export async function shareTarget(db, identity, args, { seqOfCardId, pubNo }) {
+// within, when given, lists the only projects the caller may name.
+export async function shareTarget(db, identity, args, { seqOfCardId, pubNo, within }) {
   if (!!args.targetProject === !!args.targetCardId) return null;
   let project = args.targetProject, cardId = null;
   if (args.targetCardId) {
@@ -87,6 +88,7 @@ export async function shareTarget(db, identity, args, { seqOfCardId, pubNo }) {
     if (!card) return null;
     project = card.project; cardId = pubNo(card);
   }
+  if (within && !within.includes(project)) return null;
   if (!await canSecretary(db, { ...identity, project, action: 'comment' })) return null;
   const categories = ['projects', 'messages', ...(cardId ? ['cards'] : [])];
   const shared = await filterExternalSharing(db, { ...identity, project, service: 'chatgpt', action: 'comment' }, [{ categories, value: true }]);
@@ -102,6 +104,8 @@ export function defineCrossPublish({ approvals, ApiError, forPlan }) {
   approvals.define({
     action: CROSS_PUBLISH,
     categories: ['projects', 'cards', 'messages'],
+    // The rendered text carries every source project and the target.
+    sources: payload => [...(payload.projects ?? []), payload.target?.project],
     async authorize(plan) {
       const ops = await forPlan(plan);
       return !!ops && await ops.mayPublish(JSON.parse(plan.payload));
@@ -115,16 +119,18 @@ export function defineCrossPublish({ approvals, ApiError, forPlan }) {
   });
 }
 
-export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released, approvals, ApiError }) {
+// scope() lists the projects the connection may name now; nothing outside it is read or shared.
+export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released, scope, approvals, ApiError }) {
   const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
   const writes = hasScope(grant, 'cards.write');
   const agent = () => db.get("SELECT * FROM participants WHERE id = ? AND owner_id = ? AND workspace_id = ? AND kind = 'ai' AND is_external = 1",
     identity.agentId, identity.ownerId, identity.workspaceId);
 
-  // Every delegated project the sharing policy releases, in board order.
+  // Every delegated project the connection serves and the sharing policy releases, in board order.
   async function sources() {
     const ai = await agent();
-    const ids = String(ai?.projects ?? '').split(',').filter(Boolean);
+    const within = await scope();
+    const ids = String(ai?.projects ?? '').split(',').filter(p => within.includes(p));
     const rows = await db.all(`SELECT id, name FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
       AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, identity.workspaceId, JSON.stringify(ids));
     const out = [];
@@ -145,12 +151,12 @@ export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, aud
     }
     // A revocation during the read must not release anything.
     if (!await released()) return null;
-    const kept = [];
-    for (const s of out) if (await summaryAccess(db, { ...grant, project: s.project })) kept.push(s);
+    const kept = [], within = await scope();
+    for (const s of out) if (within.includes(s.project) && await summaryAccess(db, { ...grant, project: s.project })) kept.push(s);
     return kept;
   }
 
-  const target = args => shareTarget(db, identity, args, { seqOfCardId, pubNo });
+  const target = async args => shareTarget(db, identity, args, { seqOfCardId, pubNo, within: await scope() });
 
   // Judge every selected source against everyone who can read the target now.
   async function judge(args) {

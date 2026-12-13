@@ -171,12 +171,16 @@ try {
   assert.equal((await decide(solo, "approve")).status, 200);
   const raced = await Promise.all([resume(solo), resume(solo), resume(solo)]);
   const finished = await resume(solo);
-  assert.equal(finished.state, "completed");
-  for (const out of raced) assert.ok(["executing", "approved", "completed"].includes(out.state), JSON.stringify(out));
+  // Once it exists, a project kept out of the delegation is outside this connection: its plan
+  // answers like an unknown one, so neither its id nor its existence leaves Aigile.
+  const unknownPlan = { jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Access denied" } };
+  assert.deepEqual(finished, unknownPlan, JSON.stringify(finished));
+  for (const out of raced) assert.ok(["executing", "approved"].includes(out.state) || JSON.stringify(out) === JSON.stringify(unknownPlan), JSON.stringify(out));
   assert.equal((await named("Solo")).length, 1, "concurrent resumes create one project");
-  assert.equal(await boardOf(finished.result.projectId), 4);
-  assert.equal(finished.result.delegated, false);
-  assert.equal((await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(finished.result.projectId), false,
+  assert.equal((await call(`/api/secretary/approvals/${solo.id}`, owner.token)).body.state, "completed", "the owner sees it completed");
+  const soloId = (await named("Solo"))[0].id;
+  assert.equal(await boardOf(soloId), 4);
+  assert.equal((await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(soloId), false,
     "a project the owner kept out of the delegation stays out");
   // A standing choice to include future projects is shown, not silently applied.
   await secretary("Manager", { includeFuture: true });
@@ -253,7 +257,7 @@ try {
   await policy("members");
   const sharing = categories => ok(`/api/my-ais/${ai.participantId}/external-sharing`, owner.token, { categories }, "PUT");
   await sharing(["cards"]);
-  assert.equal((await preview("unshared", { name: "Unshared" })).error, "ACCESS_DENIED", "no project plan leaves Aigile when projects are not shared");
+  assert.deepEqual((await preview("unshared", { name: "Unshared" })).error, { code: -32001, message: "Access denied" }, "no project plan leaves Aigile when projects are not shared");
   await sharing(["projects", "cards"]);
   const history = (await ok(`/api/my-ais/${ai.participantId}/secretary/activity?limit=100`, owner.token)).items;
   const runs = history.filter(e => e.action === "secretary.project.create");

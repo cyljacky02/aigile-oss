@@ -97,12 +97,14 @@ try {
 
   // Unclear targets are never guessed.
   // The connection serves every delegated project; a project it does not serve is never guessed.
-  assert.equal((await create({ ...input, requestId: "create-2", project: "no-such-project" })).error, "CLARIFY");
+  // ...and is refused like any project the connection may not name.
+  assert.equal((await rpc("tools/call", { name: "aigile_card_create", arguments: { ...input, requestId: "create-2", project: "no-such-project" } })).error?.code, -32001);
   assert.equal((await create({ ...input, requestId: "create-3", boardVersion: info.boardVersion + 1 })).error, "VERSION_CONFLICT");
   const missing = await context({ project, cardId: elsewhere.cardId });
   assert.equal(missing.error, "NOT_FOUND");
   assert.ok(!JSON.stringify(missing).includes("Second project card"));
-  assert.equal((await context({ cardId: "MAIN-99999" })).error, "NOT_FOUND");
+  // An unknown number is refused like a card in a project the connection may not name.
+  assert.equal((await rpc("tools/call", { name: "aigile_card_context", arguments: { cardId: "MAIN-99999" } })).error?.code, -32001);
   assert.equal((await create({ ...input, requestId: "create-4", title: undefined })).error, "CLARIFY");
   console.log("Another project, a stale board, an unknown number or missing fields need clarification");
 
