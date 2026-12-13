@@ -36,6 +36,7 @@ interface Approval {
     change?: Record<string, string>;
     owner?: { name: string };
     members?: TeamMember[];
+    kept?: { name: string; memberId: string }[];
     preview?: WorkflowPreview;
     fromName?: string | null;
     toName?: string;
@@ -59,7 +60,7 @@ interface ProjectChange {
   goal: string;
   visibility: string;
   columns: { name: string; category: string }[];
-  delegation: 'included' | 'excluded' | 'future';
+  delegation: 'included' | 'excluded' | 'future' | 'on_approval';
 }
 
 const ACTIONS: Record<string, string> = {
@@ -90,6 +91,7 @@ const DELEGATION: Record<ProjectChange['delegation'], string> = {
   included: '納入祕書委託',
   excluded: '不納入祕書委託',
   future: '依「包含日後新增專案」設定納入祕書委託',
+  on_approval: '管理員核准建案後納入祕書委託',
 };
 const RESULTS: Record<ProjectChange['mode'], string> = { create: '專案已建立', request: '已提交建案申請' };
 
@@ -162,7 +164,15 @@ const NEEDS: Record<string, string> = {
   otherProjects: '加入其他專案',
 };
 
-function TeamPlan({ owner, members }: { owner?: { name: string }; members: TeamMember[] }) {
+function TeamPlan({
+  owner,
+  members,
+  kept = [],
+}: {
+  owner?: { name: string };
+  members: TeamMember[];
+  kept?: { name: string; memberId: string }[];
+}) {
   return (
     <>
       <div>
@@ -205,6 +215,12 @@ function TeamPlan({ owner, members }: { owner?: { name: string }; members: TeamM
               </li>
             ))}
           </ul>
+          {kept.length > 0 && (
+            <p data-testid="team-kept">
+              {t('先前版本已建立、這次不會改名或移除（請到「我的 AI」修改）：')}
+              {kept.map(m => m.name).join(L('、', ', '))}
+            </p>
+          )}
           <p>
             {t(
               '建立 AI 成員不會發出 Token 或金鑰、啟動執行環境、產生費用、使用額外資源或授予敏感權限；這些請另外在「我的 AI」決定。',
@@ -283,7 +299,7 @@ export function SecretaryApproval() {
           ) : p.action === 'card.dispatch' && p.change.assignee ? (
             <DispatchPlan change={p.change as DispatchChange} />
           ) : p.change.members ? (
-            <TeamPlan owner={p.change.owner} members={p.change.members} />
+            <TeamPlan owner={p.change.owner} members={p.change.members} kept={p.change.kept} />
           ) : p.change.change ? (
             <>
               <div>

@@ -21,7 +21,7 @@ interface BuildItem {
     name?: string | null;
     mode?: 'create' | 'request';
     columns?: { name: string; category: string }[];
-    delegation?: 'included' | 'excluded' | 'future';
+    delegation?: 'included' | 'excluded' | 'future' | 'on_approval';
     role?: string;
     roleKey?: string;
     duties?: string;

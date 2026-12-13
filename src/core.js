@@ -61,7 +61,7 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
-import { projectBuilder } from './chatgpt-projects.js';
+import { REQUEST_DELEGATION, projectBuilder } from './chatgpt-projects.js';
 import { secretaryBuild } from './secretary-build.js';
 import { crossProject, defineCrossPublish } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
@@ -2991,7 +2991,11 @@ ${ending}`;
       if (p.kind === 'human') owners.add(p.id);
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
     }
-    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at));
+    const parseSetting = text => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+    // A secretary whose owner chose, in an approved plan, to delegate this requested project.
+    const chosen = approval ? parseSetting((await db.get('SELECT value FROM app_settings WHERE key = ?', REQUEST_DELEGATION + approval.request.id))?.value) : null;
+    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at,
+      new Set(chosen?.ownerId === me.id && chosen.workspaceId === workspaceOf(me) ? [chosen.agentId] : [])));
     if (approval || !workspaceAdmin(me)) {
       const leaders = await loadLeaders(true);
       stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

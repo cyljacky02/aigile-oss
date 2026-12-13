@@ -30,7 +30,8 @@ export function initialSecretaryGrant(ownerId, workspaceId, projects) {
 
 // Enrol explicitly opted-in agents in the same transaction that creates the
 // project. Later changes to a member list cannot widen a snapshot delegation.
-export async function enrollSecretaries(db, workspaceId, project, owners, at) {
+// chosen: agents whose owner chose, in an approved plan, to delegate this new project.
+export async function enrollSecretaries(db, workspaceId, project, owners, at, chosen = new Set()) {
   const agents = await db.all(`SELECT ai.id, ai.owner_id, ai.projects, g.value FROM participants ai
     JOIN app_settings g ON g.key = 'grants:' || ai.id
     WHERE ai.is_external = 1 AND ai.workspace_id = ? AND ai.status IN ('active', 'disconnected')`, workspaceId);
@@ -38,7 +39,7 @@ export async function enrollSecretaries(db, workspaceId, project, owners, at) {
   for (const agent of agents) {
     if (!owners.has(agent.owner_id)) continue;
     const grant = setting(agent.value);
-    if (grant?.includeFuture !== true || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
+    if (!grant || (grant.includeFuture !== true && !chosen.has(agent.id)) || grant.ownerId !== agent.owner_id || grant.workspaceId !== workspaceId || !Array.isArray(grant.projects)) continue;
     grant.projects.push(project);
     // Compare the grant to avoid overwriting a concurrent change or revocation.
     changes.push(['UPDATE app_settings SET value = ? WHERE key = ? AND value = ?', [JSON.stringify(grant), 'grants:' + agent.id, agent.value]],
