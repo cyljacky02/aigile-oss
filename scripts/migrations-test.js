@@ -281,7 +281,8 @@ try {
       { id: 'alert-read', accepted_at: null, read_at: '2026-01-01T00:30:00.000Z', ...openTask },
     ], '063: existing reminders become open shared tasks');
     await exec(deliveriesBefore066);
-    assert.deepEqual(await migrate(BASE, builtinDir), ['066_secretary_followups.sql', '067_secretary_backup.sql']);
+    assert.deepEqual(await migrate(BASE, builtinDir), ['066_secretary_followups.sql', '067_secretary_backup.sql', '068_secretary_callback_health.sql']);
+    assert.deepEqual(await all('SELECT DISTINCT retry_at FROM secretary_deliveries'), [{ retry_at: null }], '068: existing deliveries have no retry wait');
     assert.deepEqual(await all('SELECT subscription_id, item_id, accepted_at, first_accepted_at, wake_round FROM secretary_deliveries ORDER BY subscription_id, item_id'), [
       { subscription_id: 'sub-live', item_id: 'alert-accepted', accepted_at: '2026-01-01T00:11:05.000Z', first_accepted_at: '2026-01-01T00:11:05.000Z', wake_round: 0 },
       { subscription_id: 'sub-live', item_id: 'alert-open', accepted_at: null, first_accepted_at: null, wake_round: 0 },
