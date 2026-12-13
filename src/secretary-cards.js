@@ -101,6 +101,7 @@ const unconfirmed = latest => ({ error: 'WRITE_UNCONFIRMED', ...(latest ? { late
 
 // Card lookups and calls for one secretary identity. Everything is scoped to the
 // connected project and resolved again from Aigile on every use.
+export { scope as secretaryScope };
 function scope(identity, { db, seqOfCardId, pubNo, actAs }) {
   const { agentId, workspaceId } = identity;
   const agent = () => db.get("SELECT * FROM participants WHERE id = ? AND owner_id = ? AND workspace_id = ? AND kind = 'ai' AND is_external = 1",

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { L, t } from '../../../shared/i18n';
+import { BuildPlan, type BuildChange, type BuildResult } from './build-plan';
 import { DispatchPlan, type DispatchChange } from './dispatch-plan';
 import { SecretaryWorkflowPreview, type WorkflowPreview } from './secretary-workflow-preview';
 
@@ -47,7 +48,7 @@ interface Approval {
     projectId?: string;
     memberIds?: string[];
     revision?: number;
-  };
+  } & Partial<BuildResult>;
 }
 
 interface ProjectChange {
@@ -66,6 +67,7 @@ const ACTIONS: Record<string, string> = {
   'project.create': '建立專案',
   'team.create': '建立 AI 成員',
   'workflow.apply': '套用工作流程',
+  'project.build': '一次建置新專案',
   'improvement.reassign': '改派工作卡（改善建議的後續）',
 };
 // Field labels for a change to an existing card, in board order.
@@ -254,7 +256,12 @@ export function SecretaryApproval() {
             <dt>{t('動作')}</dt>
             <dd>{t(ACTIONS[p.action] ?? p.action)}</dd>
           </div>
-          {p.action === 'project.create' ? (
+          {p.action === 'project.build' ? (
+            <BuildPlan
+              change={p.change as unknown as BuildChange}
+              result={p.result?.items ? (p.result as BuildResult) : undefined}
+            />
+          ) : p.action === 'project.create' ? (
             <ProjectPlan change={p.change as ProjectChange} />
           ) : p.action === 'card.dispatch' && p.change.assignee ? (
             <DispatchPlan change={p.change as DispatchChange} />
@@ -313,10 +320,18 @@ export function SecretaryApproval() {
             <dt>{t('狀態')}</dt>
             <dd role="status">
               {t(STATES[p.state])}
-              {p.result?.cardId && ' ' + p.result.cardId}
-              {p.result?.mode && ' ' + t(RESULTS[p.result.mode])}
-              {p.result?.memberIds && ' ' + t('AI 成員') + ' ' + p.result.memberIds.length}
-              {p.result?.revision !== undefined && ' v' + p.result.revision}
+              {p.action === 'project.build' ? (
+                p.result?.remaining ? (
+                  ' ' + t('尚有 {n} 項未完成，可在 ChatGPT 用同一個請求接續。', { n: p.result.remaining })
+                ) : null
+              ) : (
+                <>
+                  {p.result?.cardId && ' ' + p.result.cardId}
+                  {p.result?.mode && ' ' + t(RESULTS[p.result.mode])}
+                  {p.result?.memberIds && ' ' + t('AI 成員') + ' ' + p.result.memberIds.length}
+                  {p.result?.revision !== undefined && ' v' + p.result.revision}
+                </>
+              )}
             </dd>
           </div>
         </dl>

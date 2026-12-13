@@ -12,6 +12,7 @@ import { projectPanel } from './chatgpt-panel.js';
 import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
+import { chatGPTBuild } from './chatgpt-build.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -28,7 +29,8 @@ const scopes = [...permissions, 'offline_access'];
 export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, requireHuman, myAi, projectsOf, summarySources, summaryMaxPages, ruleOperations,
   eventFetch, encrypt, decrypt,
   workspaceOf, select, checkActor, limit, seqOfCardId, pubNo, newToken, tokenKey, b64url, audit, ApiError,
-  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, anomalyOperations, cardOperations, trackingReady }) {
+  withWorkspaceWrite, approvals, cardGuard, createCard, crossOperations, projectBuilder, team, workflows, actAs, improvementOperations, anomalyOperations, cardOperations, trackingReady,
+  buildPlanner, sha256 }) {
   let issuer;
   try {
     const url = new URL(appUrl);
@@ -38,6 +40,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   const proposals = chatGPTProposals({ db, approvals, allowed, cardGuard, createCard });
   const projectPlans = chatGPTProjects({ db, approvals, allowed, builder: projectBuilder });
   const teamPlans = team && chatGPTTeam({ db, approvals, allowed, team });
+  const buildPlans = buildPlanner && chatGPTBuild({ db, approvals, allowed, builder: buildPlanner, sha256 });
   // Plans run outside an MCP request (the owner's decision), so internal calls use the configured origin.
   const workflowTools = chatGPTWorkflows({ db, approvals, allowed, workflows, select, ApiError,
     actAs: (actor, method, path, body) => actAs(actor, issuer || 'http://aigile.invalid', method, path, body) });
@@ -104,7 +107,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     }
     // Writes need the write scope, the current delegation and the owner's decision in Aigile.
     const writers = grant.scope.split(' ').includes('cards.write')
-      ? [proposals(grant), projectPlans(grant), ...(teamPlans ? [teamPlans(grant)] : [])] : [];
+      ? [proposals(grant), projectPlans(grant), ...(teamPlans ? [teamPlans(grant)] : []), ...(buildPlans ? [buildPlans(grant)] : [])] : [];
     const writer = name => writers.find(w => w.tools.some(tool => tool.name === name));
     const proposing = writers.length ? { tools: writers.flatMap(w => w.tools), call: (name, args) => writer(name).call(name, args) } : null;
     // Cross-project reads ride on cards.read; sharing them back into Aigile needs cards.write.

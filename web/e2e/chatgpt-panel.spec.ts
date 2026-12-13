@@ -449,3 +449,58 @@ test('workflows in the panel: the current set and a previewed plan that only the
   expect(read.result.structuredContent.revision).toBe(0);
   expect(problems).toEqual([]);
 });
+
+test('a one-request build in the panel: items, dependencies, separate approvals and costs, then each result', async ({
+  page,
+  server,
+}) => {
+  const env = await connect(server, 'cards.read cards.write');
+  await env.json(`/api/my-ais/${env.ai.participantId}/secretary`, 'PUT', {
+    preset: 'Manager',
+    projects: [project],
+  });
+  const out = (await env.rpc('tools/call', {
+    name: 'aigile_build_project',
+    arguments: {
+      requestId: 'shop',
+      project: {
+        name: 'Shop',
+        columns: [
+          { name: 'Todo', category: '待處理' },
+          { name: 'Doing', category: '進行中' },
+          { name: 'Done', category: '已完成' },
+        ],
+        includeInDelegation: true,
+      },
+      members: [{ name: 'ShopDev', roleKey: 'PG', duties: 'Build the cart', alsoRequested: ['billing'] }],
+      cards: [{ key: 'cart', title: 'Cart page', assignee: { kind: 'member', id: 'ShopDev' } }],
+    },
+  })) as { result: { structuredContent: { id: string; version: number; state: string } } };
+  const plan = out.result.structuredContent;
+  expect(plan.state).toBe('pending');
+  const { frame, problems } = await openPanel(page, env.rpc, {
+    args: { approval: { id: plan.id, version: plan.version } },
+  });
+  await frame.getByRole('button', { name: '查看核准結果' }).click();
+  await expect(frame.getByText('狀態：等待主人決定')).toBeVisible();
+  await expect(frame.getByText('可執行 3 項、待另外核准 1 項、不可執行 0 項、已完成 0 項')).toBeVisible();
+  await expect(
+    frame.getByText('不發 Token、不啟動、不使用付費資源；另需主人決定的授權 1 項。'),
+  ).toBeVisible();
+  const items = frame.getByRole('list', { name: '建置項目' }).getByRole('listitem');
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(1)).toContainText('AI 成員 ShopDev');
+  await expect(items.nth(1)).toContainText('依賴：專案與看板 Shop');
+  await expect(items.nth(2)).toContainText('待另外核准，本次不會執行');
+  await expect(items.nth(3)).toContainText('派工 Cart page → ShopDev');
+  await env.json(`/api/secretary/approvals/${plan.id}`, 'POST', {
+    decision: 'approve',
+    version: plan.version,
+  });
+  await frame.getByRole('button', { name: '查看核准結果' }).click();
+  await expect(frame.getByText('狀態：已完成')).toBeVisible();
+  await expect(items.nth(0)).toContainText('結果：已建立');
+  await expect(items.nth(2)).toContainText('結果：未執行');
+  await expect(items.nth(3)).toContainText(/結果：已建立 [A-Z]+-1/);
+  expect(problems).toEqual([]);
+});

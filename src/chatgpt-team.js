@@ -10,7 +10,7 @@ const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'cards.write']
 const annotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const FIELDS = SETTING_FIELDS.map(f => f.key);
 const text = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, ...(description ? { description } : {}) });
-const memberSchema = {
+export const memberSchema = {
   type: 'object', additionalProperties: false, required: ['name', 'roleKey', 'duties'],
   properties: {
     name: text(40, 'Member name: no spaces or @, unique in the project.'),

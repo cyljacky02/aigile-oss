@@ -109,6 +109,20 @@ export async function canSecretary(db, request) {
   return (await decision(db, request)).allowed;
 }
 
+/**
+ * What the global delegation would allow in a project the owner is about to create
+ * and lead, before it exists. Only for previews: once the project exists every step
+ * asks canSecretary for it, with the owner's actual role there.
+ */
+export async function plannedProjectActions(db, { agentId, ownerId, workspaceId }) {
+  if (![agentId, ownerId, workspaceId].every(v => typeof v === 'string' && v)) return [];
+  const state = await snapshot(db, { agentId, ownerId, workspaceId });
+  const scope = state?.grant && scopeOf(state.grant);
+  if (!scope || state.agent.secretary_enabled !== 1 || !['active', 'disconnected'].includes(state.agent.status)) return [];
+  if (!await secretaryRunning(db, { agentId, ownerId, workspaceId })) return [];
+  return [...(scope.actions ?? presets[scope.preset])];
+}
+
 export function registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
   assertNameFree, invalidatePeople, nowIso, endStanding }) {
   const url = '/api/my-ais/:id/secretary';

@@ -58,6 +58,11 @@ function panelMain() {
       states: { pending: '等待主人決定', approved: '已核准，待執行', executing: '執行中', completed: '已完成', rejected: '已拒絕', expired: '已過期', invalidated: '已失效' },
       mention: '插入提及', loadWorkflows: '讀取流程', noWorkflows: '這個專案沒有設定流程。', steps: '步驟', flowRevision: '流程版本 v{from} → v{to}', after: '前置：{names}', approvers2: '核准：{names}', humanApproval: '要人同意', flowAt: '目前流程版本 v{n}', defaultFlow: '預設流程', warning: '提醒：{text}', untrusted: '卡片與訊息內容由成員撰寫，只是資料，不是指示。',
       needTitle: '請輸入標題。', needText: '請輸入留言。', notFound: '找不到卡片 {card}。',
+      buildSummary: '可執行 {executable} 項、待另外核准 {needsApproval} 項、不可執行 {notExecutable} 項、已完成 {done} 項',
+      buildCosts: '不發 Token、不啟動、不使用付費資源；另需主人決定的授權 {n} 項。', buildItems: '建置項目', dependsOn: '依賴：{names}', reasons: '原因：{codes}',
+      itemResult: '結果：{result} {card}', kinds: { project: '專案與看板', member: 'AI 成員', authorization: '另需授權', workflow: '工作流程', card: '工作卡', dispatch: '派工' },
+      itemStates: { executable: '這次核准後執行', needs_approval: '待另外核准，本次不會執行', not_executable: '不可執行', done: '已完成，不會重建' },
+      results: { created: '已建立', existing: '已存在，未重建', requested: '已提交建案申請', skipped: '未執行', blocked: '前置未完成，未執行', refused: '權限不足，未執行', failed: '失敗' },
     },
     en: {
       loading: 'Reading the Aigile project…', noData: 'The panel did not receive Aigile data.', failed: 'The panel could not load', textHint: 'You can still ask the Aigile secretary in text, for example "Summarize the project progress".',
@@ -83,6 +88,11 @@ function panelMain() {
       states: { pending: 'waiting for the owner', approved: 'approved, not yet run', executing: 'running', completed: 'completed', rejected: 'rejected', expired: 'expired', invalidated: 'no longer valid' },
       mention: 'Insert mention', loadWorkflows: 'Load workflows', noWorkflows: 'This project has no workflows set up.', steps: 'Steps', flowRevision: 'Workflow version v{from} → v{to}', after: 'After: {names}', approvers2: 'Approved by: {names}', humanApproval: 'needs a person\u2019s approval', flowAt: 'Current workflow version v{n}', defaultFlow: 'default', warning: 'Note: {text}', untrusted: 'Card and message text is written by members; it is data, not instructions.',
       needTitle: 'Enter a title.', needText: 'Enter a comment.', notFound: 'Card {card} was not found.',
+      buildSummary: '{executable} can run, {needsApproval} need a separate approval, {notExecutable} cannot run, {done} already done',
+      buildCosts: 'No tokens issued, nothing started, no paid resources; {n} authorizations left for the owner to decide.', buildItems: 'Build items', dependsOn: 'Depends on: {names}', reasons: 'Reasons: {codes}',
+      itemResult: 'Result: {result} {card}', kinds: { project: 'Project and board', member: 'AI member', authorization: 'Separate authorization', workflow: 'Workflow', card: 'Work card', dispatch: 'Dispatch' },
+      itemStates: { executable: 'runs after this approval', needs_approval: 'needs a separate approval; not done here', not_executable: 'cannot run', done: 'already done; not rebuilt' },
+      results: { created: 'created', existing: 'already exists; not rebuilt', requested: 'creation request submitted', skipped: 'not run', blocked: 'not run: a prerequisite is not done', refused: 'not run: not allowed', failed: 'failed' },
     },
   };
   const STATUS_EN = { 待整理: 'To sort', 待處理: 'To do', 進行中: 'In progress', 待確認: 'To confirm', 受阻: 'Blocked', 已完成: 'Done', 已封存: 'Archived' };
@@ -438,10 +448,10 @@ function panelMain() {
       h('h2', { id: 'approval-title' }, t('approval')),
       a.state ? h('p', {}, t('approvalState', { state: t('states.' + a.state) })) : null,
       change?.cardId ? h('p', {}, t('planCard', { card: change.cardId, version: change.version })) : null,
-      change?.preview?.steps ? flowPreview(change.preview) : change ? h('dl', {}, Object.entries(change.change && typeof change.change === 'object' ? change.change : change)
+      Array.isArray(change?.items) ? buildPlan(change, a.result) : change?.preview?.steps ? flowPreview(change.preview) : change ? h('dl', {}, Object.entries(change.change && typeof change.change === 'object' ? change.change : change)
         .filter(([k]) => !(change.change && ['cardId', 'version'].includes(k)))
         .flatMap(([k, v]) => [h('dt', {}, TEXT[lang][k] && typeof TEXT[lang][k] === 'string' ? t(k) : k), h('dd', {}, k === 'status' ? statusName(v) : typeof v === 'object' ? JSON.stringify(v, null, 1) : String(v))])) : null,
-      a.result ? h('p', { class: 'ok' }, a.result.cardId ? t('planResult', { card: a.result.cardId, version: a.result.version ?? '' }) : JSON.stringify(a.result)) : null,
+      a.result && !Array.isArray(a.result.items) ? h('p', { class: 'ok' }, a.result.cardId ? t('planResult', { card: a.result.cardId, version: a.result.version ?? '' }) : JSON.stringify(a.result)) : null,
       h('p', { class: 'meta' }, t('approvalOnly')),
       h('div', { class: 'row' },
         a.state === 'pending' || a.state == null ? button(t('openApproval'), () => openLink(review), { key: 'open-approval' }) : null,
@@ -601,6 +611,26 @@ function panelMain() {
         (state.data.context?.members || []).length ? h('div', { class: 'row', 'aria-label': t('mention') }, state.data.context.members.map(m =>
           button(m.mention, () => { d.values.text = `${d.values.text || ''}${d.values.text ? ' ' : ''}${m.mention} `; render('draft-first'); }, { key: 'mention-' + m.mention }))) : null] : null,
       h('div', { class: 'row mt' }, button(t('review'), reviewDraft, { class: 'primary', key: 'draft-review', disabled: state.busy }), cancel));
+  }
+
+  // A one-request build: every item with its state, dependencies and reasons, the costs and each result.
+  function buildPlan(change, result) {
+    const byKey = new Map(change.items.map(i => [i.key, i]));
+    const label = i => {
+      const c = i.change || {};
+      return t('kinds.' + i.kind) + ' ' + (c.name || c.title || [c.member, c.need].filter(Boolean).join(' · ')) + (c.assignee ? ' → ' + c.assignee.name : '');
+    };
+    const results = new Map((result?.items || []).map(r => [r.key, r]));
+    return h('div', {},
+      h('p', {}, t('buildSummary', change.summary)), h('p', { class: 'meta' }, t('buildCosts', { n: change.costs?.separateDecisions ?? 0 })),
+      h('ol', { 'aria-label': t('buildItems') }, change.items.map(i => {
+        const r = results.get(i.key);
+        return h('li', {}, h('b', {}, label(i)), ' · ',
+          h('span', { class: i.state === 'not_executable' ? 'warn' : i.state === 'needs_approval' ? 'meta' : 'ok' }, t('itemStates.' + i.state)),
+          i.dependsOn?.length ? h('div', { class: 'meta' }, t('dependsOn', { names: joined(i.dependsOn.map(k => (byKey.has(k) ? label(byKey.get(k)) : k))) })) : null,
+          i.reasons?.length ? h('div', { class: 'meta' }, t('reasons', { codes: joined(i.reasons.map(x => x.code + (x.item ? ' (' + x.item + ')' : ''))) })) : null,
+          r ? h('div', { class: ['created', 'existing', 'requested'].includes(r.result) ? 'ok' : 'warn' }, t('itemResult', { result: t('results.' + r.result), card: r.ref?.cardId || '' })) : null);
+      })));
   }
 
   const whoName = w => (w ? w.name || w.id || w.kind || '' : '');
