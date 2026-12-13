@@ -1,0 +1,49 @@
+{
+  "probeAgent": "p_U4q5tV5QHOG3MngY",
+  "toolCalls": 28,
+  "tools": [
+    "aigile_blocked_cards",
+    "aigile_project_summary",
+    "aigile_project_panel",
+    "aigile_cross_project_summary",
+    "aigile_cross_project_share_preview",
+    "aigile_rule_preview",
+    "aigile_rules",
+    "aigile_rule_runs",
+    "aigile_workflow_read",
+    "aigile_improvement_suggestions",
+    "aigile_improvement_share_preview",
+    "aigile_anomalies",
+    "aigile_card_context",
+    "aigile_dispatch_status"
+  ],
+  "leaks": [],
+  "controls": {
+    "summaryVisibleIdsSeen": 205,
+    "summaryUnexpectedIds": [
+      "ZZJ-218",
+      "ZZJ-217",
+      "ZZJ-215",
+      "ZZJ-214",
+      "ZZJ-213",
+      "ZZJ-212",
+      "ZZJ-207",
+      "ZZJ-216",
+      "ZZJ-209",
+      "ZZJ-208",
+      "ZZJ-211",
+      "ZZJ-210"
+    ],
+    "summaryHumanRecordAbsent": true,
+    "summaryBlockedCountOne": false,
+    "shareableMessageVisible": true,
+    "contradictionListed": false,
+    "erroredCalls": [
+      "J:aigile_cross_project_share_preview",
+      "J:aigile_improvement_share_preview",
+      "D:aigile_cross_project_share_preview",
+      "D:aigile_improvement_share_preview"
+    ]
+  },
+  "pass": false
+}

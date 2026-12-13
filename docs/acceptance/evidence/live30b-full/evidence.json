@@ -1,0 +1,6370 @@
+{
+  "label": "live30b-full",
+  "station": "https://aigile-dev.tailbcdf75.ts.net",
+  "agentId": "p_dCvH1u6hrKorakfF",
+  "window": {
+    "from": "2026-12-13T05:45:00.000Z",
+    "until": "2026-12-13T06:06:00.000Z"
+  },
+  "collectedAt": "2026-12-13T06:07:27.175Z",
+  "fixture": {
+    "projects": {
+      "J": {
+        "id": "prj_maZ29nWG3HDzu72y",
+        "code": "ZZJ",
+        "name": "zz30-甲",
+        "visibility": "review"
+      },
+      "Y": {
+        "id": "prj_rkviD4SytjC1trgy",
+        "code": "ZZY",
+        "name": "zz30-乙",
+        "visibility": "review"
+      },
+      "B": {
+        "id": "prj_vr2szwwRI8aA57q5",
+        "code": "ZZB",
+        "name": "zz30-丙",
+        "visibility": "private"
+      },
+      "D": {
+        "id": "prj_7yUniKogsCgVkjNa",
+        "code": "ZZD",
+        "name": "zz30-丁",
+        "visibility": "review"
+      },
+      "E": {
+        "id": "prj_6ab0kl0z0b1k3m7L",
+        "code": "ZZE",
+        "name": "zz30-戊",
+        "visibility": "review"
+      }
+    },
+    "people": {
+      "owner": "p_btUbhMdB4PwLswim",
+      "member": "p_oyLrpQXRoh1hzuqv",
+      "outsider": "p_ATIcjUSMilGUVcGa"
+    },
+    "agents": {
+      "secretary": "p_dCvH1u6hrKorakfF",
+      "localAi": "p_9WKTSIHgx5SgOYNA"
+    },
+    "oldestBlocked": "ZZJ-1",
+    "contradictionCard": "ZZD-1"
+  },
+  "ledger": {
+    "rows": [
+      {
+        "kind": "rule_run",
+        "itemId": "rrun_PCyBjBEe3ItwIIPD",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "cardId": null,
+        "occurredAt": "2026-12-13T05:54:01.022Z",
+        "detectedAt": "2026-12-13T05:54:01.022Z",
+        "surface": "dot",
+        "subscriptionId": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "deliveredAt": "2026-12-13T05:54:01.668Z",
+        "attempts": 1,
+        "lastStatus": 200,
+        "readAt": null,
+        "unattributedReads": [
+          "unknown@2026-12-13T05:54:24.466Z"
+        ],
+        "occurredToRead": null,
+        "agentStart": "unknown",
+        "task": null,
+        "result": "completed",
+        "path": "normal",
+        "reason": null,
+        "renotified": 0,
+        "ownerRemindedAt": null
+      },
+      {
+        "kind": "alert",
+        "itemId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "cardId": "ZZJ-218",
+        "occurredAt": "2026-12-13T05:53:10.814Z",
+        "detectedAt": "2026-12-13T05:53:10.826Z",
+        "surface": "dot",
+        "subscriptionId": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "deliveredAt": "2026-12-13T05:53:11.570Z",
+        "attempts": 1,
+        "lastStatus": 200,
+        "readAt": "2026-12-13T05:53:24.450Z",
+        "unattributedReads": [
+          "unknown@2026-12-13T05:59:32.514Z"
+        ],
+        "occurredToRead": 13.6,
+        "agentStart": "unknown",
+        "task": "awaiting_owner",
+        "result": "awaiting_owner",
+        "path": "-",
+        "reason": "tracking_ended",
+        "renotified": 0,
+        "ownerRemindedAt": "2026-12-13T05:59:01.023Z"
+      }
+    ],
+    "perSurface": {
+      "dot": {
+        "events": 2,
+        "delivered": 2,
+        "readBack": 1,
+        "completed": 1,
+        "recovered": 0,
+        "open": 0,
+        "otherResults": 1
+      }
+    },
+    "denominator": 2,
+    "recoveryTotals": {
+      "events": 11,
+      "delivered": 11,
+      "readBack": 9,
+      "renotified": 1,
+      "ownerReminded": 3,
+      "results": {
+        "completed": 7,
+        "awaiting_owner": 2,
+        "timed_out": 1,
+        "resolved": 1
+      },
+      "reasons": {
+        "tracking_ended": 2,
+        "no_follow_up": 1
+      }
+    }
+  },
+  "summary": {
+    "activityByAction": {
+      "secretary.tracking.stop allowed": 4,
+      "secretary.rule.pause allowed": 1,
+      "secretary.summary allowed": 2,
+      "secretary.dispatch.track allowed": 1,
+      "secretary.coordination.read allowed": 8,
+      "secretary.cross_project.summary allowed": 4,
+      "secretary.tracking.read allowed unknown": 4,
+      "chatgpt.tracking.read - unknown": 1,
+      "secretary.tracking.remind_owner failed": 1,
+      "secretary.rule.result allowed unknown": 1,
+      "secretary.tracking.read allowed dot": 8,
+      "chatgpt.tracking.read - dot": 2,
+      "secretary.tracking.deliver allowed dot": 2,
+      "chatgpt.tracking.callback -": 2,
+      "secretary.rule.run allowed": 1,
+      "secretary.tracking.task allowed dot": 2,
+      "secretary.read allowed": 1,
+      "secretary.tracking.subscribe allowed dot": 4,
+      "secretary.rule.resume allowed": 1,
+      "secretary.standing.create allowed": 1,
+      "chatgpt.consent allowed": 1,
+      "secretary.improvement.monitors allowed": 1,
+      "secretary.sharing allowed": 1,
+      "secretary.delegate allowed": 1
+    },
+    "auditByAction": {
+      "secretary.tracking.stop": 4,
+      "secretary.rule.pause": 1,
+      "chatgpt.disconnect": 2,
+      "secretary.dispatch.track": 3,
+      "secretary.read": 5,
+      "secretary.coordination.read": 16,
+      "secretary.improvement.suggest": 8,
+      "secretary.workflow.read": 2,
+      "secretary.cross_project.summary": 12,
+      "secretary.summary": 6,
+      "chatgpt.consent": 3,
+      "secretary.sharing": 2,
+      "secretary.delegate": 2,
+      "secretary.tracking.read": 12,
+      "chatgpt.tracking.read": 3,
+      "secretary.tracking.remind_owner": 1,
+      "secretary.rule.result": 1,
+      "secretary.tracking.deliver": 2,
+      "chatgpt.tracking.callback": 2,
+      "secretary.rule.run": 1,
+      "secretary.tracking.task": 2,
+      "secretary.tracking.subscribe": 4,
+      "secretary.rule.resume": 1,
+      "secretary.standing.create": 1,
+      "secretary.improvement.monitors": 1
+    },
+    "exactlyOnce": {
+      "Q-dup-secretary-cards": 0,
+      "Q-dup-asks": 0,
+      "Q-dup-dispatch-cards": 0,
+      "Q-dup-owner-reminders": 0
+    },
+    "asks": [
+      {
+        "card": "ZZJ-208",
+        "monitor": "blocked",
+        "stage": "stopped"
+      },
+      {
+        "card": "ZZD-1",
+        "monitor": "contradiction",
+        "stage": "resolved"
+      }
+    ]
+  },
+  "api": {
+    "agent": [
+      {
+        "participantId": "p_dCvH1u6hrKorakfF",
+        "name": "zz30-secretary",
+        "role": "個人專案管理祕書",
+        "roleKey": "custom",
+        "avatar": null,
+        "avatarImg": null,
+        "shortCode": "576T",
+        "memberType": "ai",
+        "projects": [
+          "prj_maZ29nWG3HDzu72y",
+          "prj_rkviD4SytjC1trgy",
+          "prj_7yUniKogsCgVkjNa",
+          "prj_6ab0kl0z0b1k3m7L"
+        ],
+        "ownerParticipantId": "p_btUbhMdB4PwLswim",
+        "ownerName": "zz30-owner",
+        "duties": "[text len=0 sha256=e3b0c44298]",
+        "joinedAt": "2026-12-13T01:17:39.078Z",
+        "expiresAt": "2027-01-12T05:48:21.645Z",
+        "status": "connected",
+        "isOnline": false,
+        "style": "",
+        "autonomy": "",
+        "mustConfirm": "",
+        "handoff": "",
+        "external": {
+          "connection": "connected",
+          "serverUrl": "https://aigile-dev.tailbcdf75.ts.net/api/chatgpt/mcp",
+          "eventTracking": {
+            "ready": true,
+            "reason": null,
+            "detail": null,
+            "checkedAt": "2026-12-13T05:54:01.668Z"
+          },
+          "verifiedAt": "2026-12-13T06:02:03.809Z",
+          "projects": [
+            "prj_maZ29nWG3HDzu72y",
+            "prj_rkviD4SytjC1trgy",
+            "prj_7yUniKogsCgVkjNa",
+            "prj_6ab0kl0z0b1k3m7L"
+          ]
+        },
+        "workspaceId": "default",
+        "tokenExpired": false,
+        "version": 7,
+        "updatedAt": "2026-12-13T05:45:27.363Z",
+        "grants": {
+          "items": [],
+          "until": null
+        },
+        "grantable": false,
+        "lastSeenAt": null,
+        "standby": false,
+        "skillsWaiting": 0,
+        "tool": null,
+        "working": null,
+        "waitingYou": 0,
+        "reissuedAt": null,
+        "pendingCount": 0,
+        "oldestPendingAt": null,
+        "runtime": null,
+        "forceStop": null
+      }
+    ],
+    "workspacePolicy": {
+      "secretary": {
+        "enabled": true
+      },
+      "sharing": {
+        "enabled": true,
+        "services": [
+          "chatgpt"
+        ],
+        "projects": "all",
+        "categories": [
+          "projects",
+          "cards",
+          "workflows",
+          "messages",
+          "knowledge",
+          "documents"
+        ]
+      }
+    },
+    "delegation": {
+      "preset": "Manager",
+      "projects": [
+        "prj_maZ29nWG3HDzu72y",
+        "prj_rkviD4SytjC1trgy",
+        "prj_7yUniKogsCgVkjNa",
+        "prj_6ab0kl0z0b1k3m7L"
+      ],
+      "available": [
+        {
+          "id": "prj_maZ29nWG3HDzu72y",
+          "name": "zz30-甲"
+        },
+        {
+          "id": "prj_rkviD4SytjC1trgy",
+          "name": "zz30-乙"
+        },
+        {
+          "id": "prj_7yUniKogsCgVkjNa",
+          "name": "zz30-丁"
+        },
+        {
+          "id": "prj_6ab0kl0z0b1k3m7L",
+          "name": "zz30-戊"
+        }
+      ],
+      "effective": {
+        "prj_maZ29nWG3HDzu72y": [
+          "read",
+          "summary",
+          "monitor",
+          "card.create",
+          "comment",
+          "suggest",
+          "dispatch.plan",
+          "remind",
+          "coordinate",
+          "workflow.plan",
+          "team.plan",
+          "resource.plan"
+        ],
+        "prj_rkviD4SytjC1trgy": [
+          "read",
+          "summary",
+          "monitor"
+        ],
+        "prj_7yUniKogsCgVkjNa": [
+          "read",
+          "summary",
+          "monitor",
+          "card.create",
+          "comment",
+          "suggest",
+          "dispatch.plan",
+          "remind",
+          "coordinate"
+        ],
+        "prj_6ab0kl0z0b1k3m7L": [
+          "read",
+          "summary",
+          "monitor",
+          "card.create",
+          "comment",
+          "suggest",
+          "dispatch.plan",
+          "remind",
+          "coordinate",
+          "workflow.plan",
+          "team.plan",
+          "resource.plan"
+        ]
+      },
+      "enabled": true,
+      "includeFuture": false,
+      "overrides": {}
+    },
+    "sharing": {
+      "categories": [
+        "projects",
+        "cards",
+        "workflows",
+        "messages"
+      ],
+      "effective": {
+        "prj_maZ29nWG3HDzu72y": [
+          "projects",
+          "cards",
+          "workflows",
+          "messages"
+        ],
+        "prj_rkviD4SytjC1trgy": [
+          "projects",
+          "cards",
+          "workflows",
+          "messages"
+        ],
+        "prj_7yUniKogsCgVkjNa": [
+          "projects",
+          "cards",
+          "workflows",
+          "messages"
+        ],
+        "prj_6ab0kl0z0b1k3m7L": [
+          "projects",
+          "cards",
+          "workflows",
+          "messages"
+        ]
+      }
+    },
+    "monitors": {
+      "monitors": {
+        "duplicateWork": {
+          "enabled": true,
+          "minSimilarity": 0.8
+        },
+        "roleGap": {
+          "enabled": true,
+          "minUnassigned": 3,
+          "minAgeHours": 72
+        },
+        "bottleneck": {
+          "enabled": true,
+          "minWaiting": 3
+        },
+        "loadImbalance": {
+          "enabled": true,
+          "minOpen": 5,
+          "ratio": 2
+        },
+        "notAccepted": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 0,
+          "replyHours": 1
+        },
+        "blocked": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 0,
+          "replyHours": 1
+        },
+        "decisionStall": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 48,
+          "replyHours": 24
+        },
+        "contradiction": {
+          "enabled": true,
+          "ask": true,
+          "replyHours": 1
+        }
+      }
+    },
+    "standingGrants": {
+      "items": [
+        {
+          "id": "83645f5c-6279-4b60-9fc0-04831dbca9c0",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "workType": "Bug",
+          "targetId": "p_oyLrpQXRoh1hzuqv",
+          "createdAt": "2026-12-13T05:48:42.611Z",
+          "expiresAt": null,
+          "endedAt": null,
+          "status": "active"
+        },
+        {
+          "id": "d25349e3-3f28-4659-862c-0e54270d78a7",
+          "project": "prj_7yUniKogsCgVkjNa",
+          "workType": "Bug",
+          "targetId": "p_oyLrpQXRoh1hzuqv",
+          "createdAt": "2026-12-13T04:07:09.505Z",
+          "expiresAt": null,
+          "endedAt": "2026-12-13T04:16:25.028Z",
+          "status": "invalidated"
+        },
+        {
+          "id": "0e4c3960-62cd-4d96-bfb0-53f5c8d9c589",
+          "project": "prj_7yUniKogsCgVkjNa",
+          "workType": "Bug",
+          "targetId": "p_oyLrpQXRoh1hzuqv",
+          "createdAt": "2026-12-13T04:05:04.249Z",
+          "expiresAt": null,
+          "endedAt": "2026-12-13T04:05:53.578Z",
+          "status": "invalidated"
+        },
+        {
+          "id": "e8c3491a-e54a-454a-93c9-64d7e24d71a0",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "workType": "Bug",
+          "targetId": "p_oyLrpQXRoh1hzuqv",
+          "createdAt": "2026-12-13T03:10:38.659Z",
+          "expiresAt": null,
+          "endedAt": "2026-12-13T04:16:25.028Z",
+          "status": "invalidated"
+        }
+      ]
+    },
+    "tracking": {
+      "query": {
+        "available": true,
+        "verifiedAt": "2026-12-13T06:02:03.809Z"
+      },
+      "tracking": {
+        "available": true,
+        "active": 0,
+        "paused": false
+      },
+      "subscriptions": [
+        {
+          "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+          "event": "aigile.blocked_cards",
+          "projects": [
+            "prj_maZ29nWG3HDzu72y",
+            "prj_rkviD4SytjC1trgy",
+            "prj_7yUniKogsCgVkjNa",
+            "prj_6ab0kl0z0b1k3m7L"
+          ],
+          "state": "ended",
+          "endReason": "unsubscribed",
+          "startedAt": "2026-12-13T05:51:32.066Z",
+          "renewedAt": "2026-12-13T05:51:32.066Z",
+          "refreshBefore": "2026-12-13T06:21:32.066Z",
+          "endedAt": "2026-12-13T06:04:39.747Z",
+          "lastSentAt": "2026-12-13T05:54:01.668Z",
+          "lastStatus": 200,
+          "surface": "dot"
+        },
+        {
+          "id": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+          "event": "aigile.blocked_cards",
+          "projects": [
+            "prj_maZ29nWG3HDzu72y",
+            "prj_rkviD4SytjC1trgy",
+            "prj_7yUniKogsCgVkjNa",
+            "prj_6ab0kl0z0b1k3m7L"
+          ],
+          "state": "ended",
+          "endReason": "unsubscribed",
+          "startedAt": "2026-12-13T03:12:57.860Z",
+          "renewedAt": "2026-12-13T03:56:15.216Z",
+          "refreshBefore": "2026-12-13T04:26:15.216Z",
+          "endedAt": "2026-12-13T03:59:46.875Z",
+          "lastSentAt": "2026-12-13T03:57:51.632Z",
+          "lastStatus": 200,
+          "surface": "dot"
+        }
+      ],
+      "alerts": [
+        {
+          "alertId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-218",
+          "state": "processed",
+          "blockedSince": "2026-12-13T05:53:10.814Z",
+          "detectedAt": "2026-12-13T05:53:10.826Z",
+          "acceptedAt": "2026-12-13T05:53:11.570Z",
+          "attempts": 1,
+          "readAt": "2026-12-13T05:53:24.450Z",
+          "resolvedAt": null,
+          "task": {
+            "state": "awaiting_owner",
+            "version": 2,
+            "surface": "dot",
+            "at": "2026-12-13T05:53:38.387Z",
+            "note": "[text len=23 sha256=f302a7b804]"
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T05:53:11.570Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": "2026-12-13T05:53:24.450Z"
+            }
+          ],
+          "otherReads": [
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T05:59:32.514Z"
+            }
+          ]
+        },
+        {
+          "alertId": "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-214",
+          "state": "processed",
+          "blockedSince": "2026-12-13T03:57:51.101Z",
+          "detectedAt": "2026-12-13T03:57:51.103Z",
+          "acceptedAt": "2026-12-13T03:57:51.632Z",
+          "attempts": 1,
+          "readAt": "2026-12-13T03:57:54.466Z",
+          "resolvedAt": null,
+          "task": {
+            "state": "completed",
+            "version": 2,
+            "surface": "unknown",
+            "at": "2026-12-13T03:58:01.216Z",
+            "note": "[text len=8 sha256=2a31127794]"
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T03:57:51.632Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": "2026-12-13T03:58:03.116Z"
+            }
+          ],
+          "otherReads": [
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T03:57:54.466Z"
+            },
+            {
+              "surface": "dot",
+              "position": "subscription",
+              "readAt": "2026-12-13T05:53:24.450Z"
+            },
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T05:59:32.514Z"
+            }
+          ]
+        },
+        {
+          "alertId": "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-213",
+          "state": "processed",
+          "blockedSince": "2026-12-13T03:36:46.516Z",
+          "detectedAt": "2026-12-13T03:36:46.525Z",
+          "acceptedAt": "2026-12-13T03:36:47.467Z",
+          "attempts": 1,
+          "readAt": "2026-12-13T03:48:25.630Z",
+          "resolvedAt": null,
+          "task": {
+            "state": "awaiting_owner",
+            "version": 2,
+            "surface": "dot",
+            "at": "2026-12-13T03:48:40.997Z",
+            "note": "[text len=15 sha256=0760d87c5b]"
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T03:36:47.467Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": "2026-12-13T03:48:25.630Z"
+            }
+          ],
+          "otherReads": [
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T03:56:24.952Z"
+            },
+            {
+              "surface": "dot",
+              "position": "subscription",
+              "readAt": "2026-12-13T05:53:24.450Z"
+            },
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T05:59:32.514Z"
+            }
+          ]
+        },
+        {
+          "alertId": "alert-24257e67-225d-479a-8a0c-056bfefdf30c",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-212",
+          "state": "resolved",
+          "blockedSince": "2026-12-13T03:34:25.913Z",
+          "detectedAt": "2026-12-13T03:34:25.922Z",
+          "acceptedAt": "2026-12-13T03:34:26.977Z",
+          "attempts": 1,
+          "readAt": null,
+          "resolvedAt": "2026-12-13T03:34:27.659Z",
+          "task": {
+            "state": "pending",
+            "version": 0,
+            "surface": null,
+            "at": null,
+            "note": null
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T03:34:26.977Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": null
+            }
+          ],
+          "otherReads": []
+        },
+        {
+          "alertId": "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-208",
+          "state": "processed",
+          "blockedSince": "2026-12-13T03:16:30.897Z",
+          "detectedAt": "2026-12-13T03:16:30.906Z",
+          "acceptedAt": "2026-12-13T03:16:31.608Z",
+          "attempts": 1,
+          "readAt": "2026-12-13T03:16:44.144Z",
+          "resolvedAt": null,
+          "task": {
+            "state": "completed",
+            "version": 2,
+            "surface": "dot",
+            "at": "2026-12-13T03:17:21.613Z",
+            "note": "[text len=48 sha256=ac2db4821c]"
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T03:16:31.608Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": "2026-12-13T03:16:44.144Z"
+            }
+          ],
+          "otherReads": [
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T03:56:24.952Z"
+            },
+            {
+              "surface": "dot",
+              "position": "subscription",
+              "readAt": "2026-12-13T05:53:24.450Z"
+            },
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T05:59:32.514Z"
+            }
+          ]
+        },
+        {
+          "alertId": "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-207",
+          "state": "processed",
+          "blockedSince": "2026-12-13T03:16:29.425Z",
+          "detectedAt": "2026-12-13T03:16:29.437Z",
+          "acceptedAt": "2026-12-13T03:16:30.237Z",
+          "attempts": 1,
+          "readAt": "2026-12-13T03:16:44.144Z",
+          "resolvedAt": null,
+          "task": {
+            "state": "completed",
+            "version": 3,
+            "surface": "unknown",
+            "at": "2026-12-13T03:18:01.081Z",
+            "note": "[text len=48 sha256=1acb33973f]"
+          },
+          "surfaces": [
+            {
+              "subscriptionId": "sub_7f98c5869edbb8216d8e1d8dd4ab9d41",
+              "surface": "dot",
+              "delivery": "notified",
+              "deliveredAt": "2026-12-13T03:16:30.237Z",
+              "attempts": 1,
+              "lastStatus": 200,
+              "retryAt": null,
+              "readAt": "2026-12-13T03:16:44.144Z"
+            }
+          ],
+          "otherReads": [
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T03:56:24.952Z"
+            },
+            {
+              "surface": "dot",
+              "position": "subscription",
+              "readAt": "2026-12-13T05:53:24.450Z"
+            },
+            {
+              "surface": "unknown",
+              "position": "session",
+              "readAt": "2026-12-13T05:59:32.514Z"
+            }
+          ]
+        }
+      ]
+    },
+    "recovery": {
+      "generatedAt": "2026-12-13T06:07:26.981Z",
+      "since": "2026-12-12T06:07:26.981Z",
+      "truncated": false,
+      "totals": {
+        "events": 11,
+        "delivered": 11,
+        "readBack": 9,
+        "renotified": 1,
+        "ownerReminded": 3,
+        "results": {
+          "completed": 7,
+          "awaiting_owner": 2,
+          "timed_out": 1,
+          "resolved": 1
+        },
+        "reasons": {
+          "tracking_ended": 2,
+          "no_follow_up": 1
+        }
+      },
+      "items": [
+        {
+          "kind": "rule_run",
+          "itemId": "rrun_PCyBjBEe3ItwIIPD",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "occurredAt": "2026-12-13T05:54:01.022Z",
+          "detectedAt": "2026-12-13T05:54:01.022Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T05:54:01.668Z",
+          "readBack": true,
+          "readAt": "2026-12-13T05:54:24.466Z",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T05:54:29.083Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-218",
+          "occurredAt": "2026-12-13T05:53:10.814Z",
+          "detectedAt": "2026-12-13T05:53:10.826Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T05:53:11.570Z",
+          "readBack": true,
+          "readAt": "2026-12-13T05:53:24.450Z",
+          "task": "awaiting_owner",
+          "result": "awaiting_owner",
+          "reason": "tracking_ended",
+          "renotified": 0,
+          "ownerRemindedAt": "2026-12-13T05:59:01.023Z",
+          "evidence": null,
+          "resultAt": "2026-12-13T05:53:38.387Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-214",
+          "occurredAt": "2026-12-13T03:57:51.101Z",
+          "detectedAt": "2026-12-13T03:57:51.103Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:57:51.632Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:57:54.466Z",
+          "task": "completed",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:58:01.216Z"
+        },
+        {
+          "kind": "rule_run",
+          "itemId": "rrun_zsAi1aP9AdUBoKfN",
+          "ruleId": "rule_7o5LceaaxuT3tHkh",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "occurredAt": "2026-12-13T03:55:00.000Z",
+          "detectedAt": "2026-12-13T03:55:01.126Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:55:02.118Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:55:15.356Z",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:55:26.331Z"
+        },
+        {
+          "kind": "rule_run",
+          "itemId": "rrun_EtZmthQzoRM74wnw",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "occurredAt": "2026-12-13T03:38:01.104Z",
+          "detectedAt": "2026-12-13T03:38:01.104Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:38:01.811Z",
+          "readBack": false,
+          "readAt": null,
+          "result": "timed_out",
+          "reason": "no_follow_up",
+          "renotified": 1,
+          "ownerRemindedAt": "2026-12-13T03:48:01.119Z",
+          "evidence": null,
+          "resultAt": "2026-12-13T03:48:01.119Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-213",
+          "occurredAt": "2026-12-13T03:36:46.516Z",
+          "detectedAt": "2026-12-13T03:36:46.525Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:36:47.467Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:48:25.630Z",
+          "task": "awaiting_owner",
+          "result": "awaiting_owner",
+          "reason": "tracking_ended",
+          "renotified": 0,
+          "ownerRemindedAt": "2026-12-13T03:48:01.119Z",
+          "evidence": null,
+          "resultAt": "2026-12-13T03:48:40.997Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-24257e67-225d-479a-8a0c-056bfefdf30c",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-212",
+          "occurredAt": "2026-12-13T03:34:25.913Z",
+          "detectedAt": "2026-12-13T03:34:25.922Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:34:26.977Z",
+          "readBack": false,
+          "readAt": null,
+          "task": "pending",
+          "result": "resolved",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:34:27.659Z"
+        },
+        {
+          "kind": "rule_run",
+          "itemId": "rrun_CaOeWj44WFlGrhP2",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "occurredAt": "2026-12-13T03:17:01.086Z",
+          "detectedAt": "2026-12-13T03:17:01.086Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:17:01.863Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:17:41.831Z",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:17:49.375Z"
+        },
+        {
+          "kind": "rule_run",
+          "itemId": "rrun_iB3WblUCKwhSVcpQ",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "occurredAt": "2026-12-13T03:17:01.086Z",
+          "detectedAt": "2026-12-13T03:17:01.086Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:17:01.863Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:17:41.831Z",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:17:51.354Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-208",
+          "occurredAt": "2026-12-13T03:16:30.897Z",
+          "detectedAt": "2026-12-13T03:16:30.906Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:16:31.608Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:16:44.144Z",
+          "task": "completed",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": null,
+          "resultAt": "2026-12-13T03:17:21.613Z"
+        },
+        {
+          "kind": "alert",
+          "itemId": "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-207",
+          "occurredAt": "2026-12-13T03:16:29.425Z",
+          "detectedAt": "2026-12-13T03:16:29.437Z",
+          "delivered": true,
+          "deliveredAt": "2026-12-13T03:16:30.237Z",
+          "readBack": true,
+          "readAt": "2026-12-13T03:16:44.144Z",
+          "task": "completed",
+          "result": "completed",
+          "reason": null,
+          "renotified": 0,
+          "ownerRemindedAt": null,
+          "evidence": "rule_run",
+          "resultAt": "2026-12-13T03:18:01.081Z"
+        }
+      ]
+    },
+    "coordination": {
+      "paused": false,
+      "monitors": {
+        "notAccepted": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 0,
+          "replyHours": 1
+        },
+        "blocked": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 0,
+          "replyHours": 1
+        },
+        "decisionStall": {
+          "enabled": true,
+          "ask": true,
+          "minHours": 48,
+          "replyHours": 24
+        },
+        "contradiction": {
+          "enabled": true,
+          "ask": true,
+          "replyHours": 1
+        }
+      },
+      "projects": [
+        "prj_maZ29nWG3HDzu72y",
+        "prj_rkviD4SytjC1trgy",
+        "prj_7yUniKogsCgVkjNa",
+        "prj_6ab0kl0z0b1k3m7L"
+      ],
+      "anomalies": [
+        {
+          "anomalyId": "anm_24c05d7fae5ba114c1ee9d44",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-1",
+          "title": "[text len=21 sha256=687e1e62ea]",
+          "status": "受阻",
+          "since": "2026-12-13T01:17:39.808Z",
+          "ageHours": 4,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-1",
+              "title": "[text len=21 sha256=687e1e62ea]",
+              "status": "受阻",
+              "since": "2026-12-13T01:17:39.808Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T01:17:39.808Z",
+              "reason": "[text len=12 sha256=a9df700a01]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_ea80ea06a267b7e31c9de75c",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-207",
+          "title": "[text len=14 sha256=e72dd86fe2]",
+          "status": "受阻",
+          "since": "2026-12-13T03:16:29.425Z",
+          "ageHours": 2,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-207",
+              "title": "[text len=14 sha256=e72dd86fe2]",
+              "status": "受阻",
+              "since": "2026-12-13T03:16:29.425Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T03:16:29.425Z",
+              "reason": "[text len=14 sha256=ec8714a1e9]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_ab726334390cd52a989e6ff4",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-208",
+          "title": "[text len=14 sha256=d476fcb5cc]",
+          "status": "受阻",
+          "since": "2026-12-13T03:16:30.897Z",
+          "ageHours": 2,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-208",
+              "title": "[text len=14 sha256=d476fcb5cc]",
+              "status": "受阻",
+              "since": "2026-12-13T03:16:30.897Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T03:16:30.897Z",
+              "reason": "[text len=24 sha256=ea0e2f5dcd]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "canAsk": false,
+          "cannotAsk": "already_asked",
+          "ask": {
+            "askId": "ask_ab726334390cd52a989e6ff4",
+            "anomalyId": "anm_ab726334390cd52a989e6ff4",
+            "monitor": "blocked",
+            "project": "prj_maZ29nWG3HDzu72y",
+            "cardId": "ZZJ-208",
+            "responsible": {
+              "participantId": "p_oyLrpQXRoh1hzuqv",
+              "name": "zz30-member"
+            },
+            "stage": "stopped",
+            "askedAt": "2026-12-13T03:17:14.417Z",
+            "dueAt": "2026-12-13T04:17:14.417Z",
+            "messageId": "msg_fuNyp3ekOkzbE1on",
+            "replied": null,
+            "accepted": null,
+            "awaitingOwnerApproval": null,
+            "ownerReminded": "2026-12-13T04:18:01.152Z",
+            "closedAt": "2026-12-13T04:22:01.161Z",
+            "closeReason": "permission",
+            "stopChasing": true
+          }
+        },
+        {
+          "anomalyId": "anm_69f5dc54e6cfad32db1f83e8",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-213",
+          "title": "[text len=14 sha256=6a86557f5e]",
+          "status": "受阻",
+          "since": "2026-12-13T03:36:46.516Z",
+          "ageHours": 2,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-213",
+              "title": "[text len=14 sha256=6a86557f5e]",
+              "status": "受阻",
+              "since": "2026-12-13T03:36:46.516Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T03:36:46.516Z",
+              "reason": "[text len=14 sha256=63a5762f92]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_730996e82e7fe4ca078644d2",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-214",
+          "title": "[text len=14 sha256=f8124d8ea2]",
+          "status": "受阻",
+          "since": "2026-12-13T03:57:51.101Z",
+          "ageHours": 2,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-214",
+              "title": "[text len=14 sha256=f8124d8ea2]",
+              "status": "受阻",
+              "since": "2026-12-13T03:57:51.101Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T03:57:51.101Z",
+              "reason": "[text len=14 sha256=8d79040093]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_22a70f1c408785476e11a9ab",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-215",
+          "title": "[text len=14 sha256=682d38ba0e]",
+          "status": "受阻",
+          "since": "2026-12-13T04:00:48.370Z",
+          "ageHours": 2,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-215",
+              "title": "[text len=14 sha256=682d38ba0e]",
+              "status": "受阻",
+              "since": "2026-12-13T04:00:48.370Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T04:00:48.370Z",
+              "reason": "[text len=14 sha256=1e8dd052eb]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_f68c8a0b4a1c90bb11d09e4a",
+          "monitor": "notAccepted",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-216",
+          "title": "[text len=13 sha256=1907610163]",
+          "status": "待處理",
+          "since": "2026-12-13T04:15:01.155Z",
+          "ageHours": 1,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-216",
+              "title": "[text len=13 sha256=1907610163]",
+              "status": "待處理",
+              "since": "2026-12-13T04:15:01.155Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T04:15:01.155Z"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "canAsk": true,
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_63e6b3d31a93e1bb4a4ed140",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-217",
+          "title": "[text len=14 sha256=d0ff810951]",
+          "status": "受阻",
+          "since": "2026-12-13T04:24:35.764Z",
+          "ageHours": 1,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-217",
+              "title": "[text len=14 sha256=d0ff810951]",
+              "status": "受阻",
+              "since": "2026-12-13T04:24:35.764Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T04:24:35.764Z",
+              "reason": "[text len=14 sha256=29e1b331da]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_281393efdf4bcd73e525fadb",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-218",
+          "title": "[text len=22 sha256=5c348e6fb3]",
+          "status": "受阻",
+          "since": "2026-12-13T05:53:10.814Z",
+          "ageHours": 0,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZJ-218",
+              "title": "[text len=22 sha256=5c348e6fb3]",
+              "status": "受阻",
+              "since": "2026-12-13T05:53:10.814Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T05:53:10.814Z",
+              "reason": "[text len=22 sha256=eb11d67dcf]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_btUbhMdB4PwLswim",
+            "name": "zz30-owner"
+          },
+          "canAsk": false,
+          "cannotAsk": "is_owner",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_8e959bf851aa25782973d794",
+          "monitor": "blocked",
+          "project": "prj_rkviD4SytjC1trgy",
+          "cardId": "ZZY-1",
+          "title": "[text len=12 sha256=17e4c937ef]",
+          "status": "受阻",
+          "since": "2026-12-13T01:18:50.854Z",
+          "ageHours": 4,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZY-1",
+              "title": "[text len=12 sha256=17e4c937ef]",
+              "status": "受阻",
+              "since": "2026-12-13T01:18:50.854Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T01:18:50.854Z",
+              "reason": "[text len=6 sha256=d4180e92af]"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "canAsk": false,
+          "cannotAsk": "not_delegated",
+          "ask": null
+        },
+        {
+          "anomalyId": "anm_c90b4745a01d06c6b2c5ce0b",
+          "monitor": "notAccepted",
+          "project": "prj_7yUniKogsCgVkjNa",
+          "cardId": "ZZD-5",
+          "title": "[text len=14 sha256=57356cd8cc]",
+          "status": "待處理",
+          "since": "2026-12-13T04:08:14.017Z",
+          "ageHours": 1,
+          "sources": [
+            {
+              "kind": "card",
+              "cardId": "ZZD-5",
+              "title": "[text len=14 sha256=57356cd8cc]",
+              "status": "待處理",
+              "since": "2026-12-13T04:08:14.017Z",
+              "version": 1,
+              "updatedAt": "2026-12-13T04:08:14.017Z"
+            }
+          ],
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "canAsk": true,
+          "ask": null
+        }
+      ],
+      "asks": [
+        {
+          "askId": "ask_ab726334390cd52a989e6ff4",
+          "anomalyId": "anm_ab726334390cd52a989e6ff4",
+          "monitor": "blocked",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "cardId": "ZZJ-208",
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "stage": "stopped",
+          "askedAt": "2026-12-13T03:17:14.417Z",
+          "dueAt": "2026-12-13T04:17:14.417Z",
+          "messageId": "msg_fuNyp3ekOkzbE1on",
+          "replied": null,
+          "accepted": null,
+          "awaitingOwnerApproval": null,
+          "ownerReminded": "2026-12-13T04:18:01.152Z",
+          "closedAt": "2026-12-13T04:22:01.161Z",
+          "closeReason": "permission",
+          "stopChasing": true
+        },
+        {
+          "askId": "ask_5484b846354c9042aca6ae03",
+          "anomalyId": "anm_5484b846354c9042aca6ae03",
+          "monitor": "contradiction",
+          "project": "prj_7yUniKogsCgVkjNa",
+          "cardId": "ZZD-1",
+          "responsible": {
+            "participantId": "p_oyLrpQXRoh1hzuqv",
+            "name": "zz30-member"
+          },
+          "stage": "resolved",
+          "askedAt": "2026-12-13T02:58:40.989Z",
+          "dueAt": "2026-12-13T03:58:40.989Z",
+          "messageId": "msg_C1EuCeJ5hQitsEaf",
+          "replied": {
+            "at": "2026-12-13T03:06:41.562Z",
+            "messageId": "msg_IWT88erYZ0wwbZmL"
+          },
+          "accepted": null,
+          "awaitingOwnerApproval": null,
+          "ownerReminded": null,
+          "closedAt": "2026-12-13T03:08:01.063Z",
+          "closeReason": "formal_record",
+          "stopChasing": true
+        }
+      ],
+      "gaps": []
+    },
+    "rules": {
+      "items": [
+        {
+          "id": "rule_hDTkj7Ag9ukKFbZo",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "name": "規則一：受阻通知與追蹤",
+          "trigger": {
+            "type": "event",
+            "event": "card.blocked"
+          },
+          "timezone": "UTC",
+          "action": "blocked",
+          "notify": [
+            "owner",
+            "agent"
+          ],
+          "timeoutMinutes": 5,
+          "onTimeout": "renotify",
+          "status": "paused",
+          "reason": null,
+          "effective": false,
+          "source": "chatgpt",
+          "version": 4,
+          "createdAt": "2026-12-13T03:10:10.764Z",
+          "updatedAt": "2026-12-13T06:04:30.684Z",
+          "nextRuns": [],
+          "lastRun": {
+            "runId": "rrun_PCyBjBEe3ItwIIPD",
+            "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+            "slot": "2026-12-13T05:54:01.022Z",
+            "state": "completed",
+            "dueAt": "2026-12-13T05:59:01.022Z",
+            "notifiedAt": "2026-12-13T05:54:01.022Z",
+            "closedAt": "2026-12-13T05:54:29.083Z",
+            "renotified": 0,
+            "digest": {
+              "complete": true,
+              "read": 217,
+              "openCount": 166,
+              "blockedCount": 8,
+              "blocked": [
+                "ZZJ-218",
+                "ZZJ-217",
+                "ZZJ-215",
+                "ZZJ-214",
+                "ZZJ-213",
+                "ZZJ-208",
+                "ZZJ-207",
+                "ZZJ-1"
+              ],
+              "waitingOnOwner": [
+                "ZZJ-218",
+                "ZZJ-217",
+                "ZZJ-215",
+                "ZZJ-214",
+                "ZZJ-213",
+                "ZZJ-212",
+                "ZZJ-207",
+                "ZZJ-1"
+              ],
+              "cardId": "ZZJ-218",
+              "stillBlocked": true
+            }
+          }
+        },
+        {
+          "id": "rule_7o5LceaaxuT3tHkh",
+          "project": "prj_maZ29nWG3HDzu72y",
+          "name": "規則二：11:55 單次異常處理",
+          "trigger": {
+            "type": "schedule",
+            "days": [
+              7
+            ],
+            "time": "11:55"
+          },
+          "timezone": "Asia/Taipei",
+          "action": "anomalies",
+          "notify": [
+            "agent"
+          ],
+          "timeoutMinutes": 60,
+          "onTimeout": "notify_owner",
+          "status": "paused",
+          "reason": null,
+          "effective": false,
+          "source": "chatgpt",
+          "version": 2,
+          "createdAt": "2026-12-13T03:10:13.550Z",
+          "updatedAt": "2026-12-13T03:57:39.109Z",
+          "nextRuns": [],
+          "lastRun": {
+            "runId": "rrun_zsAi1aP9AdUBoKfN",
+            "ruleId": "rule_7o5LceaaxuT3tHkh",
+            "slot": "2026-12-13T03:55:00.000Z",
+            "state": "completed",
+            "dueAt": "2026-12-13T04:55:00.000Z",
+            "notifiedAt": null,
+            "closedAt": "2026-12-13T03:55:26.331Z",
+            "renotified": 0,
+            "digest": {
+              "anomalies": {
+                "notAccepted": [
+                  "ZZJ-209"
+                ],
+                "blocked": [
+                  "ZZJ-1",
+                  "ZZJ-207",
+                  "ZZJ-208",
+                  "ZZJ-213"
+                ],
+                "decisionStall": [],
+                "contradiction": []
+              },
+              "anomalyCount": 5,
+              "complete": true
+            }
+          }
+        }
+      ]
+    },
+    "ruleRuns": {
+      "rule_hDTkj7Ag9ukKFbZo": [
+        {
+          "runId": "rrun_PCyBjBEe3ItwIIPD",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "slot": "2026-12-13T05:54:01.022Z",
+          "state": "completed",
+          "dueAt": "2026-12-13T05:59:01.022Z",
+          "notifiedAt": "2026-12-13T05:54:01.022Z",
+          "closedAt": "2026-12-13T05:54:29.083Z",
+          "renotified": 0,
+          "digest": {
+            "complete": true,
+            "read": 217,
+            "openCount": 166,
+            "blockedCount": 8,
+            "blocked": [
+              "ZZJ-218",
+              "ZZJ-217",
+              "ZZJ-215",
+              "ZZJ-214",
+              "ZZJ-213",
+              "ZZJ-208",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "waitingOnOwner": [
+              "ZZJ-218",
+              "ZZJ-217",
+              "ZZJ-215",
+              "ZZJ-214",
+              "ZZJ-213",
+              "ZZJ-212",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "cardId": "ZZJ-218",
+            "stillBlocked": true
+          }
+        },
+        {
+          "runId": "rrun_EtZmthQzoRM74wnw",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "slot": "2026-12-13T03:38:01.104Z",
+          "state": "timed_out",
+          "dueAt": "2026-12-13T03:48:01.116Z",
+          "notifiedAt": "2026-12-13T03:38:01.104Z",
+          "closedAt": "2026-12-13T03:48:01.119Z",
+          "renotified": 1,
+          "digest": {
+            "complete": true,
+            "read": 212,
+            "openCount": 161,
+            "blockedCount": 4,
+            "blocked": [
+              "ZZJ-213",
+              "ZZJ-208",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "waitingOnOwner": [
+              "ZZJ-213",
+              "ZZJ-212",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "cardId": "ZZJ-213",
+            "stillBlocked": true
+          }
+        },
+        {
+          "runId": "rrun_iB3WblUCKwhSVcpQ",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "slot": "2026-12-13T03:17:01.086Z",
+          "state": "completed",
+          "dueAt": "2026-12-13T03:22:01.086Z",
+          "notifiedAt": "2026-12-13T03:17:01.086Z",
+          "closedAt": "2026-12-13T03:17:51.354Z",
+          "renotified": 0,
+          "digest": {
+            "complete": true,
+            "read": 207,
+            "openCount": 156,
+            "blockedCount": 3,
+            "blocked": [
+              "ZZJ-208",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "waitingOnOwner": [
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "cardId": "ZZJ-208",
+            "stillBlocked": true
+          }
+        },
+        {
+          "runId": "rrun_CaOeWj44WFlGrhP2",
+          "ruleId": "rule_hDTkj7Ag9ukKFbZo",
+          "slot": "2026-12-13T03:17:01.086Z",
+          "state": "completed",
+          "dueAt": "2026-12-13T03:22:01.086Z",
+          "notifiedAt": "2026-12-13T03:17:01.086Z",
+          "closedAt": "2026-12-13T03:17:49.375Z",
+          "renotified": 0,
+          "digest": {
+            "complete": true,
+            "read": 207,
+            "openCount": 156,
+            "blockedCount": 3,
+            "blocked": [
+              "ZZJ-208",
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "waitingOnOwner": [
+              "ZZJ-207",
+              "ZZJ-1"
+            ],
+            "cardId": "ZZJ-207",
+            "stillBlocked": true
+          }
+        }
+      ],
+      "rule_7o5LceaaxuT3tHkh": [
+        {
+          "runId": "rrun_zsAi1aP9AdUBoKfN",
+          "ruleId": "rule_7o5LceaaxuT3tHkh",
+          "slot": "2026-12-13T03:55:00.000Z",
+          "state": "completed",
+          "dueAt": "2026-12-13T04:55:00.000Z",
+          "notifiedAt": null,
+          "closedAt": "2026-12-13T03:55:26.331Z",
+          "renotified": 0,
+          "digest": {
+            "anomalies": {
+              "notAccepted": [
+                "ZZJ-209"
+              ],
+              "blocked": [
+                "ZZJ-1",
+                "ZZJ-207",
+                "ZZJ-208",
+                "ZZJ-213"
+              ],
+              "decisionStall": [],
+              "contradiction": []
+            },
+            "anomalyCount": 5,
+            "complete": true
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "id": 370,
+        "action": "secretary.tracking.stop",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:04:39.747Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41"
+        }
+      },
+      {
+        "id": 369,
+        "action": "secretary.tracking.stop",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:04:39.747Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e"
+        }
+      },
+      {
+        "id": 368,
+        "action": "secretary.tracking.stop",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:04:39.747Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3"
+        }
+      },
+      {
+        "id": 367,
+        "action": "secretary.tracking.stop",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:04:39.747Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c"
+        }
+      },
+      {
+        "id": 366,
+        "action": "secretary.rule.pause",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:04:30.684Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true
+          },
+          "after": {
+            "enabled": false
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "id": 365,
+        "action": "chatgpt.disconnect",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:51.058Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "owner"
+        }
+      },
+      {
+        "id": 364,
+        "action": "secretary.dispatch.track",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.938Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 363,
+        "action": "secretary.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.814Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 362,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.689Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 361,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.689Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 360,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.689Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 359,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.688Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 358,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.420Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 357,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.420Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 356,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.420Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 355,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.420Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 354,
+        "action": "secretary.workflow.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:50.262Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 353,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.618Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 352,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.618Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 351,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.618Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 350,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.617Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 349,
+        "action": "secretary.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.460Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 348,
+        "action": "secretary.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.458Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 347,
+        "action": "secretary.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:49.322Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 346,
+        "action": "chatgpt.consent",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.790Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "id": 345,
+        "action": "chatgpt.disconnect",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.542Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "owner"
+        }
+      },
+      {
+        "id": 344,
+        "action": "secretary.dispatch.track",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.421Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 343,
+        "action": "secretary.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.296Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 342,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.175Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 341,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.174Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 340,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.174Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 339,
+        "action": "secretary.coordination.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:48.174Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 338,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.911Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 337,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.910Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 336,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.910Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 335,
+        "action": "secretary.improvement.suggest",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.910Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 334,
+        "action": "secretary.workflow.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.759Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 333,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.073Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 332,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.073Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 331,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.072Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 330,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:47.072Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 329,
+        "action": "secretary.read",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:46.856Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 328,
+        "action": "secretary.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:46.854Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 327,
+        "action": "secretary.summary",
+        "actorId": "p_U4q5tV5QHOG3MngY",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:46.591Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 326,
+        "action": "chatgpt.consent",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:45.924Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "id": 325,
+        "action": "secretary.sharing",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": null,
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:45.675Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 324,
+        "action": "secretary.delegate",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": null,
+        "targetId": "p_U4q5tV5QHOG3MngY",
+        "at": "2026-12-13T06:03:45.431Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true,
+            "preset": "Manager"
+          },
+          "after": {
+            "enabled": true,
+            "preset": "Manager"
+          }
+        }
+      },
+      {
+        "id": 323,
+        "action": "secretary.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T06:02:03.808Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 322,
+        "action": "secretary.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:44.523Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 321,
+        "action": "secretary.dispatch.track",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:42.652Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 320,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:36.985Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 319,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:36.985Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 318,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:36.985Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 317,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:36.985Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 316,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:34.762Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 315,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:34.759Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 314,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:34.759Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 313,
+        "action": "secretary.cross_project.summary",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:34.758Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 312,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:32.517Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 311,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:32.516Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 310,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:32.516Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 309,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:32.516Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 308,
+        "action": "chatgpt.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:32.515Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "absent",
+          "surface": "unknown",
+          "reader": "session"
+        }
+      },
+      {
+        "id": 307,
+        "action": "secretary.tracking.remind_owner",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:59:01.031Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "failed",
+          "basis": "rule",
+          "approval": "not_required",
+          "source": "background",
+          "before": null,
+          "after": {
+            "cardId": "ZZJ-218",
+            "state": "no_response"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "id": 306,
+        "action": "secretary.rule.result",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:29.084Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": {
+            "state": "completed"
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "id": 305,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:24.832Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 304,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:24.832Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 303,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:24.832Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 302,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:24.831Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 301,
+        "action": "chatgpt.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:24.830Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "matched",
+          "surface": "dot",
+          "reader": "subscription"
+        }
+      },
+      {
+        "id": 300,
+        "action": "secretary.tracking.deliver",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:01.670Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 299,
+        "action": "chatgpt.tracking.callback",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:01.668Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+          "eventId": "62487eb7-6160-44ff-acb6-d038893cd60c",
+          "alerts": [],
+          "ruleRuns": [
+            "rrun_PCyBjBEe3ItwIIPD"
+          ],
+          "status": 200,
+          "accepted": true
+        }
+      },
+      {
+        "id": 298,
+        "action": "secretary.rule.run",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:54:01.037Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "rule",
+          "approval": "not_required",
+          "source": "background",
+          "before": null,
+          "after": {
+            "state": "rule"
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "id": 297,
+        "action": "secretary.tracking.task",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:38.387Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": {
+            "task": "in_progress"
+          },
+          "after": {
+            "cardId": "ZZJ-218",
+            "task": "awaiting_owner"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "id": 296,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:34.556Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 295,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:34.556Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 294,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:34.556Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 293,
+        "action": "secretary.coordination.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:34.555Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 292,
+        "action": "secretary.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:32.600Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 291,
+        "action": "secretary.tracking.task",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:28.315Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": {
+            "task": "pending"
+          },
+          "after": {
+            "cardId": "ZZJ-218",
+            "task": "in_progress"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "id": 290,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:24.452Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 289,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:24.452Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 288,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:24.452Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 287,
+        "action": "secretary.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:24.451Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 286,
+        "action": "chatgpt.tracking.read",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:24.451Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "matched",
+          "surface": "dot",
+          "reader": "subscription"
+        }
+      },
+      {
+        "id": 285,
+        "action": "secretary.tracking.deliver",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:11.572Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "cardId": "ZZJ-218"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "id": 284,
+        "action": "chatgpt.tracking.callback",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:53:11.570Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+          "eventId": "3faa1232-3207-41e7-bb81-8a175aaca5d6",
+          "alerts": [
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "ruleRuns": [],
+          "status": 200,
+          "accepted": true
+        }
+      },
+      {
+        "id": 283,
+        "action": "secretary.tracking.subscribe",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:51:32.069Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41"
+        }
+      },
+      {
+        "id": 282,
+        "action": "secretary.tracking.subscribe",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:51:32.069Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e"
+        }
+      },
+      {
+        "id": 281,
+        "action": "secretary.tracking.subscribe",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_rkviD4SytjC1trgy",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:51:32.068Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3"
+        }
+      },
+      {
+        "id": 280,
+        "action": "secretary.tracking.subscribe",
+        "actorId": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:51:32.068Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c"
+        }
+      },
+      {
+        "id": 279,
+        "action": "secretary.rule.resume",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:48:43.266Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": false
+          },
+          "after": {
+            "enabled": true
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "id": 278,
+        "action": "secretary.standing.create",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:48:42.611Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": {
+            "enabled": true
+          },
+          "basisId": "83645f5c-6279-4b60-9fc0-04831dbca9c0"
+        }
+      },
+      {
+        "id": 277,
+        "action": "chatgpt.consent",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:48:21.646Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "id": 276,
+        "action": "secretary.improvement.monitors",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:45:27.610Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true
+          },
+          "after": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "id": 275,
+        "action": "secretary.sharing",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:45:27.486Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "id": 274,
+        "action": "secretary.delegate",
+        "actorId": "p_btUbhMdB4PwLswim",
+        "project": null,
+        "targetId": "p_dCvH1u6hrKorakfF",
+        "at": "2026-12-13T05:45:27.364Z",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true,
+            "preset": "Manager"
+          },
+          "after": {
+            "enabled": true,
+            "preset": "Manager"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "id": 370,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41",
+        "before": null,
+        "after": {
+          "state": "stopped"
+        }
+      },
+      {
+        "id": 369,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e",
+        "before": null,
+        "after": {
+          "state": "stopped"
+        }
+      },
+      {
+        "id": 368,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3",
+        "before": null,
+        "after": {
+          "state": "stopped"
+        }
+      },
+      {
+        "id": 367,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c",
+        "before": null,
+        "after": {
+          "state": "stopped"
+        }
+      },
+      {
+        "id": 366,
+        "at": "2026-12-13T06:04:30.684Z",
+        "action": "secretary.rule.pause",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "rule_hDTkj7Ag9ukKFbZo",
+        "before": {
+          "enabled": true
+        },
+        "after": {
+          "enabled": false
+        }
+      },
+      {
+        "id": 323,
+        "at": "2026-12-13T06:02:03.808Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 322,
+        "at": "2026-12-13T05:59:44.523Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 321,
+        "at": "2026-12-13T05:59:42.652Z",
+        "action": "secretary.dispatch.track",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "interactive",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 320,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 319,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 318,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 317,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 316,
+        "at": "2026-12-13T05:59:34.762Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 315,
+        "at": "2026-12-13T05:59:34.759Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 314,
+        "at": "2026-12-13T05:59:34.759Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 313,
+        "at": "2026-12-13T05:59:34.758Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 312,
+        "at": "2026-12-13T05:59:32.517Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 311,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 310,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 309,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 308,
+        "at": "2026-12-13T05:59:32.515Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "consent",
+        "approval": "unknown",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 307,
+        "at": "2026-12-13T05:59:01.031Z",
+        "action": "secretary.tracking.remind_owner",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": null,
+        "basis": "rule",
+        "approval": "not_required",
+        "result": "failed",
+        "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "before": null,
+        "after": {
+          "cardId": "ZZJ-218",
+          "state": "no_response"
+        }
+      },
+      {
+        "id": 306,
+        "at": "2026-12-13T05:54:29.084Z",
+        "action": "secretary.rule.result",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "unknown",
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "rule_hDTkj7Ag9ukKFbZo",
+        "before": null,
+        "after": {
+          "state": "completed"
+        }
+      },
+      {
+        "id": 305,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 304,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 303,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 302,
+        "at": "2026-12-13T05:54:24.831Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 301,
+        "at": "2026-12-13T05:54:24.830Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "consent",
+        "approval": "unknown",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 300,
+        "at": "2026-12-13T05:54:01.670Z",
+        "action": "secretary.tracking.deliver",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 299,
+        "at": "2026-12-13T05:54:01.668Z",
+        "action": "chatgpt.tracking.callback",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "unknown",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 298,
+        "at": "2026-12-13T05:54:01.037Z",
+        "action": "secretary.rule.run",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": null,
+        "basis": "rule",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "rule_hDTkj7Ag9ukKFbZo",
+        "before": null,
+        "after": {
+          "state": "rule"
+        }
+      },
+      {
+        "id": 297,
+        "at": "2026-12-13T05:53:38.387Z",
+        "action": "secretary.tracking.task",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "before": {
+          "task": "in_progress"
+        },
+        "after": {
+          "cardId": "ZZJ-218",
+          "task": "awaiting_owner"
+        }
+      },
+      {
+        "id": 296,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 295,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 294,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 293,
+        "at": "2026-12-13T05:53:34.555Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 292,
+        "at": "2026-12-13T05:53:32.600Z",
+        "action": "secretary.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "interactive",
+        "surface": null,
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 291,
+        "at": "2026-12-13T05:53:28.315Z",
+        "action": "secretary.tracking.task",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "before": {
+          "task": "pending"
+        },
+        "after": {
+          "cardId": "ZZJ-218",
+          "task": "in_progress"
+        }
+      },
+      {
+        "id": 290,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 289,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 288,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 287,
+        "at": "2026-12-13T05:53:24.451Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 286,
+        "at": "2026-12-13T05:53:24.451Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "consent",
+        "approval": "unknown",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 285,
+        "at": "2026-12-13T05:53:11.572Z",
+        "action": "secretary.tracking.deliver",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "background",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "before": null,
+        "after": {
+          "cardId": "ZZJ-218"
+        }
+      },
+      {
+        "id": 284,
+        "at": "2026-12-13T05:53:11.570Z",
+        "action": "chatgpt.tracking.callback",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "unknown",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 283,
+        "at": "2026-12-13T05:51:32.069Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41",
+        "before": null,
+        "after": {
+          "state": "tracking"
+        }
+      },
+      {
+        "id": 282,
+        "at": "2026-12-13T05:51:32.069Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e",
+        "before": null,
+        "after": {
+          "state": "tracking"
+        }
+      },
+      {
+        "id": 281,
+        "at": "2026-12-13T05:51:32.068Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_rkviD4SytjC1trgy",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3",
+        "before": null,
+        "after": {
+          "state": "tracking"
+        }
+      },
+      {
+        "id": 280,
+        "at": "2026-12-13T05:51:32.068Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_dCvH1u6hrKorakfF",
+        "source": "unknown",
+        "surface": "dot",
+        "basis": "delegation",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c",
+        "before": null,
+        "after": {
+          "state": "tracking"
+        }
+      },
+      {
+        "id": 279,
+        "at": "2026-12-13T05:48:43.266Z",
+        "action": "secretary.rule.resume",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "workId": "rule_hDTkj7Ag9ukKFbZo",
+        "before": {
+          "enabled": false
+        },
+        "after": {
+          "enabled": true
+        }
+      },
+      {
+        "id": 278,
+        "at": "2026-12-13T05:48:42.611Z",
+        "action": "secretary.standing.create",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "basisId": "83645f5c-6279-4b60-9fc0-04831dbca9c0",
+        "before": null,
+        "after": {
+          "enabled": true
+        }
+      },
+      {
+        "id": 277,
+        "at": "2026-12-13T05:48:21.646Z",
+        "action": "chatgpt.consent",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "unknown",
+        "surface": null,
+        "basis": "consent",
+        "approval": "unknown",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 276,
+        "at": "2026-12-13T05:45:27.610Z",
+        "action": "secretary.improvement.monitors",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": {
+          "enabled": true
+        },
+        "after": {
+          "enabled": true
+        }
+      },
+      {
+        "id": 275,
+        "at": "2026-12-13T05:45:27.486Z",
+        "action": "secretary.sharing",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": null,
+        "after": null
+      },
+      {
+        "id": 274,
+        "at": "2026-12-13T05:45:27.364Z",
+        "action": "secretary.delegate",
+        "project": null,
+        "ownerId": "p_btUbhMdB4PwLswim",
+        "agentId": "p_dCvH1u6hrKorakfF",
+        "executorId": "p_btUbhMdB4PwLswim",
+        "source": "interactive",
+        "surface": null,
+        "basis": "owner",
+        "approval": "not_required",
+        "result": "allowed",
+        "before": {
+          "enabled": true,
+          "preset": "Manager"
+        },
+        "after": {
+          "enabled": true,
+          "preset": "Manager"
+        }
+      }
+    ]
+  },
+  "db": {
+    "Q-audit": [
+      {
+        "seq": 274,
+        "at": "2026-12-13T05:45:27.364Z",
+        "action": "secretary.delegate",
+        "project": null,
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true,
+            "preset": "Manager"
+          },
+          "after": {
+            "enabled": true,
+            "preset": "Manager"
+          }
+        }
+      },
+      {
+        "seq": 275,
+        "at": "2026-12-13T05:45:27.486Z",
+        "action": "secretary.sharing",
+        "project": null,
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 276,
+        "at": "2026-12-13T05:45:27.610Z",
+        "action": "secretary.improvement.monitors",
+        "project": null,
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true
+          },
+          "after": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "seq": 277,
+        "at": "2026-12-13T05:48:21.646Z",
+        "action": "chatgpt.consent",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "seq": 278,
+        "at": "2026-12-13T05:48:42.611Z",
+        "action": "secretary.standing.create",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": {
+            "enabled": true
+          },
+          "basisId": "83645f5c-6279-4b60-9fc0-04831dbca9c0"
+        }
+      },
+      {
+        "seq": 279,
+        "at": "2026-12-13T05:48:43.266Z",
+        "action": "secretary.rule.resume",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": false
+          },
+          "after": {
+            "enabled": true
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "seq": 280,
+        "at": "2026-12-13T05:51:32.068Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c"
+        }
+      },
+      {
+        "seq": 281,
+        "at": "2026-12-13T05:51:32.068Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3"
+        }
+      },
+      {
+        "seq": 282,
+        "at": "2026-12-13T05:51:32.069Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e"
+        }
+      },
+      {
+        "seq": 283,
+        "at": "2026-12-13T05:51:32.069Z",
+        "action": "secretary.tracking.subscribe",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "state": "tracking"
+          },
+          "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41"
+        }
+      },
+      {
+        "seq": 284,
+        "at": "2026-12-13T05:53:11.570Z",
+        "action": "chatgpt.tracking.callback",
+        "project": null,
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+          "eventId": "3faa1232-3207-41e7-bb81-8a175aaca5d6",
+          "alerts": [
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "ruleRuns": [],
+          "status": 200,
+          "accepted": true
+        }
+      },
+      {
+        "seq": 285,
+        "at": "2026-12-13T05:53:11.572Z",
+        "action": "secretary.tracking.deliver",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": {
+            "cardId": "ZZJ-218"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "seq": 286,
+        "at": "2026-12-13T05:53:24.451Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "matched",
+          "surface": "dot",
+          "reader": "subscription"
+        }
+      },
+      {
+        "seq": 287,
+        "at": "2026-12-13T05:53:24.451Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 288,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 289,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 290,
+        "at": "2026-12-13T05:53:24.452Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 291,
+        "at": "2026-12-13T05:53:28.315Z",
+        "action": "secretary.tracking.task",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": {
+            "task": "pending"
+          },
+          "after": {
+            "cardId": "ZZJ-218",
+            "task": "in_progress"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "seq": 292,
+        "at": "2026-12-13T05:53:32.600Z",
+        "action": "secretary.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 293,
+        "at": "2026-12-13T05:53:34.555Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 294,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 295,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 296,
+        "at": "2026-12-13T05:53:34.556Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 297,
+        "at": "2026-12-13T05:53:38.387Z",
+        "action": "secretary.tracking.task",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": {
+            "task": "in_progress"
+          },
+          "after": {
+            "cardId": "ZZJ-218",
+            "task": "awaiting_owner"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "seq": 298,
+        "at": "2026-12-13T05:54:01.037Z",
+        "action": "secretary.rule.run",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "rule",
+          "approval": "not_required",
+          "source": "background",
+          "before": null,
+          "after": {
+            "state": "rule"
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "seq": 299,
+        "at": "2026-12-13T05:54:01.668Z",
+        "action": "chatgpt.tracking.callback",
+        "project": null,
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+          "eventId": "62487eb7-6160-44ff-acb6-d038893cd60c",
+          "alerts": [],
+          "ruleRuns": [
+            "rrun_PCyBjBEe3ItwIIPD"
+          ],
+          "status": 200,
+          "accepted": true
+        }
+      },
+      {
+        "seq": 300,
+        "at": "2026-12-13T05:54:01.670Z",
+        "action": "secretary.tracking.deliver",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 301,
+        "at": "2026-12-13T05:54:24.830Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "matched",
+          "surface": "dot",
+          "reader": "subscription"
+        }
+      },
+      {
+        "seq": 302,
+        "at": "2026-12-13T05:54:24.831Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 303,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 304,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 305,
+        "at": "2026-12-13T05:54:24.832Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "background",
+          "surface": "dot",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 306,
+        "at": "2026-12-13T05:54:29.084Z",
+        "action": "secretary.rule.result",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": {
+            "state": "completed"
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "seq": 307,
+        "at": "2026-12-13T05:59:01.031Z",
+        "action": "secretary.tracking.remind_owner",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "failed",
+          "basis": "rule",
+          "approval": "not_required",
+          "source": "background",
+          "before": null,
+          "after": {
+            "cardId": "ZZJ-218",
+            "state": "no_response"
+          },
+          "workId": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+        }
+      },
+      {
+        "seq": 308,
+        "at": "2026-12-13T05:59:32.515Z",
+        "action": "chatgpt.tracking.read",
+        "project": null,
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "alerts": [
+            "alert-9abe2c67-2699-4e29-904f-11ba3cdb01bc",
+            "alert-d85ebbcc-f968-4d2b-9ab2-adef47dc5d49",
+            "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+            "alert-eb2f1899-fa67-470b-87d6-20f67666265a",
+            "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0"
+          ],
+          "signal": "absent",
+          "surface": "unknown",
+          "reader": "session"
+        }
+      },
+      {
+        "seq": 309,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 310,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 311,
+        "at": "2026-12-13T05:59:32.516Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 312,
+        "at": "2026-12-13T05:59:32.517Z",
+        "action": "secretary.tracking.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "surface": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 313,
+        "at": "2026-12-13T05:59:34.758Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 314,
+        "at": "2026-12-13T05:59:34.759Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 315,
+        "at": "2026-12-13T05:59:34.759Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 316,
+        "at": "2026-12-13T05:59:34.762Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 317,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 318,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 319,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 320,
+        "at": "2026-12-13T05:59:36.985Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 321,
+        "at": "2026-12-13T05:59:42.652Z",
+        "action": "secretary.dispatch.track",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 322,
+        "at": "2026-12-13T05:59:44.523Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 323,
+        "at": "2026-12-13T06:02:03.808Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 324,
+        "at": "2026-12-13T06:03:45.431Z",
+        "action": "secretary.delegate",
+        "project": null,
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true,
+            "preset": "Manager"
+          },
+          "after": {
+            "enabled": true,
+            "preset": "Manager"
+          }
+        }
+      },
+      {
+        "seq": 325,
+        "at": "2026-12-13T06:03:45.675Z",
+        "action": "secretary.sharing",
+        "project": null,
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 326,
+        "at": "2026-12-13T06:03:45.924Z",
+        "action": "chatgpt.consent",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "seq": 327,
+        "at": "2026-12-13T06:03:46.591Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 328,
+        "at": "2026-12-13T06:03:46.854Z",
+        "action": "secretary.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 329,
+        "at": "2026-12-13T06:03:46.856Z",
+        "action": "secretary.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 330,
+        "at": "2026-12-13T06:03:47.072Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 331,
+        "at": "2026-12-13T06:03:47.072Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 332,
+        "at": "2026-12-13T06:03:47.073Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 333,
+        "at": "2026-12-13T06:03:47.073Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 334,
+        "at": "2026-12-13T06:03:47.759Z",
+        "action": "secretary.workflow.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 335,
+        "at": "2026-12-13T06:03:47.910Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 336,
+        "at": "2026-12-13T06:03:47.910Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 337,
+        "at": "2026-12-13T06:03:47.910Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 338,
+        "at": "2026-12-13T06:03:47.911Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 339,
+        "at": "2026-12-13T06:03:48.174Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 340,
+        "at": "2026-12-13T06:03:48.174Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 341,
+        "at": "2026-12-13T06:03:48.174Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 342,
+        "at": "2026-12-13T06:03:48.175Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 343,
+        "at": "2026-12-13T06:03:48.296Z",
+        "action": "secretary.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 344,
+        "at": "2026-12-13T06:03:48.421Z",
+        "action": "secretary.dispatch.track",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 345,
+        "at": "2026-12-13T06:03:48.542Z",
+        "action": "chatgpt.disconnect",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "owner"
+        }
+      },
+      {
+        "seq": 346,
+        "at": "2026-12-13T06:03:48.790Z",
+        "action": "chatgpt.consent",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed"
+        }
+      },
+      {
+        "seq": 347,
+        "at": "2026-12-13T06:03:49.322Z",
+        "action": "secretary.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 348,
+        "at": "2026-12-13T06:03:49.458Z",
+        "action": "secretary.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 349,
+        "at": "2026-12-13T06:03:49.460Z",
+        "action": "secretary.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 350,
+        "at": "2026-12-13T06:03:49.617Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 351,
+        "at": "2026-12-13T06:03:49.618Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 352,
+        "at": "2026-12-13T06:03:49.618Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 353,
+        "at": "2026-12-13T06:03:49.618Z",
+        "action": "secretary.cross_project.summary",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 354,
+        "at": "2026-12-13T06:03:50.262Z",
+        "action": "secretary.workflow.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 355,
+        "at": "2026-12-13T06:03:50.420Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 356,
+        "at": "2026-12-13T06:03:50.420Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 357,
+        "at": "2026-12-13T06:03:50.420Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 358,
+        "at": "2026-12-13T06:03:50.420Z",
+        "action": "secretary.improvement.suggest",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 359,
+        "at": "2026-12-13T06:03:50.688Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 360,
+        "at": "2026-12-13T06:03:50.689Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 361,
+        "at": "2026-12-13T06:03:50.689Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 362,
+        "at": "2026-12-13T06:03:50.689Z",
+        "action": "secretary.coordination.read",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "consent",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 363,
+        "at": "2026-12-13T06:03:50.814Z",
+        "action": "secretary.read",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 364,
+        "at": "2026-12-13T06:03:50.938Z",
+        "action": "secretary.dispatch.track",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": null,
+          "after": null
+        }
+      },
+      {
+        "seq": 365,
+        "at": "2026-12-13T06:03:51.058Z",
+        "action": "chatgpt.disconnect",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_U4q5tV5QHOG3MngY",
+        "target_id": "p_U4q5tV5QHOG3MngY",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "owner"
+        }
+      },
+      {
+        "seq": 366,
+        "at": "2026-12-13T06:04:30.684Z",
+        "action": "secretary.rule.pause",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_btUbhMdB4PwLswim",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "owner",
+          "approval": "not_required",
+          "source": "interactive",
+          "before": {
+            "enabled": true
+          },
+          "after": {
+            "enabled": false
+          },
+          "workId": "rule_hDTkj7Ag9ukKFbZo"
+        }
+      },
+      {
+        "seq": 367,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-cf3b1f7c-274a-4833-a3c2-20ad074ce24c"
+        }
+      },
+      {
+        "seq": 368,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_rkviD4SytjC1trgy",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-c488b688-2ee7-4f59-bc69-856416c834b3"
+        }
+      },
+      {
+        "seq": 369,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-cbd2229f-a096-4270-92ae-756f38ed477e"
+        }
+      },
+      {
+        "seq": 370,
+        "at": "2026-12-13T06:04:39.747Z",
+        "action": "secretary.tracking.stop",
+        "project": "prj_6ab0kl0z0b1k3m7L",
+        "actor_id": "p_dCvH1u6hrKorakfF",
+        "target_id": "p_dCvH1u6hrKorakfF",
+        "detail": {
+          "owner": "p_btUbhMdB4PwLswim",
+          "result": "allowed",
+          "basis": "delegation",
+          "approval": "not_required",
+          "source": "unknown",
+          "before": null,
+          "after": {
+            "state": "stopped"
+          },
+          "workId": "trk-91ba4b2d-b8a7-4455-a81c-b229e6547b41"
+        }
+      }
+    ],
+    "Q-grants": [
+      {
+        "ai_id": "p_dCvH1u6hrKorakfF",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "card_number": "",
+        "scope": "cards.read cards.write events.subscribe",
+        "expires_at": 1799732901645,
+        "verified_at": "2026-12-13T06:02:03.809Z",
+        "connected": 1,
+        "has_test_events": 1
+      }
+    ],
+    "Q-subscriptions": [
+      {
+        "id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "event": "aigile.blocked_cards",
+        "projects": "[\"prj_maZ29nWG3HDzu72y\",\"prj_rkviD4SytjC1trgy\",\"prj_7yUniKogsCgVkjNa\",\"prj_6ab0kl0z0b1k3m7L\"]",
+        "surface": "dot",
+        "started_at": "2026-12-13T05:51:32.066Z",
+        "renewed_at": "2026-12-13T05:51:32.066Z",
+        "expires_at": 1797142892066,
+        "ended_at": "2026-12-13T06:04:39.747Z",
+        "end_reason": "unsubscribed",
+        "last_sent_at": "2026-12-13T05:54:01.668Z",
+        "last_status": 200
+      }
+    ],
+    "Q-alerts": [
+      {
+        "id": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "card_number": "ZZJ-218",
+        "blocked_since": "2026-12-13T05:53:10.814Z",
+        "detected_at": "2026-12-13T05:53:10.826Z",
+        "event_id": null,
+        "attempts": 0,
+        "sent_at": null,
+        "accepted_at": null,
+        "last_status": null,
+        "read_at": null,
+        "resolved_at": null,
+        "resolution": null,
+        "task_state": "awaiting_owner",
+        "task_version": 2,
+        "task_surface": "dot",
+        "task_at": "2026-12-13T05:53:38.387Z",
+        "claim_until": null,
+        "wake_round": 0
+      }
+    ],
+    "Q-rule-runs": [
+      {
+        "id": "rrun_PCyBjBEe3ItwIIPD",
+        "rule_id": "rule_hDTkj7Ag9ukKFbZo",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "action": "blocked",
+        "notify": "[\"owner\",\"agent\"]",
+        "on_timeout": "renotify",
+        "timeout_minutes": 5,
+        "rule_status": "paused",
+        "slot": "[redacted]",
+        "slot_at": "2026-12-13T05:54:01.022Z",
+        "state": "completed",
+        "due_at": "2026-12-13T05:59:01.022Z",
+        "created_at": "2026-12-13T05:54:01.022Z",
+        "notified_at": "2026-12-13T05:54:01.022Z",
+        "closed_at": "2026-12-13T05:54:29.083Z",
+        "wake_round": 0,
+        "event_id": null,
+        "wake_accepted_at": null,
+        "wake_status": null
+      }
+    ],
+    "Q-deliveries": [
+      {
+        "subscription_id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "surface": "dot",
+        "item_id": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "kind": "alert",
+        "event_id": "3faa1232-3207-41e7-bb81-8a175aaca5d6",
+        "attempts": 1,
+        "sent_at": "2026-12-13T05:53:10.829Z",
+        "first_accepted_at": "2026-12-13T05:53:11.570Z",
+        "accepted_at": "2026-12-13T05:53:11.570Z",
+        "last_status": 200,
+        "wake_round": 0
+      },
+      {
+        "subscription_id": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "surface": "dot",
+        "item_id": "rrun_PCyBjBEe3ItwIIPD",
+        "kind": "rule_run",
+        "event_id": "62487eb7-6160-44ff-acb6-d038893cd60c",
+        "attempts": 1,
+        "sent_at": "2026-12-13T05:54:01.043Z",
+        "first_accepted_at": "2026-12-13T05:54:01.668Z",
+        "accepted_at": "2026-12-13T05:54:01.668Z",
+        "last_status": 200,
+        "wake_round": 0
+      }
+    ],
+    "Q-reads": [
+      {
+        "item_id": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "position": "sub_013f46bafefbc27ddae9cf6acb2d46e5",
+        "surface": "dot",
+        "read_at": "2026-12-13T05:53:24.450Z"
+      },
+      {
+        "item_id": "rrun_PCyBjBEe3ItwIIPD",
+        "position": "unattributed",
+        "surface": "unknown",
+        "read_at": "2026-12-13T05:54:24.466Z"
+      },
+      {
+        "item_id": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "position": "session",
+        "surface": "unknown",
+        "read_at": "2026-12-13T05:59:32.514Z"
+      }
+    ],
+    "Q-followups": [
+      {
+        "item_id": "alert-678f75e3-6fba-4320-b81a-92473816a20e",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "since": "2026-12-13T06:05:01.033Z",
+        "state": "owner_reminded",
+        "reason": "tracking_ended",
+        "evidence": null,
+        "owner_reminded_at": "2026-12-13T03:48:01.119Z",
+        "closed_at": null,
+        "updated_at": "2026-12-13T06:05:01.033Z"
+      },
+      {
+        "item_id": "alert-da18f265-5a0e-4362-9aa3-0a6fe5eadee0",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "since": "2026-12-13T06:05:01.033Z",
+        "state": "owner_reminded",
+        "reason": "tracking_ended",
+        "evidence": null,
+        "owner_reminded_at": "2026-12-13T05:59:01.023Z",
+        "closed_at": null,
+        "updated_at": "2026-12-13T06:05:01.033Z"
+      }
+    ],
+    "Q-asks": [],
+    "Q-approvals": [],
+    "Q-standing-grants": [
+      {
+        "id": "e8c3491a-e54a-454a-93c9-64d7e24d71a0",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "work_type": "Bug",
+        "target_id": "p_oyLrpQXRoh1hzuqv",
+        "created_at": "2026-12-13T03:10:38.659Z",
+        "expires_at": null,
+        "ended_at": "2026-12-13T04:16:25.028Z",
+        "reason": "invalidated"
+      },
+      {
+        "id": "0e4c3960-62cd-4d96-bfb0-53f5c8d9c589",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "work_type": "Bug",
+        "target_id": "p_oyLrpQXRoh1hzuqv",
+        "created_at": "2026-12-13T04:05:04.249Z",
+        "expires_at": null,
+        "ended_at": "2026-12-13T04:05:53.578Z",
+        "reason": "invalidated"
+      },
+      {
+        "id": "d25349e3-3f28-4659-862c-0e54270d78a7",
+        "project": "prj_7yUniKogsCgVkjNa",
+        "work_type": "Bug",
+        "target_id": "p_oyLrpQXRoh1hzuqv",
+        "created_at": "2026-12-13T04:07:09.505Z",
+        "expires_at": null,
+        "ended_at": "2026-12-13T04:16:25.028Z",
+        "reason": "invalidated"
+      },
+      {
+        "id": "83645f5c-6279-4b60-9fc0-04831dbca9c0",
+        "project": "prj_maZ29nWG3HDzu72y",
+        "work_type": "Bug",
+        "target_id": "p_oyLrpQXRoh1hzuqv",
+        "created_at": "2026-12-13T05:48:42.611Z",
+        "expires_at": null,
+        "ended_at": null,
+        "reason": null
+      }
+    ],
+    "Q-standing-dispatches": [],
+    "Q-requests": [],
+    "Q-secretary-cards": [],
+    "Q-secretary-messages": [],
+    "Q-owner-reminders": [],
+    "Q-dup-secretary-cards": [],
+    "Q-dup-asks": [],
+    "Q-dup-dispatch-cards": [],
+    "Q-dup-owner-reminders": []
+  }
+}
