@@ -11,6 +11,7 @@ import { createApp } from "../src/core.js";
 import { dbStorage } from "../src/storage-db.js";
 import { openTestDb } from "./test-db.js";
 import { appCaller } from "./test-call.js";
+import { adminSession } from "./test-admin.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aigile-revocation-"));
 const db = await openTestDb(path.join(dir, "switch.db"));
@@ -122,6 +123,30 @@ try {
   assert.equal((await api(`/api/projects/${P}/workflow`, "GET")).revision, 0);
   await matrix({ leaderOf: [] });
   console.log("Removing and restoring the leader role ends an approved workflow plan");
+
+  // ===== The project-creation policy and the owner's admin role =====
+  const createPolicy = createProjects => api("/api/workspace/settings", "PUT", { createProjects }, admin);
+  const columns = [{ name: "待辦", category: "待處理" }, { name: "進行中", category: "進行中" }, { name: "完成", category: "已完成" }];
+  const newProject = requestId => run("aigile_preview_project", { requestId, name: requestId, goal: "x", columns, includeInDelegation: false });
+  await createPolicy("members");
+  const created = await newProject("policy-cut");
+  assert.equal(created.state, "pending", JSON.stringify(created));
+  assert.equal((await decide(created)).status, 200);
+  await createPolicy("admins");
+  await createPolicy("members");
+  assert.equal(await stateOf(created), "invalidated");
+  console.log("Tightening the project-creation policy ends an approved project plan; loosening it again revives nothing");
+  await createPolicy("admins");
+  const session = await adminSession(call, admin.token);
+  const adminRole = role => api(`/api/participants/${ownerId}/workspace-role`, "PUT", { role }, session);
+  await adminRole("admin");
+  const asAdmin = await newProject("demoted");
+  assert.equal((await decide(asAdmin)).status, 200);
+  await adminRole("member");
+  await adminRole("admin");
+  assert.equal(await stateOf(asAdmin), "invalidated");
+  await adminRole("member");
+  console.log("Losing the admin role ends an approved project plan; regaining it revives nothing");
 
   // ===== The workspace policy =====
   await secretary("Coordinator");

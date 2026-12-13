@@ -4164,6 +4164,7 @@ ${ending}`;
         adminRoleNotice(params.id, granting, me),
       ]);
       invalidateTeam();
+      if (!granting) await accessChanged(workspace);
       await notifyProjectRequests(ctx, me);
       return { participantId: params.id, role };
     }
@@ -4194,6 +4195,7 @@ ${ending}`;
     if (!count) throw new ApiError(409, isPlatform ? 'LAST_PLATFORM_ADMIN' : 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    if (!granting) await accessChanged(workspace);
     await notifyProjectRequests(ctx, me);
     return { participantId: target.id, role };
   }
@@ -4286,6 +4288,7 @@ ${ending}`;
     ]);
     if (!recorded) throw new ApiError(409, 'ADMIN_CHANGED', '管理員或接任成員的狀態已變更，請重新整理');
     invalidatePeople();
+    await accessChanged(workspace);
     console.log(`群組管理員：${me.name} → ${to.name}`);
     return { adminId: to.id, adminName: to.name };
   });
@@ -5342,7 +5345,7 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
+    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, accessChanged,
     notify: notifyProjectRequests });
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,

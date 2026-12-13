@@ -1,5 +1,5 @@
 export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
-  isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify }) {
+  isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify, accessChanged = async () => {} }) {
   const workspaceUrl = '/api/workspaces';
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到工作區或申請');
   const alreadyDecided = () => new ApiError(409, 'REQUEST_DECIDED', '這筆申請已經處理');
@@ -90,6 +90,7 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
         SET status = 'cancelled', decided_reason = '工作區政策已改變', decided_at = ?, decided_by = ?
         WHERE workspace_id = ? AND status = 'pending'`, [nowIso(), me.id, workspace]]]),
     ]);
+    await accessChanged(workspace);
     await notify(ctx, me);
     return { createProjects, canManage: true };
   });
