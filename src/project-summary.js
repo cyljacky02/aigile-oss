@@ -135,8 +135,10 @@ export async function projectSummary({ db, grant, agent, access, pubNo, cursor, 
     lastUpdatedAt: times.at(-1) || null,
     // Only a baseline read in full by this call can count blocked cards; otherwise it is unknown.
     blockedCount: wholeBaseline ? open.filter(c => c.status === "受阻").length : null,
-    waitingOnOwner: open.filter(c => c.waitForId === owner || c.deciderId === owner || c.step?.approverIds.includes(owner))
-      .map(c => c.cardId),
+    // Withheld cards, or withheld workflows (an approval step may wait on the owner), make it unknown, never empty.
+    waitingOnOwner: cardsShared && flowsShared
+      ? open.filter(c => c.waitForId === owner || c.deciderId === owner || c.step?.approverIds.includes(owner)).map(c => c.cardId)
+      : null,
     members: team,
     cards,
     messages,

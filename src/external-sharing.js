@@ -40,20 +40,40 @@ async function settings(db, identity) {
 export const ATTACHMENT_WITHHELD = '[attachment withheld]';
 const attachmentBlock = /\[文件\][\s\S]*$/;
 const attachmentTraces = /\/api\/files\/[A-Za-z0-9_-]+|SHA-256 [0-9a-f]+…?/g;
-function withholdAttachments(value) {
+const withholdAttachments = text => text.replace(attachmentBlock, ATTACHMENT_WITHHELD).replace(attachmentTraces, ATTACHMENT_WITHHELD);
+
+// Card titles and card text also reach messages: the platform posts card notices
+// "[通知] 【project】MAIN-12 title：blocker, decision note…" (likewise [退回] and
+// [交接]), and notices and members quote a card as MAIN-12「title」. Without the
+// cards category, everything after the card number of such a notice, and the
+// quoted text, becomes one marker. Card numbers stay: they identify, they do not
+// describe. A member's own words stay as written; a title typed freely in them is
+// an accepted residual. A message in the shape of a card notice is treated as
+// one whoever wrote it.
+export const CARD_WITHHELD = '[card withheld]';
+const cardKey = '[A-Z]{1,5}-\\d+';
+const cardNotice = new RegExp(`^(\\[(?:通知|退回|交接)\\] (?:【[^】\\n]*】)?${cardKey})(?![\\d-])[\\s\\S]*$`);
+const cardQuote = new RegExp(`(${cardKey}\\s*「)[^」]*(」)`, 'g');
+const withholdCards = text => {
+  const notice = cardNotice.exec(text);
+  return notice ? `${notice[1]} ${CARD_WITHHELD}` : text.replace(cardQuote, `$1${CARD_WITHHELD}$2`);
+};
+
+// Apply a text redaction to every string of a plain value; unchanged values keep their identity.
+function redact(value, edit) {
   if (typeof value === 'string') {
-    const out = value.replace(attachmentBlock, ATTACHMENT_WITHHELD).replace(attachmentTraces, ATTACHMENT_WITHHELD);
+    const out = edit(value);
     return out === value ? value : out;
   }
   if (Array.isArray(value)) {
-    const out = value.map(withholdAttachments);
+    const out = value.map(v => redact(v, edit));
     return out.some((v, i) => v !== value[i]) ? out : value;
   }
   const proto = value && typeof value === 'object' ? Object.getPrototypeOf(value) : undefined;
   if (proto !== Object.prototype && proto !== null) return value;
   let changed = false;
   const out = Object.fromEntries(Object.entries(value).map(([k, v]) => {
-    const next = withholdAttachments(v);
+    const next = redact(v, edit);
     changed ||= next !== v;
     return [k, next];
   }));
@@ -77,19 +97,25 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
     (policy.projects !== 'all' && !policy.projects.includes(project))
   )
     return [];
-  const attachments = policy.categories.includes('attachments') && personal.includes('attachments');
+  const shared = c => policy.categories.includes(c) && personal.includes(c);
   const kept = fields.filter(
-    field =>
-      Array.isArray(field?.categories) &&
-      field.categories.length > 0 &&
-      field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
+    field => Array.isArray(field?.categories) && field.categories.length > 0 && field.categories.every(shared),
   );
-  const released = kept.map(field => (attachments ? field.value : withholdAttachments(field.value)));
+  // Text that needs a category not shared now is redacted; text that would have been needs it.
+  const embedded = [
+    ['attachments', withholdAttachments],
+    ['cards', withholdCards],
+  ];
+  const released = kept.map(field =>
+    embedded.reduce((value, [category, edit]) => (shared(category) ? value : redact(value, edit)), field.value),
+  );
   // A reply that carries this data must still be allowed to when it leaves: record the
-  // project, the action and every category the released values needed, attachments included.
+  // project, the action and every category the released values needed, embedded ones included.
   if (released.length && !rightsOnly) {
     const needed = new Set(kept.flatMap(field => field.categories));
-    if (attachments && kept.some(field => withholdAttachments(field.value) !== field.value)) needed.add('attachments');
+    for (const [category, edit] of embedded) {
+      if (shared(category) && kept.some(field => redact(field.value, edit) !== field.value)) needed.add(category);
+    }
     recordSource(identity, project, [...needed], identity.action, identity.workId);
   }
   return released;

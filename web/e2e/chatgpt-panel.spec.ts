@@ -430,10 +430,12 @@ test('cards withheld from ChatGPT: card counts and lists are unknown, never zero
   const text = JSON.parse(read.result.content[0].text) as {
     complete: boolean;
     blockedCount: number | null;
+    waitingOnOwner: string[] | null;
     gaps: { stream: string; reason: string }[];
   };
   expect(text.complete).toBe(false);
   expect(text.blockedCount).toBeNull();
+  expect(text.waitingOnOwner).toBeNull();
   expect(text.gaps).toContainEqual({ stream: 'cards', reason: 'not_shared' });
 
   const expected = {
@@ -474,6 +476,39 @@ test('cards withheld from ChatGPT: card counts and lists are unknown, never zero
     await expect(panel).toContainText('Mira');
     await expect(panel).toContainText(t.owned);
     await expect(panel).not.toContainText(t.zero);
+    expect(problems).toEqual([]);
+  }
+});
+
+test('workflows withheld from ChatGPT: who waits on the owner is unknown, never none', async ({
+  page,
+  server,
+}) => {
+  const env = await connect(server, 'cards.read cards.write', { testCard: false });
+  await env.json(`/api/my-ais/${env.ai.participantId}/external-sharing`, 'PUT', {
+    categories: ['projects', 'cards', 'messages'],
+  });
+  const read = (await env.rpc('tools/call', { name: 'aigile_project_summary', arguments: {} })) as {
+    result: { content: { text: string }[] };
+  };
+  const text = JSON.parse(read.result.content[0].text) as {
+    waitingOnOwner: string[] | null;
+    gaps: { stream: string; reason: string }[];
+  };
+  // An approval step could wait on the owner, and steps are withheld.
+  expect(text.waitingOnOwner).toBeNull();
+  expect(text.gaps).toContainEqual({ stream: 'workflows', reason: 'not_shared' });
+  for (const [locale, gap, none] of [
+    ['en-US', 'Workflows not shared with ChatGPT', 'None'],
+    ['zh-TW', '流程未分享給 ChatGPT', '沒有'],
+  ]) {
+    const tab = locale === 'en-US' ? page : await page.context().newPage();
+    const { frame, problems } = await openPanel(tab, env.rpc, { locale });
+    const panel = frame.getByRole('tabpanel');
+    // Cards are shared, so the blocked list is real; only the waiting list is unknown.
+    await expect(panel.getByText('Waiting on vendor').first()).toBeVisible();
+    await expect(panel.getByText(gap, { exact: true })).toHaveCount(1);
+    await expect(panel.getByText(none, { exact: true })).toHaveCount(0);
     expect(problems).toEqual([]);
   }
 });
