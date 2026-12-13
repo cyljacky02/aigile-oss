@@ -14,15 +14,24 @@ import { shareTarget } from './cross-project.js';
 // management delegation and the owner's approval of that exact change in Aigile.
 const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const UNSTARTED = ['待整理', '待處理'];
+// One settings store for every monitor the owner adjusts: these improvement
+// monitors and the anomaly monitors of the coordination module. `ask` lets the
+// secretary ask the responsible person; `replyHours` is when the owner is told
+// that nobody answered.
 const DEFAULTS = {
   duplicateWork: { enabled: true, minSimilarity: 0.8 },
   roleGap: { enabled: true, minUnassigned: 3, minAgeHours: 72 },
   bottleneck: { enabled: true, minWaiting: 3 },
   loadImbalance: { enabled: true, minOpen: 5, ratio: 2 },
+  notAccepted: { enabled: true, ask: true, minHours: 24, replyHours: 24 },
+  blocked: { enabled: true, ask: true, minHours: 24, replyHours: 24 },
+  decisionStall: { enabled: true, ask: true, minHours: 48, replyHours: 24 },
+  contradiction: { enabled: true, ask: true, replyHours: 24 },
 };
 const RANGES = { minSimilarity: [0.5, 1, false], minUnassigned: [1, 50, true], minAgeHours: [0, 720, true], minWaiting: [2, 50, true],
-  minOpen: [2, 100, true], ratio: [1.5, 10, false] };
+  minOpen: [2, 100, true], ratio: [1.5, 10, false], minHours: [0, 720, true], replyHours: [1, 168, true] };
 const MONITORS = Object.keys(DEFAULTS);
+const IMPROVEMENT = ['duplicateWork', 'roleGap', 'bottleneck', 'loadImbalance'];
 const LIST_MAX = 20, CANDIDATES = 5, SHARE_MAX = 2000, DAY = 86400_000;
 export const REASSIGN = 'improvement.reassign';
 const settingKey = (agentId, ownerId) => `improvement-monitors:${agentId}:${ownerId}`;
@@ -38,7 +47,7 @@ export function mergeMonitors(current, change) {
   for (const [name, fields] of Object.entries(change)) {
     if (!record(fields) || Object.keys(fields).some(k => !Object.hasOwn(DEFAULTS[name], k))) throw new MonitorInputError('Unknown field');
     for (const [field, value] of Object.entries(fields)) {
-      if (field === 'enabled') {
+      if (field === 'enabled' || field === 'ask') {
         if (typeof value !== 'boolean') throw new MonitorInputError('Invalid value');
       } else {
         const [min, max, integer] = RANGES[field];
@@ -351,7 +360,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
       const state = await current(args.days);
       if (!state) return { result: 'refused', value: { error: 'ACCESS_DENIED' } };
       const { now, days, settings, projects, suggestions } = state;
-      const anyOn = MONITORS.some(m => settings[m].enabled);
+      const anyOn = IMPROVEMENT.some(m => settings[m].enabled);
       const complete = projects.length > 0 && projects.every(p => p.complete);
       const conclusion = !anyOn ? 'monitors_off' : suggestions.length ? 'suggestions' : complete ? 'no_findings' : 'insufficient_evidence';
       return { result: 'allowed', projects: projects.map(p => p.project), value: {

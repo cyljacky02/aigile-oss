@@ -13,6 +13,7 @@ import { SecretaryActivity } from './secretary-activity';
 import { SecretaryTracking } from './secretary-tracking';
 import { SecretaryRules } from './secretary-rules';
 import { SecretaryMonitors } from './secretary-monitors';
+import { SecretaryCoordination } from './secretary-coordination';
 
 export function Workspace({ id }: { id?: string }) {
   const { data, error } = useQuery({
@@ -161,6 +162,7 @@ export function ExternalAgentRow({ ai, projects, open, onToggle, onAct }: RowPro
             {t('專案')}：{ai.projects?.map(projects.name).join('、') || '—'}
           </div>
           {!disabled && <ChatGPTConnection ai={ai} projects={projects} />}
+          {!disabled && <SecretaryCoordination id={ai.participantId} projects={projects} />}
           <div>
             <ExternalSharing id={ai.participantId} projects={projects} />{' '}
             <SecretaryPermissions id={ai.participantId} /> <SecretaryActivity ai={ai} projects={projects} />{' '}

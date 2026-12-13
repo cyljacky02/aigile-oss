@@ -13,7 +13,7 @@ interface RuleFields {
   project: string;
   trigger: Trigger;
   timezone: string;
-  action: 'summary' | 'blocked';
+  action: 'summary' | 'blocked' | 'anomalies';
   notify: ('owner' | 'agent')[];
   timeoutMinutes: number;
   onTimeout: 'notify_owner' | 'renotify' | 'expire';
@@ -24,9 +24,11 @@ interface Run {
   state: string;
   digest: {
     complete: boolean;
-    openCount: number | null;
-    blockedCount: number | null;
-    blocked: string[];
+    openCount?: number | null;
+    blockedCount?: number | null;
+    blocked?: string[];
+    anomalyCount?: number;
+    anomalies?: Record<string, string[]>;
   } | null;
 }
 interface Rule extends RuleFields {
@@ -51,7 +53,7 @@ interface Preview {
 }
 
 const weekdays = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
-const actions = { summary: '進度摘要', blocked: '受阻檢查' };
+const actions = { summary: '進度摘要', blocked: '受阻檢查', anomalies: '異常檢查' };
 const targets = { owner: '通知我（Aigile）', agent: '交給外部代理' };
 const dispositions = {
   notify_owner: '逾時通知我',
@@ -223,10 +225,15 @@ function Runs({ path }: { path: string }) {
         <li key={run.runId}>
           {new Date(run.slot).toLocaleString()} · {t(runStates[run.state] ?? run.state)}
           {run.digest &&
-            (run.digest.complete
-              ? ` · ${t('未完成')} ${run.digest.openCount} · ${t('受阻')} ${run.digest.blockedCount}`
-              : ` · ${t('資料未讀完')}`)}
-          {run.digest?.blocked.length ? ` (${run.digest.blocked.join('、')})` : ''}
+            (run.digest.anomalies
+              ? ` · ${t('異常')} ${run.digest.anomalyCount ?? 0}`
+              : run.digest.complete
+                ? ` · ${t('未完成')} ${run.digest.openCount} · ${t('受阻')} ${run.digest.blockedCount}`
+                : ` · ${t('資料未讀完')}`)}
+          {run.digest?.blocked?.length ? ` (${run.digest.blocked.join('、')})` : ''}
+          {run.digest?.anomalies && run.digest.anomalyCount
+            ? ` (${Object.values(run.digest.anomalies).flat().join('、')})`
+            : ''}
         </li>
       ))}
     </ul>
