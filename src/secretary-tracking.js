@@ -222,7 +222,8 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const live = [];
     for (const sub of subs) {
       const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', sub.grant_hash);
-      if (!g || g.ai_id !== sub.agent_id || g.owner_id !== sub.owner_id || !hasScope(g, 'events.subscribe')) {
+      // An expired connection is gone too: its subscriptions end with it.
+      if (!g || g.ai_id !== sub.agent_id || g.owner_id !== sub.owner_id || !hasScope(g, 'events.subscribe') || Number(g.expires_at) <= Date.now()) {
         await end(sub, 'disconnected');
         continue;
       }

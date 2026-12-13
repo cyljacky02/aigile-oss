@@ -288,6 +288,7 @@ try {
   await card(dev.token, A, 'Blocked after the grant expired', { status: '受阻' });
   await settle();
   assert.equal(posts.length, grantMark, 'nothing is delivered after the grant expired during a pause');
+  assert.equal((await subOf(sub3.id)).state, 'ended', 'and its subscription ends with it');
   console.log('Expiry: a grant that expired during a pause is challenged and refused; its subscription delivers nothing after resume');
 } finally {
   await db.close();
