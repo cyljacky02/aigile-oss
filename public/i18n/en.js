@@ -572,6 +572,8 @@ window.AIGILE_EN = {
     "所屬人類已無法提出申請": "The owner can no longer file requests",
     "改派工作卡（改善建議的後續）": "Reassign a work card (follow-up to an improvement suggestion)",
     "在 Aigile 分享跨專案摘要": "Share a cross-project summary in Aigile",
+    "自": "since",
+    "是": "Yes",
     "先前版本已建立、這次不會改名或移除（請到「我的 AI」修改）：": "Created by an earlier version; this version does not rename or remove them (change them in My AI): ",
     "管理員核准建案後納入祕書委託": "Joins the secretary's delegation once an admin approves the request",
     "分享到": "Share to",
