@@ -40,7 +40,7 @@ function panelMain() {
       incomplete: '資料不完整：不能據此判斷沒有問題', gapRead: '{stream}只讀到 {read}／{total}', gapShared: '{stream}未分享給 ChatGPT', continueRead: '繼續讀取',
       streams: { cards: '卡片', messages: '訊息', workflows: '流程' }, overview: '概覽', members: '成員', cards: '卡片', workflows: '流程',
       blockedCount: '受阻', unknown: '未知', open: '進行中的卡', done: '已完成', blockedList: '受阻的卡', waitingMe: '等你決定', recent: '最近更新',
-      none: '沒有', noCards: '這個專案還沒有卡片。', noMatch: '沒有符合條件的卡片。', noMembers: '沒有可顯示的成員。',
+      none: '沒有', cardsUnread: '卡片尚未讀完，可能還有未列出的卡', ownedUnknown: '未結案卡數：未知', noCards: '這個專案還沒有卡片。', noMatch: '沒有符合條件的卡片。', noMembers: '沒有可顯示的成員。',
       status: '狀態', allOpen: '未結案', all: '全部', search: '搜尋卡號或標題', newCard: '新增卡片', back: '返回清單',
       owner: '負責人', claimer: '認領', waitFor: '等誰', step: '流程步驟', executors: '執行', approvers: '核准', blocker: '阻礙', next: '下一步',
       updatedAt: '更新時間', version: '版本', title: '標題', criteria: '完成條件', related: '相關訊息', noRelated: '摘要中沒有這張卡的訊息。',
@@ -70,7 +70,7 @@ function panelMain() {
       incomplete: 'Incomplete data: do not conclude there are no issues', gapRead: '{stream}: read {read} of {total}', gapShared: '{stream} not shared with ChatGPT', continueRead: 'Continue reading',
       streams: { cards: 'Cards', messages: 'Messages', workflows: 'Workflows' }, overview: 'Overview', members: 'Members', cards: 'Cards', workflows: 'Workflows',
       blockedCount: 'Blocked', unknown: 'unknown', open: 'Open cards', done: 'Done', blockedList: 'Blocked cards', waitingMe: 'Waiting on you', recent: 'Recently updated',
-      none: 'None', noCards: 'This project has no cards yet.', noMatch: 'No cards match.', noMembers: 'No members to show.',
+      none: 'None', cardsUnread: 'Cards not read in full; some may not be listed', ownedUnknown: 'Open cards: unknown', noCards: 'This project has no cards yet.', noMatch: 'No cards match.', noMembers: 'No members to show.',
       status: 'Status', allOpen: 'Open', all: 'All', search: 'Search card number or title', newCard: 'New card', back: 'Back to list',
       owner: 'Owner', claimer: 'Claimed by', waitFor: 'Waiting for', step: 'Workflow step', executors: 'Doing', approvers: 'Approving', blocker: 'Blocker', next: 'Next',
       updatedAt: 'Updated', version: 'Version', title: 'Title', criteria: 'Done when', related: 'Related messages', noRelated: 'The summary has no messages for this card.',
@@ -186,6 +186,12 @@ function panelMain() {
   const people = () => new Map((state.data?.summary?.members || []).map(m => [m.participantId, m]));
   const nameOf = id => (id ? people().get(id)?.name || id : t('nobody'));
   const cards = () => state.data?.summary?.cards || [];
+  // A card stream that was withheld or not read in full: nothing counted from it is known,
+  // and an empty list from it does not mean there are none.
+  const cardGap = () => (state.data?.summary?.gaps || []).find(g => g.stream === 'cards');
+  const cardGapText = gap => h('p', { class: 'warn' }, gap.reason === 'not_shared' ? t('gapShared', { stream: t('streams.cards') }) : t('cardsUnread'));
+  // The project category may be shared while cards (and so the card context) are not.
+  const projectTitle = () => state.data.projectName || state.data.context?.projectName || state.data.summary.project;
   const findCard = id => cards().find(c => c.cardId === id);
   const link = (tpl, key, value) => (tpl || '').replace('{' + key + '}', encodeURIComponent(value));
   const requestId = () => 'panel-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
@@ -413,10 +419,10 @@ function panelMain() {
       h('h1', { id: 'title' }, t('failed')), h('p', { role: 'alert', class: 'err' }, state.error), h('p', {}, t('textHint')),
       state.data || bridge || openai()?.callTool ? button(t('retry'), () => refresh('retry'), { key: 'retry' }) : null);
     if (!state.data) return h('main', {}, h('p', { role: 'status' }, t('loading')));
-    const s = state.data.summary, ctx = state.data.context;
+    const s = state.data.summary;
     return h('main', { 'aria-labelledby': 'title' },
       h('div', { class: 'row spread' },
-        h('div', {}, h('h1', { id: 'title' }, ctx?.projectName || s.project),
+        h('div', {}, h('h1', { id: 'title' }, projectTitle()),
           h('p', { class: 'meta' }, `${t('updated')}${colon()}${when(s.lastUpdatedAt)} · ${t('read')}${colon()}${when(s.generatedAt)}`)),
         h('div', { class: 'row' }, button(t('refresh'), () => refresh('refresh'), { key: 'refresh', disabled: state.busy }),
           button(t('openAigile'), () => openLink(state.data.links.board), { key: 'open-board' }))),
@@ -484,12 +490,13 @@ function panelMain() {
   h('b', {}, c.cardId), ' ', c.title, ' ', h('span', { class: 'badge' + (c.status === '受阻' ? ' blocked' : '') }, statusName(c.status)), extra ? [' — ', extra] : null);
 
   function overview() {
-    const s = state.data.summary, all = cards(), open = all.filter(c => OPEN.includes(c.status));
+    const s = state.data.summary, all = cards(), open = all.filter(c => OPEN.includes(c.status)), gap = cardGap();
     const blocked = open.filter(c => c.status === '受阻');
     const waiting = (s.waitingOnOwner || []).map(findCard).filter(Boolean);
     const recent = [...all].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 5);
-    const stat = (label, value) => h('div', { class: 'stat' }, h('b', {}, value), label);
-    const list = (items, extra) => (items.length ? h('ul', {}, items.map(c => h('li', {}, cardButton(c, extra?.(c))))) : h('p', { class: 'meta' }, t('none')));
+    const stat = (label, value) => h('div', { class: 'stat' }, h('b', {}, gap ? t('unknown') : value), label);
+    const list = (items, extra) => (items.length ? h('ul', {}, items.map(c => h('li', {}, cardButton(c, extra?.(c)))))
+      : gap ? cardGapText(gap) : h('p', { class: 'meta' }, t('none')));
     return [
       h('div', { class: 'stats' }, stat(t('open'), open.length), stat(t('blockedCount'), s.blockedCount ?? t('unknown')),
         ...OPEN.filter(st => st !== '受阻').map(st => stat(statusName(st), open.filter(c => c.status === st).length)), stat(t('done'), all.filter(c => c.status === '已完成').length)),
@@ -502,19 +509,19 @@ function panelMain() {
   function members() {
     const list = state.data.summary.members || [];
     if (!list.length) return h('p', { class: 'meta' }, t('noMembers'));
-    const open = cards().filter(c => OPEN.includes(c.status));
+    const open = cards().filter(c => OPEN.includes(c.status)), gap = cardGap();
     return h('ul', {}, list.map(m => {
       const mine = open.filter(c => c.ownerId === m.participantId);
       return h('li', {}, h('div', { class: 'row spread' },
         h('div', {}, h('b', {}, m.name), ' ', h('span', { class: 'badge' }, m.kind === 'ai' ? t('ai') : t('human')), ' ',
           h('span', { class: 'meta' }, [m.role, m.status].filter(Boolean).join(' · ')),
-          h('div', { class: 'meta' }, t('ownedCards', { n: mine.length }), mine.some(c => c.status === '受阻') ? h('span', { class: 'blocked' }, ` · ${t('blockedCount')} ${mine.filter(c => c.status === '受阻').length}`) : null)),
+          h('div', { class: 'meta' }, gap ? t('ownedUnknown') : t('ownedCards', { n: mine.length }), mine.some(c => c.status === '受阻') ? h('span', { class: 'blocked' }, ` · ${t('blockedCount')} ${mine.filter(c => c.status === '受阻').length}`) : null)),
         button(t('showCards'), () => { state.tab = 'cards'; state.owner = m.participantId; state.cardId = null; render('filter-status'); }, { key: 'member-' + m.participantId })));
     }));
   }
 
   function cardList() {
-    const all = cards();
+    const all = cards(), gap = cardGap();
     const q = state.q.trim().toLowerCase();
     const shown = all.filter(c => (state.status === 'all' || (state.status === 'open' ? OPEN.includes(c.status) : c.status === state.status))
       && (!state.owner || c.ownerId === state.owner) && (!q || c.cardId.toLowerCase().includes(q) || String(c.title).toLowerCase().includes(q)));
@@ -530,7 +537,7 @@ function panelMain() {
           on: { input: e => { state.q = e.target.value; const pos = e.target.selectionStart; render('filter-q'); const el = root.querySelector('#f-q'); if (el) el.setSelectionRange(pos, pos); } } }),
         state.data.can.create ? button(t('newCard'), () => startDraft('create'), { key: 'new-card' }) : null),
       state.draft?.kind === 'create' ? draftForm() : null,
-      (state.data.summary.gaps || []).some(g => g.stream === 'cards' && g.reason === 'not_shared') ? h('p', { class: 'warn' }, t('gapShared', { stream: t('streams.cards') }))
+      gap?.reason === 'not_shared' || (gap && !shown.length) ? cardGapText(gap)
         : !all.length ? h('p', { class: 'meta' }, t('noCards')) : !shown.length ? h('p', { class: 'meta' }, t('noMatch'))
         : h('ul', {}, shown.map(c => h('li', {}, cardButton(c, nameOf(c.ownerId))))),
     ];
@@ -581,7 +588,7 @@ function panelMain() {
     const cancel = button(t('cancel'), () => { const k = d.cardId ? (d.kind === 'update' ? 'edit' : 'comment') : 'new-card'; state.draft = null; render(k); }, { key: 'draft-cancel' });
     const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); cancel.click(); } };
     if (d.stage !== 'edit') {
-      const project = state.data.context?.projectName || state.data.summary.project;
+      const project = projectTitle();
       const lines = d.kind === 'update' ? Object.entries(d.change).map(([k, v]) => `${t(k === 'status' ? 'status' : k)}: ${k === 'status' ? statusName(d.base[k]) : d.base[k] || '—'} → ${k === 'status' ? statusName(v) : v}`)
         : d.kind === 'create' ? [`${t('title')}: ${d.args.title}`, d.args.next ? `${t('next')}: ${d.args.next}` : null, d.args.criteria ? `${t('criteria')}: ${d.args.criteria}` : null].filter(Boolean)
           : [d.args.text];

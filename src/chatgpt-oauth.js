@@ -232,6 +232,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     // The panel reads through the summary, card and workflow tools above; it has no data path of its own.
     const panel = { issuer, call: args => projectPanel({ issuer, args, readSummary,
       context: cards && (() => cards.call('aigile_card_context', {})),
+      projectName: async () => (await db.get('SELECT name FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL', g.project, g.workspace_id))?.name ?? null,
       tools: async () => [...(proposing ? proposing.tools.map(t => t.name) : []), ...(flows?.tools ?? []).map(t => t.name),
         ...(cards ? (await cards.tools()).map(t => t.name) : [])] }) };
     // Tools that act in one project take the project argument; spanning tools do not.
