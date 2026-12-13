@@ -7,7 +7,7 @@ import { latestSlot, localTime, nextSlots, validTimeZone } from './rule-schedule
 // A standing rule says when the secretary should look and whom to tell. It never
 // grants anything: every run rechecks the delegation, the owner's rights and the
 // sharing settings, and the rule's own work entry is stopped by any revocation.
-const permissionOf = { summary: 'summary', blocked: 'monitor' };
+const permissionOf = { summary: 'summary', blocked: 'monitor', anomalies: 'monitor' };
 const events = ['card.blocked'];
 const targets = ['owner', 'agent'];
 const dispositions = ['notify_owner', 'expire'];
@@ -23,7 +23,7 @@ const hints = {
   'trigger.time': 'At what local time (HH:MM, 24-hour)?',
   'trigger.event': 'Which condition? Supported: card.blocked.',
   timezone: 'Which IANA time zone, for example Asia/Taipei?',
-  action: 'What should happen: summary (progress digest) or blocked (list blocked cards)?',
+  action: 'What should happen: summary (progress digest), blocked (list blocked cards) or anomalies (check the anomaly monitors: work not accepted, blocked work, stalled decisions, contradictions)?',
   notify: 'Who should be told: owner (in Aigile), agent (left for the external agent) or both?',
   timeoutMinutes: 'How many minutes (5-1440) before an unhandled run counts as overdue?',
   onTimeout: 'When overdue: notify_owner or expire?',
@@ -85,7 +85,7 @@ export function normalizeRule(input, defaults = {}) {
 }
 
 function label(rule) {
-  const what = rule.action === 'summary' ? '進度摘要' : '受阻檢查';
+  const what = { summary: '進度摘要', blocked: '受阻檢查', anomalies: '異常檢查' }[rule.action];
   if (rule.trigger.type === 'event') return `卡片受阻時${what}`;
   const days = Object.entries(daySets).find(([, set]) => set.join() === rule.trigger.days.join())?.[0];
   const when = { daily: '每天', weekdays: '每個工作日', weekends: '每個週末' }[days] ?? `每週 ${rule.trigger.days.join('、')}`;
@@ -103,7 +103,7 @@ const fromRow = row => ({
 });
 
 export function registerSecretaryRules({ db, route, owned, readJson, invalid, ApiError, nowIso, randId, pubNo, cardPage,
-  withWorkspaceWrite, secondaryWritesReady }) {
+  withWorkspaceWrite, secondaryWritesReady, anomalyDigest }) {
   const url = '/api/my-ais/:id/secretary/rules';
   const denied = () => new ApiError(403, 'SECRETARY_FORBIDDEN', '祕書沒有此操作權限');
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到此規則');
@@ -281,6 +281,12 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
   // Only card numbers and counts. An unread baseline never reports zero problems.
   async function digest(row, subject) {
     const rule = fromRow(row);
+    // An anomaly check lists card numbers per monitor, under the owner's monitor settings.
+    if (rule.action === 'anomalies') {
+      const found = await anomalyDigest(identityOf(row), rule.project);
+      const card = subject && await db.get('SELECT * FROM cards WHERE uid = ?', subject);
+      return { ...found, ...(subject ? { cardId: card ? pubNo(card) : null } : {}) };
+    }
     const { rows, complete } = await project(rule, row);
     const open = rows.filter(c => OPEN.includes(c.status) && c.type !== NOTE);
     const blocked = open.filter(c => c.status === '受阻').map(pubNo);
@@ -292,8 +298,15 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
       ...(subject ? { cardId: card ? pubNo(card) : null, stillBlocked: card?.status === '受阻' } : {}) };
   }
 
+  const anomalyNames = { notAccepted: '未接單', blocked: '受阻', decisionStall: '決策停滯', contradiction: '資訊矛盾' };
   function digestText(row, run, d) {
     const head = `[規則] 「${row.name}」`;
+    if (row.action === 'anomalies') {
+      const parts = Object.entries(d.anomalies ?? {}).filter(([, ids]) => ids.length).map(([m, ids]) => `${anomalyNames[m] ?? m}：${ids.join('、')}`);
+      const when = run.subject ? `${d.cardId ?? '卡片'} 受阻` : `${localTime(Date.parse(run.slot_at), row.timezone)}（${row.timezone}）`;
+      const none = !Object.keys(d.anomalies ?? {}).length ? '所有異常監控都已關閉' : d.complete ? '開啟的監控沒有發現異常' : '部分資料不能分享，不能確認沒有異常';
+      return `${head} ${when}：${parts.length ? `異常 ${d.anomalyCount} 項（${parts.join('；')}）` : none}。`;
+    }
     if (run.subject) return `${head}：${d.cardId ?? '卡片'} 受阻。${d.blocked.length ? `目前受阻：${d.blocked.join('、')}。` : ''}`;
     const when = `${localTime(Date.parse(run.slot_at), row.timezone)}（${row.timezone}）`;
     const counts = d.complete ? `未完成 ${d.openCount} 張，受阻 ${d.blockedCount} 張` : `資料未讀完（已讀 ${d.read} 張），不能確認沒有異常`;
