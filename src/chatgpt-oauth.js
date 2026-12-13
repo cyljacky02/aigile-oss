@@ -3,7 +3,7 @@ import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
-import { registerTestEvents } from './chatgpt-events.js';
+import { registerTestEvents, trackingReadiness } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { chatGPTProposals } from './chatgpt-proposals.js';
@@ -309,6 +309,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       if (tunnel && !report) connection = 'unverified';
       else if (report && (report.oauth !== 'reachable' || report.tunnel !== 'polling')) connection = 'unavailable';
       it.external.connection = connection;
+      // Tracking readiness comes from the real callback, with or without a tunnel; lookups stay connected either way.
+      it.external.eventTracking = trackingReadiness(grant, { restoring: !!trackingReady && !await trackingReady() });
       it.external.verifiedAt = grant.verified_at;
       it.external.cardId = grant.card_number;
       it.expiresAt = new Date(grant.expires_at).toISOString();
