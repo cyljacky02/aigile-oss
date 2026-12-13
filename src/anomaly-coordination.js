@@ -280,7 +280,9 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     const people = await nameMap([...found.flatMap(a => [a.targetId, a.message?.author_id]), ...asks.map(a => a.target_id)]);
     const person = async (project, id) => id ? (await release(project, ['projects'], [{ participantId: id, name: people.get(id)?.name ?? null }]))[0] ?? null : null;
     const anomalies = [];
-    for (const a of found.slice(0, LIST_MAX)) {
+    // Every anomaly is judged for release before the list is cut, so truncated counts only released ones.
+    for (const a of found) {
+      if (anomalies.length > LIST_MAX) break;
       const c = a.card;
       const cardSource = { kind: 'card', cardId: pubNo(c), title: c.title, status: c.status, since: a.since, version: c.version, updatedAt: c.updated_at,
         ...(c.status === BLOCKED && c.blocker ? { reason: clip(c.blocker, TEXT_MAX) } : {}) };
@@ -305,7 +307,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
       const [item] = await release(a.project, ['projects', 'cards'], [askView(a, people)]);
       if (item) shown.push(item);
     }
-    return { settings, projects: list, anomalies, asks: shown, gaps, truncated: found.length > LIST_MAX, found };
+    return { settings, projects: list, anomalies: anomalies.slice(0, LIST_MAX), asks: shown, gaps, truncated: anomalies.length > LIST_MAX, found };
   }
 
   function askText(a, target, people) {

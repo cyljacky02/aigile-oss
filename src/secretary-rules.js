@@ -512,7 +512,10 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
           for (const run of rows.filter(r => JSON.parse(r.notify).includes('agent'))) {
             if (!await can(identity, { project: run.rule_project, action: run.rule_action }, run.rule_id) || !await named(run.rule_project)) continue;
             const d = run.digest ? JSON.parse(run.digest) : null;
-            const [shared] = d ? await share(run.rule_project, [d]) : [];
+            // An anomaly digest counts contradictions found in messages: it leaves only with messages shared too.
+            const needs = d?.anomalies?.contradiction?.length ? ['projects', 'cards', 'messages'] : ['projects', 'cards'];
+            const [shared] = d ? await filterExternalSharing(db, { ...identity, project: run.rule_project, service: 'chatgpt', action: 'read' },
+              [{ categories: needs, value: d }]) : [];
             items.push({ runId: run.id, ruleId: run.rule_id, ruleName: run.name, project: run.rule_project, slot: run.slot_at, dueAt: run.due_at,
               digest: shared ?? null, ...(d && !shared ? { gap: 'not_shared' } : !d ? { gap: 'not_ready' } : {}) });
           }
