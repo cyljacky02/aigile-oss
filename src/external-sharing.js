@@ -31,6 +31,34 @@ async function settings(db, identity) {
   }
 }
 
+// Attachments are posted as platform-written text after the member's note:
+// "[文件] name（size，SHA-256 prefix…）… 下載：GET /api/files/id", or a numbered
+// list of such lines. Without the attachments category, everything from that
+// marker on is replaced by one generic marker, so no name, size, hash, path or
+// file count leaves; stray download paths and hashes elsewhere are removed too.
+export const ATTACHMENT_WITHHELD = '[attachment withheld]';
+const attachmentBlock = /\[文件\][\s\S]*$/;
+const attachmentTraces = /\/api\/files\/[A-Za-z0-9_-]+|SHA-256 [0-9a-f]+…?/g;
+function withholdAttachments(value) {
+  if (typeof value === 'string') {
+    const out = value.replace(attachmentBlock, ATTACHMENT_WITHHELD).replace(attachmentTraces, ATTACHMENT_WITHHELD);
+    return out === value ? value : out;
+  }
+  if (Array.isArray(value)) {
+    const out = value.map(withholdAttachments);
+    return out.some((v, i) => v !== value[i]) ? out : value;
+  }
+  const proto = value && typeof value === 'object' ? Object.getPrototypeOf(value) : undefined;
+  if (proto !== Object.prototype && proto !== null) return value;
+  let changed = false;
+  const out = Object.fromEntries(Object.entries(value).map(([k, v]) => {
+    const next = withholdAttachments(v);
+    changed ||= next !== v;
+    return [k, next];
+  }));
+  return changed ? out : value;
+}
+
 // Classify each independently releasable value at its source, before aggregation.
 // Only projected values cross this boundary, never the input rows or rejection reasons.
 export async function filterExternalSharing(db, identity, fields) {
@@ -45,6 +73,7 @@ export async function filterExternalSharing(db, identity, fields) {
     (policy.projects !== 'all' && !policy.projects.includes(project))
   )
     return [];
+  const attachments = policy.categories.includes('attachments') && personal.includes('attachments');
   return fields
     .filter(
       field =>
@@ -52,7 +81,7 @@ export async function filterExternalSharing(db, identity, fields) {
         field.categories.length > 0 &&
         field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
     )
-    .map(field => field.value);
+    .map(field => (attachments ? field.value : withholdAttachments(field.value)));
 }
 
 export function registerExternalSharing({
