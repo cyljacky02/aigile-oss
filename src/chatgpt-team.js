@@ -2,6 +2,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { SEPARATE_NEEDS, TEAM_LIMIT, teamRequestDigest } from './secretary-team.js';
 import { SETTING_FIELDS } from './roles.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // An approval-gated AI team for a ChatGPT connection: members are created for the
 // owner in the connected project only after the owner approves the exact version.
@@ -58,7 +59,7 @@ export function chatGPTTeam({ db, approvals, allowed, team }) {
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || !grant.scope.split(' ').includes('cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       return team.check(identityOf(plan), JSON.parse(plan.payload), plan.id);
     },
     execute: plan => team.apply(plan.id, identityOf(plan), JSON.parse(plan.payload)),

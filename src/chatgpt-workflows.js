@@ -3,6 +3,7 @@ import { DEFAULT_BACK, PROTECT_ACTIONS } from './flow-v2.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { canSecretary } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Workflow design for a ChatGPT connection through the existing workflow engine.
 // A draft is checked by a dry-run save as its owner; only a management delegation
@@ -260,7 +261,7 @@ export function chatGPTWorkflows({ db, approvals, allowed, workflows, actAs, sel
   async function grantOf(plan) {
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
-      && grant.scope.split(' ').includes('cards.write') && await allowed({ ...grant, project: plan.project });
+      && hasScope(grant, 'cards.write') && await allowed({ ...grant, project: plan.project });
   }
   const shared = async identity => (await filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' },
     [{ categories: CATEGORIES, value: true }])).length === 1;

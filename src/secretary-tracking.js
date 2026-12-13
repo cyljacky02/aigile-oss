@@ -1,8 +1,9 @@
-import { NOTE } from './cards.js';
+import { NOTE, BLOCKED_STATUS } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 import { callbackOutcome, safeURL, secretBytes, signedPost } from './chatgpt-events.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Blocked-card tracking for an external secretary. Aigile detects blocks itself,
 // whoever made them and whether or not anyone mentioned the secretary. An event
@@ -21,7 +22,6 @@ const READ = 'aigile_blocked_cards';
 const TASK = 'aigile_blocked_card_update';
 const TASKS = ['in_progress', 'awaiting_owner', 'completed', 'failed'], CLOSED = ['completed', 'failed'];
 const CLAIM_MS = 15 * 60_000, NOTE_MAX = 500;
-const BLOCKED = '受阻';
 const MAX_TTL = 30 * 60 * 1000, MAX_SUBS = 4, MAX_PROJECTS = 20, PER_EVENT = 10, MAX_ATTEMPTS = 5;
 const LEASE_MS = 60_000, BACKOFF_MAX_MS = 30 * 60_000, RESOLVED_MS = 24 * 3600_000, KEEP_MS = 30 * 86400_000, REASON_MAX = 300, TEXT_MAX = 1000;
 const scopes = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
@@ -177,7 +177,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
 
   async function blockedSince(card) {
     const log = await db.get(`SELECT at, by_id FROM card_log WHERE card_seq = ? AND text LIKE ? ORDER BY id DESC LIMIT 1`,
-      card.seq, '狀態 % → ' + BLOCKED + '%');
+      card.seq, '狀態 % → ' + BLOCKED_STATUS + '%');
     return log ? { at: log.at, by: log.by_id } : { at: card.updated_at, by: null };
   }
 
@@ -188,7 +188,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     for (const [project, start] of since) {
       const cards = await db.all(`SELECT seq, uid, project, proj_no, updated_at FROM cards c WHERE project = ? AND status = ? AND type <> ?
         AND NOT EXISTS (SELECT 1 FROM secretary_alerts a WHERE a.agent_id = ? AND a.card_uid = c.uid AND a.resolved_at IS NULL)`,
-      project, BLOCKED, NOTE, who.agentId);
+      project, BLOCKED_STATUS, NOTE, who.agentId);
       for (const card of cards) {
         const from = await blockedSince(card);
         if (from.at < start) continue;
@@ -201,7 +201,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       LEFT JOIN cards c ON c.uid = a.card_uid WHERE a.workspace_id = ? AND a.agent_id = ? AND a.owner_id = ? AND a.resolved_at IS NULL`,
     who.workspaceId, who.agentId, who.ownerId);
     for (const a of open) {
-      const resolution = a.status !== BLOCKED || a.card_project !== a.project ? 'unblocked' : !tracked.has(a.project) ? 'untracked' : null;
+      const resolution = a.status !== BLOCKED_STATUS || a.card_project !== a.project ? 'unblocked' : !tracked.has(a.project) ? 'untracked' : null;
       if (resolution) await db.run('UPDATE secretary_alerts SET resolved_at = ?, resolution = ?, sent_at = NULL WHERE id = ? AND resolved_at IS NULL',
         now, resolution, a.id);
     }
@@ -213,7 +213,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const live = [];
     for (const sub of subs) {
       const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', sub.grant_hash);
-      if (!g || g.ai_id !== sub.agent_id || g.owner_id !== sub.owner_id || !g.scope.split(' ').includes('events.subscribe')) {
+      if (!g || g.ai_id !== sub.agent_id || g.owner_id !== sub.owner_id || !hasScope(g, 'events.subscribe')) {
         await end(sub, 'disconnected');
         continue;
       }
@@ -289,7 +289,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     if (!rows.length && !runs.length) return 0;
     const eventId = crypto.randomUUID(), sentAt = iso();
     const claimed = [], claimedRuns = [], runProjects = new Set();
-    for (const a of rows.filter(r => r.status === BLOCKED).slice(0, PER_EVENT)) {
+    for (const a of rows.filter(r => r.status === BLOCKED_STATUS).slice(0, PER_EVENT)) {
       if ((await take(sub.id, a.id, 'alert', eventId, sentAt, lease, a.wake_round)).changes) claimed.push(a);
     }
     for (const r of runs.slice(0, PER_EVENT)) {
@@ -685,7 +685,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     });
     return {
       query: { available: connected, verifiedAt: connected ? g.verified_at ?? null : null },
-      tracking: { available: connected && g.scope.split(' ').includes('events.subscribe'),
+      tracking: { available: connected && hasScope(g, 'events.subscribe'),
         active: subs.filter(s => s.state === 'active').length, paused: !await secretaryRunning(db, who) },
       subscriptions: subs, alerts,
     };

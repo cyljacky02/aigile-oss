@@ -1,8 +1,9 @@
-import { CLAIM_LOG, HANDOVER_LOG, NOTE } from './cards.js';
+import { CLAIM_LOG, HANDOVER_LOG, NOTE, OPEN_STATUSES } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 import { monitorSettings } from './improvement-suggestions.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Anomaly monitors and proactive coordination for an external secretary.
 //
@@ -23,7 +24,6 @@ import { monitorSettings } from './improvement-suggestions.js';
 // chased again; when nobody answers in time the owner is told once.
 export const ANOMALY_MONITORS = ['notAccepted', 'blocked', 'decisionStall', 'contradiction'];
 const permissionOf = { notAccepted: 'remind', decisionStall: 'remind', blocked: 'coordinate', contradiction: 'coordinate' };
-const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const UNSTARTED = ['待整理', '待處理'];
 const BLOCKED = '受阻', DECISION = '決策';
 const CLOSED = ['resolved', 'stopped'];
@@ -106,7 +106,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
   async function detectProject(identity, project, settings, now) {
     const on = m => settings[m].enabled;
     const cards = await db.all(`SELECT * FROM cards WHERE project = ? AND type <> ? AND status IN (SELECT value FROM json_each(?))
-      ORDER BY seq`, project, NOTE, JSON.stringify(OPEN));
+      ORDER BY seq`, project, NOTE, JSON.stringify(OPEN_STATUSES));
     const messagesShared = (await share(identity, project, ['projects', 'cards', 'messages'], [true])).length === 1;
     const out = [], gaps = [];
     if (on('contradiction') && !messagesShared) gaps.push({ project, monitor: 'contradiction', reason: 'messages_not_shared' });
@@ -152,7 +152,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
       return card.status === BLOCKED && (await blockedSince(card)).at === evidence.since;
     }
     if (ask.monitor === 'notAccepted') {
-      return card.owner_id === ask.target_id && OPEN.includes(card.status) && !await claimedSince(card, ask.target_id, evidence.since);
+      return card.owner_id === ask.target_id && OPEN_STATUSES.includes(card.status) && !await claimedSince(card, ask.target_id, evidence.since);
     }
     return card.type === DECISION && card.status === '待確認' && card.decision_result == null && card.decider_id === ask.target_id;
   }
@@ -446,7 +446,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
 
   function forGrant(grant, released) {
     const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
-    const writes = grant.scope.split(' ').includes('cards.write');
+    const writes = hasScope(grant, 'cards.write');
     const offered = writes ? [listTool, askTool] : [listTool];
     async function list() {
       const state = await overview(identity);

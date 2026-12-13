@@ -1,4 +1,5 @@
 import { canSecretary } from './secretary-authz.js';
+import { hasScope } from './chatgpt-scope.js';
 
 const securitySchemes = [{ type: 'oauth2', scopes: ['cards.read', 'events.subscribe'] }];
 const channel = { type: 'string', enum: ['work', 'dot'] };
@@ -154,7 +155,7 @@ export function registerTestEvents({ db, route, eventFetch, encrypt, decrypt, to
     if (!channel) return json(400, { error: 'invalid_channel' });
     const g = await db.get('SELECT * FROM chatgpt_grants WHERE ai_id = ? AND owner_id = ? AND workspace_id = ?',
       ai.id, me.id, workspaceOf(me));
-    if (!g?.access_hash || !g.scope.split(' ').includes('events.subscribe') || !await allowed(g) || !await can(g, 'monitor')) {
+    if (!g?.access_hash || !hasScope(g, 'events.subscribe') || !await allowed(g) || !await can(g, 'monitor')) {
       return json(403, { error: 'access_denied' });
     }
     const current = JSON.parse(g.test_events)[channel];

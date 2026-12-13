@@ -63,49 +63,31 @@ export async function chatGPTMcp(msg, { readCard, readSummary, modern, events, s
         ...(cards ? await cards.tools() : [])].map(panelAccess) });
     case 'tools/call': {
       const args = msg.params?.arguments ?? {};
-      if (readSummary && panel && msg.params?.name === PANEL_TOOL) {
-        if (!validPanelArgs(args)) return fail(-32602, 'Invalid tool or arguments');
-        const data = await panel.call(args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (cards && cards.names.includes(msg.params?.name)) {
-        const data = await cards.call(msg.params.name, args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (rules && rules.names.includes(msg.params?.name)) {
-        const data = await rules.call(msg.params.name, args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (cross && cross.names.includes(msg.params?.name) && (await cross.tools()).length) {
-        const data = await cross.call(msg.params.name, args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (tracking && tracking.tools.some(tool => tool.name === msg.params?.name)) {
-        const data = await tracking.call(msg.params.name, args);
-        if (!data) return fail(-32602, 'Invalid tool or arguments');
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], ...(data.error ? { isError: true } : {}) });
-      }
-      if (workflows?.names.includes(msg.params?.name)) {
-        const data = await workflows.call(msg.params.name, args);
-        if (!data) return fail(-32602, 'Invalid tool or arguments');
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (improve && improve.names.includes(msg.params?.name) && (await improve.tools()).length) {
-        const data = await improve.call(msg.params.name, args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (anomalies && anomalies.names.includes(msg.params?.name) && (await anomalies.tools()).length) {
-        const data = await anomalies.call(msg.params.name, args);
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
-      }
-      if (events && msg.params?.name === events.pending.name) {
+      const name = msg.params?.name;
+      if (events && name === events.pending.name) {
         const item = await events.read(grant, args);
         return item ? reply({ content: [{ type: 'text', text: item }] }) : fail(-32001, 'No authorized test item');
       }
-      if (approvals?.tools.some(tool => tool.name === msg.params?.name)) {
-        const data = await approvals.call(msg.params.name, args);
-        if (!data) return fail(-32602, 'Invalid tool or arguments');
-        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }], isError: !!data.error });
+      // Each tool family answers for its own names. required: a null answer means invalid
+      // arguments; sparse: isError is set only on an error.
+      const families = [
+        { owns: () => readSummary && panel && name === PANEL_TOOL, valid: validPanelArgs, call: () => panel.call(args) },
+        { owns: () => cards && cards.names.includes(name), call: () => cards.call(name, args) },
+        { owns: () => rules && rules.names.includes(name), call: () => rules.call(name, args) },
+        { owns: async () => cross && cross.names.includes(name) && (await cross.tools()).length, call: () => cross.call(name, args) },
+        { owns: () => tracking && tracking.tools.some(tool => tool.name === name), call: () => tracking.call(name, args), required: true, sparse: true },
+        { owns: () => workflows && workflows.names.includes(name), call: () => workflows.call(name, args), required: true },
+        { owns: async () => improve && improve.names.includes(name) && (await improve.tools()).length, call: () => improve.call(name, args) },
+        { owns: async () => anomalies && anomalies.names.includes(name) && (await anomalies.tools()).length, call: () => anomalies.call(name, args) },
+        { owns: () => approvals && approvals.tools.some(tool => tool.name === name), call: () => approvals.call(name, args), required: true },
+      ];
+      for (const family of families) {
+        if (!await family.owns()) continue;
+        if (family.valid && !family.valid(args)) return fail(-32602, 'Invalid tool or arguments');
+        const data = await family.call();
+        if (!data && family.required) return fail(-32602, 'Invalid tool or arguments');
+        return reply({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }],
+          ...(family.sparse ? (data.error ? { isError: true } : {}) : { isError: !!data.error }) });
       }
       const summary = readSummary && msg.params?.name === summaryTool.name;
       const keys = args && typeof args === 'object' && !Array.isArray(args) ? Object.keys(args) : null;

@@ -74,6 +74,7 @@ import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
 import { inspectFile, cleanFileName, formatBytes, FileRejected, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './files.js';
+import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一次在線時間（原 30 秒門檻配 20 秒寫入）
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
@@ -4594,7 +4595,7 @@ ${ending}`;
   // One request builds a project, its team, workflow and first cards through the builders above.
   const secretaryBuilds = secretaryBuild({ db, projects: secretaryProjects, team: secretaryTeamPlans, workflows: () => workflow,
     ownerOf: ownerIn, seqOfCardId, pubNo, ApiError,
-    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) });
+    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) });
   const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
     tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
     team: secretaryTeamPlans,
@@ -4607,7 +4608,7 @@ ${ending}`;
     anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
     cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
       takers: async input => workflowTakers({ workflow, people: await peopleMap({}), roleNamesIn }, input),
-      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
+      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
@@ -4616,16 +4617,16 @@ ${ending}`;
   const liveGrant = async plan => {
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
-      && grant.scope.split(' ').includes('cards.write') && await chatGPT.allowed(grant) ? grant : null;
+      && hasScope(grant, 'cards.write') && await chatGPT.allowed({ ...grant, project: plan.project }) ? grant : null;
   };
   defineCrossPublish({ approvals, ApiError, forPlan: async plan => {
     const grant = await liveGrant(plan);
     return grant && crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError, summarySources,
       maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan),
-      actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+      actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
   } });
   const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
-    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || 'http://aigile.local', seqOfCardId, pubNo, sha256,
+    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || INTERNAL_ORIGIN, seqOfCardId, pubNo, sha256,
     audience: projectAudience, summarySources, maxPages: summaryMaxPages });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
@@ -5504,7 +5505,7 @@ ${ending}`;
     cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady,
     anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
   const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
-    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
   const secretaryBackup = registerSecretaryBackup({ db, route, owned: secretary.owned, readJson, invalid, ApiError, cloud: () => cloudApi,
     withWorkspaceWrite });
   const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.connected(g),

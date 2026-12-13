@@ -1,5 +1,6 @@
 import { canSecretary } from './secretary-authz.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Catch-up for a secretary's blocked-card reminders. An accepted callback only
 // proves a reminder arrived; the work is handled once a result is recorded.
@@ -60,7 +61,7 @@ export function registerSecretaryRecovery({ db, route, owned, ApiError, allowed,
     for (const s of subs) {
       if (grants.has(s.grant_hash)) continue;
       const g = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', s.grant_hash);
-      grants.set(s.grant_hash, !!g && g.ai_id === who.agentId && g.scope.split(' ').includes('events.subscribe') && await allowed(g));
+      grants.set(s.grant_hash, !!g && g.ai_id === who.agentId && hasScope(g, 'events.subscribe') && await allowed(g));
     }
     const policies = new Map();
     return {

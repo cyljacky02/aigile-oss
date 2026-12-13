@@ -1,8 +1,9 @@
-import { NOTE } from './cards.js';
+import { NOTE, OPEN_STATUSES } from './cards.js';
 import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { latestSlot, localTime, nextSlots, validTimeZone } from './rule-schedule.js';
+import { INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 // A standing rule says when the secretary should look and whom to tell. It never
 // grants anything: every run rechecks the delegation, the owner's rights and the
@@ -15,7 +16,6 @@ const dispositions = ['notify_owner', 'renotify', 'expire'];
 const RENOTIFY_ROUNDS = 1;
 const daySets = { daily: [1, 2, 3, 4, 5, 6, 7], weekdays: [1, 2, 3, 4, 5], weekends: [6, 7] };
 const fields = ['name', 'project', 'trigger', 'timezone', 'action', 'notify', 'timeoutMinutes', 'onTimeout'];
-const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const MAX_PAGES = 30, LIST_MAX = 20;
 const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const hints = {
@@ -265,7 +265,7 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
     const read = async () => {
       let cursor = null, rows = [], info = null;
       for (let pages = 0; pages < MAX_PAGES; ++pages) {
-        const u = new URL('http://aigile.local/api/cards');
+        const u = new URL(INTERNAL_ORIGIN + '/api/cards');
         u.search = new URLSearchParams({ project: rule.project, scope: 'project', limit: '100', ...(cursor ? { cursor } : {}) });
         const out = await cardPage({ me: agent, url: u });
         rows.push(...out.rows);
@@ -291,7 +291,7 @@ export function registerSecretaryRules({ db, route, owned, readJson, invalid, Ap
       return { ...found, ...(subject ? { cardId: card ? pubNo(card) : null } : {}) };
     }
     const { rows, complete } = await project(rule, row);
-    const open = rows.filter(c => OPEN.includes(c.status) && c.type !== NOTE);
+    const open = rows.filter(c => OPEN_STATUSES.includes(c.status) && c.type !== NOTE);
     const blocked = open.filter(c => c.status === '受阻').map(pubNo);
     const waiting = open.filter(c => c.wait_for_id === row.owner_id || (c.type === '決策' && c.decider_id === row.owner_id)).map(pubNo);
     const card = subject && rows.find(c => c.uid === subject);

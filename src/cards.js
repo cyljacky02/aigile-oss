@@ -13,6 +13,9 @@ import { canPropose, eligibleTarget, standingGuard } from "./standing-grants.js"
 import { canSecretary } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
+// Statuses of work that is not finished, and the blocked status (system statuses, not board columns).
+export const OPEN_STATUSES = CARD_STATUSES.filter(status => !['已完成', '已封存'].includes(status));
+export const BLOCKED_STATUS = '受阻';
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
 // AI 主動查（type=人類紀錄 或卡號）讀得到（含紀錄），只能讀；唯一能做的是整理完標已完成並註明「已整理到 PLAT-xxx」

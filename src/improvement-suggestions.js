@@ -1,9 +1,10 @@
-import { NOTE } from './cards.js';
+import { NOTE, OPEN_STATUSES } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { projectSummary, summaryAccess } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
 import { shareTarget } from './cross-project.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Cross-project improvement suggestions. The secretary reads only delegated
 // projects it may monitor and may share, and reports what the records show:
@@ -12,7 +13,6 @@ import { shareTarget } from './cross-project.js';
 // sources, observation window, affected cards and data gaps. A suggestion never
 // changes a project. The only follow-up is a reassignment that needs a
 // management delegation and the owner's approval of that exact change in Aigile.
-const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const UNSTARTED = ['待整理', '待處理'];
 // One settings store for every monitor the owner adjusts: these improvement
 // monitors and the anomaly monitors of the coordination module. `ask` lets the
@@ -102,7 +102,7 @@ async function analyse({ projects, settings, now, days, agentId, ownerId }) {
   const byProject = new Map(projects.map(p => [p.project, p]));
   const cardRef = c => ({ project: c.project, cardId: c.cardId, title: c.title, status: c.status, ownerId: c.ownerId, updatedAt: c.updatedAt,
     ...(c.waitForId ? { waitForId: c.waitForId } : {}) });
-  const open = projects.flatMap(p => p.cards.filter(c => OPEN.includes(c.status) && c.type !== NOTE).map(c => ({ ...c, project: p.project })));
+  const open = projects.flatMap(p => p.cards.filter(c => OPEN_STATUSES.includes(c.status) && c.type !== NOTE).map(c => ({ ...c, project: p.project })));
   const nameOf = id => projects.map(p => p.members.find(m => m.participantId === id)).find(Boolean)?.name ?? null;
   const out = [];
 
@@ -247,13 +247,13 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
     const change = JSON.parse(plan.payload);
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-      || !grant.scope.split(' ').includes('cards.write') || !await grantAllowed({ ...grant, project: plan.project })) return null;
+      || !hasScope(grant, 'cards.write') || !await grantAllowed({ ...grant, project: plan.project })) return null;
     const identity = { agentId: plan.agent_id, ownerId: plan.owner_id, workspaceId: plan.workspace_id, project: plan.project };
     if (!await canSecretary(db, { ...identity, action: 'resource.plan' })) return null;
     if ((await share(identity, plan.project, ['projects', 'cards'], [true])).length !== 1) return null;
     const seq = await seqOfCardId(change.cardId);
     const card = Number.isSafeInteger(seq) && await db.get('SELECT * FROM cards WHERE seq = ? AND project = ? AND type <> ?', seq, plan.project, NOTE);
-    if (!card || card.version !== change.cardVersion || (card.owner_id ?? null) !== change.fromId || !OPEN.includes(card.status)) return null;
+    if (!card || card.version !== change.cardVersion || (card.owner_id ?? null) !== change.fromId || !OPEN_STATUSES.includes(card.status)) return null;
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", plan.owner_id);
     return owner && { owner, change };
   }
@@ -319,7 +319,7 @@ export function registerImprovements({ db, route, requireHuman, myAi, workspaceO
 
   function forGrant(grant, base, released) {
     const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
-    const writes = grant.scope.split(' ').includes('cards.write');
+    const writes = hasScope(grant, 'cards.write');
     const offered = tools.filter(t => writes || t.name === 'aigile_improvement_suggestions');
 
     // Delegated projects the secretary may monitor and may share, in board order.

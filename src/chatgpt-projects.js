@@ -2,6 +2,7 @@ import { filterExternalSharing } from './external-sharing.js';
 import { boardRules, explainColumns } from './project-board.js';
 import { canSecretary } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // A new project with its own board, planned by an external secretary.
 //
@@ -160,7 +161,7 @@ export function chatGPTProjects({ db, approvals, allowed, builder }) {
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || !grant.scope.split(' ').includes('cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       return builder.authorize(identityOf(plan), JSON.parse(plan.payload));
     },
     execute: plan => builder.apply(identityOf(plan), JSON.parse(plan.payload), plan.id),

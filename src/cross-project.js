@@ -1,8 +1,9 @@
-import { NOTE } from './cards.js';
+import { NOTE, OPEN_STATUSES } from './cards.js';
 import { canSecretary } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { projectSummary, summaryAccess } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Cross-project analysis for an external secretary. The overview is private to
 // the owner: it only goes back to the owner's own connection. Sharing it inside
@@ -10,7 +11,6 @@ import { recordSecretaryActivity } from './secretary-activity.js';
 // rechecked against every current recipient of the target, at preview and again
 // at publish. Projects outside the delegation or the sharing policy never appear,
 // not even as a name or a count.
-const OPEN = ['待整理', '待處理', '進行中', '待確認', '受阻'];
 const CARD_LIST = 50, PUBLISHED_BLOCKED = 5, MAX_SOURCES = 20, TEXT_MAX = 2000;
 const read = [{ type: 'oauth2', scopes: ['cards.read'] }];
 const write = [{ type: 'oauth2', scopes: ['cards.read', 'cards.write'] }];
@@ -48,7 +48,7 @@ const clean = value => String(value ?? '').replace(/[@＠]/g, '＠').replace(/\s
 
 function section(row, data) {
   const known = data.blockedCount !== null;
-  const open = data.cards.filter(c => OPEN.includes(c.status));
+  const open = data.cards.filter(c => OPEN_STATUSES.includes(c.status));
   return {
     project: row.id, projectName: row.name, complete: data.complete, gaps: data.gaps, lastUpdatedAt: data.lastUpdatedAt,
     cardsUpdatedAt: data.coverage.cards?.lastUpdatedAt ?? null,
@@ -117,7 +117,7 @@ export function defineCrossPublish({ approvals, ApiError, forPlan }) {
 
 export function crossProject(grant, { db, pubNo, seqOfCardId, sha256, actAs, audience, summarySources, maxPages, released, approvals, ApiError }) {
   const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
-  const writes = grant.scope.split(' ').includes('cards.write');
+  const writes = hasScope(grant, 'cards.write');
   const agent = () => db.get("SELECT * FROM participants WHERE id = ? AND owner_id = ? AND workspace_id = ? AND kind = 'ai' AND is_external = 1",
     identity.agentId, identity.ownerId, identity.workspaceId);
 

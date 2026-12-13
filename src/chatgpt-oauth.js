@@ -12,6 +12,7 @@ import { chatGPTProjects } from './chatgpt-projects.js';
 import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
 import { chatGPTBuild } from './chatgpt-build.js';
+import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -51,7 +52,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   const buildPlans = buildPlanner && chatGPTBuild({ db, approvals, allowed, builder: buildPlanner, sha256 });
   // Plans run outside an MCP request (the owner's decision), so internal calls use the configured origin.
   const workflowTools = chatGPTWorkflows({ db, approvals, allowed, workflows, select, ApiError,
-    actAs: (actor, method, path, body) => actAs(actor, issuer || 'http://aigile.invalid', method, path, body) });
+    actAs: (actor, method, path, body) => actAs(actor, issuer || INTERNAL_ORIGIN, method, path, body) });
   const cardWrites = cardOperations({ allowed });
   const open = { open: true };
   const unavailable = () => json(503, { error: 'temporarily_unavailable' });
@@ -87,7 +88,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     const projects = await served(grant);
     if (!projects.length) return challenge();
     const msg = await readJson(req, 256 * 1024);
-    const has = scope => grant.scope.split(' ').includes(scope);
+    const has = scope => hasScope(grant, scope);
     const subscribe = has('events.subscribe');
     if (!subscribe && typeof msg?.method === 'string' && msg.method.startsWith('events/')) {
       return json(403, { error: 'insufficient_scope' }, { 'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="events.subscribe"' });
@@ -172,7 +173,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
 
   // Every tool family for one call, built for a grant scoped to one served project.
   async function toolsFor(g, { hash, base, hints, projects, subscribe, current, modern }) {
-    const has = scope => g.scope.split(' ').includes(scope);
+    const has = scope => hasScope(g, scope);
     const readCard = async () => {
       const at = new Date().toISOString();
       const [changed] = await db.batch([
@@ -278,7 +279,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // and the owner's enabled external agent. Never resolve a grant by title, a
   // reused project number or a client-supplied workspace header.
   async function principals(g) {
-    if (!g || g.resource !== resource || g.expires_at <= Date.now() || !g.scope.split(' ').includes('cards.read')) return null;
+    if (!g || g.resource !== resource || g.expires_at <= Date.now() || !hasScope(g, 'cards.read')) return null;
     const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", g.owner_id);
     if (!owner) return null;
     try {

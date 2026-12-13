@@ -4,6 +4,7 @@ import { recordSecretaryActivity } from './secretary-activity.js';
 import { CARD_LIMITS, CARD_STATUSES, NOTE } from './cards.js';
 import { defineDispatchApproval, dispatchOperations } from './secretary-dispatch.js';
 import { standingDispatcher } from './standing-dispatch.js';
+import { hasScope } from './chatgpt-scope.js';
 
 // Card writes by an external secretary (ChatGPT) in one project its connection
 // serves; each call names that project. Every write goes through the same REST routes as the board,
@@ -129,7 +130,7 @@ export function secretaryCards(deps) {
   const connected = async plan => {
     const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
     return !!grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
-      && grant.scope.split(' ').includes('cards.write') && await allowed({ ...grant, project: plan.project });
+      && hasScope(grant, 'cards.write') && await allowed({ ...grant, project: plan.project });
   };
   defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps), takers: deps.takers });
   // Standing work runs as Aigile's own job under the owner's standing grant, not

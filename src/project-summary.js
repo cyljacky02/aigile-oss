@@ -1,8 +1,7 @@
 import { filterExternalSharing } from "./external-sharing.js";
-import { claimsOf } from "./cards.js";
+import { claimsOf, OPEN_STATUSES } from "./cards.js";
 
 const CARD_PAGE = 100, MESSAGE_PAGE = 100, TEXT_MAX = 2000;
-const OPEN = ["待整理", "待處理", "進行中", "待確認", "受阻"];
 // Flow states that wait on a decision rather than on the people doing the step.
 const APPROVAL = ["approve", "tick", "choose", "decision", "overLimit", "held", "autoFailed", "upstream"];
 
@@ -124,7 +123,7 @@ export async function projectSummary({ db, grant, agent, access, pubNo, cursor, 
 
   const team = await share(["projects"], await members(agent, access.project));
   const owner = grant.owner_id;
-  const open = cards.filter(c => OPEN.includes(c.status));
+  const open = cards.filter(c => OPEN_STATUSES.includes(c.status));
   const complete = gaps.length === 0;
   const times = [coverage.cards?.lastUpdatedAt, coverage.messages?.lastUpdatedAt].filter(Boolean).sort();
   return {

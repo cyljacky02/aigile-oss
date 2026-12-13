@@ -1,6 +1,7 @@
 import { CARD_LIMITS } from './cards.js';
 import { filterExternalSharing } from './external-sharing.js';
 import { canSecretary } from './secretary-authz.js';
+import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 // One approval-gated project change for a ChatGPT connection: a new unassigned
 // work card created by the secretary only after its owner approves it in Aigile.
@@ -26,7 +27,7 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
     AND kind = 'ai'`, plan.agent_id, plan.owner_id, plan.workspace_id);
   const body = plan => ({ project: plan.project, title: JSON.parse(plan.payload).title });
   const guard = async (agent, plan) => cardGuard('/api/cards', { me: agent,
-    req: new Request('http://aigile.invalid/api/cards', { method: 'POST', body: JSON.stringify(body(plan)) }) });
+    req: new Request(INTERNAL_ORIGIN + '/api/cards', { method: 'POST', body: JSON.stringify(body(plan)) }) });
 
   approvals.define({
     action: ACTION,
@@ -34,7 +35,7 @@ export function chatGPTProposals({ db, approvals, allowed, cardGuard, createCard
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id
-        || !grant.scope.split(' ').includes('cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
+        || !hasScope(grant, 'cards.write') || !await allowed({ ...grant, project: plan.project })) return false;
       const identity = { agentId: plan.agent_id, ownerId: plan.owner_id, workspaceId: plan.workspace_id, project: plan.project };
       if (!await canSecretary(db, { ...identity, action: ACTION })) return false;
       const agent = await agentOf(plan);
