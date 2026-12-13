@@ -174,6 +174,11 @@ try {
   await app.runRules({ now: later + 120_000 });
   assert.deepEqual((await api(owner.token, `${secretary}/tracking`)).subscriptions.find(s => s.id === sub.id).projects, [A]);
   assert.equal((await api(owner.token, `${secretary}/rules`)).items.find(r => r.name === 'Watch B').status, 'suspended');
+  // A plan of a project the connection no longer serves is not shown or continued, whatever project the call names.
+  for (const project of [undefined, A]) {
+    const out = await tool(token, 'aigile_resume_approval', { id: asked.approval.id, version: asked.approval.version, ...(project ? { project } : {}) });
+    assert.equal(out.error?.code, -32001, JSON.stringify(out));
+  }
   // Delegating B again does not revive it on this connection; a new consent does.
   await api(owner.token, secretary, 'PUT', { preset: 'Assistant', projects: [A, B] });
   assert.equal((await tool(token, 'aigile_project_summary', { project: B })).error.code, -32001);

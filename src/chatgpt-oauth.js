@@ -121,11 +121,15 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       const homeOptions = await options(home);
       if (!homeOptions.scoped.has(name) || !plain(args)) return json(200, await chatGPTMcp(msg, homeOptions));
       const own = OWN_PROJECT.has(name);
+      const denied = () => json(200, { jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'Access denied' } });
       let project = typeof args.project === 'string' ? args.project : null;
-      if (!own && args.project !== undefined) {
-        if (!project || !projects.includes(project)) return json(200, { jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'Access denied' } });
-      }
-      if (!project || !projects.includes(project)) {
+      if (!own && args.project !== undefined && (!project || !projects.includes(project))) return denied();
+      // A plan always runs in its own project, and never once that project is no longer served.
+      const planned = await planProject(grant, name, args);
+      if (planned) {
+        if (!projects.includes(planned)) return denied();
+        project = planned;
+      } else if (!project || !projects.includes(project)) {
         // A tool that names its own project explains a project it cannot use itself.
         const inferred = own && project ? null : await projectOf(grant, name, args);
         project = projects.includes(inferred) ? inferred : home;
@@ -146,13 +150,15 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       description: `Project id to work in. Omit for the default project ${home}.` } } } };
   }
 
-  // The project a call refers to without naming it: the plan, card or rule run it acts on.
-  async function projectOf(g, name, args) {
+  // The project of the secretary's own plan a call continues or shows, if any.
+  async function planProject(g, name, args) {
     const approval = name === 'aigile_resume_approval' ? args.id : name === PANEL_TOOL && plain(args.approval) ? args.approval.id : null;
-    if (typeof approval === 'string') {
-      return (await db.get('SELECT project FROM secretary_approvals WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?',
-        approval, g.ai_id, g.owner_id, g.workspace_id))?.project ?? null;
-    }
+    if (typeof approval !== 'string') return null;
+    return (await db.get('SELECT project FROM secretary_approvals WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?',
+      approval, g.ai_id, g.owner_id, g.workspace_id))?.project ?? null;
+  }
+  // The project a call refers to without naming it: the card or rule run it acts on.
+  async function projectOf(g, name, args) {
     if (name === 'aigile_rule_run_complete' && typeof args.runId === 'string') {
       return (await db.get(`SELECT s.project FROM secretary_rule_runs r JOIN secretary_rules s ON s.id = r.rule_id
         WHERE r.id = ? AND s.agent_id = ? AND s.owner_id = ? AND s.workspace_id = ?`, args.runId, g.ai_id, g.owner_id, g.workspace_id))?.project ?? null;
