@@ -760,13 +760,16 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       : `建立卡片（類型：${type}）`;
     const flowLock = await createFlowLock(project, type, body.flowId, me, uid, at);
     const family = parents.createParts(parent, at, me, uid);
+    // A standing grant admits the card only while that exact grant is still active.
+    const standing = dispatched ? ctx.secretaryApproval.when : null;
+    const when = standing ? [`${family.where || ' WHERE 1 = 1'} AND ${standing[0]}`, [...family.args, ...standing[1]]] : [family.where, family.args];
     await db.batch([
       ...family.before,
       cardState.insert({
         uid, type, title, reason: reasonVal, owner_id: owner, status, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
         wait_for_id: waitFor, criteria: criteriaVal, created_by: me.id, request_id: requestId, created_at: at, updated_at: at,
         ...dec, project, parent_seq: parent?.seq ?? null,
-      }, { when: [family.where, family.args] }),
+      }, { when }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
       ...[createLogText, ...(type === '決策' ? [`等 ${people.get(dec.decider_id)?.name} 決定`] : [])]
@@ -775,6 +778,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       ...family.after,
     ]);
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
+    if (!c && standing) throw new ApiError(409, 'STANDING_ENDED', '持續授權已失效，未派工');
     if (!c) throw new ApiError(409, 'CARD_PARENT_CONFLICT', '母卡已變動，請重新選擇');
     if (tpl) await cardTemplates.bumpUsed(project, tpl.id);
     // 建卡時指定了別人（負責人、等誰、決策者）就通知對方，和交接一樣會叫醒 AI

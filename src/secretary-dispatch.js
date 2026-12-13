@@ -1,6 +1,7 @@
 import { canSecretary } from './secretary-authz.js';
-import { eligibleTarget } from './standing-grants.js';
+import { canPropose, eligibleTarget } from './standing-grants.js';
 import { CLAIM_LOG } from './cards.js';
+import { STANDING_ID, dueTime } from './standing-dispatch.js';
 
 // New work for another project member, proposed by the external secretary.
 //
@@ -9,6 +10,10 @@ import { CLAIM_LOG } from './cards.js';
 // them it becomes an ordinary dispatch suggestion that a project member adopts
 // or skips in Aigile; no AI can adopt it. Either way the new card is a to-do
 // card for the assignee, never a hand-over that waits for their acceptance.
+//
+// Inside a standing grant the owner confirmed in Aigile for this project, work
+// type and assignee, the card is created without a per-instance approval, now
+// or at a scheduled time; anything outside it takes one of the paths above.
 //
 // Tracking reads only Aigile records. Being notified, accepting (a claim by the
 // card owner), finishing and acceptance by a reviewer are separate stages, so a
@@ -36,6 +41,9 @@ const NEXT = {
   awaiting_acceptance: 'The work is waiting for acceptance. It is not finished until it is accepted.',
   done: 'The work is done.',
   missing: 'The card is no longer visible to the secretary.',
+  scheduled: 'Nothing is assigned yet. Aigile assigns it at scheduledFor only if the standing authorization still covers it then. Do not say it is assigned.',
+  stopped: 'Nothing was assigned. The standing authorization ended or no longer covers this work. Do not retry. Tell the owner; only a standing authorization the owner confirms again in Aigile covers new work.',
+  notCovered: 'No standing authorization covers this work type and assignee, so it was handled as an ordinary dispatch.',
 };
 
 // Project members who may receive new work now: writable members other than this secretary.
@@ -75,7 +83,7 @@ export function defineDispatchApproval({ db, approvals, ApiError, pubNo, connect
   });
 }
 
-export function dispatchOperations({ db, pubNo, sha256, approvals, identity, connection, act, card, share, outcome, clarify, failure }) {
+export function dispatchOperations({ db, pubNo, sha256, approvals, standing, identity, connection, act, card, share, outcome, clarify, failure }) {
   const { agentId, ownerId, workspaceId, project } = identity;
   const names = async ids => new Map((await db.all('SELECT id, name, kind FROM participants WHERE id IN (SELECT value FROM json_each(?))',
     JSON.stringify([...new Set(ids.filter(Boolean))]))).map(p => [p.id, { name: p.name, memberType: p.kind }]));
@@ -91,7 +99,20 @@ export function dispatchOperations({ db, pubNo, sha256, approvals, identity, con
     if (!target || !await eligibleTarget(db, { workspaceId, project, targetId: target.participantId })) return clarify(unclear);
     const work = pick(args, WORK);
     const assignee = { name: target.name, mention: target.mention, memberType: target.memberType };
-    const base = { project, assignee, work, started: false, stage: 'proposed' };
+    const due = dueTime(args.notBefore);
+    if (due === undefined) return clarify('Nothing changed. notBefore must be an ISO 8601 time with an offset, at most 30 days ahead.');
+    const grantId = args.workType !== undefined && await covering(args.workType, target.participantId);
+    if (grantId) {
+      const made = await standing.create(identity, { grantId, workType: args.workType, targetId: target.participantId, connection,
+        requestId: args.requestId, work, why: args.why, due });
+      if (made.refused) return outcome('refused', { error: 'ACCESS_DENIED', next: NEXT.stopped });
+      const value = { project, ...await fromStanding(made.row), ...(made.duplicate ? { duplicate: true } : {}) };
+      return outcome(made.duplicate ? 'duplicate' : value.stage === 'stopped' ? 'refused' : 'allowed', value);
+    }
+    if (args.notBefore !== undefined) {
+      return clarify('Nothing changed. Only work covered by a standing authorization from aigile_card_context can be scheduled.');
+    }
+    const base = { project, assignee, work, started: false, stage: 'proposed', ...(args.workType !== undefined ? { standing: 'not_covered' } : {}) };
     if (await canSecretary(db, { ...identity, action: 'dispatch.plan' })) {
       const plan = await approvals.request(identity, { action: DISPATCH, connection,
         requestId: 'd' + (await sha256(args.requestId)).slice(0, 40),
@@ -185,25 +206,71 @@ export function dispatchOperations({ db, pubNo, sha256, approvals, identity, con
     return { ...base, decidedAt: plan.decided_at, ...(seq ? await progress(seq, new Map(), p.assignee.participantId) : { stage: 'missing', started: false, next: NEXT.missing }) };
   }
 
+  // The newest active grant for exactly this work type and assignee, if the secretary may still use it.
+  async function covering(workType, targetId) {
+    const row = await db.get(`SELECT id FROM standing_grants WHERE agent_id = ? AND owner_id = ? AND workspace_id = ? AND project = ?
+      AND work_type = ? AND target_id = ? AND ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+      ORDER BY created_at DESC, id LIMIT 1`, agentId, ownerId, workspaceId, project, workType, targetId, new Date().toISOString());
+    return row && await canPropose(db, { ...identity, grantId: row.id, workType, targetId, action: 'dispatch.plan' }) ? row.id : null;
+  }
+
+  // Active standing grants the secretary can use now, by work type and assignee mention.
+  async function standingGrants(writable) {
+    if (!await canSecretary(db, { ...identity, action: 'dispatch.plan' })) return [];
+    const rows = await db.all(`SELECT work_type, target_id, expires_at FROM standing_grants WHERE agent_id = ? AND owner_id = ?
+      AND workspace_id = ? AND project = ? AND ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at, id`,
+    agentId, ownerId, workspaceId, project, new Date().toISOString());
+    const people = new Map(writable.map(m => [m.participantId, '@' + m.name + '·' + m.shortCode]));
+    return rows.filter(g => people.has(g.target_id))
+      .map(g => ({ workType: g.work_type, assignee: people.get(g.target_id), ...(g.expires_at ? { expiresAt: g.expires_at } : {}) }));
+  }
+
+  async function fromStanding(row) {
+    const people = await names([row.target_id]);
+    const base = { dispatchId: 'G-' + row.id, path: 'standing', createdAt: row.created_at, assignee: people.get(row.target_id) ?? null,
+      work: { title: row.title }, standing: { workType: row.work_type }, ...(row.not_before > row.created_at ? { scheduledFor: row.not_before } : {}) };
+    const stopped = { ...base, stage: 'stopped', started: false, next: NEXT.stopped };
+    if (row.state === 'stopped') return stopped;
+    if (row.state !== 'dispatched') {
+      return await standing.grantActive(row) ? { ...base, stage: 'scheduled', started: false, next: NEXT.scheduled } : stopped;
+    }
+    return { ...base, ...(row.card_seq ? await progress(row.card_seq, new Map(), row.target_id) : { stage: 'missing', started: false, next: NEXT.missing }) };
+  }
+  const standingSql = 'SELECT * FROM standing_dispatches WHERE agent_id = ? AND owner_id = ? AND workspace_id = ? AND project = ?';
+  // The current stage of a standing dispatch whose first answer was stored.
+  async function replay(stored) {
+    const n = STANDING_ID.exec(stored?.dispatchId ?? '');
+    const row = n && await db.get(standingSql + ' AND id = ?', agentId, ownerId, workspaceId, project, n[1]);
+    return row ? { project, ...await fromStanding(row) } : null;
+  }
+
   const suggestionSql = `SELECT * FROM suggestions WHERE from_id = ? AND kind = 'create' AND json_extract(payload, '$.project') = ?`;
   const approvalSql = 'SELECT * FROM secretary_approvals WHERE agent_id = ? AND owner_id = ? AND workspace_id = ? AND project = ? AND action = ?';
   async function track(args) {
     if (args.dispatchId !== undefined) {
+      const g = STANDING_ID.exec(args.dispatchId);
+      if (g) {
+        const row = await db.get(standingSql + ' AND id = ?', agentId, ownerId, workspaceId, project, g[1]);
+        return row ? outcome('allowed', { project, ...await fromStanding(row) })
+          : clarify('Nothing found. Use a dispatchId returned by aigile_dispatch_work, or omit it to list recent dispatches.');
+      }
       const n = suggestionNo.exec(args.dispatchId);
       const row = n ? await db.get(suggestionSql + ' AND id = ?', agentId, project, Number(n[1]))
         : planId.test(args.dispatchId) ? await db.get(approvalSql + ' AND id = ?', agentId, ownerId, workspaceId, project, DISPATCH, args.dispatchId) : null;
       if (!row) return clarify('Nothing found. Use a dispatchId returned by aigile_dispatch_work, or omit it to list recent dispatches.');
       return outcome('allowed', { project, ...await (n ? fromSuggestion(row) : fromApproval(row)) });
     }
-    const [proposals, plans] = await Promise.all([
+    const [proposals, plans, standingRows] = await Promise.all([
       db.all(suggestionSql + ' ORDER BY id DESC LIMIT ?', agentId, project, LIST),
       db.all(approvalSql + ' ORDER BY created_at DESC LIMIT ?', agentId, ownerId, workspaceId, project, DISPATCH, LIST),
+      db.all(standingSql + ' ORDER BY created_at DESC, id LIMIT ?', agentId, ownerId, workspaceId, project, LIST),
     ]);
-    const items = [...await Promise.all(proposals.map(fromSuggestion)), ...await Promise.all(plans.map(fromApproval))]
+    const items = [...await Promise.all(proposals.map(fromSuggestion)), ...await Promise.all(plans.map(fromApproval)),
+      ...await Promise.all(standingRows.map(fromStanding))]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LIST);
     return outcome('allowed', { project, items,
       next: 'Report each stage as given. Only "accepted" or later means the assignee took the work; "done" needs no further acceptance.' });
   }
 
-  return { propose, track };
+  return { propose, track, replay, standingGrants };
 }

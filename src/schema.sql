@@ -250,6 +250,31 @@ CREATE TABLE IF NOT EXISTS standing_grants (
 );
 CREATE INDEX IF NOT EXISTS idx_standing_agent ON standing_grants (agent_id, owner_id, workspace_id);
 CREATE INDEX IF NOT EXISTS idx_standing_scope ON standing_grants (project, ended_at);
+-- 持續授權內的派工：保留原授權編號，每次執行重查；授權失效即永久停止
+CREATE TABLE IF NOT EXISTS standing_dispatches (
+  id TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  not_before TEXT NOT NULL,
+  state TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  card_seq INTEGER,
+  reason TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_standing_dispatch_request ON standing_dispatches (agent_id, request_id);
+CREATE INDEX IF NOT EXISTS idx_standing_dispatch_due ON standing_dispatches (state, not_before);
+CREATE INDEX IF NOT EXISTS idx_standing_dispatch_grant ON standing_dispatches (grant_id, title);
 -- 長期管理規則：只決定何時檢查、通知誰，不授權；每次執行重查委託與分享設定
 CREATE TABLE IF NOT EXISTS secretary_rules (
   id TEXT PRIMARY KEY,

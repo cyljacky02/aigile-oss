@@ -523,6 +523,8 @@ window.AIGILE_EN = {
     "派新工作給成員": "Assign new work to a member",
     "祕書或被指派的成員已無此權限，建議已失效，只能略過。": "The secretary or the assignee no longer has permission for this. The suggestion is void; skip it.",
     "核准的派工未執行": "The approved assignment did not run",
+    "持續授權已失效，未派工": "The standing authorization has ended. Nothing was assigned.",
+    "只有符合你在「我的 AI」確認的持續授權（專案、工作及對象）的新工作，祕書才可不逐次請示即派工或排定派工。撤銷或失效的授權會停止尚未執行的派工，恢復權限後也不會重啟。": "The secretary assigns or schedules work without asking each time only when the new work matches a standing authorization you confirmed in My AI (project, work type and assignee). A revoked or ended authorization stops work that has not run yet, and restoring access does not restart it.",
     "祕書可提議派工給專案成員：有派工權時須經你在 Aigile 核准，否則由成員在 Aigile 採用建議，並會回傳對方是否已接單。": "The secretary can propose work for project members. With dispatch rights you approve it in Aigile; otherwise a member adopts the suggestion in Aigile. ChatGPT is told whether the assignee has accepted.",
     "指派給": "Assign to",
     "派工理由": "Why this member",
