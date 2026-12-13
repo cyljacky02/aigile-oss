@@ -63,7 +63,7 @@ import { registerChatGPT } from './chatgpt-oauth.js';
 import { registerSecretaryApprovals } from './secretary-approvals.js';
 import { projectBuilder } from './chatgpt-projects.js';
 import { secretaryBuild } from './secretary-build.js';
-import { crossProject } from './cross-project.js';
+import { crossProject, defineCrossPublish } from './cross-project.js';
 import { secretaryTeam } from './secretary-team.js';
 import { registerImprovements } from './improvement-suggestions.js';
 import { secretaryCards } from './secretary-cards.js';
@@ -4596,7 +4596,7 @@ ${ending}`;
     team: secretaryTeamPlans,
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
     summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
-    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience,
+    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
       summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
     anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
@@ -4607,6 +4607,18 @@ ${ending}`;
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
     audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
     workflows: () => workflow, actAs, trackingReady: async () => !await backup.restoring(), buildPlanner: secretaryBuilds, sha256 });
+  // An approved cross-project share is sent from the plan's own ChatGPT connection, rechecked then.
+  const liveGrant = async plan => {
+    const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
+    return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
+      && grant.scope.split(' ').includes('cards.write') && await chatGPT.allowed(grant) ? grant : null;
+  };
+  defineCrossPublish({ approvals, ApiError, forPlan: async plan => {
+    const grant = await liveGrant(plan);
+    return grant && crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError, summarySources,
+      maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan),
+      actAs: (actor, method, path, body) => actAs(actor, config.appUrl || 'http://aigile.local', method, path, body) });
+  } });
   const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
     grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || 'http://aigile.local', seqOfCardId, pubNo, sha256,
     audience: projectAudience, summarySources, maxPages: summaryMaxPages });

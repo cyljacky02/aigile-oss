@@ -39,6 +39,8 @@ interface Approval {
     preview?: WorkflowPreview;
     fromName?: string | null;
     toName?: string;
+    text?: string;
+    target?: { project: string; cardId?: string };
   } & Partial<ProjectChange> &
     Partial<DispatchChange>;
   expiresAt: string;
@@ -69,6 +71,7 @@ const ACTIONS: Record<string, string> = {
   'workflow.apply': '套用工作流程',
   'project.build': '一次建置新專案',
   'improvement.reassign': '改派工作卡（改善建議的後續）',
+  'cross_project.publish': '在 Aigile 分享跨專案摘要',
 };
 // Field labels for a change to an existing card, in board order.
 const FIELDS: [string, string][] = [
@@ -263,6 +266,20 @@ export function SecretaryApproval() {
             />
           ) : p.action === 'project.create' ? (
             <ProjectPlan change={p.change as ProjectChange} />
+          ) : p.action === 'cross_project.publish' && p.change.text !== undefined ? (
+            <>
+              <div>
+                <dt>{t('分享到')}</dt>
+                <dd>{p.change.target?.cardId ?? p.change.target?.project}</dd>
+              </div>
+              <div>
+                <dt>{t('分享內容')}</dt>
+                <dd>
+                  <pre data-testid="share-text">{p.change.text}</pre>
+                  <p>{t('核准後以祕書身分發出這段由 Aigile 產生的文字；發送前會再檢查收件人與內容。')}</p>
+                </dd>
+              </div>
+            </>
           ) : p.action === 'card.dispatch' && p.change.assignee ? (
             <DispatchPlan change={p.change as DispatchChange} />
           ) : p.change.members ? (
