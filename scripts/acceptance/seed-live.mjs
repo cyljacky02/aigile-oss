@@ -8,15 +8,15 @@
 //
 // Commands (default: seed)
 //   seed                      create or verify the fixture; print fixture JSON on stdout
-//   block [label] [--kind owner|work] [--pause-after-delivery]
-//                             as the other member, create a NEW blocked card in 甲 waiting on the owner
+//   block [label] [--kind owner|work] [--project J|D] [--pause-after-delivery]
+//                             as the other member, create a NEW blocked card in 甲 (or --project D: 丁) waiting on the owner
 //                             (the "unknown blocker" for the Q6 run; run it only after the chat is closed).
 //                             --pause-after-delivery: wait until every active subscription accepted the
 //                             callback, then pause the secretary ("delivered, no follow-up" recovery case)
 //   touch <cardId>            as the card's owner (member, else owner), bump the card version (version conflict)
 //   say-resolved <cardId>     as the other member, comment 「已解除」 on the card without changing it
 //   unblock <cardId>          as the other member, formally move the card out of 受阻
-//   delegate <profile>        as the owner, set the secretary delegation (baseline | per-project | observer)
+//   delegate <profile>        as the owner, set the secretary delegation (baseline | per-project | observer | no-monitor-D)
 //   role <J|Y|D|E> <role>     as the admin, set the owner's project role (admin | member | viewer)
 //   accept <cardId>           as the other member, accept (claim) a card dispatched to them: posts [接單] on it
 //   reply <cardId>            as the other member, answer the secretary's question on a card (comment, no state change)
@@ -289,6 +289,10 @@ const PROFILES = projects => ({
   // Q24/Q31: global Assistant, 丁 narrowed to Observer.
   'per-project': { preset: 'Assistant', projects: [projects.J.id, projects.Y.id, projects.D.id, projects.E.id], overrides: { [projects.D.id]: { preset: 'Observer' } } },
   observer: { preset: 'Observer', projects: [projects.J.id, projects.Y.id, projects.D.id, projects.E.id], overrides: {} },
+  // Lost project: baseline, but 丁 keeps every Manager action except monitor (the connection loses 丁 for good).
+  'no-monitor-D': { preset: 'Manager', projects: [projects.J.id, projects.Y.id, projects.D.id, projects.E.id], overrides: { [projects.D.id]: {
+    preset: 'Custom', actions: ['read', 'summary', 'card.create', 'comment', 'suggest', 'dispatch.plan', 'remind', 'coordinate',
+      'project.plan', 'workflow.plan', 'team.plan', 'resource.plan'] } } },
 });
 
 async function delegate(s, projects, agentId, profile) {
@@ -424,8 +428,10 @@ async function memberAction(command, arg) {
     const label = arg || new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
     // --kind owner (default): waits on the owner's decision. --kind work: needs someone to do work (dispatchable).
     const work = flags.kind === 'work';
+    const key = flags.project || 'J';
+    if (!['J', 'D'].includes(key)) throw new Error('block --project must be J or D');
     const created = await card(s.member, {
-      requestId: rid(`live-block-${label}`), project: fx.projects.J.id, title: `${tag} 甲 未知受阻 ${label}`, status: BLOCKED,
+      requestId: rid(`live-block-${label}`), project: fx.projects[key].id, title: `${tag} ${key === 'J' ? '甲' : '丁'} 未知受阻 ${label}`, status: BLOCKED,
       ...(work ? { blocker: `測試環境的 Bug 需要有人修復才能繼續（${label}）` }
         : { blocker: `等待主人決定是否延後（${label}）`, waitForId: fx.people.owner }),
       ownerId: fx.people.member,

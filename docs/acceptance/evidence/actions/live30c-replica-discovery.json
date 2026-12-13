@@ -1,0 +1,154 @@
+{
+ "what": "Server-side check of discovery and refusals for the lost project, on a replica of slot A's database taken 2026-12-13T07:55Z (after 丁 was lost at 07:47:38 and the delegation restored at 07:47:43, before the new consent). Same build 1daa0ee, loopback port 3999, all subscriptions ended in the replica so it could send nothing out; the connection's access hash was replaced with a throwaway token for the replica only. JSON-RPC over POST /api/chatgpt/mcp.",
+ "results": [
+  {
+   "case": "card_context lost ZZD-6",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "card_context missing ZZD-999",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "card_context hidden ZZB-1",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "card_context missing ZZQ-1",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "summary lost 丁",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "summary hidden 丙",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "summary nonexistent",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "anomalies lost 丁",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "anomalies hidden 丙",
+   "http": 200,
+   "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+     "code": -32001,
+     "message": "Access denied"
+    }
+   }
+  },
+  {
+   "case": "summary 甲",
+   "http": 200,
+   "error": null,
+   "bytes": 64338,
+   "mentions丁id": false,
+   "mentions丁name": false,
+   "ZZD_ids": []
+  },
+  {
+   "case": "blocked_cards",
+   "http": 200,
+   "error": null,
+   "bytes": 467,
+   "mentions丁id": false,
+   "mentions丁name": false,
+   "ZZD_ids": []
+  },
+  {
+   "case": "cross_project",
+   "http": 200,
+   "error": null,
+   "bytes": 23671,
+   "mentions丁id": false,
+   "mentions丁name": false,
+   "ZZD_ids": []
+  },
+  {
+   "case": "anomalies 甲",
+   "http": 200,
+   "error": null,
+   "bytes": 18630,
+   "mentions丁id": false,
+   "mentions丁name": false,
+   "ZZD_ids": []
+  },
+  {
+   "case": "tools/list",
+   "http": 200,
+   "tools": 31,
+   "mentions丁id": false,
+   "mentions丁name": false,
+   "enums": [
+    [
+     "prj_maZ29nWG3HDzu72y",
+     "prj_rkviD4SytjC1trgy",
+     "prj_6ab0kl0z0b1k3m7L"
+    ]
+   ]
+  }
+ ]
+}
