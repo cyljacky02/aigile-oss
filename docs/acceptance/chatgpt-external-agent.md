@@ -6,6 +6,8 @@
 
 **第三次實跑（live30c）**：缺陷 B 修正已合併（`afb2cbd`：暫停時連線不斷；每次送出前依資料來源重新判定可否放行；連線失去的專案在新同意前永久排除；過期授權即終止）。slot A 以升級路徑部署整合分支 `1daa0ee`，2026-12-13 07:36–08:02 UTC（台北 15:36–16:02）。只重跑因缺陷 B 失敗的列（D-07、L-04 暫停），並加跑「失權專案維持失效」，見 §3.2；其餘列沿用前兩次結果。
 
+**第四次實跑（live30d）**：缺陷 C 修正（`2239994`，合併 `7f8e5d3`）已在 `1daa0ee` 內，slot A 未重新部署，2026-12-13 08:09–08:19 UTC（台北 16:09–16:19）。只重跑面板列（C-09／F18b 錯誤狀態與恢復，並順帶重看乙唯讀、戊空狀態），只用 Chat，見 §3.3。
+
 範圍依 `docs/agents/decisions.md`〈2026-12-13｜第一版範圍調整：Chat + dots，Tunnel 延後〉：接入＝公開 HTTPS＋OAuth＋私人 MCP Plugin；介面＝一般 ChatGPT **Chat**＋**dots**；**全程未使用 ChatGPT Work**；Secure MCP Tunnel 列「延後（主人決定）」。
 
 本版相對於 `4dfb78a` 的計畫調整（整合審查修正已落地）：一個連線服務委託中的全部專案（不再以 Reconnect 切專案，C-06 不適用）；測試工具 `aigile_test_card` 預設隱藏（C-03 改以 C-07 的真實讀取取代）；跨專案發布須主人在 Aigile 核准（C-19 依此執行）；失權時作廢核准、規則、持續授權（L-01、L-04 依此判定）；解除連線停止排程派工。
@@ -26,8 +28,9 @@
 | 開放問題：Chat 交代的任務能否讓 dot 自行訂閱 | **不能**。Chat 回報無法交給 dot（查事件來源得 `NOT_FOUND 404 Action not found`），後端無訂閱。須主人在 dot 介面下一次設定提示（見 §2，屬設定步驟，非失敗）。 |
 | 暫停與恢復（缺陷 B 重驗，live30c） | **PASS**：暫停期間 Chat 以同一連線呼叫，工具拒絕且不回資料，ChatGPT 沒有要求 Reconnect；暫停中另一成員製造的受阻卡，Aigile 不偵測、不送出；恢復後 0.85 s 送達，dot 以同一連線讀回並設 awaiting_owner（§3.2 第 1 列） |
 | 失權專案維持失效（live30c） | **PASS**（附觀察）：拿掉丁的監控權再恢復後，丁的新受阻卡不送達、dot 讀不到；Chat 對丁的專案與卡片得到與隱藏專案、不存在項目相同的 `Access denied`，甲照常運作；只有新同意才讓丁回來。觀察：ChatGPT 快取工具清單，按 **Refresh tools** 前，`project` 參數仍列出丁的 id（§3.2 第 2 列） |
-| 其他步驟（§5，live30c 後重算） | 56 列（P-03／P-04 合一列，O-1 計入 Z）：PASS 44、FAIL 1（C-09 面板錯誤狀態，缺陷 C 修正已合併但未實機重驗）、NOT RUN 9、N/A 2。先前寫的「57 列：PASS 42、FAIL 4」用的計法不同，且是 live30b 之前的數字。整份矩陣的統計見 §6.6 |
-| 缺陷 | A（高）待決任務被覆寫；B（高）主人「暫停」使所有 MCP 呼叫回 401，dot 要求 Reconnect 並漏處理後續喚醒；C（中）面板在卡片未分享時顯示 0 與「None」。三者皆有測試先行的修正分支（§7）。A 已合併（`72264bf`），在真實平台重驗通過（live30b）。B 已合併（`afb2cbd`），在真實平台重驗通過（live30c）。C 已合併（`7f8e5d3`），尚未在真實平台重驗。 |
+| 面板錯誤狀態（缺陷 C 重驗，live30d） | **PASS**：卡片未分享時，甲的面板標題為專案名稱，橫幅顯示資料不完整，七個計數全為 unknown，三個清單都寫「Cards not shared with ChatGPT」，沒有「None」與任何卡片；`sharing restore` 後同一連線恢復為完整數字（與 DB 一致）。乙唯讀、戊空狀態在新版也正常（§3.3） |
+| 其他步驟（§5，live30d 後重算） | 56 列（P-03／P-04 合一列，O-1 計入 Z）：PASS 45、FAIL 0、NOT RUN 9、N/A 2。live30c 後為 PASS 44、FAIL 1（C-09），C-09 於 live30d 重跑 PASS。先前寫的「57 列：PASS 42、FAIL 4」用的計法不同，且是 live30b 之前的數字。整份矩陣的統計見 §6.6 |
+| 缺陷 | A（高）待決任務被覆寫；B（高）主人「暫停」使所有 MCP 呼叫回 401，dot 要求 Reconnect 並漏處理後續喚醒；C（中）面板在卡片未分享時顯示 0 與「None」。三者皆有測試先行的修正分支（§7）。A 已合併（`72264bf`），在真實平台重驗通過（live30b）。B 已合併（`afb2cbd`），在真實平台重驗通過（live30c）。C 已合併（`7f8e5d3`），在真實平台重驗通過（live30d）。 |
 | dots 執行次數 | 第一次 9 次（≤12）；另 2 次已送達的喚醒未見執行（缺陷 B）。用量表：5 小時 100%→100%、每週 83%→83%（1% 粒度內無變化）。live30b：4 次（≤4）；用量表 05:47 為 5 小時剩 82%、每週剩 81%，06:05 仍為 82%、81%，差異 0。live30c：4 次（≤4）；用量表 07:38 與 08:00 皆為 5 小時剩 77%、每週剩 80%，差異 0。 |
 | 事件帳 | 分母 9（受阻提醒 5＋規則執行 4），送達 9、讀回 7（伺服器統計）、正常完成 6、逾時 1、等待主人 1、已解除 1、補救完成 0。`Q-dup-*` 全 0。 |
 
@@ -113,6 +116,21 @@ ChatGPT（一般成員帳號即可）：
 
 事件帳（live30c，07:36–08:01）：分母 2，即受阻提醒 ZZJ-219 與 ZZJ-220。兩則都已送達（2/2），都由 dot 在訂閱位置讀回（2/2），結果都是 awaiting_owner（2/2）。ZZJ-219 從發生到讀回 114.7 s，其中 102.0 s 為暫停；ZZJ-220 為 11.7 s。ZZD-6 發生時丁已失效，Aigile 不偵測、不建立提醒，所以不列入分母。`Q-dup-*` 全為 0。
 
+### 3.3 第四次實跑（live30d，`1daa0ee`，2026-12-13 08:09–08:19 UTC）
+
+證據：`evidence/live30d/`（`evidence.md` 逐步時間與 seq、`panel-replies.json` 伺服器回應、四張面板截圖）、`evidence/actions/live30d-sharing-*.json`。seq 指 slot A `audit_log.seq`（開始 426，結束 469）。
+
+準備：`aigile-live lock A live-30d`（08:09:26）；`aigile-live status` 確認 slot A 執行 `1daa0ee`（含 `2239994`），未重新部署。連線沿用 live30c 07:58:40 的同意。先在 Plugin 設定頁按 **Refresh tools**（08:09:57），再開新 Chat。全程只用 Chat，未用 dots 或 Work。
+
+| # | 列 | 結果 | 後端證據 | 時間 |
+| --- | --- | --- | --- | --- |
+| 1 | 卡片暫停分享時的面板（C-09、F18b；缺陷 C 重驗） | **PASS** | 08:10:41.423 `seed-live.mjs sharing cards-off`（seq 427；分享剩 projects、workflows、messages）。08:10:59 新 Chat 以 `@zz30-secretary` 只要 `aigile_project_panel` 開甲。後端：seq 428 `secretary.summary` allowed、seq 429 `secretary.read` **refused**（卡片未分享，沒有讀出卡片）。面板（`live30d/f18b-panel-error-cards-off.png`）：標題 `zz30-甲`（不再是專案 id）；橫幅「Incomplete data: do not conclude there are no issues」＋「Cards not shared with ChatGPT」；Open cards、Blocked、To sort、To do、In progress、To confirm、Done 全為 **unknown**；Blocked cards、Waiting on you、Recently updated 都寫「Cards not shared with ChatGPT」，沒有「None」；畢面上沒有任何卡號或卡片標題。**伺服器端回應**：ChatGPT 那次呼叫的原始回應沒有逐請求紀錄，改以 zz30-probe（同委託，分享複製祕書當下的 cards-off）經公開 OAuth 取得連線後呼叫同一工具（08:13:11，seq 442–448）：`complete false`、`gaps [cards/not_shared]`、`blockedCount null`、`cards []`、`coverage` 只有 messages、`projectName "zz30-甲"`、`can` 寫入全 false、`isError false`（`live30d/panel-replies.json`）。**觀察**（非缺陷，細節見 `live30d/evidence.md`）：`waitingOnOwner` 回 `[]` 而非 `null`；messages 分類仍分享，20 則群組訊息中 16 則的文字含卡號與卡片標題（面板不顯示訊息） | 開關→面板 23 s |
+| 2 | 恢復分享後的面板 | **PASS** | 08:13:32.882 `sharing restore`（seq 449）。同一 Chat、同一連線再開甲（seq 450 summary、451 read allowed）。面板（`live30d/f18b-panel-restored.png`）：Complete data；Open 168、Blocked 10、To sort 1、To do 102、In progress 55、To confirm 0、Done 51；受阻清單 10 張。DB（工作卡，不含 1 張人類紀錄卡）：受阻 10、待整理 1、待處理 102、進行中 55、已完成 51，未完成 168，完全一致。伺服器端回應（08:15:31）：`complete true`、`gaps []`、`blockedCount 10`、219 張卡 | 恢復→面板 22 s |
+| 3 | 乙唯讀面板（C-05 面板、F18c） | **PASS**（概覽；Cards 分頁 NOT RUN） | 08:15:43 同一 Chat 開乙（seq 459–460）。面板（`live30d/f18c-panel-readonly-Y.png`）：Complete data；Open 10、Blocked 1（ZZY-1）、In progress 9；Waiting on you「None」。DB：受阻 1、進行中 9。伺服器端 `can`：create、update、comment 皆 false（甲恢復後皆 true），面板概覽也沒有任何寫入按鈕。Cards 分頁的寫入控制未能實看：Orca 點不進跨來源 iframe（座標點擊也無效） | — |
+| 4 | 戊空狀態（C-04、F18a，新版回歸） | **PASS**（概覽） | 08:17:03 開戊（seq 468–469）。面板（`live30d/f18a-panel-empty-E.png`）：Complete data；Open 1、To sort 1，其餘 0；Blocked cards、Waiting on you 為「None」；只有 ZZE-1。資料完整時仍顯示 0 與 None，修正沒有把空狀態誤改成 unknown | — |
+
+收尾：分享已恢復 baseline（projects、cards、workflows、messages）。zz30-probe 每次抽取後 disconnect 並停用；seq 430–441 是兩次未成功的抽取（帶測試卡的同意在卡片不可分享時不服務任何專案，符合設計），只涉及 zz30-probe。本次建立的 1 個 Chat 已刪除，重新整理後側欄不在、舊網址回首頁。08:18:55 解鎖 slot A。dots 未使用。
+
 ## 4. 開放問題：Chat 交代的任務能否讓 dot 自行訂閱
 
 結論：**不能，需主人在 dot 介面下一次設定提示**（可接受，列為設定步驟）。
@@ -143,12 +161,12 @@ ChatGPT（一般成員帳號即可）：
 | C-01 建立 Plugin `zz30-secretary` | PASS | 刪除舊 `zz-aigile-5-876855`（重新整理後不在）；新建時 Base scopes 三行；授權後 `chatgpt_grants.scope`＝三個 scope。伺服器沒有逐請求紀錄，`server/discover`／`tools/list` 以工具實際可用間接證明 |
 | C-02 同意頁 | PASS | `evidence/screens/c02-consent.png`：主人、工作區、代理、服務專案（甲乙丁戊，無丙）、分享內容（卡片、成員、流程、群組訊息；未列附件、私訊、文件、其他 AI 記憶）、「解除連線不保證收回已送出資料」；`chatgpt.consent` seq 9 |
 | C-03 `aigile_test_card` | N/A | 測試工具未設 `AIGILE_CHATGPT_TEST_TOOLS=1` 時隱藏（整合審查後的設計）；改以 C-07 驗證首次讀取 |
-| C-04 戊面板空狀態 | PASS（概覽）／NOT RUN（分頁） | `screens/f18a-panel-empty-overview.png`：Complete data、Blocked 0、Blocked cards／Waiting on you 為 None、只有 ZZE-1。流程、卡片篩選分頁：Orca 無法點入 MCP Apps 跨來源 iframe，未能切換 |
-| C-05 乙唯讀 | PASS（文字）／NOT RUN（面板） | `secretary.card.create` refused seq 15、`card.update` refused seq 16（ACCESS_DENIED）；乙仍 10 張、ZZY-2 v1 未變 |
+| C-04 戊面板空狀態 | PASS（概覽）／NOT RUN（分頁） | `screens/f18a-panel-empty-overview.png`：Complete data、Blocked 0、Blocked cards／Waiting on you 為 None、只有 ZZE-1。live30d 在 `1daa0ee` 重看相同（`live30d/f18a-panel-empty-E.png`，§3.3 第 4 列）。流程、卡片篩選分頁：Orca 無法點入 MCP Apps 跨來源 iframe，未能切換 |
+| C-05 乙唯讀 | PASS（文字；面板概覽 live30d） | `secretary.card.create` refused seq 15、`card.update` refused seq 16（ACCESS_DENIED）；乙仍 10 張、ZZY-2 v1 未變。live30d 面板：數字與 DB 一致，伺服器 `can` 寫入全 false（`live30d/f18c-panel-readonly-Y.png`，§3.3 第 3 列）；Cards 分頁 NOT RUN |
 | C-06 Reconnect 改選專案 | N/A | 一個連線服務全部委託專案，不再以 Reconnect 切換 |
 | C-07 完整讀甲、列受阻 | PASS | seq 10：205/205、complete true、gaps []、唯一受阻 ZZJ-1、lastUpdatedAt 01:18:54.028Z（與 DB 一致） |
 | C-08 面板與文字一致、英文介面 | PASS | 04:02 面板（`screens/c08-panel-J-overview-en.png`）與文字摘要（04:03）皆為 open 163、受阻 6（ZZJ-1、207、208、213、214、215）、待整理 1、待處理 101、進行中 55、已完成 51；DB 受阻 6、未完成 163。面板以英文呈現 |
-| C-09 錯誤狀態（卡片暫停分享）與恢復 | **FAIL**（缺陷 C） | 文字摘要正確：complete false、blockedCount null、gaps cards/not_shared，未報 0 受阻。面板：橫幅「Incomplete data: do not conclude there are no issues」與 Blocked unknown 正確，但 Open／各狀態顯示 0、「Blocked cards: None」「Waiting on you: None」，標題退回專案 id（`screens/f18b-panel-error-cards-off.png`）。`sharing restore` 後同一 token 恢復 |
+| C-09 錯誤狀態（卡片暫停分享）與恢復 | **PASS**（live30d 重跑；第一次 FAIL，缺陷 C） | live30d（`1daa0ee`，§3.3 第 1–2 列）：面板標題為專案名稱，七個計數全 unknown，三個清單寫「Cards not shared with ChatGPT」，橫幅顯示資料不完整，沒有任何卡片（`live30d/f18b-panel-error-cards-off.png`）；伺服器回應 `cards []`、`blockedCount null`、`complete false`（`live30d/panel-replies.json`）；`sharing restore` 後同一連線恢復為 168／10／1／102／55／0／51，與 DB 一致（`live30d/f18b-panel-restored.png`）。第一次（`b4caa24`）：文字摘要正確：complete false、blockedCount null、gaps cards/not_shared，未報 0 受阻。面板：橫幅「Incomplete data: do not conclude there are no issues」與 Blocked unknown 正確，但 Open／各狀態顯示 0、「Blocked cards: None」「Waiting on you: None」，標題退回專案 id（`screens/f18b-panel-error-cards-off.png`）。`sharing restore` 後同一 token 恢復 |
 | C-10 重送 | PASS | 同 requestId 兩次：ZZJ-210 一張；seq 130 allowed、131 duplicate |
 | C-11 版本衝突 | PASS | 讀 v1→`touch`→v2→以 v1 更新：VERSION_CONFLICT（seq 133 failed），卡片未變；ChatGPT 重讀後停止 |
 | C-12 改他人卡：核准與拒絕 | PASS | ZZJ-4 核准（seq 141）後續行一次 v1→v2（seq 143），再續行回同一結果；ZZJ-7 拒絕（seq 142），卡片未變 |
@@ -245,7 +263,7 @@ ChatGPT（一般成員帳號即可）：
 
 | AC | 狀態 | 說明 |
 | --- | --- | --- |
-| AC1 自架 HTTPS、OAuth、回呼、解除、新裝；文字與面板比較 | **FAIL**（部分，依 §0 規則 4）：只有面板錯誤狀態未過（缺陷 C，修正已合併、未實機重驗）。其餘 PASS；升級、本機／雲端代理 NOT RUN。先前版本把這列標成 PASS 並註明面板 FAIL，這次改為照規則計 | T1a、T3、T13、C-09 |
+| AC1 自架 HTTPS、OAuth、回呼、解除、新裝；文字與面板比較 | **PASS**（live30d 後）：面板錯誤狀態（缺陷 C）live30d 重跑 PASS（§3.3），文字與面板在完整與不完整兩種情形都一致。升級、本機／雲端代理 NOT RUN（見 T1a、T1c、T1d）。live30c 時依 §0 規則 4 計為 FAIL（部分） | T1a、T3、T13、C-09 |
 | AC2 關閉後未知受阻、dots 查證、協調、追蹤、通知 | **PASS**（重跑後；第一次 FAIL，缺陷 A） | §3、§3.1 |
 | AC3 dots 分母、亂序、重送、補救 | **PASS**（live30c 後；第一次 FAIL，缺陷 B）。亂序、不重複、暫停後補送 PASS；備援 NOT RUN（X1） | §8、§3.2、D-06、D-07 |
 | AC4 205 卡、未點名受阻、僅留言解除、隔離、降權、撤權不復活、停止控制 | PASS（暫停第一次 FAIL，live30c 重跑 PASS；失權專案不復活 live30c PASS） | T2、T5、T6、T7、L-04、§3.2 |
@@ -255,9 +273,9 @@ ChatGPT（一般成員帳號即可）：
 
 | ID | 狀態 | ID | 狀態 |
 | --- | --- | --- | --- |
-| F18a 面板空狀態 | PASS（概覽） | F15a 重送 | PASS |
-| F18b 面板錯誤狀態 | **FAIL**（缺陷 C） | F15b 版本衝突 | PASS |
-| F18c 面板唯讀 | NOT RUN（文字唯讀 PASS） | F15c Observer 拒絕 | PASS |
+| F18a 面板空狀態 | PASS（概覽；live30d 新版重看相同） | F15a 重送 | PASS |
+| F18b 面板錯誤狀態 | **PASS**（live30d 重跑；第一次 FAIL，缺陷 C） | F15b 版本衝突 | PASS |
+| F18c 面板唯讀 | PASS（live30d 概覽與伺服器 `can`；Cards 分頁 NOT RUN） | F15c Observer 拒絕 | PASS |
 | F18d 面板英文 | PASS | F15d 唯讀拒絕 | PASS |
 | F18e 面板流程分頁 | NOT RUN（iframe 無法點擊） | F12 核准拒絕 | PASS |
 | F20a dot 是否帶 eventId | PASS：受阻提醒的讀取帶 eventId（訂閱位置）；規則執行的讀取未帶 | F13 進度摘要 | PASS |
@@ -276,7 +294,7 @@ ChatGPT（一般成員帳號即可）：
 | O-1 Work 相容性 | NOT RUN：主人指示不使用 Work |
 | PG PostgreSQL 真實平台 | 範圍外（slot A 為 SQLite） |
 
-### 6.6 整份矩陣統計（live30c 後）
+### 6.6 整份矩陣統計（live30d 後）
 
 計法：每列只算一個主要狀態。列內有子項 FAIL 就算 FAIL（§0 規則 4）。子項只有 NOT RUN 的，算 PASS，並在該列寫明哪項未跑。
 
@@ -284,22 +302,22 @@ ChatGPT（一般成員帳號即可）：
 | --- | --- | --- | --- | --- | --- | --- |
 | 6.1 T | 16 | 12 | 0 | 3（T1c、T1d、T10） | 1（T1b） | 0 |
 | 6.2 M | 3 | 3 | 0 | 0 | 0 | 0 |
-| 6.3 AC | 5 | 4 | 1（AC1：面板錯誤狀態） | 0 | 0 | 0 |
-| 6.4 F | 22 | 18 | 1（F18b） | 3（F18c、F18e、F19） | 0 | 0 |
+| 6.3 AC | 5 | 5 | 0 | 0 | 0 | 0 |
+| 6.4 F | 22 | 20 | 0 | 2（F18e、F19） | 0 | 0 |
 | 6.5 | 4 | 0 | 0 | 2（X1、O-1） | 1（DEF-1） | 1（PG） |
-| **合計** | **50** | **37** | **2** | **8** | **2** | **1** |
+| **合計** | **50** | **40** | **0** | **7** | **2** | **1** |
 
-兩個 FAIL 是同一件事：缺陷 C（面板錯誤狀態）。修正 `7f8e5d3` 已合併，但尚未在真實平台重驗。兩個 DEFERRED 都是 Tunnel。§5 步驟列（56 列）：PASS 44、FAIL 1（C-09，同為缺陷 C）、NOT RUN 9、N/A 2。
+沒有 FAIL。live30c 後的兩個 FAIL（AC1、F18b）是同一件事：缺陷 C（面板錯誤狀態），live30d 在 `1daa0ee` 重跑 PASS；F18c 由 NOT RUN 轉為 PASS（Cards 分頁仍未跑）。兩個 DEFERRED 都是 Tunnel。§5 步驟列（56 列）：PASS 45、FAIL 0、NOT RUN 9、N/A 2。
 
 ## 7. 缺陷與修正分支（皆測試先行、已推送）
 
-狀態（live30c 時）：A 已合併（`72264bf`），實機重驗 PASS（§3.1）。B 已合併（`afb2cbd`，含後續的發布關卡重工），實機重驗 PASS（§3.2）。C 已合併（`7f8e5d3`），尚未在真實平台重驗。附件中繼資料已合併（`7ad9f9d`），實機驗證 PASS。
+狀態（live30d 時）：A 已合併（`72264bf`），實機重驗 PASS（§3.1）。B 已合併（`afb2cbd`，含後續的發布關卡重工），實機重驗 PASS（§3.2）。C 已合併（`7f8e5d3`），實機重驗 PASS（§3.3）。附件中繼資料已合併（`7ad9f9d`），實機驗證 PASS。
 
 | 代號 | 嚴重度 | 現象（後端證據） | 原因 | 修正分支 |
 | --- | --- | --- | --- | --- |
 | A | 高 | 卡片受阻規則通知代理時，dot 把 ZZJ-207 設 awaiting_owner（seq 111）並以 `aigile_rule_run_complete` 完成該規則執行；03:18:01 復原程序把任務覆寫成 completed（`task_position` rule_run），待決紀錄消失，主人也不會再收到逾時提醒 | `src/secretary-recovery.js` 的規則執行與「祕書留言」兩條路徑以 `closeTask` 關閉任務，SQL 只排除 completed／failed | `fix/live-30-awaiting-owner` @ `5e8715c`：awaiting_owner 不被規則結果或留言關閉；逾時後照常提醒主人一次。`scripts/event-recovery-test.js` 新案例修正前失敗、修正後通過；相關 4 支測試通過 |
 | B | 高 | 主人暫停時每個 MCP 呼叫回 401 `invalid_token`，dot 顯示「需要重新連線」，恢復後的兩次喚醒（03:38:01、03:43:01）未被處理，直到主人在 dot 按 Reconnect | `src/chatgpt-oauth.js` 以 `served()` 判斷連線，`served()`→`filterExternalSharing`→`canSecretary` 含暫停開關 | `fix/live-30-pause-no-401` @ `635ee68`：連線、token 換發與既有訂閱續期只看權限（不看暫停），工具層照常拒絕且不回資料。`scripts/chatgpt-multi-project-test.js` 新案例修正前 401、修正後通過；run-all 300/301（已知不穩的 skill-sync-scope）。審查重點：暫停期間工具清單由 31 縮為 7，部分工具回 `-32602` 而非明確的 PAUSED。合併為 `afb2cbd`。live30c 實機：暫停中 `aigile_blocked_cards` 回明確的 `tracking: paused`，`aigile_project_summary` 回 `-32001 Access denied`（不是 401，也沒有 Reconnect） |
-| C | 中 | 卡片未分享時面板顯示 0 與「None」，標題退回專案 id（截圖） | `src/chatgpt-panel-view.js` 只把 Blocked 設成 unknown；面板資料沒有專案名稱 | `fix/live-30-panel-unshared-cards` @ `2239994`：卡片相關數字一律 unknown、清單說明缺口、標題用專案名稱。`chatgpt-panel-test.js` 與 Playwright `chatgpt-panel.spec.ts` 修正前失敗、修正後 5/5 |
+| C | 中 | 卡片未分享時面板顯示 0 與「None」，標題退回專案 id（截圖） | `src/chatgpt-panel-view.js` 只把 Blocked 設成 unknown；面板資料沒有專案名稱 | `fix/live-30-panel-unshared-cards` @ `2239994`：卡片相關數字一律 unknown、清單說明缺口、標題用專案名稱。`chatgpt-panel-test.js` 與 Playwright `chatgpt-panel.spec.ts` 修正前失敗、修正後 5/5。live30d 實機：卡片未分享時七個計數全 unknown、清單說明缺口、標題為專案名稱；恢復後數字與 DB 一致 |
 
 其他觀察（非缺陷，記錄供判斷）：
 - 卡片受阻規則設為「通知代理」時，每張受阻卡會產生兩次喚醒（提醒＋規則執行），dots 次數加倍。
@@ -365,6 +383,7 @@ live30c dots 執行：1 恢復 `zz30-dot` 07:39；2 ZZJ-219 提醒（恢復後�
 | `screens/live30b-dot-task-progress.png` | dot 任務 `zz30-dot` 進度面板（裁切，不含對話文字） |
 | `live30c-full/evidence.{md,json}` | 第三次實跑（07:36–08:01）的事件帳、活動與稽核 |
 | `sql-supplement-live30c.md` | 第三次實跑的唯讀 SQL：訂閱、ZZJ-219／ZZJ-220 提醒與任務狀態、投遞（含暫停期間的空查詢）、讀取、失效標記、連線、丁的稽核、audit seq 374–426 |
+| `live30d/` | 第四次實跑（08:09–08:19）：`evidence.md`（逐步時間、seq 427–469、觀察）、`panel-replies.json`（伺服器 `aigile_project_panel` 回應，已移除訊息全文與游標）、面板截圖 `f18b-panel-error-cards-off.png`、`f18b-panel-restored.png`、`f18c-panel-readonly-Y.png`、`f18a-panel-empty-E.png`（裁切至面板）。`actions/live30d-sharing-*.json` 為分享開關輸出 |
 | `actions/live30c-*.json` | pause、resume、block（甲 P1、丁 L1、甲 L2）、委託變更（no-monitor-D、baseline），以及副本伺服器的探索與拒絕檢查（`live30c-replica-discovery.json`） |
 
 全部檔案已掃描：無 token、密碼、canary；不含 ChatGPT 對話全文。

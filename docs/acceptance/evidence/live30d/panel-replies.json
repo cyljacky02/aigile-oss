@@ -1,0 +1,158 @@
+{
+  "note": "Server replies to tools/call aigile_project_panel on slot A (1daa0ee), captured with the zz30-probe agent (same delegation as zz30-secretary; its sharing copied from the secretary's at call time). Message text, member ids and the paging cursor are removed; counts kept.",
+  "captures": [
+    {
+      "label": "甲, cards not shared (sharing cards-off)",
+      "capturedAt": "2026-12-13T08:13:11.373Z",
+      "sharing": [
+        "projects",
+        "workflows",
+        "messages"
+      ],
+      "isError": false,
+      "view": "aigile.project-panel",
+      "projectName": "zz30-甲",
+      "can": {
+        "create": false,
+        "update": false,
+        "comment": false,
+        "resume": true,
+        "workflows": true
+      },
+      "summary": {
+        "complete": false,
+        "gaps": [
+          {
+            "stream": "cards",
+            "reason": "not_shared"
+          }
+        ],
+        "coverage": {
+          "messages": {
+            "phase": "baseline",
+            "read": 20,
+            "total": 20,
+            "lastUpdatedAt": "2026-12-13T07:49:00.343Z",
+            "complete": true
+          }
+        },
+        "lastUpdatedAt": "2026-12-13T07:49:00.343Z",
+        "blockedCount": null,
+        "waitingOnOwner": 0,
+        "cards": 0,
+        "cardStatus": {},
+        "messages": 20,
+        "messagesNamingCards": 16,
+        "members": 6
+      },
+      "note": "The panel shows the same summary as aigile_project_summary. Report its coverage, lastUpdatedAt and gaps; when complete is false, say the data is incomplete."
+    },
+    {
+      "label": "甲, after sharing restore",
+      "capturedAt": "2026-12-13T08:15:31.284Z",
+      "sharing": [
+        "projects",
+        "cards",
+        "workflows",
+        "messages"
+      ],
+      "isError": false,
+      "view": "aigile.project-panel",
+      "projectName": "zz30-甲",
+      "can": {
+        "create": true,
+        "update": true,
+        "comment": true,
+        "resume": true,
+        "workflows": true
+      },
+      "summary": {
+        "complete": true,
+        "gaps": [],
+        "coverage": {
+          "messages": {
+            "phase": "baseline",
+            "read": 20,
+            "total": 20,
+            "lastUpdatedAt": "2026-12-13T07:49:00.343Z",
+            "complete": true
+          },
+          "cards": {
+            "phase": "baseline",
+            "read": 219,
+            "total": 219,
+            "lastUpdatedAt": "2026-12-13T07:49:00.341Z",
+            "complete": true
+          }
+        },
+        "lastUpdatedAt": "2026-12-13T07:49:00.343Z",
+        "blockedCount": 10,
+        "waitingOnOwner": 10,
+        "cards": 219,
+        "cardStatus": {
+          "受阻": 10,
+          "待處理": 102,
+          "進行中": 55,
+          "待整理": 1,
+          "已完成": 51
+        },
+        "messages": 20,
+        "messagesNamingCards": 16,
+        "members": 6
+      },
+      "note": "The panel shows the same summary as aigile_project_summary. Report its coverage, lastUpdatedAt and gaps; when complete is false, say the data is incomplete."
+    },
+    {
+      "label": "乙 (owner read-only)",
+      "capturedAt": "2026-12-13T08:16:32.989Z",
+      "sharing": [
+        "projects",
+        "cards",
+        "workflows",
+        "messages"
+      ],
+      "isError": false,
+      "view": "aigile.project-panel",
+      "projectName": "zz30-乙",
+      "can": {
+        "create": false,
+        "update": false,
+        "comment": false,
+        "resume": true,
+        "workflows": true
+      },
+      "summary": {
+        "complete": true,
+        "gaps": [],
+        "coverage": {
+          "messages": {
+            "phase": "baseline",
+            "read": 0,
+            "total": 0,
+            "lastUpdatedAt": null,
+            "complete": true
+          },
+          "cards": {
+            "phase": "baseline",
+            "read": 10,
+            "total": 10,
+            "lastUpdatedAt": "2026-12-13T01:18:51.939Z",
+            "complete": true
+          }
+        },
+        "lastUpdatedAt": "2026-12-13T01:18:51.939Z",
+        "blockedCount": 1,
+        "waitingOnOwner": 0,
+        "cards": 10,
+        "cardStatus": {
+          "進行中": 9,
+          "受阻": 1
+        },
+        "messages": 0,
+        "messagesNamingCards": 0,
+        "members": 5
+      },
+      "note": "The panel shows the same summary as aigile_project_summary. Report its coverage, lastUpdatedAt and gaps; when complete is false, say the data is incomplete."
+    }
+  ]
+}
