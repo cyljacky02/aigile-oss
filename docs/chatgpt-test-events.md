@@ -1,10 +1,10 @@
 # Private ChatGPT wake-up test
 
-This one-shot diagnostic is not project monitoring. Aigile does not start a cloud agent or call a model API. Use only synthetic data. Work and dots use shared usage; stop on a limit or verification prompt. No extra credits are required or authorized by this test.
+This one-shot diagnostic is not project monitoring. The test event aigile.test, its tool aigile_test_pending, the test card tool aigile_test_card and `POST /api/chatgpt/test-events/:id` exist only on a station started with `AIGILE_CHATGPT_TEST_TOOLS=1` (on Workers, the same variable in the environment); normal connections never list them. A grant may still carry a test card when the consent request includes `cardId` of the owner's own card in the chosen project; that card is checked on every call. Aigile does not start a cloud agent or call a model API. Use only synthetic data. Work and dots use shared usage; stop on a limit or verification prompt. No extra credits are required or authorized by this test.
 
 ## Reproduce
 
-1. Use [the private plugin](chatgpt-private-plugin.md) on a Node station with outbound HTTPS to connectors.api.openai.com. The Node adapter checks DNS addresses at connect time; deployments without that adapter cannot verify callbacks. The OAuth grant must have both cards.read and events.subscribe. In My AI, check the external agent has monitor and read for the authorized test project. An older agent without an explicit delegation needs its owner to confirm these settings. Use Refresh tools after changing the event definition. Reconnecting alone does not refresh definitions.
+1. Use [the private plugin](chatgpt-private-plugin.md) on a Node station started with `AIGILE_CHATGPT_TEST_TOOLS=1` and outbound HTTPS to connectors.api.openai.com. The Node adapter checks DNS addresses at connect time; deployments without that adapter cannot verify callbacks. The OAuth grant must have both cards.read and events.subscribe. In My AI, check the external agent has monitor and read for the authorized test project. An older agent without an explicit delegation needs its owner to confirm these settings. Use Refresh tools after changing the event definition. Reconnecting alone does not refresh definitions.
 2. Run Web Work first, then the dot, separately. Replace CHANNEL with work or dot, and PLUGIN with the private plugin name. In a new Web Work conversation or directly in the dot, send:
 
    ~~~text
@@ -26,7 +26,7 @@ This one-shot diagnostic is not project monitoring. Aigile does not start a clou
 
 ## Local evidence
 
-Run node scripts/chatgpt-oauth-test.js and node scripts/chatgpt-events-test.js. These exercise HTTP, OAuth and MCP with a local replacement for the external receiver, **not ChatGPT**. The receiver independently verifies HMAC signatures. Cases include wrong echo, blocked destination, renewal, app restart, other owner, 200 before any read, reads with and without signal, 410 with the item still retrievable, duplicate trigger, expiry, removed delegation, unsubscribe and disconnect.
+Run node scripts/chatgpt-oauth-test.js and node scripts/chatgpt-events-test.js (both turn on the test tools in their configuration; node scripts/chatgpt-multi-project-test.js checks they are absent otherwise). These exercise HTTP, OAuth and MCP with a local replacement for the external receiver, **not ChatGPT**. The receiver independently verifies HMAC signatures. Cases include wrong echo, blocked destination, renewal, app restart, other owner, 200 before any read, reads with and without signal, 410 with the item still retrievable, duplicate trigger, expiry, removed delegation, unsubscribe and disconnect.
 
 ## Live attempt, 2026-12-12 UTC
 
