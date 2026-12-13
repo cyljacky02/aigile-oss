@@ -113,6 +113,9 @@ export function chatGPTBuild({ db, approvals, allowed, builder, sha256 }) {
   approvals.define({
     action: BUILD_ACTION,
     categories: CATEGORIES,
+    // Later rounds and the receipt carry the built project's name, workflow and cards.
+    sources: payload => (payload.items ?? []).map(i => i?.ref?.projectId),
+    receiptSources: receipt => [receipt.projectId, ...(receipt.items ?? []).map(i => i?.ref?.projectId)],
     // The connection, its write scope and the owner are current; each item rechecks its own rights when it runs.
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);

@@ -159,6 +159,8 @@ export function chatGPTProjects({ db, approvals, allowed, builder }) {
   const identityOf = plan => ({ workspaceId: plan.workspace_id, project: plan.project, ownerId: plan.owner_id, agentId: plan.agent_id });
   approvals.define({
     action: PROJECT_ACTION,
+    // The created project is part of the plan from the moment it exists.
+    receiptSources: receipt => receipt.mode === 'create' ? [receipt.projectId] : [],
     async authorize(plan) {
       const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
       if (!grant || grant.ai_id !== plan.agent_id || grant.owner_id !== plan.owner_id || grant.workspace_id !== plan.workspace_id

@@ -113,9 +113,12 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       else if (v && typeof v === 'object' && depth < 10) for (const x of Object.values(v)) supplied(x, depth + 1);
     };
     supplied(msg?.params?.arguments);
+    // Visibility as it is when the reply leaves, not as it was when the call arrived.
+    const visibleNow = async () => { const now = await current(); return now ? visibleOf(now) : []; };
     const reply = async out => {
       if (!out) return new Response(null, { status: 202 });
-      if (!gate.leaks(out, echoed) && await plansShown(grant, out, visible)) return json(200, out);
+      const fresh = await visibleNow();
+      if (!(await releaseGate(grant, fresh)).leaks(out, echoed) && await plansShown(grant, out, fresh)) return json(200, out);
       await db.batch([record(grant, 'release', 'withheld')]);
       return json(200, denial());
     };
@@ -136,7 +139,8 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       const list = [...tools.values()];
       first.result.tools = list.map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, visible, home) : tool);
       // A tool whose own text would name another project is not listed at all.
-      first.result.tools = first.result.tools.filter(tool => !gate.leaks(tool));
+      const gateNow = await releaseGate(grant, await visibleNow());
+      first.result.tools = first.result.tools.filter(tool => !gate.leaks(tool) && !gateNow.leaks(tool));
       return json(200, first);
     }
     if (valid && msg.method === 'tools/call') {
@@ -198,17 +202,19 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   // Every plan a reply shows (any object with an id, an action and a change) carries only
   // visible projects' data; a tool that echoes an older plan cannot release a lost source.
   async function plansShown(g, out, visible) {
-    const ids = new Set();
+    const found = [];
     const find = (v, depth = 0) => {
       if (!v || typeof v !== 'object' || depth > 20) return;
-      if (typeof v.id === 'string' && typeof v.action === 'string' && 'change' in v) ids.add(v.id);
+      if (typeof v.action === 'string' && 'change' in v) found.push(v);
       for (const x of Object.values(v)) find(x, depth + 1);
     };
     find(out);
     const shown = new Set(visible);
-    for (const id of ids) {
-      const plan = await planOf(g, id);
-      if (plan && !approvals.scope(plan).projects.every(p => shown.has(p))) return false;
+    for (const v of found) {
+      const plan = typeof v.id === 'string' && await planOf(g, v.id);
+      // A stored plan by its row, receipt included; a preview without one by what it shows.
+      const { projects } = plan ? approvals.scope(plan) : approvals.scopeOf(v.action, v.change, v.result ?? null, null);
+      if (!projects.every(p => shown.has(p))) return false;
     }
     return true;
   }

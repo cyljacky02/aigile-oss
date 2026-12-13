@@ -171,14 +171,15 @@ try {
   assert.equal((await decide(solo, "approve")).status, 200);
   const raced = await Promise.all([resume(solo), resume(solo), resume(solo)]);
   const finished = await resume(solo);
-  assert.equal(finished.state, "completed");
-  for (const out of raced) assert.ok(["executing", "approved", "completed"].includes(out.state), JSON.stringify(out));
+  // Once it exists, a project kept out of the delegation is outside this connection: its plan
+  // answers like an unknown one, so neither its id nor its existence leaves Aigile.
+  const unknownPlan = { jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Access denied" } };
+  assert.deepEqual(finished, unknownPlan, JSON.stringify(finished));
+  for (const out of raced) assert.ok(["executing", "approved"].includes(out.state) || JSON.stringify(out) === JSON.stringify(unknownPlan), JSON.stringify(out));
   assert.equal((await named("Solo")).length, 1, "concurrent resumes create one project");
-  // The secretary is told it is done but not the id of a project kept out of its delegation.
-  assert.equal(finished.result.projectId, null);
+  assert.equal((await call(`/api/secretary/approvals/${solo.id}`, owner.token)).body.state, "completed", "the owner sees it completed");
   const soloId = (await named("Solo"))[0].id;
   assert.equal(await boardOf(soloId), 4);
-  assert.equal(finished.result.delegated, false);
   assert.equal((await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(soloId), false,
     "a project the owner kept out of the delegation stays out");
   // A standing choice to include future projects is shown, not silently applied.
