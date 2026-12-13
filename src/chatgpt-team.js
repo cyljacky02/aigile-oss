@@ -63,6 +63,9 @@ export function chatGPTTeam({ db, approvals, allowed, team }) {
       return team.check(identityOf(plan), JSON.parse(plan.payload), plan.id);
     },
     execute: plan => team.apply(plan.id, identityOf(plan), JSON.parse(plan.payload)),
+    // Other projects a member was asked for are the agent's own words, repeated back as a separate need.
+    authored: payload => [...(payload.members ?? []), ...(payload.kept ?? [])].flatMap(m => (m?.separate ?? [])
+      .filter(s => s?.need === 'otherProjects').flatMap(s => s.projects ?? [])),
     result: receipt => ({ memberIds: receipt.memberIds, created: receipt.created, existing: receipt.existing }),
   });
 

@@ -104,6 +104,8 @@ export function defineCrossPublish({ approvals, ApiError, forPlan }) {
   approvals.define({
     action: CROSS_PUBLISH,
     categories: ['projects', 'cards', 'messages'],
+    // The rendered text carries every source project and the target.
+    sources: payload => [...(payload.projects ?? []), payload.target?.project],
     async authorize(plan) {
       const ops = await forPlan(plan);
       return !!ops && await ops.mayPublish(JSON.parse(plan.payload));

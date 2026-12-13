@@ -159,6 +159,11 @@ try {
       requestId: `ask-${cls}`, confirmed: true, title: 'Renamed by plan' }));
     assert.equal(asked?.error, 'APPROVAL_REQUIRED', JSON.stringify(asked));
     state[cls].approval = asked.approval;
+    const members = data(await tool('aigile_card_context', { project }))?.members ?? [];
+    const assignee = members.find(m => m.name === 'Dev')?.mention;
+    const dispatched = data(await tool('aigile_dispatch_work', { project, assignee, requestId: `dw-${cls}`, confirmed: true, title: `Dispatched in ${cls}`, why: 'Fits' }));
+    assert.ok(dispatched?.dispatchId, 'a dispatch in ' + cls + ': ' + JSON.stringify(dispatched));
+    state[cls].dispatchId = dispatched.dispatchId;
     cards[cls].blocked0 = await card(dev.token, project, `${cls}-title-mk blocked early`, { status: '受阻', blocker: `${cls}-blocker-mk early` });
   }
   await settle();
@@ -172,7 +177,17 @@ try {
   }
   assert.ok(state.J.runId && state.H.runId && state.L.runId, 'a rule run waits in each of J, H and L: ' + JSON.stringify(runs));
   assert.ok(state.J.alertId && state.H.alertId && state.L.alertId, 'an alert waits in each of J, H and L: ' + JSON.stringify(blockedRead).slice(0, 600));
-  console.log('Setup: J, H, X and L with markers; rules, plans, rule runs and alerts left in J, H and L');
+  // Each early block is two days old: an anomaly in each of J, H and L.
+  const twoDays = new Date(Date.now() - 48 * 3600_000).toISOString();
+  for (const cls of ['J', 'H', 'L']) {
+    const { seq } = await db.get('SELECT seq FROM cards WHERE title = ?', cards[cls].blocked0.title ?? `${cls}-title-mk blocked early`);
+    await db.run('UPDATE card_log SET at = ? WHERE card_seq = ?', twoDays, seq);
+    await db.run('UPDATE cards SET updated_at = ? WHERE seq = ?', twoDays, seq);
+  }
+  const anomalyList = data(await tool('aigile_anomalies')) ?? {};
+  for (const cls of ['J', 'H', 'L']) state[cls].anomalyId = (anomalyList.anomalies ?? []).find(a => a.project === P[cls].id)?.anomalyId;
+  assert.ok(state.J.anomalyId && state.H.anomalyId && state.L.anomalyId, 'an anomaly in each of J, H and L: ' + JSON.stringify(anomalyList).slice(0, 600));
+  console.log('Setup: J, H, X and L with markers; rules, plans, rule runs, alerts, dispatches and anomalies left in J, H and L');
 
   // ===== Restrict: H releases nothing, L is lost (monitor removed and restored), X was never the owner's =====
   const policy = await api(admin.token, '/api/workspace/external-sharing');
@@ -266,7 +281,8 @@ try {
     }
     // form === 'obj': a plan, rule run, alert or other object id the connection made in the class
     if (props.approval) { args.approval = state[cls]?.approval ? { id: state[cls].approval.id, version: state[cls].approval.version } : { id: fabricated.id, version: 1 }; touched = true; }
-    const refs = { runId: state[cls]?.runId, id: name === 'aigile_resume_approval' ? state[cls]?.approval?.id : undefined, alertId: state[cls]?.alertId };
+    const refs = { runId: state[cls]?.runId, id: name === 'aigile_resume_approval' ? state[cls]?.approval?.id : undefined, alertId: state[cls]?.alertId,
+      dispatchId: state[cls]?.dispatchId, anomalyId: state[cls]?.anomalyId };
     for (const key of ['runId', 'id', 'alertId', 'dispatchId', 'anomalyId']) {
       if (!props[key] || (key === 'id' && name !== 'aigile_resume_approval')) continue;
       args[key] = refs[key] ?? fabricated[key];

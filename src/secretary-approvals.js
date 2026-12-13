@@ -188,7 +188,9 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
 
   /**
    * define({ action, authorize(plan) → boolean, execute(plan) → receipt, result(receipt) → agent-safe object,
-   *   before?(plan) → audited state before execution, categories?: external sharing categories of the plan })
+   *   before?(plan) → audited state before execution, categories?: external sharing categories of the plan,
+   *   sources?(payload) → other projects whose data the stored plan carries,
+   *   authored?(payload) → strings in the stored plan that the agent itself wrote, never data rendered by Aigile })
    * authorize must recheck the owner's, the agent's and the connection's current rights.
    */
   const define = kind => { kinds.set(kind.action, kind); };
@@ -212,5 +214,14 @@ export function registerSecretaryApprovals({ db, route, requireHuman, workspaceO
     }
     return ended;
   }
-  return { define, request, resume, categories, revalidate };
+  // What a stored plan refers to, for a connection deciding whether it may show it:
+  // every project whose data it carries, and the strings the agent itself wrote into it.
+  function scope(plan) {
+    const kind = kinds.get(plan.action);
+    let payload = null;
+    try { payload = JSON.parse(plan.payload); } catch { /* An unreadable plan carries only its own project. */ }
+    const strings = list => (Array.isArray(list) ? list : []).filter(v => typeof v === 'string');
+    return { projects: [plan.project, ...strings(payload && kind?.sources?.(payload))], authored: strings(payload && kind?.authored?.(payload)) };
+  }
+  return { define, request, resume, categories, revalidate, scope };
 }

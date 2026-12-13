@@ -115,7 +115,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     supplied(msg?.params?.arguments);
     const reply = async out => {
       if (!out) return new Response(null, { status: 202 });
-      if (!gate.leaks(out, echoed)) return json(200, out);
+      if (!gate.leaks(out, echoed) && await plansShown(grant, out, visible)) return json(200, out);
       await db.batch([record(grant, 'release', 'withheld')]);
       return json(200, denial());
     };
@@ -145,13 +145,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       // Refuse before resolving anything: a project, card, plan or rule run this call may
       // not name now (unknown, hidden, lost, unshared or paused) gets one and the same answer.
       if (plain(args) && await outside(grant, name, args, visible)) return json(200, denial());
-      // A plan's own request was written by this secretary: repeating it back reveals nothing new.
+      // The parts of a plan this secretary wrote itself may be repeated back; nothing Aigile rendered into it.
       const planId = name === 'aigile_resume_approval' ? args?.id : name === PANEL_TOOL && plain(args?.approval) ? args.approval.id : null;
-      if (typeof planId === 'string') {
-        const plan = await db.get('SELECT payload FROM secretary_approvals WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?',
-          planId, grant.ai_id, grant.owner_id, grant.workspace_id);
-        try { supplied(JSON.parse(plan?.payload ?? 'null')); } catch { /* No readable request, nothing to repeat. */ }
-      }
+      const plan = typeof planId === 'string' && await planOf(grant, planId);
+      if (plan) for (const s of approvals.scope(plan).authored) echoed.add(s);
       if (!homeOptions.scoped.has(name) || !plain(args)) return reply(await chatGPTMcp(msg, homeOptions));
       const own = OWN_PROJECT.has(name);
       if (!own && args.project !== undefined && typeof args.project !== 'string') return json(200, denial());
@@ -185,10 +182,35 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     for (const key of ['cardId', 'targetCardId']) {
       if (typeof args[key] === 'string' && !shown.has(await cardProject(g, args[key]))) return true;
     }
-    const plan = name === 'aigile_resume_approval' ? args.id : name === PANEL_TOOL && plain(args.approval) ? args.approval.id : undefined;
-    if (typeof plan === 'string' && !shown.has(await planProject(g, name, args))) return true;
+    // A plan is shown only while every project whose data it carries is visible, whatever its state.
+    const planId = name === 'aigile_resume_approval' ? args.id : name === PANEL_TOOL && plain(args.approval) ? args.approval.id : undefined;
+    if (typeof planId === 'string') {
+      const plan = await planOf(g, planId);
+      if (!plan || !approvals.scope(plan).projects.every(p => shown.has(p))) return true;
+    }
     if (name === 'aigile_rule_run_complete' && typeof args.runId === 'string' && !shown.has(await projectOf(g, name, { runId: args.runId }))) return true;
     return false;
+  }
+  async function planOf(g, id) {
+    return db.get('SELECT * FROM secretary_approvals WHERE id = ? AND agent_id = ? AND owner_id = ? AND workspace_id = ?',
+      id, g.ai_id, g.owner_id, g.workspace_id);
+  }
+  // Every plan a reply shows (any object with an id, an action and a change) carries only
+  // visible projects' data; a tool that echoes an older plan cannot release a lost source.
+  async function plansShown(g, out, visible) {
+    const ids = new Set();
+    const find = (v, depth = 0) => {
+      if (!v || typeof v !== 'object' || depth > 20) return;
+      if (typeof v.id === 'string' && typeof v.action === 'string' && 'change' in v) ids.add(v.id);
+      for (const x of Object.values(v)) find(x, depth + 1);
+    };
+    find(out);
+    const shown = new Set(visible);
+    for (const id of ids) {
+      const plan = await planOf(g, id);
+      if (plan && !approvals.scope(plan).projects.every(p => shown.has(p))) return false;
+    }
+    return true;
   }
   // One gate for project identity on everything that leaves through this connection:
   // a reply may not carry the id of a project that is not visible now, nor its name as

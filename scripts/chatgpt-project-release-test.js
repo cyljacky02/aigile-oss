@@ -151,6 +151,59 @@ try {
   assert.deepEqual(projectsOf(data(await tool(token, 'aigile_cross_project_summary'))), [A, B].sort());
   assert.deepEqual(projectsOf(data(await tool(token, 'aigile_anomalies'))), [A, B].sort());
   console.log('Loss: cross-project, improvement, anomaly and rule views leave out a lost project until the owner consents again');
+
+  // ===== A stored plan is shown only while every project whose data it carries is visible =====
+  // Cross-project publication plans hold text Aigile rendered from each source project.
+  const share = async (projects, targetProject) => {
+    const preview = data(await tool(token, 'aigile_cross_project_share_preview', { projects, targetProject }));
+    assert.equal(preview.publishable, true, JSON.stringify(preview).slice(0, 400));
+    assert.ok(preview.text.includes('Blocked in B'), 'the plan carries B\'s rendered data');
+    const out = data(await tool(token, 'aigile_cross_project_share_publish', { projects, targetProject, previewId: preview.previewId }));
+    assert.ok(out.approval?.id, JSON.stringify(out).slice(0, 400));
+    return out.approval;
+  };
+  const decide = (plan, decision = 'approve') => api(owner.token, `/api/secretary/approvals/${plan.id}`, 'POST', { decision, version: plan.version });
+  const resumePlan = plan => tool(token, 'aigile_resume_approval', { id: plan.id, version: plan.version });
+  const pending = await share([A, B], A);
+  const completed = await share([B, A], B);
+  await decide(completed);
+  assert.equal(data(await resumePlan(completed)).state, 'completed');
+  const invalidated = await share([B], A);
+  await decide(invalidated);
+  await api(admin.token, '/api/members/matrix', 'PUT', { changes: [{ id: ownerId, readOnlyIn: [A] }] });
+  assert.equal(data(await resumePlan(invalidated)).state, 'invalidated');
+  await api(admin.token, '/api/members/matrix', 'PUT', { changes: [{ id: ownerId, readOnlyIn: [] }] });
+  // A single-project plan in B, completed.
+  const ctxDone = data(await tool(token, 'aigile_card_context', { cardId: devCardB.cardId }));
+  const renamed = data(await tool(token, 'aigile_card_update', { project: B, cardId: devCardB.cardId, version: ctxDone.version ?? devCardB.version + 1,
+    requestId: 'u2', confirmed: true, title: 'Beta work, renamed again' }));
+  assert.equal(renamed.error, 'APPROVAL_REQUIRED', JSON.stringify(renamed));
+  await decide(renamed.approval);
+  assert.equal(data(await resumePlan(renamed.approval)).state, 'completed');
+  const plans = { pending, completed, invalidated, single: renamed.approval };
+  const unknownPlan = async plan => (await rpc(token, 'tools/call', { name: 'aigile_resume_approval', arguments: { id: 'apr_nope', version: plan.version } })).text;
+  const unknownPanel = async () => (await rpc(token, 'tools/call', { name: 'aigile_project_panel', arguments: { approval: { id: 'apr_nope', version: 1 } } })).text;
+  const plansHidden = async why => {
+    for (const [state, plan] of Object.entries(plans)) {
+      const shown = (await rpc(token, 'tools/call', { name: 'aigile_resume_approval', arguments: { id: plan.id, version: plan.version } })).text;
+      assert.equal(shown, await unknownPlan(plan), `${why}: the ${state} plan answers like an unknown one`);
+      for (const s of [B, 'Blocked in B', 'Beta work', 'Waiting', devCardB.cardId]) assert.ok(!shown.includes(s), `${why}: the ${state} plan released ${s}`);
+      const panel = (await rpc(token, 'tools/call', { name: 'aigile_project_panel', arguments: { approval: { id: plan.id, version: plan.version } } })).text;
+      assert.equal(panel, await unknownPanel(), `${why}: the panel shows the ${state} plan`);
+    }
+  };
+  // Every plan is readable while both projects are visible.
+  for (const plan of Object.values(plans)) assert.ok(!(await resumePlan(plan)).error);
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', { ...policy, projects: [A] });
+  await plansHidden('source unshared');
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  await api(owner.token, `${secretary}/activity/pause`, 'POST', {});
+  await plansHidden('paused');
+  await api(owner.token, `${secretary}/activity/resume`, 'POST', {});
+  await delegate([A]);
+  await delegate([A, B]);
+  await plansHidden('source lost');
+  console.log('Plans: pending, completed and invalidated plans carrying a source project are withheld once that source is unshared, paused or lost');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });
