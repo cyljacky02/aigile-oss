@@ -201,6 +201,101 @@ try {
   await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
   console.log('Discovery: the project enum is built from visibility as the list is sent');
 
+  // ===== Each sharing category a reply's data needed is checked again as it leaves =====
+  // The project stays visible; only one category is turned off, right before the final check.
+  const setCategories = categories => raw.run('UPDATE workspaces SET external_sharing = ? WHERE id = ?', JSON.stringify({ ...policy, categories }), 'default');
+  const without = category => () => setCategories(policy.categories.filter(c => c !== category));
+  const atFinalCheck = async (name, args, revoke) => {
+    let count = 0;
+    hook = async sql => { if (finalCheck.test(sql)) count++; };
+    const open = (await rpc('tools/call', { name, arguments: args })).text;
+    hook = null;
+    let k = 0;
+    hook = async sql => { if (finalCheck.test(sql) && ++k === count) await revoke(); };
+    const late = (await rpc('tools/call', { name, arguments: args })).text;
+    hook = null;
+    await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+    return { open, late };
+  };
+  const denied = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Access denied' } });
+  // (a) cards: summary, panel and share preview carry card titles and blockers.
+  for (const [name, args] of [['aigile_project_summary', { project: B }], ['aigile_project_panel', { project: B }],
+    ['aigile_cross_project_share_preview', { projects: [A, B], targetProject: A }]]) {
+    const { open, late } = await atFinalCheck(name, args, without('cards'));
+    assert.ok(open.includes('Blocked in B'), `${name} carries B's cards while they are shared`);
+    for (const s of ['Blocked in B', 'Waiting on B vendor']) assert.ok(!late.includes(s), `${name}: cards turned off before sending still released ${s}`);
+    assert.equal(late, denied, `${name} is withheld whole`);
+  }
+  console.log('Categories: cards turned off right before sending withholds summary, panel and share preview');
+  // messages: the summary carries B's messages.
+  await api(dev.token, '/api/messages', 'POST', { project: B, text: 'B message marker', requestId: 'bmsg' });
+  {
+    const { open, late } = await atFinalCheck('aigile_project_summary', { project: B }, without('messages'));
+    assert.ok(open.includes('B message marker'), 'the summary carries messages while they are shared');
+    assert.equal(late, denied, 'messages turned off before sending withholds the summary');
+  }
+  // workflows: the workflow read carries the project's workflow.
+  {
+    const { open, late } = await atFinalCheck('aigile_workflow_read', { project: B }, without('workflows'));
+    assert.notEqual(open, denied, 'the workflow is read while workflows are shared: ' + open.slice(0, 200));
+    assert.equal(late, denied, 'workflows turned off before sending withholds the workflow read');
+  }
+  // attachments: a message that names a file leaves whole only while attachments are shared.
+  const withAttachments = [...policy.categories, 'attachments'];
+  const personalPath = `/api/my-ais/${agentId}/external-sharing`;
+  const personalBefore = (await api(owner.token, personalPath)).categories;
+  await api(owner.token, personalPath, 'PUT', { categories: [...new Set([...personalBefore, 'attachments'])] });
+  await api(dev.token, '/api/messages', 'POST', { project: B, text: 'See [文件] attach-marker.pdf（1 KB，SHA-256 abc…） 下載：GET /api/files/f_marker', requestId: 'bfile' });
+  {
+    const policyAttach = { ...policy, categories: withAttachments };
+    await api(admin.token, '/api/workspace/external-sharing', 'PUT', policyAttach);
+    let count = 0;
+    hook = async sql => { if (finalCheck.test(sql)) count++; };
+    const open = (await rpc('tools/call', { name: 'aigile_project_summary', arguments: { project: B } })).text;
+    hook = null;
+    assert.ok(open.includes('attach-marker.pdf'), 'the summary carries the file while attachments are shared');
+    let k = 0;
+    hook = async sql => { if (finalCheck.test(sql) && ++k === count) await setCategories(policy.categories); };
+    const late = (await rpc('tools/call', { name: 'aigile_project_summary', arguments: { project: B } })).text;
+    hook = null;
+    assert.equal(late, denied, 'attachments turned off before sending withholds the summary');
+    await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  }
+  await api(owner.token, personalPath, 'PUT', { categories: personalBefore });
+  console.log('Categories: messages, workflows and attachments turned off right before sending withhold the reply');
+
+  // (b) cards turned off right before a wake-up is sent: the card never leaves.
+  const cardsMark = posts.length;
+  let cardsArmed = true;
+  hook = async sql => { if (cardsArmed && /SELECT sealed FROM secretary_subscriptions/.test(sql)) { cardsArmed = false; await without('cards')(); } };
+  await card(dev.token, A, 'Blocked cards-off marker', { status: '受阻', blocker: 'Cards-off blocker' });
+  await app.flushBackground();
+  hook = null;
+  assert.equal(cardsArmed, false, 'cards were turned off right before sending');
+  const cardsSent = JSON.stringify(posts.slice(cardsMark));
+  for (const s of ['Blocked cards-off marker', 'Cards-off blocker']) assert.ok(!cardsSent.includes(s), 'a wake-up sent ' + s);
+  assert.deepEqual(posts.slice(cardsMark).filter(p => p.name === 'aigile.blocked_cards'), [], 'the wake-up is not sent');
+  await api(admin.token, '/api/workspace/external-sharing', 'PUT', policy);
+  console.log('Categories: cards turned off right before a wake-up is sent drops it');
+
+  // (c) messages turned off before the final check: a rule digest's contradictions do not leave.
+  const contra = await card(owner.token, A, 'Contradiction work', { status: '進行中', ownerId: dev.participant.participantId });
+  const contraNow = await api(dev.token, `/api/cards/${contra.cardId}`);
+  await api(dev.token, `/api/cards/${contra.cardId}`, 'PATCH', { status: '受阻', blocker: 'Vendor keys', version: contraNow.version });
+  await api(dev.token, '/api/messages', 'POST', { project: A, cardId: contra.cardId, text: '供應商已經給了憑證，已解除。', requestId: 'contra' });
+  const sweepRule = { project: A, name: 'Anomaly sweep', trigger: { type: 'schedule', days: 'daily', time: '09:00' }, timezone: 'UTC',
+    action: 'anomalies', notify: ['agent'] };
+  const sweepPreview = await api(owner.token, `${secretary}/rules/preview`, 'POST', sweepRule);
+  const sweep = await api(owner.token, `${secretary}/rules`, 'POST', { ...sweepRule, previewId: sweepPreview.previewId });
+  await app.runRules({ now: Date.parse(sweep.nextRuns[0].at) + 60_000 });
+  {
+    const { open, late } = await atFinalCheck('aigile_rule_runs', {}, without('messages'));
+    assert.ok(open.includes(contra.cardId), 'the digest carries the contradiction while messages are shared: ' + open.slice(0, 300));
+    assert.ok(!late.includes(contra.cardId), 'messages turned off before sending still released the contradiction: ' + late.slice(0, 300));
+    assert.equal(late, denied);
+  }
+  console.log('Categories: messages turned off right before sending withholds a rule digest built from messages');
+
   // ===== A created project is part of the plan: kept out of the delegation, its plan answers like an unknown one =====
   const columns = [{ name: 'Todo', category: '待處理' }, { name: 'Doing', category: '進行中' }, { name: 'Done', category: '已完成' }];
   const hiddenOf = async name => ((await api(owner.token, '/api/projects')).items ?? []).find(p => p.name === name)?.id;

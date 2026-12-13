@@ -1,6 +1,6 @@
 import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
-import { recordSource } from './release-provenance.js';
+import { recordSource, untraced } from './release-provenance.js';
 
 const standard = ['projects', 'cards', 'workflows', 'messages', 'knowledge', 'documents'];
 const categories = [...standard, 'attachments', 'dms', 'otherMemory'];
@@ -78,17 +78,30 @@ export async function filterExternalSharing(db, identity, fields, { rightsOnly =
   )
     return [];
   const attachments = policy.categories.includes('attachments') && personal.includes('attachments');
-  const released = fields
-    .filter(
-      field =>
-        Array.isArray(field?.categories) &&
-        field.categories.length > 0 &&
-        field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
-    )
-    .map(field => (attachments ? field.value : withholdAttachments(field.value)));
-  // A reply that carries this project's data must still be allowed to when it leaves.
-  if (released.length && !rightsOnly) recordSource(identity, project);
+  const kept = fields.filter(
+    field =>
+      Array.isArray(field?.categories) &&
+      field.categories.length > 0 &&
+      field.categories.every(c => policy.categories.includes(c) && personal.includes(c)),
+  );
+  const released = kept.map(field => (attachments ? field.value : withholdAttachments(field.value)));
+  // A reply that carries this data must still be allowed to when it leaves: record the
+  // project, the action and every category the released values needed, attachments included.
+  if (released.length && !rightsOnly) {
+    const needed = new Set(kept.flatMap(field => field.categories));
+    if (attachments && kept.some(field => withholdAttachments(field.value) !== field.value)) needed.add('attachments');
+    recordSource(identity, project, [...needed], identity.action, identity.workId);
+  }
   return released;
+}
+
+// Make every recorded release decision again, now. entries: [{ identity, categories }].
+export async function stillReleasable(db, entries) {
+  for (const { identity, categories } of entries) {
+    const out = await untraced(() => filterExternalSharing(db, identity, [{ categories, value: true }]));
+    if (out.length !== 1) return false;
+  }
+  return true;
 }
 
 export function registerExternalSharing({

@@ -1,6 +1,7 @@
 import { NOTE, BLOCKED_STATUS } from './cards.js';
 import { canSecretary, secretaryHasRight } from './secretary-authz.js';
-import { filterExternalSharing } from './external-sharing.js';
+import { filterExternalSharing, stillReleasable } from './external-sharing.js';
+import { recordSource, traced, tracedSources } from './release-provenance.js';
 import { recordSecretaryActivity, secretaryRunning, secretaryWorkOpen } from './secretary-activity.js';
 import { callbackOutcome, safeURL, secretBytes, signedPost } from './chatgpt-events.js';
 import { hasScope } from './chatgpt-scope.js';
@@ -284,7 +285,11 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       AND (secretary_deliveries.retry_at IS NULL OR secretary_deliveries.retry_at <= ?))`,
   subId, itemId, kind, eventId, sentAt, Number(round ?? 0), MAX_ATTEMPTS, lease, sentAt);
 
+  // Each wake-up is assembled in its own trace, like a reply; see release-provenance.js.
   async function deliver(entry) {
+    return (await traced(identity(entry.sub), () => deliverTraced(entry))).value;
+  }
+  async function deliverTraced(entry) {
     const { sub, auth, grant } = entry, who = identity(sub);
     if (auth.paused || sub.expires_at <= Date.now()) return 0;
     const lease = iso(Date.now() - LEASE_MS), now = iso();
@@ -334,10 +339,14 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     // Every record that shaped this wake-up is a source, whether it is sent or only counted in
     // `more`. Unless each claimed item could be released and every source is still visible as the
     // wake-up leaves, the whole batch waits for the next scan, which reads only what is visible then.
-    const sources = new Set([...rows.map(r => r.project), ...runs.map(r => r.project)]);
+    // Each of them needed its project, its cards and the monitor right; every release decision taken
+    // while assembling it (names, reasons) is made again too.
+    for (const r of [...rows, ...runs]) recordSource(who, r.project, ['projects', 'cards'], 'monitor');
+    const sources = tracedSources();
     const gate = await gateFor(g);
     const fresh = visibleFor ? new Set(await visibleFor(g)) : null;
-    if (alerts.length !== claimed.length || alerts.some(a => gate.leaks(a)) || (fresh && [...sources].some(p => !fresh.has(p)))) {
+    if (alerts.length !== claimed.length || alerts.some(a => gate.leaks(a))
+      || (fresh && sources.some(s => !fresh.has(s.identity.project))) || !await stillReleasable(db, sources)) {
       await release(claimed.map(a => a.id));
       await releaseRuns();
       return 0;

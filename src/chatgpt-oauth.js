@@ -1,7 +1,7 @@
 import { NOTE } from './cards.js';
 import { chatGPTMcp } from './chatgpt-mcp.js';
 import { checkTunnel } from './chatgpt-tunnel.js';
-import { filterExternalSharing, sharingCategories } from './external-sharing.js';
+import { filterExternalSharing, sharingCategories, stillReleasable } from './external-sharing.js';
 import { registerTestEvents, trackingReadiness } from './chatgpt-events.js';
 import { summaryAccess, projectSummary, SummaryCursorError } from './project-summary.js';
 import { recordSecretaryActivity } from './secretary-activity.js';
@@ -13,7 +13,7 @@ import { chatGPTTeam } from './chatgpt-team.js';
 import { chatGPTWorkflows } from './chatgpt-workflows.js';
 import { chatGPTBuild } from './chatgpt-build.js';
 import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
-import { recordSource, traced, tracedSources, untraced } from './release-provenance.js';
+import { recordSource, recordSources, traced, tracedSources, untraced } from './release-provenance.js';
 
 const CLIENT = 'https://chatgpt.com/oauth/client.json';
 const CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -87,7 +87,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     if (!grant || grant.access_until <= Date.now()) return challenge();
     limit(grant.ai_id);
     // Every reply records where its data came from; see release-provenance.js.
-    const who = { agentId: grant.ai_id, ownerId: grant.owner_id };
+    const who = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
     return (await traced(who, () => answer(req, base, hash, grant, who))).value;
   }, open);
 
@@ -122,13 +122,14 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     supplied(msg?.params?.arguments);
     // Visibility as it is when the reply leaves, not as it was when the call arrived.
     const visibleNow = async () => { const now = await current(); return now ? visibleOf(now) : []; };
-    // The whole reply is withheld unless every project it read from is still visible as it
-    // leaves; a project the call named itself is no exception. Ids are also never named.
+    // The whole reply is withheld unless every release decision it relied on still holds as it
+    // leaves: each project still visible, and each action and sharing category its data needed
+    // still allowed. A project the call named itself is no exception. Ids are also never named.
     const reply = async out => {
       if (!out) return new Response(null, { status: 202 });
       const sources = tracedSources();
       const fresh = await untraced(visibleNow);
-      const released = [...sources].every(p => fresh.includes(p))
+      const released = sources.every(s => fresh.includes(s.identity.project)) && await stillReleasable(db, sources)
         && await untraced(async () => !(await releaseGate(grant, fresh)).leaks(out, echoed) && await plansShown(grant, out, fresh));
       if (released) return json(200, out);
       await db.batch([record(grant, 'release', 'withheld')]);
@@ -170,7 +171,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
       if (plan) {
         const { projects: carried, authored } = await untraced(() => approvals.scope(plan));
         for (const s of authored) echoed.add(s);
-        recordSource(who, ...carried);
+        recordSources(who, carried);
       }
       if (!homeOptions.scoped.has(name) || !plain(args)) return reply(await chatGPTMcp(msg, homeOptions));
       const own = OWN_PROJECT.has(name);
