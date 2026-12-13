@@ -1,6 +1,7 @@
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
+import { workflowTakers } from './secretary-dispatch.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { registerForceStop } from './force-stop.js';
@@ -4600,6 +4601,7 @@ ${ending}`;
     improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
     anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
     cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
+      takers: async input => workflowTakers({ workflow, people: await peopleMap({}), roleNamesIn }, input),
       actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || 'http://localhost', method, path, body, approval) }),
     limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
     workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,

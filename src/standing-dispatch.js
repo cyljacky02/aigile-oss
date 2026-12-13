@@ -24,6 +24,11 @@ async function grantActive(db, row) {
   const [guard, params] = standingGuard(jobOf(row));
   return !!await db.get(`SELECT 1 WHERE ${guard}`, ...params);
 }
+// The ChatGPT connection that asked for the work still exists. A disconnected or revoked
+// connection may not leave work running behind it; the owner's grant itself stays.
+async function connectionLive(db, row) {
+  return !row.connection_id || !!await db.get('SELECT 1 AS x FROM chatgpt_grants WHERE code_hash = ?', row.connection_id);
+}
 
 // The time a scheduled dispatch may run: now when absent, otherwise an ISO time
 // at most 30 days ahead. Returns undefined when the value cannot be used.
@@ -38,7 +43,7 @@ export function dueTime(notBefore, now = Date.now()) {
  * scopeOf(identity) gives { act, card } acting as the secretary's own AI identity
  * through the board's routes, so card rules, roles and workflows still apply.
  */
-export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite }) {
+export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite, takers }) {
   const now = () => new Date().toISOString();
   const event = (row, source) => ({ ...identityOf(row), action: 'dispatch.standing', basis: 'delegation', basisId: row.grant_id,
     approval: 'not_required', source });
@@ -54,9 +59,12 @@ export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite }) {
   // Run one claimed row. Returns the row's new state.
   async function execute(row, source) {
     if (!await grantActive(db, row)) return stop(row, 'revoked', source);
+    if (!await connectionLive(db, row)) return stop(row, 'disconnected', source);
     // The owner's pause holds the work without ending it.
     if (!await secretaryRunning(db, identityOf(row))) { await release(row); return 'scheduled'; }
     if (!await canPropose(db, jobOf(row))) return stop(row, 'revoked', source);
+    // The workflow would hand the card to someone else: refuse before anything exists.
+    if (takers && await takers({ project: row.project, type: '工作', ownerId: row.target_id })) return stop(row, 'refused', source);
     const { act, card } = scopeOf(identityOf(row));
     let r;
     try {
@@ -135,7 +143,8 @@ export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite }) {
     const iso = new Date(at).toISOString(), stale = new Date(Date.now() - STALE_MS).toISOString();
     const rows = await db.all(`SELECT * FROM standing_dispatches
       WHERE (state = 'scheduled' AND (not_before <= ? OR grant_id IN (SELECT id FROM standing_grants
-          WHERE ended_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?))))
+          WHERE ended_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?))
+          OR (connection_id IS NOT NULL AND connection_id NOT IN (SELECT code_hash FROM chatgpt_grants))))
         OR (state = 'running' AND updated_at < ?)
       ORDER BY not_before, id LIMIT ?`, iso, now(), stale, BATCH);
     const out = { dispatched: 0, stopped: 0 };
@@ -143,7 +152,7 @@ export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite }) {
       const held = await claim(row);
       if (!held) continue;
       const state = await withWorkspaceWrite(row.workspace_id, async () => {
-        if (held.not_before > iso && await grantActive(db, held)) { await release(held); return 'scheduled'; }
+        if (held.not_before > iso && await grantActive(db, held) && await connectionLive(db, held)) { await release(held); return 'scheduled'; }
         return execute(held, 'background');
       });
       if (state in out) out[state]++;
@@ -151,5 +160,5 @@ export function standingDispatcher({ db, pubNo, scopeOf, withWorkspaceWrite }) {
     return out;
   }
 
-  return { create, run, grantActive: row => grantActive(db, row) };
+  return { create, run, grantActive: async row => await grantActive(db, row) && await connectionLive(db, row) };
 }

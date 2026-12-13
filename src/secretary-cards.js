@@ -131,10 +131,10 @@ export function secretaryCards(deps) {
     return !!grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
       && grant.project === plan.project && grant.scope.split(' ').includes('cards.write') && await allowed(grant);
   };
-  defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps) });
+  defineDispatchApproval({ db, approvals, ApiError, pubNo, connected, identityOf, scopeOf: identity => scope(identity, deps), takers: deps.takers });
   // Standing work runs as Aigile's own job under the owner's standing grant, not
   // under one ChatGPT connection, which covers a single project at a time.
-  const standing = standingDispatcher({ db, pubNo, scopeOf: identity => scope(identity, deps),
+  const standing = standingDispatcher({ db, pubNo, scopeOf: identity => scope(identity, deps), takers: deps.takers,
     withWorkspaceWrite: deps.withWorkspaceWrite ?? ((_, callback) => callback()) });
   // Another member's card changes only after the owner approves this exact change
   // and card version in Aigile. Execution reruns every check and writes once.
@@ -200,7 +200,7 @@ function forGrant(grant, deps) {
   }
   const dispatch = dispatchOperations({ db, pubNo, sha256, approvals, standing, identity, connection: grant.code_hash, act, card,
     share: (categories, values) => filterExternalSharing(db, { ...identity, service: 'chatgpt', action: 'read' }, values.map(value => ({ categories, value }))),
-    outcome, clarify, failure });
+    outcome, clarify, failure, takers: deps.takers });
   async function done(c, extra = {}) {
     const me = await agent();
     return { project: identity.project, ...view(c), secretary: { participantId: agentId, name: me?.name }, ...extra };

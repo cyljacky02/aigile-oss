@@ -150,8 +150,11 @@ try {
   // ===== Lifecycle: scheduled in A and B, only B downgraded =====
   const gb = await grant(b);
   const later = new Date(Date.now() + hours(1)).toISOString();
-  const schedA = await inA.dispatch({ ...work, requestId: "sched-a", title: "Scheduled A", notBefore: later });
   const schedB = await inB.dispatch({ ...work, project: b, requestId: "sched-b", title: "Scheduled B", notBefore: later });
+  await role([b]);
+  assert.equal((await inB.status(schedB.dispatchId)).stage, "stopped");
+  // Scheduled from the connection that is still live when it runs.
+  const schedA = await inA.dispatch({ ...work, requestId: "sched-a", title: "Scheduled A", notBefore: later });
   for (const s of [schedA, schedB]) {
     assert.equal(s.path, "standing", JSON.stringify(s));
     assert.equal(s.stage, "scheduled");
@@ -159,8 +162,6 @@ try {
   }
   assert.equal((await titled(a, "Scheduled A")).length, 0);
   assert.equal((await titled(b, "Scheduled B")).length, 0);
-  await role([b]);
-  assert.equal((await inB.status(schedB.dispatchId)).stage, "stopped");
   await app.runRules({ now: Date.now() + hours(2) });
   assert.equal((await titled(a, "Scheduled A")).length, 1);
   assert.equal((await inA.status(schedA.dispatchId)).stage, "notified");
@@ -213,6 +214,20 @@ try {
   await app.runRules({ now: Date.now() + hours(2) });
   assert.equal((await titled(a, "Paused A")).length, 1);
   console.log("Revocation stops scheduled work at once; a pause holds it until the owner resumes");
+
+  // ===== Disconnecting ChatGPT stops the work it scheduled; the confirmed grant stays =====
+  const unplugged = await inA.dispatch({ ...work, requestId: "unplugged-a", title: "Unplugged A", notBefore: later });
+  assert.equal(unplugged.stage, "scheduled", JSON.stringify(unplugged));
+  await api(`/api/my-ais/${aiId}/disconnect`, "POST", {});
+  current = null;
+  await app.runRules({ now: Date.now() + hours(2) });
+  assert.equal((await titled(a, "Unplugged A")).length, 0, "nothing assigned after the disconnect");
+  assert.equal((await inA.status(unplugged.dispatchId)).stage, "stopped");
+  assert.ok((await grantList()).some(g => g.project === a && g.status === "active"), "the owner's grant stays");
+  const reconnected = await inA.dispatch({ ...work, requestId: "reconnected-a", title: "Reconnected A" });
+  assert.equal(reconnected.path, "standing", JSON.stringify(reconnected));
+  assert.equal((await titled(a, "Reconnected A")).length, 1);
+  console.log("Disconnecting ChatGPT stops the dispatches it scheduled; the grant confirmed in Aigile still covers new work");
 
   // ===== Traceable: grant, assignee and result for every attempt =====
   const history = (await activity()).filter(e => e.action === "secretary.dispatch.standing");
