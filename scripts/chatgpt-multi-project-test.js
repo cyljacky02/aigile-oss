@@ -157,7 +157,7 @@ try {
   assert.equal(pendingRun.length, 1, 'a run is waiting before the pause');
   const boardOf = async () => JSON.stringify((await api(owner.token, '/api/cards?scope=project&project=' + encodeURIComponent(A))).items);
   const boardBefore = await boardOf();
-  const sensitive = ['Alpha work', 'Beta work', 'Made in B', 'Blocked in B', 'Waiting', 'Watch B', 'Second block', 'Vendor', runIds[0], pendingRun[0], reblocked.cardId, cardA.cardId, cardB.cardId, madeB.cardId, blocked.cardId];
+  const sensitive = [A, B, 'Alpha work', 'Beta work', 'Made in B', 'Blocked in B', 'Waiting', 'Watch B', 'Second block', 'Vendor', runIds[0], pendingRun[0], reblocked.cardId, cardA.cardId, cardB.cardId, madeB.cardId, blocked.cardId];
   const withholds = (out, what) => {
     const text = JSON.stringify(out);
     for (const s of sensitive) assert.ok(!text.includes(s), `${what} returned ${s} while paused: ${text}`);
@@ -200,7 +200,7 @@ try {
   const pausedMark = posts.length;
   const renewal = (await rpc(token, 'events/subscribe', { name: 'aigile.blocked_cards', arguments: {}, delivery })).body;
   assert.equal(renewal.result?.id, sub.id, 'a paused connection renews its subscription: ' + JSON.stringify(renewal));
-  assert.deepEqual(posts.slice(pausedMark).map(p => p.type), ['verification'], 'a renewal while paused delivers nothing');
+  assert.deepEqual(posts.slice(pausedMark), [], 'a renewal while paused sends nothing, not even a verification');
   await app.runScheduled();
   await app.flushBackground();
   assert.equal(posts.filter(p => p.name === 'aigile.blocked_cards').length, posts.slice(0, pausedMark).filter(p => p.name === 'aigile.blocked_cards').length);

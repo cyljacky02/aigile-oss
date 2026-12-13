@@ -115,7 +115,10 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
         const more = await options(project);
         add((await chatGPTMcp(msg, more)).result.tools, more.scoped);
       }
-      first.result.tools = [...tools.values()].map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, projects, home) : tool);
+      // Discovery names a project only while its project data may be shared now, so never while paused.
+      const named = [];
+      for (const project of projects) if (await releases(grant, project, 'projects')) named.push(project);
+      first.result.tools = [...tools.values()].map(({ tool, scoped }) => scoped.has(tool.name) ? withProject(tool, named, home) : tool);
       return json(200, first);
     }
     if (valid && msg.method === 'tools/call') {
@@ -144,12 +147,21 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
     return out ? json(200, out) : new Response(null, { status: 202 });
   }, open);
 
-  // The optional project argument every project tool takes on a connection.
-  function withProject(tool, projects, home) {
+  // The optional project argument every project tool takes on a connection. It lists
+  // only the projects whose ids may be shared now; the default is named only if listed.
+  function withProject(tool, named, home) {
     if (OWN_PROJECT.has(tool.name)) return tool;
     const schema = tool.inputSchema ?? { type: 'object', properties: {}, additionalProperties: false };
-    return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties, project: { type: 'string', enum: projects,
-      description: `Project id to work in. Omit for the default project ${home}.` } } } };
+    const project = named.length
+      ? { type: 'string', enum: named, description: 'Project id to work in. Omit for the default project'
+        + (named.includes(home) ? ` ${home}.` : '.') }
+      : { type: 'string', description: 'Project id to work in. Omit for the default project.' };
+    return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties, project } } };
+  }
+  // One sharing category of one project is released to this connection now, under the current rights.
+  async function releases(g, project, category) {
+    return (await filterExternalSharing(db, { agentId: g.ai_id, ownerId: g.owner_id, workspaceId: g.workspace_id, project,
+      service: 'chatgpt', action: 'read' }, [{ categories: [category], value: project }])).length > 0;
   }
 
   // The project of the secretary's own plan a call continues or shows, if any.
@@ -257,7 +269,7 @@ export function registerChatGPT({ route, appUrl, tunnel, json, db, readJson, req
   const testEvents = testTools && registerTestEvents({ route, db, requireHuman, myAi, readJson, workspaceOf, json,
     eventFetch, encrypt, decrypt, tokenKey, audit, allowed });
   const tracking = registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-    audit, allowed: connected, kept: async g => (await held(g)).length > 0, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
+    audit, allowed: connected, kept: async g => (await held(g)).length > 0, lost: lostOf, served, pubNo, ApiError, ready: trackingReady, withWorkspaceWrite });
 
   // The test card a grant may carry, in the project it was consented in.
   async function heldCard(g) {

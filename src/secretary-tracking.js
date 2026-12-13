@@ -1,7 +1,7 @@
 import { NOTE, BLOCKED_STATUS } from './cards.js';
-import { canSecretary } from './secretary-authz.js';
+import { canSecretary, secretaryHasRight } from './secretary-authz.js';
 import { filterExternalSharing } from './external-sharing.js';
-import { recordSecretaryActivity, secretaryRunning } from './secretary-activity.js';
+import { recordSecretaryActivity, secretaryRunning, secretaryWorkOpen } from './secretary-activity.js';
 import { callbackOutcome, safeURL, secretBytes, signedPost } from './chatgpt-events.js';
 import { hasScope } from './chatgpt-scope.js';
 
@@ -112,8 +112,9 @@ const earliest = list => list.filter(Boolean).sort()[0] ?? null;
 
 // allowed(grant) says the connection is usable; served(grant) lists the projects it serves now.
 // kept(grant) says the connection keeps its rights, ignoring the owner's pause.
+// lost(grant) is the set of projects the connection lost for good.
 export function registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-  audit, allowed, kept = allowed, served, pubNo, ApiError, ready, withWorkspaceWrite }) {
+  audit, allowed, kept = allowed, lost = async () => new Set(), served, pubNo, ApiError, ready, withWorkspaceWrite }) {
   const identity = row => ({ agentId: row.agent_id ?? row.ai_id, ownerId: row.owner_id, workspaceId: row.workspace_id });
   const record = (g, action, detail) => audit({ id: g.ai_id ?? g.agent_id, workspace_id: g.workspace_id },
     'chatgpt.tracking.' + action, g.ai_id ?? g.agent_id, null, { owner: g.owner_id, ...detail });
@@ -123,15 +124,17 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
   const activity = (who, event, changes) => recordSecretaryActivity(db, { ...who, basis: 'delegation', source: 'unknown', ...event }, changes);
 
   // Delegated, shareable projects the secretary may track right now, in board order.
+  // A project the connection lost stays out, even if the right came back.
   async function trackable(g) {
     const who = identity(g);
+    const gone = await lost(g);
     const agent = await db.get('SELECT projects FROM participants WHERE id = ?', who.agentId);
     const ids = String(agent?.projects ?? '').split(',').filter(Boolean);
     const rows = await db.all(`SELECT id FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0
       AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`, who.workspaceId, JSON.stringify(ids));
     const out = [];
     for (const { id } of rows) {
-      if (await canSecretary(db, { ...who, project: id, action: 'read' }) && await shareable(who, id)) out.push(id);
+      if (!gone.has(id) && await canSecretary(db, { ...who, project: id, action: 'read' }) && await shareable(who, id)) out.push(id);
     }
     return out;
   }
@@ -149,31 +152,34 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     return true;
   }
 
-  // Lose the delegation for a project and it leaves the subscription for good;
-  // a pause or a tightened sharing policy only withholds it.
-  async function authorize(sub) {
+  // A project that lost a right (its delegation, monitor or read action, either
+  // membership, its tracking work, or the connection lost it) leaves the
+  // subscription for good, paused or not; a restored right never brings it back.
+  // A pause or a tightened sharing policy only withholds it.
+  async function authorize(sub, grant) {
     const who = identity(sub);
     const projects = parse(sub.projects) ?? [], work = parse(sub.work) ?? {};
-    if (!await secretaryRunning(db, who)) return { paused: true, projects: [] };
-    const kept = [], usable = [];
+    const gone = grant ? await lost(grant) : new Set();
+    const kept = [];
     for (const project of projects) {
-      const ok = await canSecretary(db, { ...who, project, action: 'monitor', workId: work[project] })
-        && await canSecretary(db, { ...who, project, action: 'read' });
-      if (!ok) {
-        // A pause that lands mid-check also fails these checks; it withholds, never ends tracking.
-        if (!await secretaryRunning(db, who)) return { paused: true, projects: [] };
-        await activity(who, { action: 'tracking.stop', project, result: 'refused', workId: work[project], state: 'stopped', after: { state: 'stopped' } });
-        continue;
-      }
-      kept.push(project);
-      if (await shareable(who, project)) usable.push(project);
+      const here = { ...who, project };
+      const ok = !gone.has(project) && await secretaryHasRight(db, { ...here, action: 'monitor' })
+        && await secretaryHasRight(db, { ...here, action: 'read' }) && await secretaryWorkOpen(db, { ...here, workId: work[project] });
+      if (ok) kept.push(project);
+      else await activity(who, { action: 'tracking.stop', project, result: 'refused', workId: work[project], state: 'stopped', after: { state: 'stopped' } });
     }
     if (kept.length !== projects.length) {
       if (!kept.length) await end(sub, 'revoked');
       else await db.run('UPDATE secretary_subscriptions SET projects = ? WHERE id = ? AND projects = ? AND ended_at IS NULL',
         JSON.stringify(kept), sub.id, sub.projects);
     }
-    return { paused: false, projects: kept.length ? usable : [] };
+    if (!await secretaryRunning(db, who)) return { paused: true, projects: [] };
+    const usable = [];
+    for (const project of kept) {
+      if (await canSecretary(db, { ...who, project, action: 'monitor', workId: work[project] })
+        && await canSecretary(db, { ...who, project, action: 'read' }) && await shareable(who, project)) usable.push(project);
+    }
+    return { paused: false, projects: usable };
   }
 
   async function blockedSince(card) {
@@ -227,7 +233,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const tracked = new Set(), since = new Map();
     let paused = false;
     for (const entry of entries) {
-      const auth = await authorize(entry.sub);
+      const auth = await authorize(entry.sub, entry.grant);
       entry.auth = auth;
       paused ||= auth.paused;
       const current = await db.get('SELECT projects, ended_at FROM secretary_subscriptions WHERE id = ?', entry.sub.id);
@@ -424,11 +430,11 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     const active = row && !row.ended_at;
     let projects;
     if (active) {
-      // A pause defers work: renewing keeps the subscription alive, and delivery stays withheld until resumed.
-      await authorize(row);
+      const auth = await authorize(row, g);
       const current = await db.get('SELECT projects, ended_at FROM secretary_subscriptions WHERE id = ?', id);
       if (current.ended_at) return denied;
       projects = parse(current.projects);
+      if (auth.paused) return pausedRenewal(g, row, delivery, ttl);
     } else {
       const allowedNow = await trackable(g);
       projects = choice ? wanted.filter(p => allowedNow.includes(p)) : allowedNow;
@@ -473,6 +479,28 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       }
     }
     return { result: { id, refreshBefore: iso(expires), cursor: null, truncated: false } };
+  }
+
+  // While paused nothing leaves Aigile, not even a verification. ChatGPT drops a
+  // subscription it cannot renew, and resuming must not need a reconnect, so the
+  // renewal keeps the same callback valid for one more lifetime within the grant;
+  // it adds no project and releases nothing. A changed callback needs a
+  // verification, so it is refused until the owner resumes.
+  async function pausedRenewal(g, row, delivery, ttl) {
+    const who = identity(g);
+    if (!await kept(g)) return denied;
+    let stored = null;
+    try { stored = JSON.parse(await decrypt(row.sealed)); } catch { /* An unreadable callback is a changed one. */ }
+    if (stored?.url !== delivery.url || stored?.secret !== delivery.secret) {
+      await activity(who, { action: 'tracking.renew', project: null, result: 'refused' });
+      return denied;
+    }
+    const now = iso(), expires = Math.min(Date.now() + Math.min(ttl, MAX_TTL), g.expires_at);
+    const changed = await db.run(`UPDATE secretary_subscriptions SET expires_at = ?, renewed_at = ?
+      WHERE id = ? AND ended_at IS NULL AND grant_hash = ?`, expires, now, row.id, g.code_hash);
+    if (!changed.changes) return denied;
+    await activity(who, { action: 'tracking.renew', project: null, result: 'allowed' });
+    return { result: { id: row.id, refreshBefore: iso(expires), cursor: null, truncated: false } };
   }
 
   // Recheck the connection, delegation, pause switch and sharing, then settle reminders.

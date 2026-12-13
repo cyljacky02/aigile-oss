@@ -10,8 +10,13 @@ const keys = e => [e.workspaceId, e.agentId, e.ownerId];
 // The empty work ID is the owner's pause switch. A stop is terminal: a late
 // result can be audited but cannot re-open the work or move it to a new project.
 export async function secretaryRunning(db, identity) {
-  const { project, workId } = identity;
   if (await db.get(`SELECT 1 FROM secretary_work WHERE ${scope} AND work_id = '' AND state = 'paused'`, ...keys(identity))) return false;
+  return secretaryWorkOpen(db, identity);
+}
+
+// The work item, when named, is neither completed nor stopped, whatever the pause switch says.
+export async function secretaryWorkOpen(db, identity) {
+  const { project, workId } = identity;
   return workId === undefined || !!(workId && await db.get(`SELECT 1 FROM secretary_work WHERE ${scope}
     AND work_id = ? AND project = ? AND state NOT IN ('completed','stopped')`, ...keys(identity), workId, project));
 }

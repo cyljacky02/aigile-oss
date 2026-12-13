@@ -365,7 +365,8 @@ try {
   assert.equal(wakes(mark).length, 0);
   const again = (await subscribe()).result;
   assert.equal(again.id, sub.id, 'subscribing again after a cancel starts a new tracking period');
-  assert.deepEqual((await tracking()).subscriptions[0].projects, [A, B]);
+  // The project this connection lost stays out of it even in a new subscription; only a new consent brings it back.
+  assert.deepEqual((await tracking()).subscriptions[0].projects, [A]);
 
   // The owner stops tracking in Aigile: no deliveries, and the client's renewal is refused.
   const stop = await call(owner.token, `/api/my-ais/${agentId}/secretary/tracking/${again.id}`, 'DELETE');
