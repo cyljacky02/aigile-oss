@@ -148,7 +148,7 @@ try {
   }
   await delegate(['read']);
   assert.equal((await send()).status, 403);
-  // Narrowing the delegation revokes the grant (#10); restoring it does not revive the old token.
+  // Narrowing the delegation revokes the connection; restoring it does not revive the old token.
   assert.equal((await subscribe()).error, 'invalid_token');
   assert.equal(posts.length, before + 1);
   await delegate(['monitor', 'read']);
