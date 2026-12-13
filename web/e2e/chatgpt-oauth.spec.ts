@@ -5,7 +5,10 @@ import { tokenLogin } from './settings-helpers';
 const issuer = 'https://aigile.example';
 test.use({ env: { APP_URL: issuer } });
 
-test('consent lists the projects the connection serves and the owner can disconnect in My AI', async ({ page, server }) => {
+test('consent lists the projects the connection serves and the owner can disconnect in My AI', async ({
+  page,
+  server,
+}) => {
   const owner = await server.createAdmin();
   const project = '預設專案';
   await server.post('/api/my-ais', { name: 'Planner', runtime: 'external', projects: [project] }, owner);
