@@ -110,7 +110,8 @@ try {
   assert.equal(aiAdopt.status, 403);
   const aiBatch = await call(bot.token, "/api/suggestions/batch", "POST", { action: "apply", ids: [proposed.dispatchId] });
   assert.equal(aiBatch.status, 403);
-  assert.equal((await run("aigile_resume_approval", { id: proposed.dispatchId, version: 1 })).error, "APPROVAL_CHANGED");
+  // A proposal is not a plan the secretary can resume: refused like any unknown plan.
+  assert.equal((await rpc("tools/call", { name: "aigile_resume_approval", arguments: { id: proposed.dispatchId, version: 1 } })).error?.code, -32001);
   // A read-only member cannot adopt it either.
   assert.equal((await call(viewer.token, `/api/suggestions/${proposed.dispatchId}/apply`, "POST", {})).status, 403);
   assert.equal((await titled(work.title)).length, 0);

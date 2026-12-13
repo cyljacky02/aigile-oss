@@ -113,8 +113,10 @@ const earliest = list => list.filter(Boolean).sort()[0] ?? null;
 // allowed(grant) says the connection is usable; served(grant) lists the projects it serves now.
 // kept(grant) says the connection keeps its rights, ignoring the owner's pause.
 // lost(grant) is the set of projects the connection lost for good.
+// gateFor(grant) is the connection's release gate for project identity.
 export function registerBlockedTracking({ db, route, requireHuman, myAi, workspaceOf, tokenKey, encrypt, decrypt, eventFetch,
-  audit, allowed, kept = allowed, lost = async () => new Set(), served, pubNo, ApiError, ready, withWorkspaceWrite }) {
+  audit, allowed, kept = allowed, lost = async () => new Set(), gateFor = async () => ({ leaks: () => false }), served, pubNo, ApiError, ready,
+  withWorkspaceWrite }) {
   const identity = row => ({ agentId: row.agent_id ?? row.ai_id, ownerId: row.owner_id, workspaceId: row.workspace_id });
   const record = (g, action, detail) => audit({ id: g.ai_id ?? g.agent_id, workspace_id: g.workspace_id },
     'chatgpt.tracking.' + action, g.ai_id ?? g.agent_id, null, { owner: g.owner_id, ...detail });
@@ -308,7 +310,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     if (!claimed.length && !claimedRuns.length) return 0;
     const names = new Map((await db.all('SELECT id, name FROM participants WHERE id IN (SELECT value FROM json_each(?))',
       JSON.stringify(claimed.map(a => a.wait_for_id).filter(Boolean)))).map(p => [p.id, p.name]));
-    const alerts = [];
+    let alerts = [];
     for (const a of claimed) {
       const [core] = await share(who, a.project, ['projects', 'cards'], [{ alertId: a.id, project: a.project, cardId: a.card_number,
         reason: clip(a.blocker, REASON_MAX), blockedAt: a.blocked_since }]);
@@ -326,6 +328,13 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     if ((!alerts.length && !claimedRuns.length) || !live?.sealed || !await allowed(g) || !await secretaryRunning(db, who)) {
       await release(claimed.map(a => a.id));
       await releaseRuns();
+      return 0;
+    }
+    // The same release gate as every reply of the connection.
+    const gate = await gateFor(g);
+    alerts = alerts.filter(a => !gate.leaks(a));
+    if (!alerts.length && !claimedRuns.length) {
+      await release(claimed.map(a => a.id));
       return 0;
     }
     const sent = new Set(alerts.map(a => a.alertId));
@@ -434,7 +443,8 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
       const current = await db.get('SELECT projects, ended_at FROM secretary_subscriptions WHERE id = ?', id);
       if (current.ended_at) return denied;
       projects = parse(current.projects);
-      if (auth.paused) return pausedRenewal(g, row, delivery, ttl);
+      // An expired subscription is renewed only with a fresh verification, so never while paused.
+      if (auth.paused) return Number(row.expires_at) > Date.now() ? pausedRenewal(g, row, delivery, ttl) : denied;
     } else {
       const allowedNow = await trackable(g);
       projects = choice ? wanted.filter(p => allowedNow.includes(p)) : allowedNow;
@@ -488,7 +498,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
   // verification, so it is refused until the owner resumes.
   async function pausedRenewal(g, row, delivery, ttl) {
     const who = identity(g);
-    if (!await kept(g)) return denied;
+    if (!await kept(g) || g.expires_at <= Date.now()) return denied;
     let stored = null;
     try { stored = JSON.parse(await decrypt(row.sealed)); } catch { /* An unreadable callback is a changed one. */ }
     if (stored?.url !== delivery.url || stored?.secret !== delivery.secret) {
@@ -497,7 +507,7 @@ export function registerBlockedTracking({ db, route, requireHuman, myAi, workspa
     }
     const now = iso(), expires = Math.min(Date.now() + Math.min(ttl, MAX_TTL), g.expires_at);
     const changed = await db.run(`UPDATE secretary_subscriptions SET expires_at = ?, renewed_at = ?
-      WHERE id = ? AND ended_at IS NULL AND grant_hash = ?`, expires, now, row.id, g.code_hash);
+      WHERE id = ? AND ended_at IS NULL AND grant_hash = ? AND expires_at > ?`, expires, now, row.id, g.code_hash, Date.now());
     if (!changed.changes) return denied;
     await activity(who, { action: 'tracking.renew', project: null, result: 'allowed' });
     return { result: { id: row.id, refreshBefore: iso(expires), cursor: null, truncated: false } };

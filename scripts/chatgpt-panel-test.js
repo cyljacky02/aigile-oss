@@ -105,8 +105,10 @@ try {
   }
   assert.equal(tools.aigile_card_update.annotations.destructiveHint, true);
   assert.equal(tools.aigile_test_card._meta?.ui, undefined);
-  for (const args of [{ unknown: other }, { cardId: "" }, { approval: { id: "x" } }, { approval: { id: "x", version: 0 } }]) {
-    assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: args })).error.code, -32602, JSON.stringify(args));
+  assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: { unknown: other } })).error.code, -32602);
+  // A card or plan the connection cannot resolve to a project it may name is refused before anything else.
+  for (const args of [{ cardId: "" }, { approval: { id: "x" } }, { approval: { id: "x", version: 0 } }]) {
+    assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: args })).error.code, -32001, JSON.stringify(args));
   }
   // Any project the connection does not serve is refused alike, whether or not it exists.
   assert.equal((await rpc("tools/call", { name: "aigile_project_panel", arguments: { project: "no-such-project" } })).error.code, -32001);
@@ -131,7 +133,7 @@ try {
   assert.equal(view.context.project, project);
   assert.equal(view.context.secretary.participantId, aiId);
   assert.ok(view.context.members.some(m => m.name === "Mira"));
-  assert.deepEqual((await panel({ cardId: blocked.cardId, approval: { id: "plan", version: 2 } })).focus, { cardId: blocked.cardId, approval: { id: "plan", version: 2 } });
+  assert.deepEqual((await panel({ cardId: blocked.cardId })).focus, { cardId: blocked.cardId });
   console.log("The panel shows the summary's own scope, update time, blockers, gaps and message sources");
 
   // The same create, update and comment from the panel and from text end in the same Aigile state.

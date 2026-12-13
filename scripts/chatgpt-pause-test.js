@@ -242,30 +242,53 @@ try {
   assert.equal((await rpc(token, 'tools/list')).status, 401, 'resume does not revive a disconnected connection');
   console.log('Disconnect: during a pause it ends the token, the refresh and the subscription; resume revives nothing');
 
-  // ===== Expiry during a pause =====
+  // ===== Expiry during a pause: the access token =====
   token = await connect();
-  const sub3 = (await subscribe(token, {}, { ...delivery, url: hook + '/third' })).body.result;
-  assert.ok(sub3?.id);
   await pause();
-  // The access token runs out: the paused connection is challenged like any other, and refreshes.
   await db.run('UPDATE chatgpt_grants SET access_until = ? WHERE ai_id = ?', Date.now() - 1, agentId);
   assert.equal((await rpc(token, 'tools/list')).status, 401, 'an expired access token is challenged while paused');
   const again = await renewToken();
   assert.equal(again.status, 200, again.text);
   token = again.body.access_token;
   refresh = again.body.refresh_token;
-  // The grant itself runs out: no token, no refresh, no renewal, and nothing after resume.
+  await resume();
+  console.log('Expiry: an expired access token is challenged while paused and refreshes like any other');
+
+  // ===== Expiry during a pause: only the subscription, the grant stays valid =====
+  const sub3 = (await subscribe(token, {}, { ...delivery, url: hook + '/third' })).body.result;
+  assert.ok(sub3?.id);
+  await pause();
+  await db.run('UPDATE secretary_subscriptions SET expires_at = ? WHERE id = ?', Date.now() - 1, sub3.id);
+  const subMark = posts.length;
+  const lapsed = (await subscribe(token, {}, { ...delivery, url: hook + '/third' })).body;
+  assert.ok(lapsed.error, 'an expired subscription is not renewed while paused: ' + JSON.stringify(lapsed));
+  assert.equal(posts.length, subMark, 'and nothing is sent for it');
+  assert.equal((await subOf(sub3.id)).state, 'expired', 'nor is its lifetime extended');
+  assert.equal((await rpc(token, 'tools/list')).status, 200, 'the connection itself stays');
+  await resume();
+  await card(dev.token, A, 'Blocked after the subscription expired', { status: '受阻' });
+  await settle();
+  assert.equal(posts.slice(subMark).filter(p => p.name === 'aigile.blocked_cards').length, 0, 'an expired subscription is not delivered after resume');
+  // After resume only a renewal with a fresh verification brings it back.
+  const restarted = (await subscribe(token, {}, { ...delivery, url: hook + '/third' })).body.result;
+  assert.equal(restarted?.id, sub3.id);
+  assert.deepEqual(posts.slice(subMark).map(p => p.type), ['verification']);
+  assert.equal((await subOf(sub3.id)).state, 'active');
+  console.log('Expiry: a subscription that expired during a pause is not renewed; after resume only a verified renewal follows');
+
+  // ===== Expiry during a pause: only the grant, the subscription still valid =====
+  await pause();
+  assert.equal((await subOf(sub3.id)).state, 'active');
   await db.run('UPDATE chatgpt_grants SET expires_at = ? WHERE ai_id = ?', Date.now() - 1, agentId);
   assert.equal((await rpc(token, 'tools/list')).status, 401, 'an expired grant is challenged while paused');
-  assert.equal((await renewToken()).status, 400);
-  // A subscription that lapsed during a pause is not delivered after resume.
-  await db.run('UPDATE secretary_subscriptions SET expires_at = ? WHERE id = ?', Date.now() - 1, sub3.id);
+  assert.equal((await renewToken()).status, 400, 'and does not refresh');
+  assert.equal((await subscribe(token, {}, { ...delivery, url: hook + '/third' })).status, 401, 'nor renew its subscription');
   await resume();
-  const expiredMark = posts.length;
-  await card(dev.token, A, 'Blocked after expiry', { status: '受阻' });
+  const grantMark = posts.length;
+  await card(dev.token, A, 'Blocked after the grant expired', { status: '受阻' });
   await settle();
-  assert.equal(posts.length, expiredMark, 'nothing is delivered after the grant expired during a pause');
-  console.log('Expiry: an expired token or grant during a pause is challenged and refused; nothing is delivered after resume');
+  assert.equal(posts.length, grantMark, 'nothing is delivered after the grant expired during a pause');
+  console.log('Expiry: a grant that expired during a pause is challenged and refused; its subscription delivers nothing after resume');
 } finally {
   await db.close();
   fs.rmSync(dir, { recursive: true, force: true });

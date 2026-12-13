@@ -4603,10 +4603,10 @@ ${ending}`;
     eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
     testTools: ['1', 'true', true].includes(config.chatgptTestTools),
     summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
-    crossOperations: (grant, base, released) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
-      summarySources, maxPages: summaryMaxPages, released, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
-    improvementOperations: (grant, base, released) => improvements.forGrant(grant, base, released),
-    anomalyOperations: (grant, released) => coordination.forGrant(grant, released),
+    crossOperations: (grant, base, released, scope) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
+      summarySources, maxPages: summaryMaxPages, released, scope, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
+    improvementOperations: (grant, base, released, scope) => improvements.forGrant(grant, base, released, scope),
+    anomalyOperations: (grant, released, scope) => coordination.forGrant(grant, released, scope),
     cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
       takers: async input => workflowTakers({ workflow, people: await peopleMap({}), roleNamesIn }, input),
       actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) }),
@@ -4623,7 +4623,7 @@ ${ending}`;
   defineCrossPublish({ approvals, ApiError, forPlan: async plan => {
     const grant = await liveGrant(plan);
     return grant && crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError, summarySources,
-      maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan),
+      maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan), scope: () => chatGPT.visible(grant),
       actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
   } });
   const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,

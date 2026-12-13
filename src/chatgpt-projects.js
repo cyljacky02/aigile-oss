@@ -151,7 +151,8 @@ export function projectBuilder({ db, creationMode, checkName, createProject, sub
 
 const shown = receipt => receipt.mode === 'request'
   ? { mode: 'request', creationRequestId: receipt.creationRequestId, status: receipt.status }
-  : { mode: 'create', projectId: receipt.projectId, delegated: receipt.delegated };
+  // A project the owner kept out of the delegation is not named to the secretary.
+  : { mode: 'create', projectId: receipt.delegated ? receipt.projectId : null, delegated: receipt.delegated };
 
 /** ChatGPT tools for the project step, approved through the shared secretary approvals. */
 export function chatGPTProjects({ db, approvals, allowed, builder }) {

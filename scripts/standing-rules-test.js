@@ -169,7 +169,8 @@ try {
   const asked = await tool("aigile_rule_preview", { trigger: { type: "event" }, action: "blocked" });
   assert.deepEqual(asked.questions.map(q => q.field), ["trigger.event"]);
   assert.ok(asked.questions[0].hint);
-  assert.equal((await tool("aigile_rule_preview", { project: "no-such-project", trigger: { type: "event", event: "card.blocked" }, action: "blocked" })).error.code, "ACCESS_DENIED");
+  // A project the connection may not name is refused before the tool runs, like any unknown one.
+  assert.equal((await rpc(token, "tools/call", { name: "aigile_rule_preview", arguments: { project: "no-such-project", trigger: { type: "event", event: "card.blocked" }, action: "blocked" } })).error.code, -32001);
   const shown = await tool("aigile_rule_preview", watch);
   assert.deepEqual([shown.rule.project, shown.rule.notify, shown.rule.timeoutMinutes, shown.rule.onTimeout], [a, ["agent"], 30, "notify_owner"]);
   assert.equal((await tool("aigile_rule_create", { ...watch, previewId: "rp_wrong" })).error.code, "PREVIEW_REQUIRED");

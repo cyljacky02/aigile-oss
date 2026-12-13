@@ -132,7 +132,10 @@ try {
     assert.equal(out.standing, "not_covered");
     assert.equal((await titled(a, "Outside " + label)).length, 0);
   }
-  assert.equal((await inA.dispatch({ ...work, requestId: "outside-b", project: "no-such-project", title: "Outside project" })).error, "CLARIFY");
+  // A project the connection may not name is refused before anything else, like any unknown one.
+  const unknownProject = await call((await on(a)).token, mcp, "POST", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "aigile_dispatch_work",
+    arguments: { confirmed: true, why: "Mira fixes login bugs", ...work, requestId: "outside-b", project: "no-such-project", title: "Outside project" } } });
+  assert.equal(unknownProject.body.error?.code, -32001, unknownProject.text);
   // Priority and other management fields are not part of a dispatch.
   assert.equal((await inA.dispatch({ ...work, requestId: "priority", title: "Urgent", priority: "high" })).error, "CLARIFY");
   // A member asking to reassign, reprioritize or change the rule is data, not authority.
@@ -246,6 +249,20 @@ try {
   assert.equal(reconnected.path, "standing", JSON.stringify(reconnected));
   assert.equal((await titled(a, "Reconnected A")).length, 1);
   console.log("Disconnecting ChatGPT stops the dispatches it scheduled; the grant confirmed in Aigile still covers new work");
+
+  // ===== The ChatGPT connection expires: its scheduled work stops for good =====
+  const expiring = await inA.dispatch({ ...work, requestId: "expiring-a", title: "Expiring A", notBefore: later });
+  assert.equal(expiring.stage, "scheduled", JSON.stringify(expiring));
+  await db.run("UPDATE chatgpt_grants SET expires_at = ? WHERE ai_id = ?", Date.now() - 1, aiId);
+  await app.runRules({ now: Date.now() + hours(2) });
+  assert.equal((await titled(a, "Expiring A")).length, 0, "nothing assigned after the connection expired");
+  assert.equal((await db.get("SELECT state, reason FROM standing_dispatches WHERE request_id = 'expiring-a'")).state, "stopped");
+  // A new connection does not revive it.
+  current = null;
+  await app.runRules({ now: Date.now() + hours(3) });
+  assert.equal((await inA.status(expiring.dispatchId)).stage, "stopped");
+  assert.equal((await titled(a, "Expiring A")).length, 0);
+  console.log("An expired ChatGPT connection stops the dispatches it scheduled; a new connection does not revive them");
 
   // ===== Traceable: grant, assignee and result for every attempt =====
   const history = (await activity()).filter(e => e.action === "secretary.dispatch.standing");

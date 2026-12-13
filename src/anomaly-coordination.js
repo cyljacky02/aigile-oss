@@ -252,7 +252,8 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
   // One consistent view: anomalies now, with the questions already asked.
   // External output passes the sharing policy; the owner's own view in Aigile
   // shows every question in projects the owner can see.
-  async function overview(identity, { now = Date.now(), source = 'unknown', visible } = {}) {
+  // within: for an external connection, the only projects it may name now.
+  async function overview(identity, { now = Date.now(), source = 'unknown', visible, within } = {}) {
     // Where this deployment cannot write the workspace, the view is shown as last recorded.
     try {
       await withWorkspaceWrite(identity.workspaceId, () => settle(identity, now, source));
@@ -263,7 +264,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     const release = (project, categories, values) => external ? share(identity, project, categories, values) : values;
     const settings = await monitorSettings(db, identity);
     const { projects } = await monitored(identity);
-    const list = visible ? projects.filter(p => visible.has(p.id)) : projects;
+    const list = projects.filter(p => (!visible || visible.has(p.id)) && (!within || within.includes(p.id)));
     const found = [], gaps = [];
     for (const p of list) {
       const out = await detectProject(identity, p.id, settings, now);
@@ -323,13 +324,17 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
 
   // Ask the responsible person about one anomaly. Aigile picks the person and
   // writes the question; one question per anomaly, whoever retries.
-  async function ask(identity, anomalyId, { source = 'unknown' } = {}) {
+  async function ask(identity, anomalyId, { source = 'unknown', within } = {}) {
     const fail = (error, next, extra = {}) => ({ result: error === 'ACCESS_DENIED' || error === 'PAUSED' ? 'refused' : 'failed',
       value: { error, ...extra, next: 'Nothing was posted. ' + next } });
     if (!await secretaryRunning(db, identity)) return fail('PAUSED', 'The owner paused the secretary. Do nothing until resumed.');
     const id = 'ask_' + anomalyId.slice(4);
     const prior = await db.get(`SELECT * FROM secretary_asks WHERE ${scope} AND id = ?`, ...keys(identity), id);
-    const state = await overview(identity, { source });
+    const state = await overview(identity, { source, within });
+    // A question in a project the connection may not name looks like an unknown anomaly.
+    if (prior?.message_id && within && !within.includes(prior.project)) {
+      return fail('ANOMALY_STALE', 'The anomaly no longer matches the records (it may be resolved). Read aigile_anomalies again.');
+    }
     if (prior?.message_id) {
       const [view] = await share(identity, prior.project, ['projects', 'cards'], [askView(
         await db.get('SELECT * FROM secretary_asks WHERE id = ?', id), await nameMap([prior.target_id]))]);
@@ -444,12 +449,13 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
       required: ['anomalyId'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true }, ...schemes(['cards.read', 'cards.write']) };
 
-  function forGrant(grant, released) {
+  // scope() lists the projects the connection may name now; nothing outside it is read or asked about.
+  function forGrant(grant, released, scope = async () => []) {
     const identity = { agentId: grant.ai_id, ownerId: grant.owner_id, workspaceId: grant.workspace_id };
     const writes = hasScope(grant, 'cards.write');
     const offered = writes ? [listTool, askTool] : [listTool];
     async function list() {
-      const state = await overview(identity);
+      const state = await overview(identity, { within: await scope() });
       if (!await released()) return { result: 'refused', value: { error: 'ACCESS_DENIED' } };
       const on = ANOMALY_MONITORS.filter(m => state.settings[m].enabled);
       const complete = !state.truncated && !state.gaps.length;
@@ -464,7 +470,7 @@ export function registerCoordination({ db, route, owned, pubNo, actAs, withWorks
     }
     async function askCall(args) {
       if (!writes) return { result: 'refused', value: { error: 'ACCESS_DENIED' } };
-      const out = await ask(identity, args.anomalyId);
+      const out = await ask(identity, args.anomalyId, { within: await scope() });
       if (!await released()) return { result: 'refused', project: out.project, value: { error: 'ACCESS_DENIED' } };
       return out;
     }

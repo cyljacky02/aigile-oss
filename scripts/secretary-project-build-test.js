@@ -174,9 +174,12 @@ try {
   assert.equal(finished.state, "completed");
   for (const out of raced) assert.ok(["executing", "approved", "completed"].includes(out.state), JSON.stringify(out));
   assert.equal((await named("Solo")).length, 1, "concurrent resumes create one project");
-  assert.equal(await boardOf(finished.result.projectId), 4);
+  // The secretary is told it is done but not the id of a project kept out of its delegation.
+  assert.equal(finished.result.projectId, null);
+  const soloId = (await named("Solo"))[0].id;
+  assert.equal(await boardOf(soloId), 4);
   assert.equal(finished.result.delegated, false);
-  assert.equal((await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(finished.result.projectId), false,
+  assert.equal((await ok(`/api/my-ais/${ai.participantId}/secretary`, owner.token)).projects.includes(soloId), false,
     "a project the owner kept out of the delegation stays out");
   // A standing choice to include future projects is shown, not silently applied.
   await secretary("Manager", { includeFuture: true });

@@ -221,6 +221,9 @@ try {
   assert.deepEqual(narrowed.projects.map(p => p.project), [A]);
   for (const hidden of betaOnly) assert.ok(!JSON.stringify(narrowed).includes(hidden), hidden);
   await api(owner.token, delegation, "PUT", { preset: "Assistant", projects: [A, B] });
+  // Delegated again, Beta stays out of this connection; a new consent brings it back.
+  assert.deepEqual((await suggest()).projects.map(p => p.project), [A]);
+  token = await authorize("cards.read");
   assert.deepEqual((await suggest()).projects.map(p => p.project), [A, B]);
   console.log("Projects the sharing policy withholds or the delegation leaves out give no evidence, not even a name");
 
@@ -241,7 +244,11 @@ try {
   assert.deepEqual([intoAlpha.publishable, intoAlpha.previewId, intoAlpha.text], [false, null, null]);
   assert.deepEqual(intoAlpha.sections.find(s => s.project === B), { project: B, status: "blocked", reason: "recipients_cannot_see_source", recipientsWithoutAccess: 1 });
   assert.equal((await sharePublish({ suggestionId: duplicate.suggestionId, targetProject: A, previewId: "0".repeat(40), confirmed: true })).error, "PREVIEW_STALE");
-  assert.equal((await sharePreview({ suggestionId: duplicate.suggestionId, targetProject: C })).error, "TARGET_UNAVAILABLE");
+  // A target the connection may not name is refused before the tool runs, like any unknown one.
+  const refused = async targetProject => JSON.stringify(await rpc("tools/call", { name: "aigile_improvement_share_preview",
+    arguments: { suggestionId: duplicate.suggestionId, targetProject } }));
+  assert.equal(await refused(C), JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Access denied" } }));
+  assert.equal(await refused(C), await refused("Nowhere"));
   assert.equal((await sharePreview({ suggestionId: "imp_" + "0".repeat(24), targetProject: B })).error, "SUGGESTION_STALE");
   assert.equal((await sharePreview({ suggestionId: duplicate.suggestionId, targetProject: B, note: "from my chat" })).error, "INVALID_ARGUMENTS");
   assert.deepEqual(await groups(), groupBefore, "nothing was sent");
