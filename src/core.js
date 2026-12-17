@@ -1925,7 +1925,9 @@ ${ending}`;
     const marked = hs.filter(p => Number(p.is_admin) === 1);
     return marked.length ? marked : hs.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id))).slice(0, 1); };
   const adminOf = people => adminsOf(people)[0] || null;
-  adminOf.is = (people, p) => !!p && adminsOf(people).some(a => a.id === p.id);
+  adminOf.is = (people, p) => !!p && (p.selectedWorkspaceRole
+    ? workspaceAdmin(p)
+    : adminsOf(people).some(a => a.id === p.id));
   adminOf.ids = people => new Set(adminsOf(people).map(a => a.id));
   const workspaceAdmin = p => p?.kind === 'human' && p.status === 'active'
     && (p.selectedWorkspaceRole ? p.selectedWorkspaceRole === 'admin' : Number(p.is_admin) === 1);
@@ -2250,7 +2252,12 @@ ${ending}`;
     mark('settings');
     const people = await peopleMap(ctx);
     mark('people');
-    const admin = adminOf(people);
+    const workspace = workspaceOf(ctx.viewer);
+    const admins = workspace === 'default' ? adminsOf(people) : await db.all(`SELECT p.id, COALESCE(NULLIF(m.display_name, ''), p.name) AS name
+      FROM workspace_members m JOIN participants p ON p.id = m.participant_id
+      WHERE m.workspace_id = ? AND m.role = 'admin' AND p.kind = 'human' AND p.status = 'active'
+      ORDER BY p.created_at, p.id`, workspace);
+    const admin = admins[0];
     const crossRoleIds = [...people.values()].filter(p => crossRole(p)).map(p => p.id);
     const leaders = Object.fromEntries(PROJECTS.map(pj => [pj, (leadersMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
     const readOnly = Object.fromEntries(PROJECTS.map(pj => [pj, (roMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
@@ -2258,7 +2265,7 @@ ${ending}`;
     const items = await projectViews(ctx);
     mark('views');
     const archivedLeaders = Object.fromEntries(items.filter(p => p.archived).map(p => [p.id, (leadersMap[p.id] || []).filter(id => people.get(id)?.status === 'active')])); // leader 要能還原自己封存的專案
-    const result = { items, adminId: admin?.id || null, adminIds: [...adminOf.ids(people)], adminName: admin?.name || null, crossRoleIds, leaders, archivedLeaders, readOnly, join, ...extra };
+    const result = { items, adminId: admin?.id || null, adminIds: admins.map(p => p.id), adminName: admin?.name || null, crossRoleIds, leaders, archivedLeaders, readOnly, join, ...extra };
     if (ctx.viewer) return scopeProjects(result, ctx.viewer);
     return result;
   }
