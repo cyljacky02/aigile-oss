@@ -1975,6 +1975,17 @@ ${ending}`;
   // 新成員一律不自動跨專案（不看 PO／SM 角色），只能管理員手動開。
   // 原本「角色是 PO／SM 就跨」的規則在第一次載入時寫成固定名單（frozen），現有的人照舊
   const legacyCross = p => ['PO', 'SM'].includes(p.role_key) || ['PO', 'SM'].includes(String(p.role || '').trim().toUpperCase());
+  // 非預設區逐人存放，退出時同步清除，避免重新加入後沿用原本的權限。
+  const workspaceCrossKey = (workspace, id) => `workspace_cross:${workspace}:${id}`;
+  async function workspaceCrossIds(workspace) {
+    const rows = await db.all(`SELECT m.participant_id FROM workspace_members m
+      JOIN participants p ON p.id = m.participant_id
+      JOIN app_settings s ON s.key = (? || m.participant_id)
+      WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.status = 'active' AND p.kind = 'human'`,
+    workspaceCrossKey(workspace, ''), workspace);
+    return new Set(rows.map(row => row.participant_id));
+  }
+  const crossProjects = workspace => projectRows.filter(row => workspaceOf(row) === workspace && !row.archived && row.visibility !== 'private').map(row => row.id);
   const defaultCross = () => false;
   let crossOv = { add: new Set(), remove: new Set(), frozen: null }, crossAt = 0;
   async function loadCrossRoles(force = false) {
@@ -2258,7 +2269,9 @@ ${ending}`;
       WHERE m.workspace_id = ? AND m.role = 'admin' AND p.kind = 'human' AND p.status = 'active'
       ORDER BY p.created_at, p.id`, workspace);
     const admin = admins[0];
-    const crossRoleIds = [...people.values()].filter(p => crossRole(p)).map(p => p.id);
+    const crossRoleIds = workspace === 'default'
+      ? [...people.values()].filter(p => crossRole(p) && workspaceOf(p) === workspace && !p.workspace_removed_at).map(p => p.id)
+      : [...await workspaceCrossIds(workspace)];
     const leaders = Object.fromEntries(PROJECTS.map(pj => [pj, (leadersMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
     const readOnly = Object.fromEntries(PROJECTS.map(pj => [pj, (roMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
     const join = Object.fromEntries(PROJECTS.map(pj => [pj, { open: projectRows.find(row => row.id === pj)?.visibility !== 'private' && joinOpen(js, pj), note: js[pj]?.note || '', pending: pend.find(x => x.project === pj)?.n || 0 }]));
@@ -2283,8 +2296,10 @@ ${ending}`;
       if (!target || target.status !== 'active' || target.kind === 'system') throw new ApiError(404, 'NOT_FOUND', `找不到成員 ${ch.id}`);
       // 人類可以回到「還沒有專案」（例如復原剛才的加入）；AI 至少要一個專案
       const next = ch.allowEmpty && (target.kind === 'human' || ch.allowEmptyAi) && Array.isArray(ch.projects) && !ch.projects.length ? [] : readProjects(ch.projects);
+      // 開啟跨專案角色只新增資格。readProjects 只列未封存專案，不能用它覆寫原有的封存資格。
+      if (ch.keepExisting) next.push(...listOf(target).filter(id => !next.includes(id)));
       const cur = listOf(target).filter(x => PROJECTS.includes(x));
-      const added = next.filter(x => !cur.includes(x)), removed = cur.filter(x => !next.includes(x));
+      const added = next.filter(x => PROJECTS.includes(x) && !cur.includes(x)), removed = cur.filter(x => !next.includes(x));
       if (crossRole(target, ov) && removed.length) {
         throw new ApiError(400, 'CROSS_ROLE_FIXED', `${target.name} 是跨專案角色（PO／SM），固定屬於所有專案，不能移出「${removed.map(nameOf).join('、')}」。`);
       }
@@ -2455,6 +2470,7 @@ ${ending}`;
     for (const ch of body.changes) {
       if (typeof ch.crossRole !== 'boolean') continue;
       const p = person(ch.id);
+      if (workspaceOf(p) !== 'default' || p.workspace_removed_at) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
       if (crossRole(p, ov) === ch.crossRole) continue;
       if (!isAdmin) throw forbid('只有管理員能設定跨專案角色。');
       if (!ch.crossRole && p.id === me.id) throw new ApiError(400, 'ADMIN_CROSS_ROLE', '管理員本人不能關掉自己的跨專案角色（避免沒人能管專案）。');
@@ -2468,7 +2484,9 @@ ${ending}`;
       const cur = listOf(p).filter(x => PROJECTS.includes(x));
       if (crossRole(p, ov)) {
         if (!isAdmin && Array.isArray(ch.projects) && PROJECTS.some(x => !ch.projects.includes(x))) throw forbid(`${p.name} 是跨專案角色，專案負責人不能改。`);
-        memberChanges.push({ id: p.id, projects: ch.crossRole === true || !Array.isArray(ch.projects) ? [...PROJECTS] : ch.projects }); continue; // 跨專案角色只移出某專案 → CROSS_ROLE_FIXED
+        const projects = ch.crossRole === true || !Array.isArray(ch.projects)
+          ? [...new Set([...cur, ...crossProjects('default')])] : ch.projects;
+        memberChanges.push({ id: p.id, projects, allowEmpty: true, keepExisting: ch.crossRole === true }); continue;
       }
       if (Array.isArray(ch.projects) && !ch.projects.length && p.kind !== 'human' && !(managedProject && ch.allowEmpty)) throw new ApiError(400, 'NEEDS_ONE_PROJECT', `${p.name} 至少要屬於一個專案。`);
       const next = ch.projects ?? cur;
@@ -2580,7 +2598,7 @@ ${ending}`;
       const at = nowIso(), stmts = [];
       if (crossChanges.length) {
         stmts.push(["INSERT INTO app_settings (key, value) VALUES ('cross_roles', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify({ add: [...ov.add], remove: [...ov.remove], frozen: ov.frozen || nowIso() })]]); // frozen 要留著，不然會重新套舊規則
-        stmts.push(...crossChanges.flatMap(c => PROJECTS.map(pj => projEvent(pj, me.id, `${me.name} ${c.crossRole ? '設' : '取消'} ${c.name} 為跨專案角色`, at))));
+        stmts.push(...crossChanges.flatMap(c => crossProjects('default').map(pj => projEvent(pj, me.id, `${me.name} ${c.crossRole ? '設' : '取消'} ${c.name} 為跨專案角色`, at))));
       }
       if (leaderChanges.length) {
         stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(nextLeaders)]]);
@@ -2599,7 +2617,44 @@ ${ending}`;
     }
     return scopeProjects(await projectsResponse(ctx, { dryRun, impact, crossChanges, leaderChanges, roleChanges, roChanges: roChanges.map(({ seqs, ...c }) => c) }), me);
   }
-  route('PUT', '/api/members/matrix', async ({ ctx, me, req }) => changeMemberMatrix(ctx, me, await readJson(req)));
+  // 次工作區只接受帳號管理頁的跨專案開關，不能將整份成員矩陣套用到其他工作區。
+  async function changeWorkspaceCrossRoles(ctx, me, body) {
+    await requireAdmin(ctx, me, '設定跨專案角色');
+    const workspace = workspaceOf(me);
+    if (!Array.isArray(body.changes) || !body.changes.length || Object.keys(body).some(k => k !== 'changes')) throw invalid('changes 需為非空陣列');
+    await loadProjects(true);
+    const eligible = crossProjects(workspace), seen = new Set(), stmts = [], at = nowIso();
+    const rows = await db.all(`SELECT p.id, p.projects FROM participants p JOIN workspace_members m ON p.id = m.participant_id
+      WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.kind = 'human' AND p.status = 'active'`, workspace);
+    const members = new Map(rows.map(p => [p.id, p]));
+    for (const change of body.changes) {
+      if (typeof change?.id !== 'string' || typeof change.crossRole !== 'boolean' || seen.has(change.id)
+        || Object.keys(change).some(k => k !== 'id' && k !== 'crossRole')) throw invalid('每位成員只能設定一次跨專案角色');
+      const { id, crossRole: enabled } = change;
+      seen.add(id);
+      const p = members.get(id);
+      if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
+      if (!enabled && id === me.id) throw new ApiError(400, 'ADMIN_CROSS_ROLE', '管理員本人不能關掉自己的跨專案角色');
+      stmts.push(recovery.assertEvent(`EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ? AND participant_id = ? AND role = 'admin')
+        AND EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
+          WHERE m.workspace_id = ? AND p.id = ? AND m.role <> 'removed' AND p.status = 'active' AND p.projects = ?)`,
+      [workspace, me.id, workspace, id, p.projects], recovery.event(me, 'workspace.cross_role', id, null, { enabled }, at)));
+      const key = workspaceCrossKey(workspace, id);
+      if (enabled) {
+        stmts.push(["INSERT INTO app_settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING", [key]]);
+        const projects = [...new Set([...listOf(p), ...eligible])].join(',');
+        if (projects !== p.projects) stmts.push(['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ?', [projects, at, id]]);
+      } else stmts.push(['DELETE FROM app_settings WHERE key = ?', [key]]);
+    }
+    await recovery.together(workspace, stmts);
+    invalidatePeople();
+    ctx.people = null;
+    return projectsResponse(ctx);
+  }
+  route('PUT', '/api/members/matrix', async ({ ctx, me, req }) => {
+    const update = workspaceOf(me) === 'default' ? changeMemberMatrix : changeWorkspaceCrossRoles;
+    return update(ctx, me, await readJson(req));
+  });
 
   const memberRole = (person, project) => roIn(person, project) ? 'viewer'
     : person.kind === 'human' && (leadersMap[project] || []).includes(person.id) ? 'admin' : 'member';
@@ -2932,8 +2987,12 @@ ${ending}`;
     stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('slug', ?, ?)", [slug, id]]);
     if (code) stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('code', ?, ?)", [code, id]]);
     // 新專案只含建立者＋目前的跨專案角色（不一定是 PO、SM，可在成員與權限開關）；其他人由管理員在專案成員勾選加入
+    const workspace = workspaceOf(me);
+    const scopedCross = workspace === 'default' ? null : await workspaceCrossIds(workspace);
     for (const p of (await peopleMap(ctx)).values()) {
-      if (p.kind === 'system' || p.status !== 'active' || !(p.id === me.id || (workspaceOf(me) === 'default' && visibility !== 'private' && crossRole(p)))) continue;
+      const autoJoin = visibility !== 'private' && (scopedCross ? scopedCross.has(p.id)
+        : workspaceOf(p) === workspace && !p.workspace_removed_at && crossRole(p));
+      if (p.kind === 'system' || p.status !== 'active' || !(p.id === me.id || autoJoin)) continue;
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
     }
     if (approval || !workspaceAdmin(me)) {
@@ -3994,10 +4053,18 @@ ${ending}`;
       });
     const ws = workspaceAdmin(viewer) || platformAdmin(viewer), platform = platformAdmin(viewer);
     const visible = new Set(projectRows.filter(row => !row.archived && projectDiscoverable(row, viewer)).map(row => row.id));
+    const recoveryAdmin = ws || (workspace === 'default' && adminOf.is(people, viewer));
+    const [resettable, relogin] = recoveryAdmin ? await Promise.all([
+      login.resettableIds(viewer),
+      db.all("SELECT key FROM app_settings WHERE key >= 'relogin:' AND key < 'relogin;'")
+        .then(rows => new Set(rows.map(row => row.key.slice(8)))),
+    ]) : [new Set(), new Set()];
     const removedFromWorkspace = person => workspace === 'default' ? !!person.workspace_removed_at : person.selectedWorkspaceRole === 'removed';
     const members = peopleHere.filter(person => person.status === 'active' && !removedFromWorkspace(person)).map(person => {
       const { projects, ...info } = identity(person, people);
       return { ...info, status: 'active', workspaceRole: workspaceAdmin(person) ? 'admin' : 'member',
+        canResetLogin: resettable.has(person.id),
+        ...(person.kind === 'human' && relogin.has(person.id) ? { needsLogin: true } : {}),
         platformRole: platformAdmin(person) ? 'admin' : 'none', isOnline: isOnline(person), joinedAt: person.created_at,
         memberships: projects.filter(project => visible.has(project)).map(project => ({
           project, projectName: nameOf(project), role: memberRole(person, project), title: memberTitle(person, project),
@@ -4052,6 +4119,7 @@ ${ending}`;
       recovery.assertEvent(`EXISTS (${actorCheck}) AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
         [...args, ...targetArgs, Number(admin), person.id, workspace],
         recovery.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
+      ...(!home ? [['DELETE FROM app_settings WHERE key = ?', [workspaceCrossKey(workspace, person.id)]]] : []),
       home ? ["UPDATE participants SET workspace_removed_at = ?, is_admin = 0 WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", [at, person.id, person.id, workspace]]
         : ["UPDATE workspace_members SET role = 'removed' WHERE workspace_id = ? AND participant_id = ?", [workspace, person.id]],
       [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = ?, decided_at = ?, decided_by = ?
@@ -5129,7 +5197,7 @@ ${ending}`;
   }
   login = registerLogin({ route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName, workspaceOf, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
+    groupName, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
       get scope() { return directoryAccess.scope; },
       inviteRecipient: (...args) => directoryAccess.inviteRecipient(...args),
@@ -5780,6 +5848,8 @@ ${ending}`;
     }
   }
   function scopedWorkspaceRoute(pattern) {
+    if (pattern === '/api/members/matrix') return true;
+    if (pattern === '/api/participants/:id/reset-login') return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
       '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',
