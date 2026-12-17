@@ -27,10 +27,11 @@ export function AdminAccountsSection({
   const qc = useQueryClient();
   const projQ = useProjects();
   const partQ = useParticipants();
-  const { data: canManageAccounts } = useQuery({
-    queryKey: keys.accountPermissions(),
-    queryFn: async () => (await api<{ can: { manageAccounts: boolean } }>('/api/roster')).can.manageAccounts,
+  const { data: roster } = useQuery({
+    queryKey: [...keys.participants(), 'account-roster'],
+    queryFn: () => api<{ members: AdminParticipant[]; can: { manageAccounts: boolean } }>('/api/roster'),
   });
+  const canManageAccounts = roster?.can.manageAccounts;
   const disabledQ = useQuery({
     queryKey: ['admin', 'disabled-participants'],
     queryFn: () => api<{ items: DisabledParticipant[] }>('/api/participants/disabled'),
@@ -40,8 +41,10 @@ export function AdminAccountsSection({
   const adminIds = adminIdsOf(projQ.data);
   const onlyOneAdmin = adminIds.length <= 1;
   const crossRoleIds = projQ.data?.crossRoleIds ?? [];
-  const people = ((partQ.data ?? []) as AdminParticipant[]).filter(
-    p => p.status !== 'disabled' && p.status !== 'deleted' && p.memberType !== 'system',
+  // 專案名單只用來補重設登入標記，未加入專案的管理員也要看到工作區全員。
+  const people = roster?.members ?? [];
+  const needsLogin = new Set(
+    ((partQ.data ?? []) as AdminParticipant[]).filter(p => p.needsLogin).map(p => p.participantId),
   );
   const humans = people.filter(p => p.memberType === 'human');
   const ais = people.filter(p => p.memberType === 'ai');
@@ -156,8 +159,8 @@ export function AdminAccountsSection({
             title: L(`把 ${p.name} 設為管理員？`, `Make ${p.name} an admin?`),
             confirmText: L('設為管理員', 'Make admin'),
             message: L(
-              '管理員可以管理成員、專案與設定，權限和你一樣。他會收到通知。',
-              'Admins can manage members, projects and settings, with the same powers as you. They will be notified.',
+              '工作區管理員可管理這個工作區的成員、專案與設定。他會收到通知。',
+              'Workspace admins can manage members, projects and settings in this workspace. They will be notified.',
             ),
           }
         : self
@@ -212,7 +215,9 @@ export function AdminAccountsSection({
           <b>{p.name}</b>
           {isAdm && <span className="pill-tag blue">{L('管理員', 'Admin')}</span>}
           {self && <span className="pill-tag">{L('你', 'You')}</span>}
-          {p.needsLogin && <span className="pill-tag red">{L('要重設登入', 'Needs login reset')}</span>}
+          {needsLogin.has(p.participantId) && (
+            <span className="pill-tag red">{L('要重設登入', 'Needs login reset')}</span>
+          )}
           <span className="pm-sub"> · {p.memberType === 'ai' ? 'AI' : L('人類', 'Human')}</span>
         </th>
         <td className="c-cross">
