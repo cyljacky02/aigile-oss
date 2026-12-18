@@ -1,8 +1,6 @@
 // 自己的 AI Token 已過期／快到期的頂部提醒（舊版 drawTokenAlert）：一行、可收起；有新的過期才再出現
 import { useState } from 'react';
-import { tokenLevel } from '../../features/my-ai/ai-state';
-import { useNow } from '../../features/my-ai/use-now';
-import { stamp } from '../../features/my-ai/when';
+import { stamp, tokenLevel, useNow } from '../../features/my-ai';
 import type { Participant } from '../../shared/api/types';
 import { store } from '../../shared/auth/store';
 import { L, t } from '../../shared/i18n';

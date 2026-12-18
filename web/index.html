@@ -8,8 +8,9 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-180.png" />
     <meta name="theme-color" content="#1d4ed8" />
-    <link rel="stylesheet" href="/style.css" />
+    <!-- early.js 放在 style.css 前面：排在樣式表後面的 script 要等樣式表下載完才跑，開頁請求會被 style.css 拖住 -->
     <script src="/early.js"></script>
+    <link rel="stylesheet" href="/style.css" />
     <script src="/i18n/i18n.js"></script>
     <script src="/tour.js"></script>
   </head>

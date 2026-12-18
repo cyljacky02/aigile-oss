@@ -1,5 +1,6 @@
 // 角色技能庫（SkillsView / SkillsModal）；上傳、套用範本、詳情在 shared/ui
 import { useState } from 'react';
+import { presetSkillProject, rememberedSkillProject } from '../skill-filter';
 import { useQueryClient } from '@tanstack/react-query';
 import { useProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
@@ -25,13 +26,6 @@ type Dialog =
   | { kind: 'pick'; project: string }
   | { kind: 'apply'; project: string; template: SkillTemplateItem };
 
-/** 上次選的專案（舊版 skv.filter，重新整理前都記得）；null＝還沒選，'' 是自己選了「全部」 */
-let remembered: string | null = null;
-/** 從別頁按「技能庫」進管理頁：預設篩到當時所在的專案 */
-export function presetSkillProject(project: string | null) {
-  remembered = project;
-}
-
 function Library({
   data,
   start,
@@ -47,7 +41,7 @@ function Library({
   const visited = recent.data?.items;
   const [chosen, setChosen] = useState(start);
   const choose = (project: string) => {
-    remembered = project;
+    presetSkillProject(project);
     setChosen(project);
   };
   const [query, setQuery] = useState('');
@@ -196,7 +190,7 @@ export function SkillsView({
   const { data, error } = useSkillsLibrary();
   if (error) return <p className="error">{(error as Error).message}</p>;
   if (!data) return <p className="muted small sk-pad">{t('載入中…')}</p>;
-  const start = initialProject === undefined ? remembered : initialProject || null;
+  const start = initialProject === undefined ? rememberedSkillProject() : initialProject || null;
   return <Library data={data} start={start} showHeader={showHeader} />;
 }
 

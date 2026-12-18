@@ -1,15 +1,16 @@
 // 裝起來的 app 外框：只有訊息、活動、卡片、我。
 // 窄畫面：下方四個分頁，一次一頁。寬畫面：左側直欄＋清單＋內容。
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DmPanel } from '../../features/messages';
 import { closeDmPanel } from '../../features/messages/dm-store';
 import type { Me } from '../../shared/api/types';
-import { L } from '../../shared/i18n';
+import { L, t } from '../../shared/i18n';
 import { ConnBanner, LiveProvider } from '../../shared/live';
 import { useMyProjects } from '../../shared/permissions/projects';
 import { badgeText, useTodo } from '../../shared/todo';
 import { toast } from '../../shared/ui/toast';
+import { LoadBoundary } from '../../shared/ui/load-boundary';
 import { BoardPages } from '../board-pages';
 import { ChatsScreen, useOpenDm } from '../mobile/chats-screen';
 import { isMyTurn } from '../mobile/logic';
@@ -188,7 +189,18 @@ export function AppShell({
           {section === 'me' && <MeScreen me={me} route={route} />}
         </div>
         <main className="ax-main">
-          {detail ?? <p className="muted ax-empty">{L('從左邊選一個', 'Pick something on the left')}</p>}
+          {/* 文件等頁面用到才下載（shared/lazy.tsx）：載入中、出錯在這一層處理 */}
+          <LoadBoundary kind="page" resetKey={`${section}/${route.page}/${route.view}`}>
+            <Suspense
+              fallback={
+                <p className="muted" role="status">
+                  {t('載入中…')}
+                </p>
+              }
+            >
+              {detail ?? <p className="muted ax-empty">{L('從左邊選一個', 'Pick something on the left')}</p>}
+            </Suspense>
+          </LoadBoundary>
         </main>
         <div ref={topbar} hidden />
         <div className="ax-banner">
