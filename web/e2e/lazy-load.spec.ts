@@ -92,6 +92,32 @@ test('without sessionStorage a failing chunk shows the reload button instead of 
   expect(loads()).toBe(0); // 記不住就不自動重整，讓使用者自己按
 });
 
+test('offline navigation keeps the shell available until a manual refresh online', async ({
+  page,
+  server,
+}) => {
+  await setup(server);
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }),
+  );
+  await openApp(page, server, '/p/main/overview');
+  const messages = page.getByTestId('nav-messages').first();
+  await expect(messages).toBeVisible();
+  const loads = await countLoads(page);
+  await page.context().setOffline(true);
+  try {
+    await messages.click();
+    await expect(page.getByTestId('page-load-failed')).toBeVisible();
+    await expect(messages).toBeVisible();
+    expect(loads()).toBe(0);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await page.getByTestId('page-load-failed').getByRole('button').click();
+  await expect(page.locator('#input')).toBeVisible();
+  expect(loads()).toBe(1);
+});
+
 test('missing settings sections keep a recovery action without reloading', async ({ page, server }) => {
   await setup(server);
   await page.route(
