@@ -283,6 +283,11 @@ try {
   console.log('Shared tasks: delegation, pause and sharing limits apply to task results');
 
   // Reconnecting keeps the shared task state; only open tasks are reminded on the new subscription.
+  // Finish the scan triggered by restoring sharing before replacing the grant.
+  // Otherwise the old subscription can deliver after mark, or disappear before
+  // the paused block has even become a tracked task.
+  await settle();
+  assert.deepEqual(alertsTo(wakes(mark), 'work'), [fifth.cardId], 'the original subscription receives the resumed task once');
   const oldToken = token;
   token = await authorize('cards.read events.subscribe');
   assert.equal((await rpc('tools/call', { name: 'aigile_blocked_cards', arguments: {} }, { ...W, bearer: oldToken })).status, 401);
@@ -292,6 +297,7 @@ try {
   await app.runScheduled();
   await settle();
   woke = wakes(mark);
+  assert.ok(woke.every(w => w.subscription === workAgain.id), 'only the reconnected subscription may deliver');
   assert.deepEqual(alertsTo(woke, 'work'), [fifth.cardId], 'only the open task is reminded again; finished and claimed ones are not');
   const afterReconnect = await tool('aigile_blocked_cards', {}, W);
   assert.equal(blockedOf(afterReconnect, first.cardId).task.state, 'completed');
