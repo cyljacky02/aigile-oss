@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-18 — Release the lazy shell without #37
+
+The owner approved merging #38 and publishing the performance update independently. Keep #37 in draft: the ChatGPT plugin and AI Secretary are optional, not part of the current product release. Preserve the compatibility branch. Reconsider adoption only when the owner explicitly reopens it.
+
 ## 2026-12-18 — Lazy shell before plugin integration
 
 Validate the lazy shell against product main first, then check the ChatGPT plugin and secretary work in #37 against that integration. Revisit the order if compatibility or performance checks fail. This decision does not select releases or authorize merging to main.

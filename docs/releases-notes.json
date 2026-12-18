@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.0.17",
+      "at": "2026-12-18T09:46:00.000Z",
+      "title": "按需載入頁面與視窗、更新後復原 · On-demand pages and dialogs, recovery after updates"
+    },
+    {
       "version": "2.0.16",
       "at": "2026-12-18T01:30:00.000Z",
       "title": "雙架構映像、獨立更新與回報、時間軸排版 · Dual-platform images, fork updates and feedback, and timeline layout"
