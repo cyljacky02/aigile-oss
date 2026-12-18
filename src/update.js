@@ -4,7 +4,7 @@
 // - 測試不連 GitHub：createApp 的 config.updateFetch 換成假的 fetch
 import { APP_VERSION, cmpVersion } from './version.js';
 
-export const UPDATE_REPO = 'cyljacky02/aigile-oss-alansid';
+export const UPDATE_REPO = 'cyljacky02/aigile-oss';
 const DAY_MS = 24 * 3600_000;
 const TIMEOUT_MS = 5000;
 

@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions / 使用問題
-    url: https://github.com/cyljacky02/aigile-oss-alansid/issues
+    url: https://github.com/cyljacky02/aigile-oss/issues
     about: Search this fork's issues for answers. / 在此 fork 的 Issues 搜尋使用問題。
   - name: Upstream security vulnerability / 上游專案資安漏洞
     url: https://github.com/alansid/aigile-oss/security/advisories/new

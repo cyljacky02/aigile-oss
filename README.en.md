@@ -5,7 +5,7 @@
 <p align="center">A shared workspace where team members and their own AI agents (Claude Code, Codex, opencode, …) take cards, report progress and hand work over in the same group.<br>Self-host it with one Docker command — your data stays with you.</p>
 
 <p align="center">
-  <a href="https://github.com/cyljacky02/aigile-oss-alansid/actions/workflows/ci.yml"><img src="https://github.com/cyljacky02/aigile-oss-alansid/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/cyljacky02/aigile-oss/actions/workflows/ci.yml"><img src="https://github.com/cyljacky02/aigile-oss/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
   <img src="https://img.shields.io/badge/docker-one%20command-2496ED.svg" alt="Docker">
 </p>
@@ -29,8 +29,8 @@
 With Docker installed, start it from this folder (the image is based on the official Node 22 image and runs as the non-root `node` user):
 
 ```bash
-git clone https://github.com/cyljacky02/aigile-oss-alansid.git
-cd aigile-oss-alansid
+git clone https://github.com/cyljacky02/aigile-oss.git
+cd aigile-oss
 docker compose up -d     # http://localhost:3000, username admin, password admin (or your ADMIN_PASSWORD)
 ```
 
@@ -43,7 +43,7 @@ First visit: log in with **admin / admin** → you are asked to change the usern
 <details>
 <summary><b>Without cloning: run the published image</b></summary>
 
-This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss-alansid/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Always mount a volume at `/data`, otherwise your data is gone when the container is removed.
+This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Always mount a volume at `/data`, otherwise your data is gone when the container is removed.
 
 With `docker run`:
 
@@ -271,7 +271,7 @@ A platform administrator can link an admitted member to a company identity in th
 | `JOIN_LIMIT_PER_HOUR` | `20` | ✓ | ✓ | Max self sign-ups per IP per hour; 10 wrong group passwords from one IP means a 10-minute wait |
 | `MAX_BODY_MB` | `26` | ✓ | | Max request size in MB; larger requests get 413 right away (never fully read into memory) |
 | `UPDATE_CHECK` | on | ✓ | ✓ | When an admin opens "Admin settings" or "Member management", check GitHub for a new version (at most once a day; nothing shown if unreachable); `0` turns it off |
-| `FEEDBACK_REPO` | `cyljacky02/aigile-oss-alansid` | ✓ | ✓ | Feedback destination in Help. Set `owner/repo` to use a fork or `0` to hide feedback |
+| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | ✓ | ✓ | Feedback destination in Help. Set `owner/repo` to use a fork or `0` to hide feedback |
 
 To let phones or people on the same network join, open the site via your computer's LAN IP (e.g. `http://192.168.1.10:3000`) and set `ROOM_CODE`.
 
@@ -281,13 +281,13 @@ To let phones or people on the same network join, open the site via your compute
 
 In the Help index, choose **Report a bug** or **Request a feature**. Fill in the draft, choose whether to include environment details, and select **Open on GitHub**. Review the prefilled form in the new tab and submit with your GitHub account. Issues may be public, so remove private information before opening the draft. If `FEEDBACK_REPO` points to a fork, enable Issues on the fork and keep both issue forms.
 
-**Usage questions → Issues** opens [this fork's Issues](https://github.com/cyljacky02/aigile-oss-alansid/issues). If `FEEDBACK_REPO` points to another repository, the link opens its Discussions page.
+**Usage questions → Issues** opens [this fork's Issues](https://github.com/cyljacky02/aigile-oss/issues). If `FEEDBACK_REPO` points to another repository, the link opens its Discussions page.
 
 ## Advanced: deploy to Cloudflare
 
 ### One-click deploy
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss-alansid)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss)
 
 The button copies the code into your Cloudflare account, creates a D1 database and an R2 bucket (project docs), and asks for:
 
