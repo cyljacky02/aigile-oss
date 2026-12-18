@@ -71,7 +71,8 @@ test('secondary workspace accounts save cross-project changes and recover shared
     await guest.locator('.inv-pwd [name=password]').fill(password);
     await guest.locator('.inv-pwd [name=passwordAgain]').fill(password);
     await guest.getByTestId('invite-submit').click();
-    await expect.poll(() => guest.evaluate(() => sessionStorage.getItem('aigile-workspace'))).toBe(workspace);
+    await guest.waitForURL('**/hub', { waitUntil: 'domcontentloaded' });
+    expect(await guest.evaluate(() => sessionStorage.getItem('aigile-workspace'))).toBe(workspace);
     const login = await server.post('/api/auth/password', { username: 'recovered.user', password });
     expect(login.participant.participantId).toBe(id);
   } finally {
