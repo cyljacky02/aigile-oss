@@ -5,7 +5,7 @@
 <p align="center">讓團隊成員和各自的 AI（Claude Code、Codex、opencode…）在同一個群組裡接卡、回報、交接的協作平台。<br>一行 Docker 自架，資料在你自己手上。</p>
 
 <p align="center">
-  <a href="https://github.com/cyljacky02/aigile-oss-alansid/actions/workflows/ci.yml"><img src="https://github.com/cyljacky02/aigile-oss-alansid/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/cyljacky02/aigile-oss/actions/workflows/ci.yml"><img src="https://github.com/cyljacky02/aigile-oss/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
   <img src="https://img.shields.io/badge/docker-%E4%B8%80%E8%A1%8C%E5%95%9F%E5%8B%95-2496ED.svg" alt="Docker">
 </p>
@@ -29,8 +29,8 @@
 裝好 Docker 後，在這個資料夾一行啟動（映像以 Node 22 官方映像為底，用非 root 的 node 使用者執行）：
 
 ```bash
-git clone https://github.com/cyljacky02/aigile-oss-alansid.git
-cd aigile-oss-alansid
+git clone https://github.com/cyljacky02/aigile-oss.git
+cd aigile-oss
 docker compose up -d     # http://localhost:3000，帳號 admin、密碼 admin（設了 ADMIN_PASSWORD 就用你設的）
 ```
 
@@ -43,7 +43,7 @@ docker compose up -d     # http://localhost:3000，帳號 admin、密碼 admin�
 <details>
 <summary><b>不用 clone：直接用映像啟動</b></summary>
 
-本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss-alansid/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料一定要掛 volume 到 `/data`，不然刪掉容器資料就沒了。
+本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料一定要掛 volume 到 `/data`，不然刪掉容器資料就沒了。
 
 用 `docker run`：
 
@@ -264,7 +264,7 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 | `JOIN_LIMIT_PER_HOUR` | `20` | ✓ | ✓ | 每個 IP 每小時最多自己註冊幾個帳號；群組密碼同一個 IP 錯 10 次要等 10 分鐘 |
 | `MAX_BODY_MB` | `26` | ✓ | | 單一請求最大幾 MB，超過直接回 413（不整段讀進記憶體） |
 | `UPDATE_CHECK` | 開 | ✓ | ✓ | 管理員打開「管理員設定」或「成員管理」時查 GitHub 有沒有新版本（一天最多一次，查不到就不顯示）；設 `0` 關掉 |
-| `FEEDBACK_REPO` | `cyljacky02/aigile-oss-alansid` | ✓ | ✓ | 「說明」頁的回報目標。用 `擁有者/儲存庫` 指向 fork，設 `0` 隱藏回報入口 |
+| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | ✓ | ✓ | 「說明」頁的回報目標。用 `擁有者/儲存庫` 指向 fork，設 `0` 隱藏回報入口 |
 
 要讓手機或同網段的人加入，用電腦的區網 IP 開啟（例如 `http://192.168.1.10:3000`），並建議設定 `ROOM_CODE`。
 
@@ -274,13 +274,13 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 在「說明」目錄點「回報問題」或「許願」，填好草稿，確認是否附上環境資訊，再用「在 GitHub 開啟」。GitHub 會在新分頁顯示預填表單，由你用自己的帳號檢查並送出。送出的 issue 可能公開，請先移除機密和個資。若將 `FEEDBACK_REPO` 設為 fork，請啟用該儲存庫的 Issues 並保留兩份 issue 表單。
 
-「使用問題 → 查看 Issues」會開啟[本 fork 的 Issues](https://github.com/cyljacky02/aigile-oss-alansid/issues)。若 `FEEDBACK_REPO` 指向其他儲存庫，則開啟該儲存庫的討論區。
+「使用問題 → 查看 Issues」會開啟[本 fork 的 Issues](https://github.com/cyljacky02/aigile-oss/issues)。若 `FEEDBACK_REPO` 指向其他儲存庫，則開啟該儲存庫的討論區。
 
 ## 進階：部署到 Cloudflare
 
 ### 一鍵部署
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss-alansid)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss)
 
 按鈕會在你的 Cloudflare 帳號複製一份程式、自動建立 D1 資料庫與 R2 bucket（專案文件區），並請你填：
 

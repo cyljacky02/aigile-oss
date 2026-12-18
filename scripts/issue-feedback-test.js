@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { buildIssueUrl, issueEnvironment } from '../web/src/features/help/issue-feedback.ts';
 import { findBrowser, startKit, until } from './browser-kit.js';
 
-const repo = 'cyljacky02/aigile-oss-alansid';
+const repo = 'cyljacky02/aigile-oss';
 const bugInput = { title: '無法儲存 & #', steps: '1. 修改\n2. 儲存', expected: '儲存', version: '1.0.4', extra: 'Chrome 120', token: 'private' };
 const featureInput = { title: 'Dark mode', problem: 'Too bright', idea: 'Add a switch', extra: 'Version: 1.0.4' };
 

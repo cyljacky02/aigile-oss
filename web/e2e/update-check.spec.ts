@@ -4,7 +4,7 @@ import { test } from './server';
 import { noHScroll, ok, tokenLogin } from './settings-helpers';
 
 const NEXT = '9.9.0';
-const URL_NEXT = `https://github.com/cyljacky02/aigile-oss-alansid/releases/tag/v${NEXT}`;
+const URL_NEXT = `https://github.com/cyljacky02/aigile-oss/releases/tag/v${NEXT}`;
 
 test('有新版本提示：版本與說明連結、系統與備份、按 × 這一版不再提醒', async ({ page, server }) => {
   const code = (await ok(server, null, '/api/join', 'POST', { name: '王小明', role: 'PO' })).token;

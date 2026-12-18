@@ -18,7 +18,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-upd-'));
 let calls = 0, reply = null;
 const fakeFetch = async (url, opts) => {
   calls++;
-  assert.equal(url, 'https://api.github.com/repos/cyljacky02/aigile-oss-alansid/releases/latest');
+  assert.equal(url, 'https://api.github.com/repos/cyljacky02/aigile-oss/releases/latest');
   assert.ok(opts.headers['User-Agent'], 'GitHub 要 User-Agent');
   if (reply instanceof Error) throw reply;
   return new Response(JSON.stringify(reply.body), { status: reply.status || 200 });
@@ -35,7 +35,7 @@ const site = async (name, config = {}) => {
 };
 const [ma, mi, pa] = APP_VERSION.split('.').map(Number);
 const newer = `${ma}.${mi + 1}.${pa}`, older = `${ma}.${mi}.${Math.max(0, pa - 1)}`;
-const release = (tag, extra = {}) => ({ body: { tag_name: tag, name: '新版說明', html_url: `https://github.com/cyljacky02/aigile-oss-alansid/releases/tag/${tag}`, draft: false, prerelease: false, ...extra } });
+const release = (tag, extra = {}) => ({ body: { tag_name: tag, name: '新版說明', html_url: `https://github.com/cyljacky02/aigile-oss/releases/tag/${tag}`, draft: false, prerelease: false, ...extra } });
 
 try {
   assert.ok(cmpVersion('1.10.0', '1.9.9') > 0 && cmpVersion('v1.0.0', '1.0.0') === 0 && cmpVersion('1.0.0', '1.0.1') < 0, '版本比較');
@@ -56,7 +56,7 @@ try {
   assert.equal(r.current, APP_VERSION);
   assert.equal(r.newer?.version, newer, '有新版本');
   assert.equal(r.failed, undefined, '查得到就沒有 failed');
-  assert.equal(r.newer.url, `https://github.com/cyljacky02/aigile-oss-alansid/releases/tag/v${newer}`, '版本說明連結');
+  assert.equal(r.newer.url, `https://github.com/cyljacky02/aigile-oss/releases/tag/v${newer}`, '版本說明連結');
   assert.equal(calls, 1);
   // 2. 一天內不重查
   r = (await check(boss.token)).body;
@@ -74,7 +74,7 @@ try {
   }
   // 連結不是 GitHub 的，改成 releases 頁
   await age(25 * 3600_000); reply = release('v' + newer, { html_url: 'https://evil.example/x' });
-  assert.equal((await check(boss.token)).body.newer.url, 'https://github.com/cyljacky02/aigile-oss-alansid/releases', '只連到 GitHub');
+  assert.equal((await check(boss.token)).body.newer.url, 'https://github.com/cyljacky02/aigile-oss/releases', '只連到 GitHub');
 
   // 3. 查不到：不顯示、不報錯；一天內不重查
   await age(25 * 3600_000); reply = new Error('網路斷了');
