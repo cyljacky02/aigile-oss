@@ -1,16 +1,53 @@
 // 只檢查 React 前端（web/）；舊程式與後端不掃
-import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
-import hooks from 'eslint-plugin-react-hooks';
+import js from "@eslint/js";
+import tseslint from "typescript-eslint";
+import hooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
-  { ignores: ['**/*', '!web/', '!web/**'] },
+  { ignores: ["**/*", "!web/", "!web/**"] },
   {
-    files: ['web/**/*.{ts,tsx}'],
+    files: ["web/**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     // 不再有單一大檔：超過 1000 行（不含空行與註解）就擋，不開例外
-    rules: { 'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }] },
+    rules: {
+      "max-lines": [
+        "error",
+        { max: 1000, skipBlankLines: true, skipComments: true },
+      ],
+    },
+  },
+  // 外框（第一次開網頁一定會下載的程式）只能 import 功能的 index（輕介面）：頁面、彈窗由 index 用 lazyPage／lazyModal 匯出，
+  // 直接 import 功能裡的檔案會把整頁程式拉回第一包（scripts/web-bundle-budget-test.js 量大小）
+  {
+    files: [
+      "web/src/main.tsx",
+      "web/src/app/routes.tsx",
+      "web/src/app/auth-gate.tsx",
+      "web/src/app/ask-ai.tsx",
+      "web/src/app/shell/**/*.{ts,tsx}",
+      "web/src/shared/**/*.{ts,tsx}",
+    ],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "(^|/)features/[^/]+/.+",
+              allowTypeImports: true,
+              message:
+                "外框只能 import 功能的 index（features/<名稱>）；頁面與彈窗請在 index 用 lazyPage／lazyModal 匯出，輕的函式、hook 直接從 index 匯出",
+            },
+          ],
+        },
+      ],
+    },
   },
   // hooks 規則只看畫面程式（e2e 的 Playwright fixture 有同名的 use）
-  { files: ['web/src/**/*.{ts,tsx}'], plugins: { 'react-hooks': hooks }, rules: hooks.configs.recommended.rules },
+  {
+    files: ["web/src/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": hooks },
+    rules: hooks.configs.recommended.rules,
+  },
 );

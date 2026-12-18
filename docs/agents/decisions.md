@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-18 — Lazy shell before plugin integration
+
+Validate the lazy shell against product main first, then check the ChatGPT plugin and secretary work in #37 against that integration. Revisit the order if compatibility or performance checks fail. This decision does not select releases or authorize merging to main.
+
 ## 2026-12-18 — Product main and independent releases
 
 Use the public fork's protected `main` for product development and releases. Branch `feat/*` and `fix/*` from it. Merge upstream history through reviewed `sync/*` PRs. Start optional, general-purpose contributions from `upstream/main` on `upstream/*`. Upstream approval is independent of our releases.

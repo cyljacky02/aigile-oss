@@ -1,12 +1,11 @@
 // 收件匣的接線：開別區的彈窗
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { NewCardModal } from '../features/card';
-import { ReviewChangesModal } from '../features/card/components/card-review-section';
+import { NewCardModal, ReviewChangesModal } from '../features/card';
 import { useCardDetail } from '../features/card/queries';
 import { InboxPage } from '../features/board/pages/inbox-page';
 import type { InboxActions } from '../features/board/inbox-types';
-import { DevicesModal, PersonalSettingsModal } from '../features/settings/components/personal-settings-modal';
+import { DevicesModal, PersonalSettingsModal } from '../features/settings';
 import { useParticipants, useProjects } from '../shared/api/queries';
 import type { Me } from '../shared/api/types';
 import type { Suggestion } from '../shared/cards';

@@ -1,6 +1,5 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { InvitePage } from '../features/login/pages/invite-page';
-import { RescuePage } from '../features/login/pages/rescue-page';
+import { InvitePage, RescuePage } from '../features/login';
 import { AuthGate } from './auth-gate';
 
 export function AppRoutes() {

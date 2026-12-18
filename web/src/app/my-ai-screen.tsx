@@ -1,7 +1,7 @@
 // 「我的 AI」加上別區的技能庫：管理員和專案負責人進管理頁，其他人開視窗
 import { useState } from 'react';
 import { MyAiPage } from '../features/my-ai/pages/my-ai-page';
-import { presetSkillProject, SkillsModal } from '../features/settings/components/skills-view';
+import { presetSkillProject, SkillsModal } from '../features/settings';
 import type { Me } from '../shared/api/types';
 import { useMyProjects } from '../shared/permissions/projects';
 import { useAskAi } from './ask-ai';
