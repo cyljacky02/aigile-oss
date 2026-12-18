@@ -18,7 +18,8 @@ export function isChunkLoadError(error: unknown): boolean {
 
 /** 30 秒內第一次失敗、而且記得住這次重整才自動重整；回 true 表示已經在重整 */
 export function reloadOnceForNewVersion(now = Date.now()): boolean {
-  if (!shouldAutoReload(sessionStore, now)) return false;
+  // 離線時重整會離開應用程式，也會耗掉恢復連線後的重試機會。
+  if (navigator.onLine === false || !shouldAutoReload(sessionStore, now)) return false;
   location.reload();
   return true;
 }
