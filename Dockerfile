@@ -2,7 +2,8 @@
 # 用法：docker compose up -d，開 http://localhost:3000（帳號 admin、密碼 ADMIN_PASSWORD，沒設＝admin；第一次登入要先改）
 # 連 Postgres：docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d（見 README「用 Postgres」）
 # 網頁是 React 版：第一段建置出 dist/，執行映像預設送它
-FROM node:22-alpine AS web
+# 只複製靜態 dist，讓前端工具在建置主機原生執行，避免 QEMU 下 npm ci 失敗。
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
