@@ -395,32 +395,34 @@ export function TimelinePage({ project, meId, openCard, projectControl }: Props)
           <input type="checkbox" checked={parentsOnly} onChange={e => setParentsOnly(e.target.checked)} />
           {L('只看母卡', 'Parents only')}
         </label>
-        <label className="timeline-check">
-          <input
-            type="checkbox"
-            checked={showArchived}
+        <div className="timeline-group">
+          <label className="timeline-check">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={e => {
+                const show = e.target.checked;
+                setShowArchived(show);
+                if (!show && items.find(card => card.id === parent)?.status === '已封存') {
+                  chooseParent(undefined);
+                }
+              }}
+            />
+            {L('顯示封存', 'Show archived')}
+          </label>
+          <select
+            aria-label={L('排序', 'Sort')}
+            value={sort}
             onChange={e => {
-              const show = e.target.checked;
-              setShowArchived(show);
-              if (!show && items.find(card => card.id === parent)?.status === '已封存') {
-                chooseParent(undefined);
-              }
+              const next = e.target.value === 'oldest' ? 'oldest' : 'newest';
+              setSort(next);
+              store.set(sortKey, next);
             }}
-          />
-          {L('顯示封存', 'Show archived')}
-        </label>
-        <select
-          aria-label={L('排序', 'Sort')}
-          value={sort}
-          onChange={e => {
-            const next = e.target.value === 'oldest' ? 'oldest' : 'newest';
-            setSort(next);
-            store.set(sortKey, next);
-          }}
-        >
-          <option value="newest">{L('新的在上', 'Newest first')}</option>
-          <option value="oldest">{L('舊的在上', 'Oldest first')}</option>
-        </select>
+          >
+            <option value="newest">{L('新的在上', 'Newest first')}</option>
+            <option value="oldest">{L('舊的在上', 'Oldest first')}</option>
+          </select>
+        </div>
         <span className="timeline-range-meta">
           {L('範圍：', 'Range: ')}
           {formatDate(effectiveRange.from, true)} – {formatDate(effectiveRange.to, true)}

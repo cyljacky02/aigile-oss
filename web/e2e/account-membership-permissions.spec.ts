@@ -28,15 +28,14 @@ test('only platform admins see and can use account disable and restore', async (
   const targetId = target.participant.participantId;
   const disable = `/api/participants/${targetId}/disable`;
   const enable = `/api/participants/${targetId}/enable`;
-  await ok(server, owner, matrix, 'PUT', {
-    changes: [managerId, targetId].map(id => ({ id, projects: [main] })),
-  });
+  // 新管理員尚未加入任何專案，仍應看見其他管理員與一般成員。
   await ok(server, owner, '/api/auth/reauth', 'POST', { password: admin.password });
   await ok(server, owner, `/api/participants/${managerId}/workspace-role`, 'PUT', { role: 'admin' });
   expect((await request(server, manager.token, disable, 'POST', {})).status).toBe(403);
   expect((await request(server, manager.token, enable, 'POST', {})).status).toBe(403);
 
   await tokenLogin(page, server, manager.token, '/admin/accounts');
+  await expect(page.getByRole('row').filter({ hasText: admin.name })).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: '一般帳號測試' });
   await expect(row.getByRole('button', { name: '重設登入…' })).toBeVisible();
   await screenshot(page, 'accounts-workspace-admin.png');

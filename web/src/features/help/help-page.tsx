@@ -90,9 +90,9 @@ export function HelpPage({
         fetch('/help.json')
           .then(r => (r.ok ? (r.json() as Promise<HelpData>) : null))
           .catch(() => null),
-        api<{ repo?: string | null }>('/api/feedback-config').catch(() => ({ repo: null })),
+        api<{ repo?: string | null; questions?: 'issues' }>('/api/feedback-config').catch(() => null),
       ]);
-      return { data, feedbackRepo: feedback?.repo ?? null };
+      return { data, feedbackRepo: feedback?.repo ?? null, useIssues: feedback?.questions === 'issues' };
     },
     staleTime: Infinity,
   });
@@ -248,11 +248,14 @@ export function HelpPage({
             </button>
             <a
               className="btn"
-              href={`https://github.com/${feedbackRepo}/discussions`}
+              href={`https://github.com/${feedbackRepo}/${helpQ.data?.useIssues ? 'issues' : 'discussions'}`}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {L('使用問題 → 到討論區問', 'Usage questions → Discussions')} ↗
+              {helpQ.data?.useIssues
+                ? L('使用問題 → 查看 Issues', 'Usage questions → Issues')
+                : L('使用問題 → 到討論區問', 'Usage questions → Discussions')}{' '}
+              ↗
             </a>
           </section>
         )}

@@ -62,6 +62,7 @@ export function WorkspaceRosterPanel({ meId, onOpenInvites }: { meId: string; on
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['workspace', 'roster-full'] }),
         qc.invalidateQueries({ queryKey: keys.participants() }),
+        qc.invalidateQueries({ queryKey: keys.projects() }),
       ]);
       toast(L('已更新權限', 'Role updated'));
     } catch (err) {

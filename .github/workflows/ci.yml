@@ -105,6 +105,28 @@ jobs:
           name: playwright-postgres
           path: web/test-results
 
+  # Exercise the release build under QEMU without registry credentials or publishing.
+  docker-multiarch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+      - name: Verify both Linux platforms
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tar -xOf "$RUNNER_TEMP/image.tar" "blobs/sha256/${DIGEST#sha256:}" | jq -e '
+            [.manifests[].platform | select(.os == "linux") | .architecture]
+            | sort == ["amd64", "arm64"]'
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15
