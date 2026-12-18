@@ -90,9 +90,9 @@ try {
     const r = read(f), i = r.indexOf(title);
     assert.ok(i > 0, f + '：有「不用 clone 直接用映像」');
     const sec = r.slice(i, r.indexOf('</details>', i));
-    assert.match(sec, /docker run -d[^\n]*-v aigile-data:\/data[\s\S]*?ghcr\.io\/alansid\/aigile-oss:latest/, f + '：docker run 掛 volume、用 ghcr 映像');
+    assert.match(sec, /docker run -d[^\n]*-v aigile-data:\/data[\s\S]*?ghcr\.io\/cyljacky02\/aigile-oss-alansid:latest/, f + '：docker run 掛 volume、用 ghcr 映像');
     assert.ok(sec.includes(compose), f + '：有 compose 寫法');
-    assert.match(sec, /image: ghcr\.io\/alansid\/aigile-oss:latest[\s\S]*- aigile-data:\/data[\s\S]*^volumes:\s*\n\s+aigile-data:/m, f + '：compose 用 ghcr 映像、資料掛 volume');
+    assert.match(sec, /image: ghcr\.io\/cyljacky02\/aigile-oss-alansid:latest[\s\S]*- aigile-data:\/data[\s\S]*^volumes:\s*\n\s+aigile-data:/m, f + '：compose 用 ghcr 映像、資料掛 volume');
   }
 
   const ci = read('.github/workflows/ci.yml');

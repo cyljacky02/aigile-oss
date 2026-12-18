@@ -1,5 +1,5 @@
 // 驗收測試：README「部署到 Cloudflare」按鈕（照官方 Deploy to Cloudflare 格式；測試不連 Cloudflare、不按按鈕）
-// 1. README 有官方格式的按鈕，指向 github.com/alansid/aigile-oss；手動部署步驟還在
+// 1. README 有官方格式的按鈕，指向 github.com/cyljacky02/aigile-oss-alansid；手動部署步驟還在
 // 2. wrangler.toml 有 D1（DB）與 R2（DOCS）綁定，資源名稱有預設值（按鈕依此自動建立）
 // 3. package.json 的 deploy 先跑 scripts/migrate.js（用綁定名稱 DB：全新的 D1 建表、舊的套升級），再部署
 // 4. 要填的密鑰寫在 .dev.vars.example；package.json 的 cloudflare.bindings 有說明
@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 try {
   const readme = read('README.md');
-  assert.ok(readme.includes('[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alansid/aigile-oss)'), '官方格式的按鈕');
+  assert.ok(readme.includes('[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss-alansid)'), '官方格式的按鈕');
   assert.match(readme, /### 手動部署[\s\S]*wrangler@4 d1 create[\s\S]*npm run deploy/, '手動部署步驟還在');
 
   const toml = read('wrangler.toml');
