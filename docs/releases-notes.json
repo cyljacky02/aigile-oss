@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.0.16",
+      "at": "2026-12-18T01:30:00.000Z",
+      "title": "雙架構映像、獨立更新與回報、時間軸排版 · Dual-platform images, fork updates and feedback, and timeline layout"
+    },
+    {
       "version": "2.0.15",
       "at": "2026-12-17T07:14:00.000Z",
       "title": "依工作區顯示管理員和成員，支援重設登入及儲存跨專案角色 · Workspace-scoped admin lists, sign-in recovery and cross-project roles"
