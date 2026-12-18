@@ -26,7 +26,7 @@ export function lazyPage<T extends AnyComponent>(
 export function lazyModal<T extends AnyComponent>(
   load: () => Promise<T>,
 ): ComponentType<ComponentProps<T>> & Preload {
-  loaders.push(load);
+  // 彈窗只在打開時載入，避免閒置預抓把少用的編輯器也下載下來。
   const Lazy = lazy(() => load().then(c => ({ default: c }))) as unknown as AnyComponent;
   function LazyModal(props: ComponentProps<T>) {
     return (
