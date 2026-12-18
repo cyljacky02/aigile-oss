@@ -14,7 +14,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-Target repo: `cyljacky02/aigile-oss-alansid` (the owner's fork). `gh repo set-default` already points there. Before the first `gh issue create` of a session, confirm `gh repo view --json nameWithOwner` prints that name. Never file issues or PRs into the upstream `alansid/aigile-oss`; doing so contacts a third party and needs the owner's approval. Never file into `mattpocock/skills` (the repo these skills come from).
+Target repo: `cyljacky02/aigile-oss` (the owner's fork). `gh repo set-default` already points there. Before the first `gh issue create` of a session, confirm `gh repo view --json nameWithOwner` prints that name. Never file issues or PRs into the upstream `alansid/aigile-oss`; doing so contacts a third party and needs the owner's approval. Never file into `mattpocock/skills` (the repo these skills come from).
 
 ## Pull requests as a triage surface
 

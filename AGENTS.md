@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues on the fork `cyljacky02/aigile-oss-alansid` (never the upstream `alansid/aigile-oss`). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on the fork `cyljacky02/aigile-oss` (never the upstream `alansid/aigile-oss`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
