@@ -73,7 +73,7 @@ function Options({
 
   const first = options.findIndex(o => o.value === '');
   return (
-    <div onKeyDown={onKeyDown}>
+    <div className="ui-sel-body" onKeyDown={onKeyDown}>
       {search && (
         <div className="ui-sel-sw">
           <SearchInput
