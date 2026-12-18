@@ -21,6 +21,18 @@ export default defineConfig({
           groups: [
             { name: 'vendor', test: /node_modules/, tags: ['$initial'] },
             { name: 'index', tags: ['$initial'] },
+            // 收件匣原本要抓 16 個 JS，HTTP/1.1 下會擋住 /api/me。
+            // 先把訊息頁也用到的回覆與附件分出來，避免開訊息就得下載整個看板。
+            {
+              name: 'board-shared',
+              test: /[/\\](auth-reply|attachments)[/\\]|[/\\](reason-modal|flow-qa-modal|undo-reply|motion|card-text|mention-segments|flow-qa-open)\.tsx?$/,
+              includeDependenciesRecursively: true,
+            },
+            {
+              name: 'board-pages',
+              test: /[/\\]app[/\\]board-pages\.tsx$/,
+              includeDependenciesRecursively: true,
+            },
           ],
         },
       },

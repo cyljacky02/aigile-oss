@@ -12,7 +12,7 @@ const KB = 1000;
 // 首頁與訊息頁的數字含入口（登入後打開那一頁總共要下載的量）
 const BUDGET = {
   entry: { raw: 660 * KB, gzip: 215 * KB },
-  'src/app/board-pages.tsx': { raw: 800 * KB, gzip: 265 * KB },
+  'src/app/board-pages.tsx': { raw: 800 * KB, gzip: 265 * KB, files: 7 },
   'src/app/messages-screen.tsx': { raw: 800 * KB, gzip: 265 * KB },
 };
 

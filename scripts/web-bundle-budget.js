@@ -59,6 +59,9 @@ export async function checkBudget({ budget, build, tmpRoot = os.tmpdir() }) {
       const t = total(files);
       const cap = budget[key];
       lines.push(`${key}：${kb(t.raw)}（gzip ${kb(t.gzip)}），上限 ${kb(cap.raw)}（gzip ${kb(cap.gzip)}），${files.size} 個檔`);
+      if (cap.files != null && files.size > cap.files) {
+        failed.push(`${key} 需要 ${files.size} 個 JS 檔，超過 ${cap.files} 個的上限。請檢查分包，避免開頁請求排隊。`);
+      }
       if (t.raw > cap.raw || t.gzip > cap.gzip) {
         const top = [...files].sort((a, b) => sizeOf(b).raw - sizeOf(a).raw).slice(0, 8);
         failed.push(`${key} 超過上限；最大的檔：\n${top.map(f => `  ${kb(sizeOf(f).raw)}  ${f}`).join('\n')}`);
