@@ -92,13 +92,14 @@ test('without sessionStorage a failing chunk shows the reload button instead of 
   expect(loads()).toBe(0); // 記不住就不自動重整，讓使用者自己按
 });
 
-test('idle preloading in a browser tab never downloads the installed-app shell', async ({ page, server }) => {
+test('idle preloading skips the installed-app shell and unopened modals', async ({ page, server }) => {
   test.setTimeout(60_000);
   await setup(server);
   const paths = scriptRequests(page);
   await openApp(page, server, '/p/main/overview');
   await waitForIdlePreload(page, paths);
   expect(paths.filter(p => APP_SHELL_CHUNK.test(p))).toEqual([]);
+  expect(paths.filter(p => /\/assets\/workflow-editor-modal-[\w-]+\.js$/.test(p))).toEqual([]);
 });
 
 test('the /chats screen is styled in a browser tab without the installed-app shell', async ({
