@@ -16,6 +16,7 @@ import { SyncBanner } from '../components/sync-banner';
 import { GrantsDialog } from '../../../shared/ui/grants-dialog';
 import { CloudLimitDialog } from '../components/cloud-panel';
 import { AiDialogs } from '../components/ai-dialogs';
+import { ExternalSharing } from '../components/external-sharing';
 import { AiRow } from '../components/ai-row';
 import type { Tab } from '../components/ai-panel';
 import { TokenDialog } from '../components/token-dialog';
@@ -199,6 +200,7 @@ export function MyAiPage({ me, scope, onSkillLibrary, onProjectModels, onAskAi }
                 )}
               </span>
               <span className="grow" />
+              {!scope && projects.isAdmin && <ExternalSharing projects={projects} />}
             </div>
             {ais.error && <p className="error">{ais.error.message}</p>}
             <SyncBanner

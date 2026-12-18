@@ -66,9 +66,10 @@ export function ProjectField({ projects, checked, onChange, cloud, cross, error 
   );
 }
 
+type Execution = 'local' | 'cloud' | 'external';
 interface WhereProps {
-  where: 'local' | 'cloud';
-  onWhere: (where: 'local' | 'cloud') => void;
+  where: Execution;
+  onWhere: (where: Execution) => void;
   options: CloudOptions;
   pick: CloudPick;
   projectName: (id: string) => string;
@@ -170,7 +171,7 @@ function CloudFields({
 
 export function WhereField(props: WhereProps) {
   const { where, onWhere, options } = props;
-  const card = (value: 'local' | 'cloud', title: string, text: string) => (
+  const card = (value: Execution, title: string, text: string) => (
     <button
       type="button"
       className="where-card"
@@ -199,6 +200,7 @@ export function WhereField(props: WhereProps) {
           '不用開電腦，伺服器幫它跑；只能讀寫群組、卡片、知識庫，不碰程式碼。',
         )}
         {card('local', '接我的電腦', 'Claude Code、Codex 等，在你電腦上跑，可以寫程式。')}
+        {card('external', '外部代理', '由外部服務執行。建立身分不會連接服務或傳送資料。')}
       </div>
       {where === 'cloud' && <CloudFields {...props} />}
     </div>

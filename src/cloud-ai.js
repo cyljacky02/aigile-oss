@@ -20,6 +20,8 @@ export const OFFICIAL_ONLY_MSG = '平台版只能用官方網址（Gemini、Open
 export const HOSTED_PRIVATE_MSG = '平台版跑在 Cloudflare，連不到內網。要用公司地端模型，請給它一個公網 https 網址，或改用開源版（架在公司內）。';
 export const CLOUD_TOOLS = ['aigile_inbox', 'aigile_read', 'aigile_history', 'aigile_post', 'aigile_card_get', 'aigile_cards', 'aigile_card_create',
   'aigile_card_update', 'aigile_card_handover', 'aigile_kb_search', 'aigile_kb_read', 'aigile_doc_read', 'aigile_team', 'aigile_me'];
+// 備援接手祕書的工作時只給這幾個工具，每次呼叫都先經備援的關卡（見 secretary-backup.js）
+export const BACKUP_TOOLS = ['aigile_card_get', 'aigile_history', 'aigile_post'];
 const MASTER_PATH = '_secrets/model-master-key';
 const STEP_LEASE_MS = 120_000;
 const RETRY_MS = 10 * 60_000;
@@ -142,7 +144,7 @@ function schemaFor(s) { // 只留各家都吃的 JSON Schema 欄位（Gemini 不
   if (out.type === 'object' && !out.properties) out.properties = {};
   return out;
 }
-export const cloudToolDefs = () => MCP_TOOLS.filter(t => CLOUD_TOOLS.includes(t.name))
+export const cloudToolDefs = (names = CLOUD_TOOLS) => MCP_TOOLS.filter(t => names.includes(t.name))
   .map(t => ({ name: t.name, description: String(t.description).slice(0, 600), schema: schemaFor(t.inputSchema) }));
 
 const safeParse = s => { if (s && typeof s === 'object') return s; try { return JSON.parse(s || '{}'); } catch { return {}; } };
@@ -680,15 +682,40 @@ export function registerCloudAi(d) {
   async function startRun(aiId, reason, { rerun = false } = {}) {
     const ag = await agentOf(aiId);
     if (!ag || ag.state === 'error') return false;
-    const running = await db.get("SELECT id FROM cloud_runs WHERE ai_id = ? AND result = 'running'", aiId);
+    // 備援接手的那一輪另外算：不擋團隊直接交辦、也不佔團隊的每天輪數
+    const running = await db.get("SELECT id FROM cloud_runs WHERE ai_id = ? AND result = 'running' AND takeover_id IS NULL", aiId);
     if (running) { await db.run('UPDATE cloud_agents SET pending = 1 WHERE ai_id = ?', aiId); return false; }
-    const today = await db.get('SELECT COUNT(*) AS n FROM cloud_runs WHERE ai_id = ? AND started_at >= ?', aiId, dayStart());
+    const today = await db.get('SELECT COUNT(*) AS n FROM cloud_runs WHERE ai_id = ? AND started_at >= ? AND takeover_id IS NULL', aiId, dayStart());
     if (!rerun && (today?.n || 0) >= DAILY_RUN_CAP) return false;
     await db.run("INSERT INTO cloud_runs (id, ai_id, started_at, reason, result, state, lease_until, retry_at, retries) VALUES (?,?,?,?,'running','',0,0,0)",
       randId('run', 12), aiId, T(), String(reason || '').slice(0, 80));
     await db.run('UPDATE cloud_agents SET pending = 0 WHERE ai_id = ?', aiId);
     return true;
   }
+  // 備援接手：主人指定並授權費用的雲端 AI 接祕書逾時的一件工作。對話從交辦內容開始（不讀通知、不確認通知），
+  // 每個工具呼叫都先問 backupHooks.gate，結束時交給 backupHooks.done 記結果。回傳這一輪的 id；叫不醒回 null
+  async function startBackup(aiId, { takeoverId, reason, brief, project }, base) {
+    const ag = await agentOf(aiId);
+    if (!ag || ag.state === 'error') return null;
+    const id = randId('run', 12);
+    const st = { convo: [{ role: 'user', text: brief }], notifIds: [], cursor: null, firstMsg: null, project, posted: false };
+    const made = await db.run(`INSERT INTO cloud_runs (id, ai_id, started_at, reason, result, state, lease_until, retry_at, retries, takeover_id)
+      SELECT ?,?,?,?,'running',?,0,0,0,? WHERE NOT EXISTS (SELECT 1 FROM cloud_runs WHERE takeover_id = ?)`,
+    id, aiId, T(), String(reason || '').slice(0, 80), JSON.stringify(st), takeoverId, takeoverId);
+    if (!made.changes) return null;
+    kick(base);
+    return id;
+  }
+  // 這一輪會花費用的條件：哪組模型設定、哪個模型、每輪上限。主人授權備援費用時就是綁在這些條件上
+  async function costTerms(aiId) {
+    const ag = await agentOf(aiId);
+    if (!ag) return null;
+    const c = await connOf(ag.connection_id);
+    return { connectionId: ag.connection_id, connectionName: c?.name ?? null, project: c?.project ?? null, model: ag.model,
+      maxTools: ag.max_tools, maxTokens: ag.max_tokens, state: ag.state, usable: !!c && ag.state !== 'error' };
+  }
+  let backupHooks = null;
+
   // createMessage／私訊叫醒 AI 時呼叫；info：{ messageId, authorId }（私訊沒有）
   async function wake(ids, info = {}, base) {
     if (!ids.length) return;
@@ -809,10 +836,13 @@ export function registerCloudAi(d) {
     if (!c) return finish(run, st, 'error', '模型設定已刪除', base);
     const remaining = ag.max_tokens - run.tokens;
     if (remaining <= 0 || run.tools >= ag.max_tools) return finish(run, st, 'limit', '', base);
+    const backup = !!run.takeover_id;
+    // 備援不再持有這件工作（暫停、撤權、已有結果）就不再花下一次模型呼叫
+    if (backup && !await backupHooks?.holds(run.takeover_id)) return finish(run, st, 'idle', '備援已停止', base);
     let out;
     try {
       const key = await keyOf(c);
-      out = await client.chat(c, key, ag.model, systemPrompt(ai), st.convo, cloudToolDefs(), Math.max(256, Math.min(4096, remaining)));
+      out = await client.chat(c, key, ag.model, systemPrompt(ai), st.convo, cloudToolDefs(backup ? BACKUP_TOOLS : CLOUD_TOOLS), Math.max(256, Math.min(4096, remaining)));
     } catch (e) {
       if (!(e instanceof ModelError)) throw e;
       return modelFailed(run, st, ag, c, e, base);
@@ -829,7 +859,13 @@ export function registerCloudAi(d) {
     for (const call of out.calls) {
       if (tools >= ag.max_tools) { hitLimit = true; results.push({ id: call.id, name: call.name, content: '沒有執行：這輪工具次數到上限' }); continue; }
       tools++;
-      const r = CLOUD_TOOLS.includes(call.name) ? await callTool(ctx, call.name, call.args) : { text: `沒有這個工具：${call.name}`, isError: true };
+      let r;
+      if (backup) {
+        const gate = BACKUP_TOOLS.includes(call.name) && backupHooks ? await backupHooks.gate(run.takeover_id, call) : { ok: false, text: '沒有執行：備援只能讀這張卡並留一則說明' };
+        r = gate.ok ? await callTool(ctx, call.name, gate.args) : { text: gate.text, isError: true };
+      } else {
+        r = CLOUD_TOOLS.includes(call.name) ? await callTool(ctx, call.name, call.args) : { text: `沒有這個工具：${call.name}`, isError: true };
+      }
       if (!r.isError && (call.name === 'aigile_post' || call.name === 'aigile_card_handover')) st.posted = true;
       results.push({ id: call.id, name: call.name, content: r.text.slice(0, TOOL_OUT_CHARS) });
     }
@@ -892,7 +928,9 @@ export function registerCloudAi(d) {
     if (ai && (result === 'replied' || result === 'idle') && st.notifIds?.length) { // 處理完才確認通知；到上限、出錯就留著，修好或再跑一輪時再處理
       await apiFor(ai, base)('POST', '/api/notifications/ack', { notificationIds: st.notifIds, ...(st.cursor ? { cursor: st.cursor } : {}) }).catch(() => {});
     }
-    if (ai && result === 'limit') await limitNotice(ai, run, st, base).catch(e => console.error('cloud limit notice failed:', e.message));
+    // 備援那一輪只寫過關卡的那一則；結果（含到上限、出錯）交給祕書的共用任務記，提醒主人由那邊照規則做
+    if (run.takeover_id) await backupHooks?.done(run.takeover_id, { result, posted: !!st.posted }).catch(e => console.error('cloud backup result failed:', e.message));
+    else if (ai && result === 'limit') await limitNotice(ai, run, st, base).catch(e => console.error('cloud limit notice failed:', e.message));
     if (!keepAgentState && result !== 'error') await db.run("UPDATE cloud_agents SET state = 'ready', state_note = '' WHERE ai_id = ? AND state = 'retry'", run.ai_id);
     const ag = await agentOf(run.ai_id);
     if (ag?.pending && ag.state !== 'error' && result !== 'limit') { if (await startRun(run.ai_id, '')) kick(base); }
@@ -939,5 +977,6 @@ export function registerCloudAi(d) {
     if (!c || c.project !== pj || !modelsOf(c).includes(model)) throw new ModelError('model', 0, '這個模型不在專案的模型設定裡');
     return client.chat(c, await decryptKey(c.key_enc), model, system, convo, tools, maxOut);
   }
-  return { usableModels, complete, wake, decorate, createCloudAi, checkProjects, drain, cloudInfo, checkModelUrl: u => checkModelUrl(u, { hosted }), signSecret, encryptSecret: encryptKey, decryptSecret: decryptKey }; // 程式庫讀取金鑰也用同一把主密鑰加密
+  return { usableModels, complete, wake, decorate, createCloudAi, checkProjects, drain, cloudInfo, startBackup, costTerms,
+    setBackupHooks: hooks => { backupHooks = hooks; }, checkModelUrl: u => checkModelUrl(u, { hosted }), signSecret, encryptSecret: encryptKey, decryptSecret: decryptKey }; // 程式庫讀取金鑰也用同一把主密鑰加密
 }

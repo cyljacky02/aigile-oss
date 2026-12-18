@@ -1,7 +1,8 @@
 // Cloudflare Workers 入口：/api/* 交給 core，其餘由靜態資源（public/）提供。
 import { createApp } from './src/core.js';
 import { dohGuard } from './src/cloud-ai.js'; // 雲端 AI：連線前查 DNS，指到內網或 metadata 就不連
-import { PAGE_HEADERS } from './src/security-headers.js';
+import { guardedFetch, scheduledJobs } from './src/worker-jobs.js';
+import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { wrapD1 } from './src/db-d1.js';
 import { hyperdriveDb, withPg } from './src/db-pg-hyperdrive.js'; // 有綁 HYPERDRIVE 才用 Postgres
 import { dbStorage } from './src/storage-db.js';
@@ -31,6 +32,8 @@ const app = env => {
     scriptHashes,
     config: {
       roomCode: env.ROOM_CODE,
+      appUrl: env.APP_URL,
+      chatgptTestTools: env.AIGILE_CHATGPT_TEST_TOOLS, // 1＝列出 ChatGPT 測試卡號與測試事件（只給測試與真實平台驗收）
       openJoin: env.OPEN_JOIN,
       defaultAdmin: '1', // 新站自動建預設管理員
       adminPassword: env.ADMIN_PASSWORD,
@@ -43,6 +46,8 @@ const app = env => {
       hosted: true,
       masterKey: env.AIGILE_MASTER_KEY,
       cloudGuard: dohGuard({ hosted: true }),
+      // External agent event callbacks (ChatGPT) go out through the same host check.
+      eventFetch: guardedFetch(dohGuard({ hosted: true })),
       cloudKick: () => (env.SELF ? env.SELF.fetch(new Request('https://self/api/cloud-ai/kick', { method: 'POST' })).then(r => r.text()) : null),
       humanTokenTtlHours: env.HUMAN_TOKEN_TTL_HOURS,
       fileTtlHours: env.FILE_TTL_HOURS,
@@ -74,7 +79,7 @@ const worker = {
     if (ASSET_FILES.includes(url.pathname)) return assetResponse(env.ASSETS, request, await assetVersions(env.ASSETS, url.origin), PAGE_HEADERS);
     if (isHashedAsset(url.pathname)) return hashedAssetResponse(env.ASSETS, request, PAGE_HEADERS);
     if (/[.](js|css)$/.test(url.pathname)) { const r = await env.ASSETS.fetch(request), h = new Headers(r.headers); for (const [k, v] of Object.entries(PAGE_HEADERS)) h.set(k, v); return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h }); }
-    if (!url.pathname.startsWith('/api/') && url.pathname !== '/docs/ai-integration.md') {
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/.well-known/oauth-') && url.pathname !== '/docs/ai-integration.md') {
       // 網頁頁面（沒有副檔名的網址，wrangler.toml 的 run_worker_first）：換上群組名與連結預覽；其他靜態檔照舊
       const req = new Request(request);
       req.headers.delete('if-none-match'); req.headers.delete('if-modified-since');
@@ -82,14 +87,14 @@ const worker = {
       if (!(res.headers.get('content-type') || '').includes('text/html')) return res;
       const h = new Headers(res.headers);
       h.delete('content-length'); h.delete('etag'); h.set('cache-control', 'no-cache');
-      for (const [k, v] of Object.entries(PAGE_HEADERS)) h.set(k, v); // CSP 等安全標頭（靜態檔的見 public/_headers）
+      for (const [k, v] of Object.entries(pageHeaders(url.pathname))) h.set(k, v);
       return new Response(await app(env).pageHtml(await res.text(), url.origin, await assetVersions(env.ASSETS, url.origin)), { status: res.status, headers: h });
     }
     return app(env)(request, url.origin, ctx); // 門鈴用這次請求自己的 waitUntil
   },
-  // 排程（每 10 分鐘）：清除過期文件、Token 到期提醒
+  // 排程：每 10 分鐘清除過期文件、Token 到期提醒等；長期管理規則另有每分鐘的排程
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(app(env).runScheduled().then(() => app(env).flushBells()));
+    ctx.waitUntil(scheduledJobs(app(env), event.cron));
   },
 };
 

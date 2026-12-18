@@ -23,3 +23,7 @@ export const PAGE_HEADERS = {
 };
 // API 回應
 export const API_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
+
+export const pageHeaders = pathname => pathname === '/chatgpt/authorize'
+  ? { ...PAGE_HEADERS, 'Content-Security-Policy': CSP.replace("form-action 'self'", "form-action 'self' https://chatgpt.com") }
+  : PAGE_HEADERS;

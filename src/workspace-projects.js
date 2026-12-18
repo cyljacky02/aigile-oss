@@ -1,5 +1,5 @@
 export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
-  isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify }) {
+  isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify, accessChanged = async () => {} }) {
   const workspaceUrl = '/api/workspaces';
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到工作區或申請');
   const alreadyDecided = () => new ApiError(409, 'REQUEST_DECIDED', '這筆申請已經處理');
@@ -90,6 +90,7 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
         SET status = 'cancelled', decided_reason = '工作區政策已改變', decided_at = ?, decided_by = ?
         WHERE workspace_id = ? AND status = 'pending'`, [nowIso(), me.id, workspace]]]),
     ]);
+    await accessChanged(workspace);
     await notify(ctx, me);
     return { createProjects, canManage: true };
   });
@@ -165,9 +166,11 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     return { items: items.map(toPublic), canReview, nextCursor, ...(review ? { pendingTotal: Number(rows[0]?.total || 0) } : {}) };
   });
   route('GET', path + '/:id', async ({ me, params }) => toPublic(await get(me, params.id)));
-  route('POST', path, async ({ ctx, me, req }) => {
+  route('POST', path, async ({ ctx, me, req }) => submitRequest(ctx, me, await readJson(req)));
+  // Idempotent per (requester, requestId): a resend returns the request already filed.
+  async function submitRequest(ctx, me, body) {
     requireHuman(me);
-    const workspace = workspaceOf(me), body = await readJson(req);
+    const workspace = workspaceOf(me);
     if ((await settings(workspace))?.create_projects !== 'approval') throw new ApiError(409, 'CREATION_REQUESTS_CLOSED', '這個工作區目前不使用建案申請');
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
@@ -193,7 +196,7 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     if (result.name !== name || result.reason !== reason || result.spec !== serialized) throw new ApiError(409, 'REQUEST_ID_REUSED', '同一 requestId 只能用於同一申請');
     if (result.id === id) await notify(ctx, me);
     return { __status: result.id === id ? 201 : 200, ...toPublic(result) };
-  });
+  }
   route('POST', path + '/:id/approve', async ({ ctx, me, params }) => {
     requireReviewer(me);
     const row = await get(me, params.id);
@@ -241,5 +244,5 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
   }
   route('POST', path + '/:id/reject', args => decide(args, 'rejected'));
   route('POST', path + '/:id/withdraw', args => decide(args, 'withdrawn'));
-  return { select, requireCreate, isMember };
+  return { select, requireCreate, isMember, submitRequest };
 }

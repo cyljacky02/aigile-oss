@@ -1,11 +1,13 @@
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
+import { workflowTakers } from './secretary-dispatch.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { registerForceStop } from './force-stop.js';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
+import { projectQuery, projectMessages } from './project-query.js';
 import { registerApprovals } from './approvals.js';
 import { collectResponseItems, legacyApprovalOwner, messageResponseItem, responseItem } from './response-items.js';
 import { registerFlowAssign } from './flow-assign.js';
@@ -22,6 +24,13 @@ import { registerReleaseBatches } from './release-batches.js';
 //   run(sql, ...args) → { changes }       batch([[sql, args], ...]) → 原子執行
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } from './cards.js';
+import { registerExternalSharing } from './external-sharing.js';
+import { canSecretary, enrollSecretaries, initialSecretaryGrant, registerSecretary } from './secretary-authz.js';
+import { registerSecretaryActivity } from './secretary-activity.js';
+import { auditEndedStanding, endStanding, registerStandingGrants } from "./standing-grants.js";
+import { registerSecretaryRules } from './secretary-rules.js';
+import { registerSecretaryRecovery } from './secretary-recovery.js';
+import { registerSecretaryBackup } from './secretary-backup.js';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -50,12 +59,22 @@ import { handoffWarning, wakeHintWarnings } from './wake-hint.js';
 import { parseMentions } from './mentions.js';
 import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
+import { registerChatGPT } from './chatgpt-oauth.js';
+import { registerSecretaryApprovals } from './secretary-approvals.js';
+import { REQUEST_DELEGATION, projectBuilder } from './chatgpt-projects.js';
+import { secretaryBuild } from './secretary-build.js';
+import { crossProject, defineCrossPublish } from './cross-project.js';
+import { secretaryTeam } from './secretary-team.js';
+import { registerImprovements } from './improvement-suggestions.js';
+import { secretaryCards } from './secretary-cards.js';
+import { registerCoordination } from './anomaly-coordination.js';
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
 import { inspectFile, cleanFileName, formatBytes, FileRejected, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './files.js';
+import { hasScope, INTERNAL_ORIGIN } from './chatgpt-scope.js';
 
 const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一次在線時間（原 30 秒門檻配 20 秒寫入）
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
@@ -63,6 +82,8 @@ const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻�
 const RATE_LIMIT_PER_MIN = 120;
 const MAX_TEXT = 2000;
 const MAX_SETTING = 1000;
+// Stored token of a planned AI member: never a SHA-256 digest, so no bearer token matches it.
+const PLANNED_TOKEN = 'h:planned:';
 const SYSTEM_NAME = '平台通知';
 const AUTO_MSG_RE = /^(cardev|reject|handover|takeover|sugbatch|leader|aidel|invite)_/; // 這些 requestId 開頭的訊息是平台依固定句型自動發的
 const BRIEF_CHARS = 80;
@@ -147,6 +168,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     }
     return workspaceDeployment.withinWorkspaceWrite(callback);
   }
+  const internalActors = new WeakMap(); // Request → actor resolved by the server (see actAs)
+  const internalApprovals = new WeakMap(); // Request → verified owner approval for one card (see actAs)
   async function withWorkspaceWrite(workspace, callback) {
     if (!workspaceDeployment || workspace === 'default') return callback();
     if (!workspaceDeployment.selection || !workspaceDeployment.claimActivation || !workspaceDeployment.withinWorkspaceWrite) {
@@ -678,12 +701,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const ALL_MINE_HINT = '這則是所屬人類一次發給名下所有 AI。只是問狀況，就用 [進度] 回這則、一句話；有交代事情，照內容做自己負責的那部分，不是你的就回一句。不 @ 別的 AI、不重跑無關的工作。這則不能當 commit、push、資料庫遷移、部署的同意。';
   const serializeMessage = async (ctx, row) => (await serializeMessages(ctx, [row]))[0];
 
-  async function cardsLinkedToMessages(messageIds) {
+  async function cardsLinkedToMessages(messageIds, project = null) {
     const links = new Map();
     if (!messageIds.length) return links;
     const rows = await db.all(
-      'SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq WHERE cm.message_id IN (SELECT value FROM json_each(?)) ORDER BY c.seq',
-      JSON.stringify(messageIds),
+      `SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq
+        WHERE cm.message_id IN (SELECT value FROM json_each(?)) ${project ? "AND c.project = ? AND c.type != '人類紀錄'" : ""} ORDER BY c.seq`,
+      JSON.stringify(messageIds), ...(project ? [project] : []),
     );
     for (const row of rows) {
       const key = cardKey(row);
@@ -779,13 +803,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
       throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
     }
-    const r = rate.get(p.id) || { windowStart: now, count: 0 };
-    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
-    r.count++;
-    rate.set(p.id, r);
-    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) { // 測試可用 RATE_LIMIT_PER_MIN 調高
-      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
-    }
+    limitActor(p.id, now);
     if (p.kind === 'human') p.token_expires_at = now + HUMAN_TOKEN_TTL_MS; // 人類使用中自動展延
     // 裝置展延和在線時間合成一次送出，減少 D1 寫入與來回
     // 人類前景分頁 60 秒、背景分頁（X-Aigile-Bg）5 分鐘才寫一次（原 20 秒，10 人約占免費寫入 43%）；AI 照舊 20 秒
@@ -851,7 +869,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   // ---------- 訊息 ----------
   // checkProject：成員發文時檢查收件人是否屬於訊息的專案；伺服器代發的通知不檢查
-  async function createMessage(ctx, me, body, { fileId = null, fileIds = null, docIds = null, checkProject = false, systemNotice = false, deliveryCardSeq, allowSelfRecipient = false } = {}) {
+  // humanText: what a human member typed in a message route: true for the whole body, or the typed
+  // caption that starts it (Aigile appends attachment descriptions after it). Stored as the number of
+  // leading characters the member wrote; text Aigile composed is never counted.
+  async function createMessage(ctx, me, body, { fileId = null, fileIds = null, docIds = null, checkProject = false, systemNotice = false, deliveryCardSeq, allowSelfRecipient = false, humanText = false } = {}) {
     if (fileIds?.length) fileId = fileIds[0]; // 多檔時 messages.file_id 放第一個
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!text || text.length > MAX_TEXT) throw invalid(`text 需為 1～${MAX_TEXT} 字`);
@@ -1024,9 +1045,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       && (!project || !isolatedFrom(replyPerson) || projectsOf(replyPerson).includes(project))) {
       reasons.set(replyTo.author_id, [...(reasons.get(replyTo.author_id) || []), 'reply']);
     }
+    const typedText = humanText === true ? text : typeof humanText === 'string' ? humanText.trim() : '';
+    const humanChars = me.kind === 'human' && typedText && text.startsWith(typedText) ? typedText.length : null;
     const stmts = [[
-      `INSERT INTO messages (id, author_id, text, reply_to, request_id, audience, payload_hash, file_id, created_at, project, workspace_id, reply_from, doc_ids)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, me.id, text, replyTo?.id ?? null, requestId, audience, payloadHash, fileId, createdAt, project, workspaceOf(me), ask ? JSON.stringify(ask) : null, docIds ? JSON.stringify(docIds) : null]]];
+      `INSERT INTO messages (id, author_id, text, reply_to, request_id, audience, payload_hash, file_id, created_at, project, workspace_id, reply_from, doc_ids, human_text)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, me.id, text, replyTo?.id ?? null, requestId, audience, payloadHash, fileId, createdAt, project, workspaceOf(me), ask ? JSON.stringify(ask) : null, docIds ? JSON.stringify(docIds) : null, humanChars]]];
     for (const fid of fileIds?.length ? fileIds : fileId ? [fileId] : []) stmts.push(['UPDATE files SET message_id = ? WHERE id = ?', [id, fid]]);
     for (const rid of recipientIds) stmts.push(['INSERT INTO message_recipients (message_id, participant_id) VALUES (?,?)', [id, rid]]);
     for (const [rid, rs] of reasons) {
@@ -1080,6 +1103,14 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   async function listMessages(ctx, url, me) {
+    if (url.searchParams.has('scope')) {
+      const query = await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'messages');
+      const { rows, page } = await projectMessages({ db, scope: await messageScope(me), limit: parseLimit(url, 30, 100) }, query);
+      const links = await cardsLinkedToMessages(rows.map(m => m.id), query.project);
+      const items = (await serializeMessages(ctx, rows)).map(({ messageId, author, text, createdAt, byPlatform, resolution }) =>
+        ({ messageId, author, text, createdAt, byPlatform, resolution, cardIds: links.get(messageId) || [] }));
+      return { ...page, items };
+    }
     onlyParams(url, ['limit', 'after', 'before', 'beforeId', 'span', 'min', 'project', 'brief', 'since', 'until'], 'GET /api/messages');
     const hasRange = Boolean(url.searchParams.get('since') || url.searchParams.get('until'));
     const limit = (Number(url.searchParams.get('span')) > 0 || hasRange) && !url.searchParams.get('after') ? parseLimit(url, 100, 300) : parseLimit(url);
@@ -1413,15 +1444,21 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return { token, participant: publicParticipant(p, await peopleMap(ctx)), ...(cred ? { username: cred.username } : {}) };
   }
 
-  async function myAi(me, id) {
+  async function myAi(me, id, { allowExternal = false } = {}) {
     const ai = await db.get('SELECT * FROM participants WHERE id = ?', id);
     if (!ai || ai.kind !== 'ai' || ai.owner_id !== me.id || ai.status === 'deleted' || workspaceOf(ai) !== workspaceOf(me)) throw new ApiError(404, 'NOT_FOUND', '找不到此 AI');
+    if (ai.is_external && !allowExternal) throw new ApiError(409, 'EXTERNAL_AGENT', '外部代理不支援此操作');
     return ai;
   }
-  const aiView = (ai, people) => ({
+  const aiView = (ai, people, owner) => ({
     ...publicParticipant(ai, people),
     ...settingsOf(ai),
-    tokenExpired: ai.token_expires_at < Date.now(),
+    ...(ai.is_external ? {
+      external: { connection: 'disconnected' }, workspaceId: workspaceOf(ai), ownerName: owner.name, expiresAt: null,
+      projects: projectsOf(ai).filter(id => projectsOf(owner).includes(id)),
+    } : {}),
+    tokenExpired: !ai.is_external && ai.token_expires_at < Date.now(),
+    ...(String(ai.token).startsWith(PLANNED_TOKEN) ? { awaitingSetup: true } : {}),
     version: ai.version,
     updatedAt: ai.updated_at,
   });
@@ -1451,29 +1488,45 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return out;
   }
 
-  async function createAi(ctx, me, body) {
+  // planned: a member planned by a secretary. It gets an identity only; the owner issues its token and launches it later.
+  async function createAi(ctx, me, body, { id: plannedId = null } = {}) {
     const name = validateName(body.name);
+    const external = body.runtime === 'external';
     const ts = nowIso();
-    const id = randId('p');
+    const id = plannedId || randId('p');
+    // 先核對明確選取的範圍，避免一般專案驗證或同名檢查透露其他工作區的專案。
+    if (external) {
+      await loadProjects('fresh');
+      const eligible = new Set(projectsOf(me));
+      if (!Array.isArray(body.projects) || !body.projects.length) throw invalid('請至少選一個所屬專案');
+      if (body.projects.some(pj => !eligible.has(pj))) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
+      await loadReadOnly(true);
+    }
     // 新增 AI 必須選專案（至少一個）；沒帶時，所屬人類只有一個專案才自動帶入
     const mineP = projectsOf(me);
     const aiProjects = body.projects !== undefined ? readProjects(body.projects).join(',') : mineP.length === 1 ? mineP[0] : null;
     if (aiProjects === null) throw invalid(`projects 為必填：這位 AI 屬於哪些專案（至少一個，專案編號：${PROJECTS.join('、')}）`);
     await assertNameFree(name, { projects: aiProjects.split(',') });
-    const s = readSettings(body, null, await projRoleKeys(aiProjects.split(',')));
+    const s = external ? { role: '個人專案管理祕書', roleKey: 'custom', duties: '', style: '', autonomy: '', mustConfirm: '', handoff: '', avatar: '' }
+      : readSettings(body, null, await projRoleKeys(aiProjects.split(',')));
     await loadReadOnly(); { const bad = aiProjects.split(',').filter(pj => roHuman(me.id, pj)); if (bad.length) throw readOnlyError(me, bad[0]); }
     const outside = aiProjects.split(',').filter(x => !mineP.includes(x));
     if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `你不在「${outside.join('、')}」，AI 的專案不能超出所屬人類。`);
-    const token = newToken();
-    await db.run(`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff,
-      avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      id, 'ai', name, s.role, s.roleKey, await newCode(), me.id, s.duties, s.style, s.autonomy, s.mustConfirm, s.handoff,
-      s.avatar, await tokenKey(token), Date.now() + AI_TOKEN_TTL_MS, ts, ts,
-      aiProjects, workspaceOf(me));
+    // 外部代理在連接前不參與接單；唯一佔位值不是任何 Token 的 SHA-256。
+    const token = external || plannedId ? null : newToken();
+    const insertAi = [`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff,
+      avatar, token, token_expires_at, created_at, updated_at, projects, workspace_id, is_external, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, 'ai', name, s.role, s.roleKey, await newCode(), me.id, s.duties, s.style, s.autonomy, s.mustConfirm, s.handoff,
+      s.avatar, external ? 'h:external:' + id : plannedId ? PLANNED_TOKEN + id : await tokenKey(token), token ? Date.now() + AI_TOKEN_TTL_MS : 0, ts, ts,
+      aiProjects, workspaceOf(me), external ? 1 : 0, external ? 'disconnected' : 'active']];
+    if (external) await db.batch([insertAi, ['INSERT INTO app_settings (key, value) VALUES (?, ?)',
+      ['grants:' + id, JSON.stringify(initialSecretaryGrant(me.id, workspaceOf(me), aiProjects.split(',')))]]]);
+    else await db.run(insertAi[0], ...insertAi[1]);
     invalidatePeople();
     try { await assertNameFree(name, { exceptId: id, projects: aiProjects.split(',') }); }
     catch (e) { await db.run('DELETE FROM participants WHERE id = ?', id); invalidatePeople(); throw e; }
-    return { ...aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx)), token }; // Token 原文只在建立當下給一次
+    const view = aiView(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx), me);
+    return token ? { ...view, token } : view; // Token 原文只在建立當下給一次
   }
 
   async function updateAi(ctx, me, id, body) {
@@ -1504,10 +1557,17 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   async function setAiStatus(ctx, me, id, status) {
-    const ai = await myAi(me, id);
-    await db.run('UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), ai.id);
+    const ai = await myAi(me, id, { allowExternal: true });
+    if (ai.is_external && status === 'active') status = 'disconnected';
+    const at = nowIso();
+    await db.batch([
+      ['UPDATE participants SET status = ?, updated_at = ? WHERE id = ?', [status, at, ai.id]],
+      ...(status === "disabled" ? endStanding({ participantId: ai.id }, at) : []),
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
+    ]);
     invalidatePeople();
-    return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx));
+    if (status === 'disabled') await accessChanged(workspaceOf(me), at);
+    return aiView(await db.get('SELECT * FROM participants WHERE id = ?', ai.id), await peopleMap(ctx), me);
   }
 
   async function reissueToken(ctx, me, id) {
@@ -2219,7 +2279,7 @@ ${ending}`;
   ];
   const ALWAYS_ASK = 'git commit（未開審查且流程未免核准時）、push、merge、正式資料庫遷移';
   const NEVER_GRANT = '刪除資料、對外發布、付費、上傳客戶個資、改別人的卡';
-  const grantable = ai => ai.kind === 'ai';
+  const grantable = ai => ai.kind === 'ai' && !ai.is_external;
   const noGrants = () => ({ items: [], until: null });
   function grantsView(g, ai) {
     if (!g || !grantable(ai) || (g.until && Date.parse(g.until) <= Date.now())) return noGrants();
@@ -2357,6 +2417,7 @@ ${ending}`;
       }
       for (const pj of x.added) stmts.push(projEvent(pj, me.id, `${who(pj)} 加入 ${x.target.name}`, at));
       for (const pj of x.removed) {
+        stmts.push(...endStanding({ project: pj, participantId: x.target.id, disconnect: true }, at));
         const n = x.cards.filter(c => c.project === pj).length;
         stmts.push(projEvent(pj, me.id, `${who(pj)} 移除 ${x.target.name}${n ? `（${n} 張卡退回待處理）` : ''}`, at));
       }
@@ -2370,6 +2431,7 @@ ${ending}`;
     }
     invalidatePeople();
     ctx.people = null; // 同一請求接下來要讀到更新後的成員（例如回應裡的 projects）
+    if (plan.some(x => x.removed.length)) await accessChanged(workspaceOf(me), at);
     // 移出某專案，那個專案的角色一起清掉（之後再加入＝未設定）
     const rmRoles = plan.filter(x => x.removed.length && projRoles[x.target.id]);
     if (rmRoles.length) {
@@ -2580,6 +2642,7 @@ ${ending}`;
     if (!dryRun && (roChanges.length || JSON.stringify(nextRo) !== JSON.stringify(Object.fromEntries(PROJECTS.map(pj => [pj, roMap[pj] || []]))))) {
       const at = nowIso(), stmts = [["INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(nextRo)]]];
       for (const c of roChanges) {
+        if (c.readOnly) stmts.push(...endStanding({ project: c.project, participantId: c.participantId }, at));
         stmts.push(projEvent(c.project, me.id, `${me.name} 把 ${c.name} 設為${c.readOnly ? '唯讀' : '一般成員'}${c.returnedCards.length ? `（${c.returnedCards.length} 張卡退回待處理）` : ''}`, at));
         for (const seq of c.seqs) {
           const { update, log } = cardState.transition({ seq }, '待處理', { by: me.id, via: '網頁', text: `${c.name} 在「${nameOf(c.project)}」改為唯讀，改為未指派（狀態改為待處理）` },
@@ -2590,6 +2653,7 @@ ${ending}`;
       await db.batch(stmts);
       await loadReadOnly(true);
       invalidatePeople();
+      if (roChanges.some(c => c.readOnly)) await accessChanged(workspaceOf(me), at);
     }
     if (!dryRun && roleChanges.length) {
       await loadProjectRoles(true); // applyMembership 可能清掉了移出專案的角色
@@ -2610,6 +2674,7 @@ ${ending}`;
       }
       if (stmts.length) await db.batch(stmts);
       await loadCrossRoles(true); await loadLeaders(true);
+      if (leaderChanges.some(c => !c.leader) || crossChanges.some(c => !c.crossRole)) await accessChanged(workspaceOf(me), at);
       // leader 改的成員：通知管理員（訊息發在該專案）
       if (!isAdmin && impact.length && admin) {
         for (const pj of myLead) {
@@ -2955,7 +3020,8 @@ ${ending}`;
     if (!name || name.length > 20 || /[,\n]/.test(name)) throw invalid('name 需為 1～20 字，不可含逗號或換行');
     return name;
   };
-  async function createProject(ctx, me, body, approval = null) {
+  // extra(id) → statements committed in the same transaction as the new project.
+  async function createProject(ctx, me, body, approval = null, extra = null) {
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
     const visibility = readVisibility(body.visibility ?? 'review', invalid);
@@ -2991,14 +3057,21 @@ ${ending}`;
     stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('slug', ?, ?)", [slug, id]]);
     if (code) stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('code', ?, ?)", [code, id]]);
     // 新專案只含建立者＋目前的跨專案角色（不一定是 PO、SM，可在成員與權限開關）；其他人由管理員在專案成員勾選加入
+    const owners = new Set();
     const workspace = workspaceOf(me);
     const scopedCross = workspace === 'default' ? null : await workspaceCrossIds(workspace);
     for (const p of (await peopleMap(ctx)).values()) {
       const autoJoin = visibility !== 'private' && (scopedCross ? scopedCross.has(p.id)
         : workspaceOf(p) === workspace && !p.workspace_removed_at && crossRole(p));
       if (p.kind === 'system' || p.status !== 'active' || !(p.id === me.id || autoJoin)) continue;
+      if (p.kind === 'human') owners.add(p.id);
       stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
     }
+    const parseSetting = text => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+    // A secretary whose owner chose, in an approved plan, to delegate this requested project.
+    const chosen = approval ? parseSetting((await db.get('SELECT value FROM app_settings WHERE key = ?', REQUEST_DELEGATION + approval.request.id))?.value) : null;
+    stmts.push(...await enrollSecretaries(db, workspaceOf(me), id, owners, at,
+      new Set(chosen?.ownerId === me.id && chosen.workspaceId === workspaceOf(me) ? [chosen.agentId] : [])));
     if (approval || !workspaceAdmin(me)) {
       const leaders = await loadLeaders(true);
       stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -3012,6 +3085,7 @@ ${ending}`;
         recovery.event(reviewer, 'project.creation_approve', request.id, id, {}, at)));
       stmts.push([`UPDATE project_creation_requests SET status = 'approved', decided_by = ?, decided_at = ?, project_id = ? WHERE ${condition}`, [reviewer.id, at, id, ...args]]);
     }
+    if (extra) stmts.push(...await extra(id));
     try { await withClaimWrite(() => recovery.together(workspaceOf(me), stmts)); }
     catch (error) {
       if (error.code === '23505' || /unique constraint/i.test(error.message)) throw new ApiError(409, 'PROJECT_IDENTITY_TAKEN', '專案代號或網址已有人使用');
@@ -3585,8 +3659,10 @@ ${ending}`;
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
+    const archivedAt = nowIso();
+    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], ...endStanding({ project: row.id, disconnect: true }, archivedAt), projEvent(row.id, me.id, `${me.name} 封存專案`, archivedAt)]);
     invalidateProjects();
+    await accessChanged(workspaceOf(me), archivedAt);
     return projectsResponse(ctx);
   });
   route('POST', '/api/projects/:id/unarchive', async ({ ctx, me, params }) => {
@@ -4123,6 +4199,7 @@ ${ending}`;
       recovery.assertEvent(`EXISTS (${actorCheck}) AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
         [...args, ...targetArgs, Number(admin), person.id, workspace],
         recovery.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
+      ...endStanding({ participantId: person.id, workspaceId: workspace, disconnect: true }, at),
       ...(!home ? [['DELETE FROM app_settings WHERE key = ?', [workspaceCrossKey(workspace, person.id)]]] : []),
       home ? ["UPDATE participants SET workspace_removed_at = ?, is_admin = 0 WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", [at, person.id, person.id, workspace]]
         : ["UPDATE workspace_members SET role = 'removed' WHERE workspace_id = ? AND participant_id = ?", [workspace, person.id]],
@@ -4140,6 +4217,7 @@ ${ending}`;
     invalidatePeople();
     pendCache = { at: 0, rows: null };
     ctx.people = null;
+    await accessChanged(workspace, at);
     for (const worker of workers) live?.dropPerson(worker.id, workspace);
     await notifyProjectRequests(ctx, me);
     return { ok: true, participantId: person.id };
@@ -4176,6 +4254,7 @@ ${ending}`;
         adminRoleNotice(params.id, granting, me),
       ]);
       invalidateTeam();
+      if (!granting) await accessChanged(workspace);
       await notifyProjectRequests(ctx, me);
       return { participantId: params.id, role };
     }
@@ -4206,6 +4285,7 @@ ${ending}`;
     if (!count) throw new ApiError(409, isPlatform ? 'LAST_PLATFORM_ADMIN' : 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    if (!granting) await accessChanged(workspace);
     await notifyProjectRequests(ctx, me);
     return { participantId: target.id, role };
   }
@@ -4231,6 +4311,7 @@ ${ending}`;
             WHERE peer.workspace_id = current.workspace_id AND peer.participant_id <> current.participant_id
               AND peer.role = 'admin' AND p.status = 'active' AND p.kind = 'human'))`,
       [await tokenKey(newToken()), at, t.id, me.id, t.id, workspaceOf(t), t.id, t.id]],
+      ...endStanding({ participantId: t.id, disconnect: true, ifDisabled: true }, at),
       ["UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [now, t.id, t.id, at]],
       ["DELETE FROM pair_codes WHERE participant_id = ? AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [t.id, t.id, at]],
       [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = '申請人帳號已停用', decided_at = ?, decided_by = ?
@@ -4243,6 +4324,8 @@ ${ending}`;
     if (!changes[locks.length]) throw new ApiError(409, 'ADMIN_REQUIRED', '不能停用最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
+    // The ended standing grants are audited once; every affected workspace is rechecked.
+    for (const [i, workspace] of [...new Set([workspaceOf(t), ...scopes])].entries()) await accessChanged(workspace, i ? null : at);
     for (const id of [t.id, ...ais.map(ai => ai.id)]) live?.dropPerson(id);
     for (const workspace of scopes) await notifyProjectRequests(ctx, { ...me, selectedWorkspaceId: workspace });
     console.log(`成員已停用：${t.name}（${me.name} 操作）`);
@@ -4296,6 +4379,7 @@ ${ending}`;
     ]);
     if (!recorded) throw new ApiError(409, 'ADMIN_CHANGED', '管理員或接任成員的狀態已變更，請重新整理');
     invalidatePeople();
+    await accessChanged(workspace);
     console.log(`群組管理員：${me.name} → ${to.name}`);
     return { adminId: to.id, adminName: to.name };
   });
@@ -4410,12 +4494,13 @@ ${ending}`;
       if (card.project && body.project !== card.project) { cardMismatch = `${body.cardId} 屬於「${nameOf(card.project)}」，這則訊息的專案不同，已照發但沒有掛上卡片；要掛請把 project 填 ${card.project}。`; cardSeq = null; card = null; }
       cardClosed = card && ['已完成', '已封存'].includes(card.status) ? card.status : '';
     }
+    const typed = typeof body.text === 'string' ? body.text : ''; // with files, Aigile appends their description after the member's note
     const fileIds = body.fileIds !== undefined && body.fileIds !== null ? await attachableFiles(me, body) : null;
     const askChk = await reviewsApi.checkCommitAsk(me, typeof body.text === 'string' ? body.text : '', card); // 專案開了審查，卡片沒通過就不能請人同意 commit
     const parent = me.kind === 'human' && typeof body.replyToMessageId === 'string'
       ? await db.get('SELECT id, author_id, text, project, created_at FROM messages WHERE id = ?', body.replyToMessageId) : null;
     if (parent && await canSeeMessage(me, parent)) await approvalsApi.assertBatchReply(parent, body.text);
-    const r = await createMessage(ctx, me, body, { checkProject: true, fileIds, docIds: readDocIds(body.docIds), deliveryCardSeq: cardSeq });
+    const r = await createMessage(ctx, me, body, { checkProject: true, fileIds, docIds: readDocIds(body.docIds), deliveryCardSeq: cardSeq, humanText: fileIds ? typed : true });
     const askWarn = askChk && !r.duplicate ? await reviewsApi.recordCommitAsk(me, askChk, r.message.messageId) : null; // 版本比對結果記在這則請示上，網頁照著顯示
     const flowNote = me.kind === 'human' && !r.duplicate && r.message.replyToMessageId ? await approvalsApi.recordReply(me, r.message, await db.get('SELECT id, author_id, text, project FROM messages WHERE id = ?', r.message.replyToMessageId)) : null; // 回傳算進流程了沒
     let cardLinked = cardMismatch ? false : undefined;
@@ -4489,6 +4574,147 @@ ${ending}`;
 
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
 
+  function limitActor(id, now = Date.now()) {
+    const r = rate.get(id) || { windowStart: now, count: 0 };
+    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
+    r.count++;
+    rate.set(id, r);
+    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) {
+      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
+    }
+  }
+
+  const approvals = registerSecretaryApprovals({ db, route, requireHuman, workspaceOf, readJson, ApiError, appUrl: config.appUrl });
+
+  // The owner, as selected into the workspace now, is the one who creates or requests
+  // a secretary-planned project; the workspace policy and the owner's role decide which.
+  async function ownerIn({ ownerId, workspaceId }) {
+    const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+    if (!owner) return null;
+    try { return await workspaceApi.select(owner, workspaceId); }
+    catch (error) { if (error instanceof ApiError) return null; throw error; }
+  }
+  const ownerCtx = () => ({ mark() {} });
+  const secretaryProjects = projectBuilder({ db,
+    async creationMode(identity) {
+      const me = await ownerIn(identity);
+      if (!me) return null;
+      try { await workspaceApi.requireCreate(ownerCtx(), me); return 'create'; }
+      catch (error) { if (!(error instanceof ApiError)) throw error; }
+      const row = await db.get('SELECT create_projects FROM workspaces WHERE id = ?', identity.workspaceId);
+      return row?.create_projects === 'approval' ? 'request' : null;
+    },
+    async checkName({ workspaceId, ownerId }, raw, mode, { known }) {
+      let name;
+      try { name = readProjectName(raw); } catch (error) { if (error instanceof ApiError) return error.message; throw error; }
+      if (known) return null;
+      await loadProjects(true);
+      if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceId && r.name === name)) return '已有同名的專案';
+      if (mode === 'request' && await db.get(`SELECT 1 FROM project_creation_requests WHERE workspace_id = ? AND requester_id = ? AND name = ?
+        AND status = 'pending'`, workspaceId, ownerId, name)) return '同名建案申請已在審核';
+      return null;
+    },
+    async createProject(identity, body, extra) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法建立專案');
+      return (await createProject(ownerCtx(), me, body, null, extra)).id;
+    },
+    async submitRequest(identity, body) {
+      const me = await ownerIn(identity);
+      if (!me) throw new ApiError(403, 'FORBIDDEN', '所屬人類已無法提出申請');
+      return workspaceApi.submitRequest(ownerCtx(), me, body);
+    },
+  });
+
+  // Everyone who can read a new group message in the project now, each with a
+  // check of whether they can read cards of another project. Null when unknown.
+  async function projectAudience(workspaceId, project) {
+    await loadProjects('fresh');
+    const row = projectRows.find(r => r.id === project);
+    if (!row || row.archived || workspaceOf(row) !== workspaceId) return null;
+    const people = await db.all(`SELECT * FROM participants WHERE kind IN ('human', 'ai') AND status <> 'deleted'
+      AND (workspace_id = ? OR id IN (SELECT participant_id FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'))`,
+    workspaceId, workspaceId);
+    const message = { project, workspace_id: workspaceId, created_at: nowIso() }, out = [];
+    for (const p of people) {
+      const viewer = { ...p, selectedWorkspaceId: workspaceId };
+      if (!await canSeeMessage(viewer, message)) continue;
+      out.push({ id: p.id, sees: source => {
+        const r = projectRows.find(x => x.id === source);
+        return !!r && !r.archived && projectDiscoverable(r, viewer) && (!isolatedFrom(viewer) || projectsOf(viewer).includes(source));
+      } });
+    }
+    return out;
+  }
+  const summarySources = {
+    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }),
+    // History reads never move anyone's read position or notifications.
+    messagePage: async ({ me, url, limit }) => {
+      const query = await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'messages');
+      const { rows, page } = await projectMessages({ db, scope: await messageScope(me), limit }, query);
+      const links = await cardsLinkedToMessages(rows.map(m => m.id), query.project);
+      return { rows: rows.map(m => ({ ...m, cardIds: links.get(m.id) || [] })), page };
+    },
+    members: async (me, project) => (await db.all("SELECT * FROM participants WHERE workspace_id = ? AND status IN ('active', 'paused', 'disconnected') AND kind IN ('human', 'ai')", workspaceOf(me)))
+      .filter(p => projectsOf(p).includes(project))
+      .map(p => ({ participantId: p.id, name: p.name, kind: p.kind, role: p.role || null, status: p.status, ...(p.owner_id ? { ownerId: p.owner_id } : {}) })),
+  };
+  // Test-only override for the per-call page budget.
+  const summaryMaxPages = [1, 2, 3, 4, 5].includes(Number(config.summaryMaxPages)) ? Number(config.summaryMaxPages) : 5;
+  const passes = async check => { try { await check(); return true; } catch (error) { if (error instanceof ApiError) return false; throw error; } };
+  const secretaryTeamPlans = secretaryTeam({ db, ApiError,
+    async ownerOf({ ownerId, workspaceId }) {
+      const owner = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", ownerId);
+      let me = null;
+      if (owner && !await passes(async () => { me = await workspaceApi.select(owner, workspaceId); })) return null;
+      return me;
+    },
+    projectName: async project => { await loadProjects(); return nameOf(project); },
+    projectRoles: async project => ((await roleDefsMap())[project] || []).filter(d => d.status !== 'disabled'),
+    ownerReadOnly: async (ownerId, project) => { await loadReadOnly(true); return roHuman(ownerId, project); },
+    validName: name => { try { validateName(name); return true; } catch { return false; } },
+    nameFree: (name, project, exceptId) => passes(() => assertNameFree(name, { exceptId, projects: [project] })),
+    findSecret,
+    createMember: (owner, body, id) => createAi({}, owner, body, { id }),
+    memberOf: id => db.get('SELECT * FROM participants WHERE id = ?', id),
+  });
+  // One request builds a project, its team, workflow and first cards through the builders above.
+  const secretaryBuilds = secretaryBuild({ db, projects: secretaryProjects, team: secretaryTeamPlans, workflows: () => workflow,
+    ownerOf: ownerIn, seqOfCardId, pubNo, ApiError,
+    actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) });
+  const chatGPT = registerChatGPT({ route, appUrl: config.appUrl, json, db, readJson, requireHuman, myAi, projectsOf,
+    tunnel: config.chatGPTTunnel, withWorkspaceWrite, approvals, cardGuard, createCard: (...args) => cardsApi.createCard(...args),
+    team: secretaryTeamPlans,
+    eventFetch: config.eventFetch, encrypt: value => cloudApi.encryptSecret(value), decrypt: value => cloudApi.decryptSecret(value),
+    testTools: ['1', 'true', true].includes(config.chatgptTestTools),
+    summarySources, summaryMaxPages, ruleOperations: (grant, hints) => secretaryRules.forGrant(grant, hints),
+    crossOperations: (grant, base, released, scope) => crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError,
+      summarySources, maxPages: summaryMaxPages, released, scope, actAs: (actor, method, path, body) => actAs(actor, base, method, path, body) }),
+    improvementOperations: (grant, base, released, scope) => improvements.forGrant(grant, base, released, scope),
+    anomalyOperations: (grant, released, scope) => coordination.forGrant(grant, released, scope),
+    cardOperations: ({ allowed }) => secretaryCards({ db, seqOfCardId, pubNo, sha256, approvals, allowed, ApiError, withWorkspaceWrite,
+      takers: async input => workflowTakers({ workflow, people: await peopleMap({}), roleNamesIn }, input),
+      actAs: (actor, method, path, body, approval) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body, approval) }),
+    limit: limitActor, checkActor: (...args) => directoryAccess.checkActor(...args),
+    workspaceOf, select: (...args) => workspaceApi.select(...args), seqOfCardId, pubNo, newToken, tokenKey, b64url,
+    audit: (...args) => recovery.event(...args), ApiError, projectBuilder: secretaryProjects,
+    workflows: () => workflow, actAs, trackingReady: async () => !await backup.restoring(), buildPlanner: secretaryBuilds, sha256 });
+  // An approved cross-project share is sent from the plan's own ChatGPT connection, rechecked then.
+  const liveGrant = async plan => {
+    const grant = await db.get('SELECT * FROM chatgpt_grants WHERE code_hash = ?', plan.connection_id);
+    return grant && grant.ai_id === plan.agent_id && grant.owner_id === plan.owner_id && grant.workspace_id === plan.workspace_id
+      && hasScope(grant, 'cards.write') && await chatGPT.allowed({ ...grant, project: plan.project }) ? grant : null;
+  };
+  defineCrossPublish({ approvals, ApiError, forPlan: async plan => {
+    const grant = await liveGrant(plan);
+    return grant && crossProject(grant, { db, pubNo, seqOfCardId, sha256, audience: projectAudience, approvals, ApiError, summarySources,
+      maxPages: summaryMaxPages, released: async () => !!await liveGrant(plan), scope: () => chatGPT.visible(grant),
+      actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
+  } });
+  const improvements = registerImprovements({ db, route, requireHuman, myAi, workspaceOf, readJson, invalid, ApiError, approvals,
+    grantAllowed: grant => chatGPT.allowed(grant), actAs, internalBase: config.appUrl || INTERNAL_ORIGIN, seqOfCardId, pubNo, sha256,
+    audience: projectAudience, summarySources, maxPages: summaryMaxPages });
+
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
     requireHuman(me);
     const people = await peopleMap(ctx);
@@ -4529,7 +4755,7 @@ ${ending}`;
     const waitingYou = new Map(asks.map(r => [r.author_id, Number(r.n)]));
     const reAt = new Map(reissued.map(r => [r.key.slice(9), new Date(Number(r.value)).toISOString()]));
     const now = Date.now();
-    const items = mine.map(p => ({ ...aiView(p, people), grants: grantsView(raws[p.id], p), grantable: grantable(p),
+    const items = mine.map(p => ({ ...aiView(p, people, me), grants: grantsView(raws[p.id], p), grantable: grantable(p),
       lastSeenAt: iso(p.last_seen_at), standby: !!p.standby_at && now - p.standby_at <= 20 * 60_000, skillsWaiting: waiting.get(p.id) || 0, tool: lastTool.get(p.id) || null,
       working: working.get(p.id) || null, waitingYou: waitingYou.get(p.id) || 0, reissuedAt: reAt.get(p.id) || null,
       pendingCount: pendingMap.get(p.id)?.count || 0, oldestPendingAt: pendingMap.get(p.id)?.oldestAt || null,
@@ -4540,6 +4766,7 @@ ${ending}`;
       if (it.forceStop?.state) { it.standby = false; it.isOnline = false; }
     }
     await cloudApi.decorate(items); // 雲端 AI 的模型、每輪上限、今天用量、最近幾輪
+    await chatGPT.decorate(items);
     return { items, toolsOff: tools };
   });
   route('POST', '/api/my-ais', async ({ me, req, ctx }) => {
@@ -4555,14 +4782,16 @@ ${ending}`;
   route('POST', '/api/my-ais/:id/delete', async ({ me, req, params, ctx }) => {
     requireHuman(me);
     const body = await readJson(req);
-    const ai = await myAi(me, params.id);
+    const ai = await myAi(me, params.id, { allowExternal: true });
     if (String(body.confirmName ?? '').trim() !== ai.name) throw invalid('confirmName 必須和 AI 名稱完全相同');
     const at = nowIso();
     const cards = await db.all("SELECT seq, title, project, proj_no FROM cards WHERE owner_id = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') ORDER BY seq", ai.id);
     const stmts = [
       ["UPDATE participants SET status = 'deleted', token = ?, token_expires_at = 0, updated_at = ? WHERE id = ?", ['deleted_' + ai.id, at, ai.id]],
+      ...endStanding({ participantId: ai.id }, at),
       ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE recipient_id = ? AND status = 'pending'", [at, ai.id]],
       ['DELETE FROM ai_state WHERE participant_id = ?', [ai.id]],
+      ...(ai.is_external ? [chatGPT.forget(ai.id)] : []),
     ];
     for (const c of cards) {
       const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `負責 AI「${ai.name}」已刪除，改為未指派（狀態改為待處理）` },
@@ -4571,6 +4800,7 @@ ${ending}`;
     }
     await db.batch(stmts);
     invalidatePeople();
+    await accessChanged(workspaceOf(me), at);
     let noticed = false;
     if (cards.length) {
       const people = await peopleMap({});
@@ -4813,7 +5043,7 @@ ${ending}`;
       recipientIds: recipientIds.length ? recipientIds : undefined,
       audience: q.get('audience') === 'all' ? 'all' : undefined,
       project: q.get('project') || undefined,
-    }, { fileId: id, checkProject: true, deliveryCardSeq: null });
+    }, { fileId: id, checkProject: true, deliveryCardSeq: null, humanText: note });
     return { __status: 201, file: fileView(file), message };
   }
 
@@ -5221,7 +5451,7 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
+    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, accessChanged,
     notify: notifyProjectRequests });
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
@@ -5262,7 +5492,8 @@ ${ending}`;
       const seq = cardSeq(params.id), c = seq !== null ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
       if (!c) return; // 找不到卡交給原本的路由回 404
       pj = c.project;
-    } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf(me).length === 1 ? projectsOf(me)[0] : null);
+    } else if (path === "/api/suggestions/:id/apply") pj = await cardsApi.suggestionProject(params.id, me);
+    else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf(me).length === 1 ? projectsOf(me)[0] : null);
     else if (PROJECTS.includes(body.project)) pj = body.project;
     await assertWritable(me, pj);
     if (body.project && body.project !== pj && PROJECTS.includes(body.project)) await assertWritable(me, body.project);
@@ -5332,6 +5563,39 @@ ${ending}`;
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
+  // A right that was cut ends at once what it carried: the standing grants ended in the same batch are
+  // audited here, and open approvals, standing rules and backup authorizations that fail now end for good,
+  // so restoring the right later revives none of them. The scheduler repeats this as a safety net.
+  async function accessChanged(workspaceId, at = null) {
+    if (at) await auditEndedStanding(db, at);
+    await approvals.revalidate(workspaceId);
+    await secretaryRules.revalidate(workspaceId);
+    await secretaryBackup.revalidate(workspaceId);
+  }
+  async function sweepAccess() {
+    const secondary = await secondaryWritesReady();
+    const rows = await db.all(`SELECT workspace_id FROM secretary_approvals WHERE state IN ('pending', 'approved')
+      UNION SELECT workspace_id FROM secretary_rules WHERE status = 'active'
+      UNION SELECT workspace_id FROM secretary_backups WHERE ended_at IS NULL`);
+    for (const { workspace_id: workspace } of rows) {
+      if (workspace === 'default' || secondary) await withWorkspaceWrite(workspace, () => accessChanged(workspace));
+    }
+  }
+  const auditEvent = (...args) => recovery.event(...args);
+  registerExternalSharing({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, auditEvent, accessChanged });
+  registerSecretaryActivity({ db, route, workspaceOf, requireHuman, requireAdmin, ApiError, myAi, canSecretary, seqOfCardId, pubNo, readJson, randId });
+  const secretary = registerSecretary({ db, route, requireHuman, requireAdmin, myAi, workspaceOf, readJson, invalid, ApiError, cardGuard, cardsApi,
+    assertNameFree, invalidatePeople, nowIso, endStanding, auditEvent, accessChanged });
+  registerStandingGrants({ ...secretary, db, route, invalid, readJson, nowIso, cardsApi, cardGuard, myAi });
+  const secretaryRules = registerSecretaryRules({ db, route, owned: secretary.owned, readJson, invalid, ApiError, nowIso, randId, pubNo,
+    cardPage: args => cardsApi.listCards(args, { projectRowsOnly: true }), withWorkspaceWrite, secondaryWritesReady,
+    anomalyDigest: (identity, project) => coordination.ruleDigest(identity, project) });
+  const coordination = registerCoordination({ db, route, owned: secretary.owned, pubNo, withWorkspaceWrite, secondaryWritesReady, ApiError,
+    actAs: (actor, method, path, body) => actAs(actor, config.appUrl || INTERNAL_ORIGIN, method, path, body) });
+  const secretaryBackup = registerSecretaryBackup({ db, route, owned: secretary.owned, readJson, invalid, ApiError, cloud: () => cloudApi,
+    withWorkspaceWrite });
+  const secretaryRecovery = registerSecretaryRecovery({ db, route, owned: secretary.owned, ApiError, allowed: g => chatGPT.connected(g),
+    withWorkspaceWrite, secondaryWritesReady, backup: item => secretaryBackup.takeOver(item) });
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
@@ -5663,7 +5927,27 @@ ${ending}`;
     flowTimeouts: !flowRemind ? 0 : await flowV2Api.remindTimeouts().catch(e => { console.error('flow timeouts failed:', e.message); return 0; }),
     flowRuns: await flowExt.tick().catch(e => { console.error('flow runs failed:', e.message); return 0; }),
     flowQa: !flowRemind ? 0 : await flowV2Api.remindQa().catch(e => { console.error('flow qa failed:', e.message); return 0; }),
-    cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }) }; // 卡住或排定重試的雲端 AI
+    cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }), // 卡住或排定重試的雲端 AI
+    blockedReminders: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
+    });
+  };
+  // Standing rules run beside the ten-minute jobs on their own short tick, so a
+  // rule's wall-clock time does not depend on the heavier scheduler.
+  handle.runRules = async ({ now } = {}) => {
+    const generation = await restoreWrites.snapshot();
+    if (await backup.restoring()) return { skipped: 'restore-in-progress' };
+    return restoreWrites.run(generation, async () => {
+      await loadProjects();
+      // Safety net for a cut that reached no accessChanged call: end what lost its right before anything runs.
+      await sweepAccess().catch(e => console.error('access recheck failed:', e.message));
+      // Catch-up first, so a result recorded on a reminder closes the rule's run before the rule times it out.
+      const recovery = await secretaryRecovery.run(now ?? Date.now()).catch(e => { console.error('secretary recovery failed:', e.message); return null; });
+      const out = { ...await secretaryRules.run(now ?? Date.now()), recovery };
+      const coordinated = await coordination.run(now ?? Date.now()).catch(e => { console.error('coordination failed:', e.message); return null; });
+      // Standing work assigned at its scheduled time, rechecked against its original grant.
+      const standing = await chatGPT.runStanding(now ?? Date.now()).catch(e => { console.error('standing dispatch failed:', e.message); return null; });
+      // Runs left for the external agent wake its tracking subscription.
+      return { ...out, coordination: coordinated, standing, wakes: await chatGPT.scanBlocked().catch(e => { console.error('blocked tracking failed:', e.message); return 0; }) };
     });
   };
   // 人寫欄位（說明見 markUntrusted）
@@ -5742,6 +6026,18 @@ ${ending}`;
     if (!out || (Array.isArray(out) && !out.length)) return new Response(null, { status: 202 }); // 只有通知，不用回
     return json(200, out);
   }
+  // An in-process call on behalf of a participant the server has already resolved,
+  // such as an external agent without a bearer token. Only the holder of the
+  // Request object can attach an actor, and every route guard still applies.
+  // approval: { id, cardSeq } of a change the owner approved in Aigile for exactly this card.
+  async function actAs(actor, base, method, path, body, approval = null) {
+    const req = new Request(base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Aigile-Source': 'secretary' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    internalActors.set(req, { ...actor, authKind: 'secretary', deviceId: null, loginProvider: 'local' });
+    if (approval) internalApprovals.set(req, approval);
+    const r = await handleInner(req, base);
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }
   async function handleInner(req, base) {
     const url = new URL(req.url);
     if (url.pathname === '/api/mcp') return handleMcp(req, url, base);
@@ -5761,7 +6057,8 @@ ${ending}`;
         let params; try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); } catch { throw invalid('網址參數編碼不對'); } // 壞的 % 編碼回 400，不是 500
         const ctx = { mark: timing.mark }; // 慢的 API 可以自己分段：ctx.mark('people')＝從上一段到現在
         const restoreGeneration = req.method !== 'GET' ? await restoreWrites.snapshot() : null;
-        await loadProjects();
+        const projectRead = req.method === 'GET' && (r.pattern === '/api/cards' || r.pattern === '/api/messages') && url.searchParams.has('scope');
+        await loadProjects(projectRead ? 'fresh' : false);
         timing.mark('proj');
         if (!tokensHashed) await hashOldTokens();
         if (DEFAULT_ADMIN) await (adminReady ??= ensureDefaultAdmin().catch(error => {
@@ -5769,9 +6066,10 @@ ${ending}`;
           console.error('預設管理員初始化失敗', error);
           throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
         }));
-        const me = r.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
+        const me = r.open ? null : await workspaceApi.select(internalActors.get(req) ?? await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
           r.method === 'GET' && r.pattern === '/api/workspaces');
         ctx.viewer = me;
+        if (internalApprovals.has(req)) ctx.secretaryApproval = internalApprovals.get(req);
         if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
           throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
         }
@@ -5825,6 +6123,8 @@ ${ending}`;
           out = req.method !== 'GET' && !r.pattern.startsWith('/api/admin/restore/')
             ? await restoreWrites.run(restoreGeneration, work, restoring?.record) : await work();
         } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
+        // A write may have blocked or unblocked a tracked card; the scan rereads the board itself.
+        if (req.method !== 'GET') background(chatGPT.trackBlocked());
         if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
         if (live && r.method !== 'GET' && out && typeof out === 'object' && !(out instanceof Response) && typeof out.cardId === 'string' && out.project) await liveCard(ctx, out.cardId, out.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
         timing.mark('route');
@@ -5848,10 +6148,14 @@ ${ending}`;
         e = new ApiError(500, 'INTERNAL', detail ? `伺服器錯誤：${detail}` : '伺服器錯誤');
       }
       const headers = { 'Server-Timing': timing.header(), ...(e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : {}) };
-      return json(e.status, { error: { code: e.code, message: e.message, ...(e.extra.captchaRequired ? { captchaRequired: true } : {}), ...(e.extra.suggestion ? { suggestion: e.extra.suggestion } : {}), ...(e.extra.field ? { field: e.extra.field } : {}), ...(e.extra.candidates ? { candidates: e.extra.candidates } : {}), ...(e.extra.problems ? { problems: e.extra.problems } : {}), ...(e.extra.job ? { job: e.extra.job } : {}) } }, headers);
+      return json(e.status, { error: { code: e.code, message: e.message, ...(e.extra.captchaRequired ? { captchaRequired: true } : {}), ...(e.extra.suggestion ? { suggestion: e.extra.suggestion } : {}), ...(e.extra.field ? { field: e.extra.field } : {}), ...(e.extra.candidates ? { candidates: e.extra.candidates } : {}), ...(e.extra.problems ? { problems: e.extra.problems } : {}), ...(e.extra.job ? { job: e.extra.job } : {}), ...(e.extra.questions ? { questions: e.extra.questions } : {}) } }, headers);
     }
   }
   function scopedWorkspaceRoute(pattern) {
+    if (['/api/workspace/external-sharing', '/api/my-ais/:id/external-sharing'].includes(pattern)) return true;
+    if (pattern.startsWith('/api/my-ais/:id/secretary/') || ['/api/my-ais/:id/secretary', '/api/workspace/secretary-policy'].includes(pattern)) return true;
+    if (pattern.startsWith('/api/chatgpt/') || pattern === '/api/secretary/approvals/:id') return true;
+    if (['/api/my-ais/:id/enable', '/api/my-ais/:id/disable', '/api/my-ais/:id/disconnect', '/api/my-ais/:id/tunnel-check'].includes(pattern)) return true;
     if (pattern === '/api/members/matrix') return true;
     if (pattern === '/api/participants/:id/reset-login') return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;

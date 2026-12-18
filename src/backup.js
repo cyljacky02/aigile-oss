@@ -16,12 +16,15 @@ export const EXPORT_TABLES = ['workspaces', 'projects', 'project_statuses', 'pro
   'decision_resolutions', 'cards', 'card_log', 'card_msgs', 'card_links', 'suggestions', 'avatars', 'avatar_proposals',
   'skills', 'skill_allows', 'skill_installs', 'skill_syncs', 'skill_uses', 'join_requests', 'doc_folders', 'docs', 'card_attachments', 'files', 'file_audit', 'file_chunks',
   'kb_chunks', 'kb_pages', 'human_intro_fields', 'human_intro_suggestions', 'human_intro_notices', 'human_intro_profile_notices', 'card_reviews', 'review_change_sets', 'ai_models', 'model_connections', 'cloud_agents', 'approvals', 'card_steps', 'batches', 'batch_versions', 'card_exceptions',
-  'card_flows', 'card_step_events', 'card_sizes'];
+  'card_flows', 'card_step_events', 'card_sizes', 'secretary_work', 'secretary_rules', 'secretary_rule_runs'];
 // 不匯出：登入用的（Token、密碼雜湊、裝置、登入碼、邀請、救援連結、登入通知、失敗次數）
 // schema_migrations：每個站自己套過哪些資料庫升級，不跟著備份搬
 // Review manifests are durable. Keep the expiring source-code cache out of backups.
 export const SKIP_TABLES = ['review_change_parts', 'devices', 'invites', 'pair_codes', 'credentials', 'login_fails', 'rescue_links', 'account_notices', 'schema_migrations', 'cloud_runs', 'launchers', 'launcher_pair_codes', 'launcher_regs', 'launcher_jobs', 'launcher_pair_failures', 'launcher_browser_requests', 'launcher_folders', 'launcher_pair_workspaces', 'launcher_folder_removals',
-  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions']; // 目錄身分綁定由新站管理員驗證後重新建立。
+  'flow_runs', 'flow_deliveries', 'directory_identities', 'push_subscriptions', 'chatgpt_grants', 'chatgpt_used_refresh', 'standing_grants', 'standing_dispatches', 'secretary_approvals', 'secretary_requests',
+  'secretary_subscriptions', 'secretary_alerts', 'secretary_rule_wakes', 'secretary_deliveries', 'secretary_reads', 'secretary_asks', 'secretary_followups',
+  'secretary_backups', 'secretary_takeovers']; // Tracking holds sealed callback secrets and dies with the connection.
+  // 目錄身分綁定由新站管理員驗證後重新建立。
 const FILE_TABLES = ['docs', 'card_attachments', 'files', 'kb_chunks']; // 不含附件時整張不帶（kb_chunks 是文件內容，沒文件就不帶）
 const BLOB_COLS = { avatars: ['data'], avatar_proposals: ['data'], file_chunks: ['data'] };
 const DROP_COLS = { participants: ['token', 'token_expires_at'], // 匯入時換新：Token 隨機、已過期
@@ -178,6 +181,20 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
     const stmts = [
       ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
       reserveRestoreRow, state ? requirePhase(state) : guardEmpty,
+      ['DELETE FROM chatgpt_grants', []],
+      ['DELETE FROM standing_grants', []],
+      ['DELETE FROM standing_dispatches', []],
+      ['DELETE FROM secretary_approvals', []],
+      ['DELETE FROM secretary_subscriptions', []],
+      ['DELETE FROM secretary_alerts', []],
+      ['DELETE FROM secretary_rule_wakes', []],
+      ['DELETE FROM secretary_deliveries', []],
+      ['DELETE FROM secretary_reads', []],
+      ['DELETE FROM secretary_asks', []],
+      ['DELETE FROM secretary_followups', []],
+      ['DELETE FROM secretary_backups', []],
+      ['DELETE FROM secretary_takeovers', []],
+      ['DELETE FROM chatgpt_used_refresh', []],
       ...EXPORT_TABLES.filter(t => t !== 'participants').map(t => [`DELETE FROM ${t}`, []]),
     ];
     for (const table of ['credentials', 'devices', 'directory_identities', 'pair_codes', 'account_notices']) {

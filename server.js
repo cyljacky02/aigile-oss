@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './src/core.js';
+import { tunnelSettings } from './src/chatgpt-tunnel.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
 import { openNodeDb } from './src/db-node.js';
 import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
-import { PAGE_HEADERS } from './src/security-headers.js';
+import { PAGE_HEADERS, pageHeaders } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
 import { createStaticCache, staticResponse, bufferEntry } from './src/static-files.js';
 import { dbStorage } from './src/storage-db.js';
@@ -36,6 +37,11 @@ if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
   process.exit(1);
 }
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
+const chatGPTTunnel = tunnelSettings(process.env, PORT);
+if (chatGPTTunnel) {
+  if (HOST && HOST !== '127.0.0.1') throw new Error('CHATGPT_TUNNEL_ID requires HOST=127.0.0.1');
+  HOST = '127.0.0.1';
+}
 
 // 資料庫：沒設 DATABASE_URL＝SQLite（DATA_DIR/switch.db，照舊）；設了 postgres://…＝Postgres（要先 npm install）
 // 測試：AIGILE_TEST_PG_URL（只准本機）＋測試模式＝每個 DATA_DIR 用自己的 schema，SQLite 與 Postgres 跑同一套測試
@@ -94,6 +100,9 @@ const handle = createApp({
   config: {
     directory,
     roomCode: process.env.ROOM_CODE,
+    appUrl: process.env.APP_URL,
+    chatGPTTunnel,
+    chatgptTestTools: process.env.AIGILE_CHATGPT_TEST_TOOLS, // 1＝列出 ChatGPT 測試卡號與測試事件（只給測試與真實平台驗收）
     openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關（跟 Workers 一樣）
     defaultAdmin: process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : '1', // 新站自動建預設管理員（測試模式不建，照舊第一位註冊＝管理員）
     adminPassword: process.env.ADMIN_PASSWORD,
@@ -104,6 +113,7 @@ const handle = createApp({
     rateLimitPerMin: process.env.RATE_LIMIT_PER_MIN, // 只給本機測試用；正式環境固定每分鐘 120
     aiTokenTtlHours: process.env.AI_TOKEN_TTL_HOURS,
     cloudFetch: nodeModelFetch({ hosted: false }),
+    eventFetch: nodeModelFetch({ hosted: true, stream: true }),
     flowNet,
     flowTestOrigin,
     flowFetch: nodeModelFetch({ hosted: flowNet !== 'lan', stream: true }),
@@ -139,6 +149,11 @@ const scheduled = opts => handle.runScheduled(opts).catch(e => console.error('sc
 scheduled({ force: true }); // 啟動那一次全部都做；之後每 10 分鐘的輕工作，重的（逾時提醒、封存）每小時
 const scheduleMs = legacyProjects ? Number(process.env.SCHEDULE_EVERY_MS) : 0;
 setInterval(() => scheduled(), scheduleMs > 0 ? scheduleMs : 10 * 60_000).unref();
+// 長期管理規則：每分鐘檢查一次（時間由 Aigile 掌握，不靠外部對話的排程）
+const rules = () => handle.runRules().catch(e => console.error('rules', e));
+rules();
+// 對齊每分鐘開頭（多 1 秒），定在整分的規則最多晚約一秒
+setTimeout(() => { rules(); setInterval(rules, 60_000).unref(); }, 61_000 - Date.now() % 60_000).unref();
 if (directory) {
   let checkingDirectory = false;
   const checkDirectory = async () => {
@@ -174,7 +189,7 @@ function serveStatic(req, res, pathname, origin, v = null) {
     return res.end('Not found');
   }
   const ext = path.extname(file).toLowerCase();
-  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: PAGE_HEADERS };
+  const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: pageHeaders(pathname) };
   if (ext === '.html') { // 跟正式環境一樣：換上群組名與連結預覽
     return handle.pageHtml(fs.readFileSync(file, 'utf8'), origin, assetVersions()).then(html => sendStatic(res, staticResponse({ ...base, contentType: MIME['.html'], entry: bufferEntry(Buffer.from(html)) })));
   }
@@ -206,7 +221,7 @@ async function receive(req, res, expectContinue = false) {
         return sendJson(res, 403, 'HTTPS_REQUIRED', '公司登入需要 HTTPS');
       }
     }
-    if (!url.pathname.startsWith('/api/') && !['/docs/ai-integration.md', '/docs/api-reference.md'].includes(url.pathname)) return await serveStatic(req, res, url.pathname, base, url.searchParams.get('v'));
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/.well-known/oauth-') && !['/docs/ai-integration.md', '/docs/api-reference.md'].includes(url.pathname)) return await serveStatic(req, res, url.pathname, base, url.searchParams.get('v'));
 
     const len = Number(req.headers['content-length'] || 0);
     if (len > MAX_BODY) { req.resume(); return sendJson(res, 413, 'PAYLOAD_TOO_LARGE', '請求內容過大'); }

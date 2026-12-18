@@ -68,6 +68,105 @@ AI 發的 [需確認] 有「請同意 commit／push／部署／正式庫遷移�
 - 只要數字：`GET /api/notifications/count` → `{ "pending": 3 }`。
 - 主人可對自己的本機 AI 呼叫 `POST /api/my-ais/:id/force-stop` 與 `POST /api/my-ais/:id/resume`。停止時接入程式的未讀數回 `pending: 0` 和 `stop`，接入程式以 `POST /api/me/force-stop/ack` 確認。
 
+### 外部代理的祕書委託
+
+以下 `/api/my-ais/:id/secretary` 操作只接受所屬人類的登入身分，限目前工作區。它們不提供外部服務憑證，也不對外分享資料。
+
+- `GET` 讀取 `preset`、`projects`、`includeFuture`、`overrides`、可選的 `available` 與各案已生效的 `effective` 操作。停用時有效操作為空。
+- `PUT` 完整取代委託。例如 `{"preset":"Assistant","projects":["a","b"],"overrides":{"b":{"preset":"Observer"}}}`。`projects:"all"` 只選當下所屬專案；只有 `includeFuture:true` 才在建立新專案時加入所屬人類同時加入的專案。`projects:[]` 且未勾選未來專案可清空委託。
+- `GET …/secretary/cards?project=a` 以祕書權限列出單一專案的卡號、標題、狀態，支援 `limit`、`cursor`。`POST …/secretary/cards` 僅接受 `{project,title,requestId}`，以祕書身分開未指派的工作卡，不接受核准、派工或流程參數。
+- `GET /api/workspace/secretary-policy` 讀取工作區政策，工作區管理員可 `PUT` `{enabled:false}` 停用祕書。
+
+伺服器每次執行前呼叫 `await canSecretary(db, { agentId, ownerId, workspaceId, project, action })`（`src/secretary-authz.js`）。身分與工作區須來自已驗證的委託、專案須從目標資源確認。只有 `true` 才通過專案權限檢查；錯誤一律停止。另須檢查資源存取、連線、分享範圍及必要核准。此檢查不代表已連線；主人可在未連接時在站內驗證委託。
+
+### 外部 AI 資料分享
+
+「我的 AI」中的工作區管理員可設定分享上限，所屬人類可再縮小各代理的範圍。這些設定不授予站內存取權，也不會擴大已同意的 OAuth 範圍。一個 ChatGPT 連接服務祕書委託中所有可分享的專案，每次呼叫逐案重查委託、權限與分享；同意時不需輸入卡號。測試卡號工具與測試事件只在設定 `AIGILE_CHATGPT_TEST_TOOLS=1` 時提供。解除連接不能保證收回已送出的資料。
+
+- `GET` / `PUT /api/workspace/external-sharing`（工作區管理員）：完整設定 `{enabled:true,services:["chatgpt"],projects:"all",categories:["cards","messages"]}`。`projects` 也可指定專案 ID 陣列；`"all"` 只代表政策不另限制專案，並不自動增列代理委託。空陣列表示不允許。
+- `GET` / `PUT /api/my-ais/:id/external-sharing`（所屬人類）：寫入 `{categories:["cards"]}`，回傳個人設定 `categories` 和依目前委託、讀取權限及政策計算的 `effective`（專案 ID → 分類陣列）。同意頁以此列出連接會服務的專案。
+- 兩層預設皆允許 `projects`、`cards`、`workflows`、`messages`、`knowledge`、`documents`，預設不允許 `attachments`、`dms`、`otherMemory`。兩層都明確允許仍須檢查資源權限和具體的連接授權。
+
+外送前按專案呼叫 `src/external-sharing.js` 的 `await filterExternalSharing(db, {agentId, ownerId, workspaceId, project, action, service:"chatgpt"}, fields)`。身分、操作及分類由伺服器提供，不能取自模型。每次重新執行 `canSecretary`，再取兩層政策交集。`fields` 為 `[{categories:["cards"],value:cardId},{categories:["cards","attachments"],value:fileName}]`；只回傳通過所有來源分類的值陣列，未知或未分類資料不送出。先檢查連線、資源 ACL、必要核准及實際 OAuth 授權，僅提供明確挑選的欄位，不能傳整筆資料或未分類的混合文字。
+
+事件投遞及重試前重新檢查，空結果不通知；搜尋、摘要先篩選再分頁、組合或計數。拒絕、錯誤及不完整提示不可包含受限來源、名稱、連結或數量。測試：`node scripts/external-sharing-test.js`。
+
+### 祕書活動與稽核
+
+`GET /api/my-ais/:id/secretary/activity?limit=50&before=…&result=failed`：主人與有權的工作區管理員以人類登入查閱。依目前專案權限過濾後再分頁。回傳 `items`（新到舊）、`nextBefore`、`mine`、`paused` 及 `work`（目前事項，不隨歷史分頁）。查詢參數皆可省略。既有 `chatgpt.*` 紀錄亦可查閱，不能辨識的來源為 `unknown`。此介面不提供給外部代理。
+
+僅主人可 `POST` 至上述路徑加上 `/track` `{project,cardId}`、`/check` 或 `/stop` `{workId}`、`/pause`、`/resume`、`/revoke`。追蹤與重新檢查只在站內讀取卡片狀態。暫停針對這位祕書；停止的事項不能恢復。撤銷會清空專案委託、取消未來專案自動加入並停止追蹤。解除 OAuth 連接仍使用 `/api/my-ais/:id/disconnect`。
+
+伺服器整合：`await recordSecretaryActivity(db, event, changes = [])`（`src/secretary-activity.js`）將稽核、事項狀態和選用的 `[sql, args]` 變更一起提交。此函式**不授權**。每次執行、重試及備援前都要重新呼叫 `canSecretary`，既有事項務必傳入同一個 `workId`，錯誤或拒絕時不得執行；拒絕與失敗也要各記一筆（不傳入變更）。
+
+- `event`：已驗證的 `workspaceId,ownerId,agentId,project,action,result`。`executorId` 預設為代理，主人操作或備援接手須改傳實際執行者。`action` 用固定程式代碼，儲存時自動加 `secretary.`；`result` 為 `allowed/refused/failed/retry/backup/duplicate`。`source` 為可信的 `interactive/background`，否則省略。
+- `basis` 為 `delegation/rule/consent/owner`，`basisId` 指向權限組合或適用的授權、規則。`approval` 為 `not_required/pending/approved/refused/expired/unknown`，`approvalId` 指向核准紀錄。前後差異 `before/after` 僅保留 `cardId,version,enabled,preset,state`。所有識別碼只能傳站內非機密參照，不得傳使用者文字、憑證或請求內容。
+- `workId` 為穩定的事項識別碼；可用 `state` 更新目前狀態：`tracking/anomaly/pending_approval/no_response/failed/rule/completed/stopped`。未指定時僅追加歷史。規則與待核准等狀態須由對應服務回報，不從對話或投遞結果猜測。
+
+`Observer`：`read`、`summary`、`monitor`。`Assistant`（預設）再加 `card.create`、`comment`、`suggest`。`Coordinator` 再加 `dispatch.plan`、`remind`、`coordinate`。`Manager` 再加 `project.plan`、`workflow.plan`、`team.plan`、`resource.plan`（調整工作分配）。`Custom` 用 `actions` 陣列逐項選取。規劃權限不代表可直接派工、發布或代替人類核准。
+
+#### 持續授權
+
+「我的 AI → 祕書權限」只讓所屬人類管理已儲存權限內的持續授權。根路徑為 `/api/my-ais/:id/secretary/standing-grants`，不開放給外部服務或其他成員。
+
+- `POST` 傳 `{project,workType:"Bug",targetId,expiresAt?}`。一筆只涵蓋一個專案、一種工作和一位可接單成員；工作代碼區分大小寫，限 1～48 個文字、數字或 `._-`，不支援萬用字元。選填到期時間為未來的 ISO 時間。回傳新的 `id`，不會更新或重新啟用原授權。
+- `GET` 回傳 `items`，只列本人仍有權看到的專案。`status` 為 `active`、`expired`、`revoked` 或 `invalidated`。`DELETE /:grantId` 撤銷該授權。縮小範圍時撤銷舊項目，再確認較窄的新授權。
+- `POST /:grantId/proposals` 傳 `{project,workType,targetId,title,requestId}`，還需 `suggest` 和 `card.create`。只建立待採用的派工建議，不代表已指派。本人以 `POST /api/suggestions/:id/apply` 傳 `{}` 採用原內容，不能換專案、工作或對象。批次採用也逐項檢查。撤權立即停止受影響的待辦；唯讀不撤回單純讀取同意，失去讀取權則清除該專案的 OAuth 授權與所附訂閱。
+
+伺服器在每次執行、重試與備援接手前，以原委託呼叫 `await canStandingGrant(db, { grantId, agentId, ownerId, workspaceId, project, action: "dispatch.plan", workType, targetId })`（`src/standing-grants.js`）。它會重查 `canSecretary`、接單資格、授權範圍及到期狀態。身分及工作範圍必須取自已驗證的伺服器紀錄；不得採信訊息或規則聲稱的授權，也不可為舊工作尋找新的授權編號。`true` 只是通過規劃檢查，不替代資源權限、外部分享同意或必要核准。測試：`node scripts/standing-grants-test.js`。
+
+ChatGPT 祕書在 `aigile_dispatch_work` 傳入符合持續授權的 `workType` 與對象時，不逐次請示即建立待處理卡，或依 `notBefore` 排定（`path:"standing"`）。每次執行都以原授權編號重查，授權失效的派工永久停止，新授權不會重啟舊派工。測試：`node scripts/standing-dispatch-test.js`。
+
+#### 長期管理規則
+
+規則只決定何時檢查、做什麼和通知誰，**不授予權限**。根路徑 `/api/my-ais/:id/secretary/rules` 只開放給所屬人類（其他成員與管理員皆 403/404）。
+
+- 欄位：`{project, name?, trigger, timezone, action, notify?, timeoutMinutes?, onTimeout?}`。`trigger` 為 `{type:"schedule", days:"daily"|"weekdays"|"weekends"|[1-7], time:"HH:MM"}` 或 `{type:"event", event:"card.blocked"}`；定時規則必須給 IANA `timezone`。`action` 為 `summary`（需 `summary` 權限）、`blocked` 或 `anomalies`（皆需 `monitor`；`anomalies` 依主人的異常監控設定列出各監控的卡號）。`notify` 預設 `["owner"]`，可加 `agent`；`timeoutMinutes` 5～1440，預設 60；`onTimeout` 為 `notify_owner`（預設）、`renotify`（再喚醒外部代理一次並重新計時，仍無結果再通知主人；訂閱已過期時直接通知主人）或 `expire`。
+- `POST /preview`：缺少或含糊的欄位回 `{needsClarification:true, questions:[{field,reason,hint}]}`，不猜時區或時間；完整時回 `previewId`、正規化的 `rule`、`nextRuns`（UTC 與當地時間）及 `allowed`。`POST` 建立須帶相同欄位與 `previewId`，否則 409；同一 `previewId` 重送回原規則（`duplicate:true`）。
+- `GET` 列出規則，含 `status`（`active/paused/suspended`）、`effective`（目前權限能否執行）、`nextRuns`、`lastRun`。`PATCH /:ruleId` 需 `version`，舊版本回 409。`POST /:ruleId/pause`、`/resume`、`DELETE /:ruleId`、`GET /:ruleId/runs`。
+- 執行：伺服器每分鐘（Workers 每次 cron）呼叫 `runRules`。時間以 Aigile 為準，不依賴對話服務的排程。每個時段或每次受阻（卡片恢復前）只產生一筆執行；重啟或多個程序同時檢查不重複。停機超過時限的時段記為 `missed`，不補發。每次執行重查 `canSecretary`（含以規則編號為 `workId` 的事項）；暫停自動化只延後，權限不足則把規則設為 `suspended` 並通知主人，恢復權限不會自動重啟，須主人 `resume`。
+- 執行狀態：`pending`、`delivered`（已寫入主人的 Aigile 收件匣）、`completed`/`failed`（外部代理回報結果）、`timed_out`、`missed`、`resolved`（條件已解除，不再催辦）、`stopped`。交給外部代理的執行只有收到結果才算完成；連線中斷或逾時不會標示送達或完成，逾時後的晚到結果被拒。
+- ChatGPT（連接服務的任一專案，選填 `project`，未填用預設專案；`aigile_rule_runs` 涵蓋全部）：`cards.read` 提供 `aigile_rule_preview`、`aigile_rules`、`aigile_rule_runs`；`cards.write` 另提供 `aigile_rule_create`、`aigile_rule_run_complete`。外送摘要只含卡號與數量，並經外部分享設定過濾。測試：`node scripts/standing-rules-test.js`。
+
+#### 受阻卡追蹤
+
+ChatGPT 以 `events.subscribe` 訂閱 MCP 事件 `aigile.blocked_cards`（參數 `projects` 選填，限已委託 `monitor` 且卡片可外送的專案；不填＝目前全部，不含日後新增）。Aigile 在寫入後與排程時自行偵測訂閱開始後的新受阻卡，不看是否點名祕書。事件只帶 `alerts[{alertId,project,cardId,reason,waitingFor,blockedAt}]`、`ruleRuns[{runId}]`（待外部代理處理的規則執行）與 `more`；喚醒後須以唯讀工具 `aigile_blocked_cards` 讀回最新狀態，`resolved` 列出已解除、不再催辦的卡。同一次受阻只提醒一次；投遞與讀取每次重查連線、委託、暫停及分享設定。撤銷某專案的 `monitor` 會永久移出該訂閱；暫停或收緊分享只暫緩投遞。
+
+- Web Work 與 dots 是同一位祕書的兩個執行端，共用同一個 OAuth 連線與任務，但分開提醒與讀取：每個訂閱各自投遞尚未處理的提醒，一端讀取或回呼成功不會讓另一端漏掉；新訂閱（例如重新連接後）會補收仍待處理的提醒。任務狀態只有一份：`pending`、`in_progress`（認領，15 分鐘後未更新即重新開放）、`awaiting_owner`、`completed`、`failed`，只能以 `aigile_blocked_card_update`（`alertId`、`state`、`taskVersion`，選填 `note`、`eventId`）依版本更新；版本過期回 `TASK_CHANGED` 並附目前任務，已有結果回 `TASK_CLOSED`，重送同一請求回 `duplicate: true`，兩端同時送出只有一筆生效，活動紀錄 `secretary.tracking.task` 皆留下允許、重複或拒絕。讀取位置：帶本站投遞過的 `eventId` 時算該訂閱；否則依 `_meta.openai/session` 各自一個位置，皆無時共用一個未歸屬位置。`User-Agent`（Work 為 `openai-mcp/… (Codex)`）只用來標示執行端，未知即標 `unknown`，不作為授權或讀取位置依據。`aigile_rule_run_complete` 同理：另一端已記錄相同結果回 `duplicate`，不同結果回 `RUN_CLOSED`。
+- `GET /api/my-ais/:id/secretary/tracking`（僅所屬人類）：`query`（查詢能力）與 `tracking`（追蹤能力）分開；`subscriptions[{id,surface:work|dot|unknown,projects,state:active|expired|ended,endReason,refreshBefore,lastSentAt,lastStatus}]`；`alerts[{alertId,project,cardId,state,blockedSince,acceptedAt,readAt,resolvedAt,task,surfaces,otherReads}]`，`state` 為各端彙總：`pending`、`failed`、`delivered`（回呼已接受，祕書尚未讀回）、`processed`（已有一端讀回）、`resolved` 或 `stopped`；`task{state,version,surface,at,note}` 是共用任務狀態；`surfaces[{subscriptionId,surface,delivery:pending|sending|notified|failed,deliveredAt,readAt}]` 是各訂閱的通知與讀取；`otherReads[{surface,position:session|unattributed,readAt}]` 是未歸屬訂閱的讀取。
+- `DELETE /api/my-ais/:id/secretary/tracking/:subId`：主人停止該訂閱；ChatGPT 之後的續期被拒。解除連線則結束該連線的所有訂閱。測試：`node scripts/blocked-tracking-test.js`。
+- 補查與逾時：回呼成功只代表收到，任務仍待處理。`runRules` 每次先檢查未完成的受阻提醒：時限與處置取自該專案的 `card.blocked` 規則，沒有規則時為 60 分鐘、`renotify`。逾時先補查：卡片已不受阻就結束、不催辦；祕書受阻後曾在該卡留言就記為補查完成。否則依處置再通知所有訂閱一次（新的 `eventId`、同一 `alertId`），或以 `[追蹤]` 通知主人；每則提醒最多通知主人一次。暫停、追蹤結束或撤權時不催辦，恢復後重新計時；停機跨過多個時限仍只推進一步。規則本身以自己的執行通知代理時，由該執行負責催辦，受阻提醒不再另催；任一邊記錄結果會同步關閉另一邊。未開啟雲端代理備援時不會呼叫任何雲端模型。
+- `GET /api/my-ais/:id/secretary/recovery?days=7`（僅所屬人類，1～30 天）：以期間內所有受阻提醒與交給代理的規則執行為分母。`items[{kind:alert|rule_run,itemId,project,cardId?,delivered,deliveredAt,readBack,readAt,result,reason,renotified,ownerRemindedAt,evidence}]`；`result` 為 `completed`（正常完成）、`recovered`（再通知、提醒主人或補查留言後才完成）、`failed`、`resolved`、`stopped`、`expired`、`timed_out`、`missed`、`awaiting_owner`、`open`；未完成者的 `reason`：`not_delivered`、`no_follow_up`（回呼已接受但無後續）、`read_no_result`、`claim_expired`、`in_progress`、`awaiting_owner`、`paused`、`revoked`、`tracking_ended`、`tracking_stopped`、`agent_unreachable`、`missed`、`rule_stopped`。`backup`（雲端備援處理中）、`backup_failed`；備援完成者 `evidence: backup`。`totals{events,delivered,readBack,renotified,ownerReminded,results,reasons}`。測試：`node scripts/event-recovery-test.js`。
+- 雲端代理備援（預設關閉）：`GET /api/my-ais/:id/secretary/backup`（僅所屬人類）回 `items[{id,project,backupId,name,terms{connectionId,model,maxTools,maxTokens},dailyLimit,status}]`、可指定的 `candidates`（主人自己的雲端代理，每位只屬一個專案）與近期 `takeovers`；`PUT` 帶 `{backupId, costAuthorized: true, dailyLimit?}`（1～30，預設 3）開啟該雲端代理專案的備援，缺 `costAuthorized: true` 回 `COST_NOT_AUTHORIZED`；`DELETE …/backup/:configId` 關閉。費用授權綁在當下的模型設定、模型與每輪上限，任一改變即 `status: cost_changed`，須重新授權。逾時本應提醒主人時，若該專案備援有效、任務非 `awaiting_owner`、未達每日上限，且主人當下權限、祕書委託（`read`、`comment`）、暫停開關、外部分享與雲端代理自身成員資格都允許，就以同一交易記一次接手並獨佔認領共用任務（`task.surface: backup`；祕書此時更新回 `TASK_CHANGED`），再用既有雲端代理執行一輪。該輪只拿到 `aigile_card_get`、`aigile_history`、`aigile_post`，每次呼叫重查上述條件，只能讀這張卡並以固定 `requestId` 在卡上留一則說明（通知主人以外的人需 `remind`）；不能改卡、認領、派工或做需核准的事。留言即完成任務；未留言（停用、撤權、暫停、到上限、出錯）就交回任務並照常提醒主人。每則提醒最多接手一次。活動紀錄 `secretary.backup.enable|disable|takeover|read|write|result` 以 `executorId` 記備援代理、`reason` 記接手或拒絕原因。測試：`node scripts/secretary-backup-test.js`。
+
+#### 跨專案改善建議
+
+祕書只讀取已委託、具 `monitor` 權限且外部分享設定放行的專案，找出重複工作、無人負責的工作（角色缺口）、多張卡等待同一人（瓶頸）及工作量不均。建議預設只給主人，**不會更動任何專案**。
+
+- 監控設定：`GET`／`PUT /api/my-ais/:id/secretary/improvement-monitors`，只開放給所屬人類。`PUT` 傳部分設定 `{monitors:{duplicateWork:{enabled,minSimilarity 0.5～1}, roleGap:{enabled,minUnassigned 1～50,minAgeHours 0～720}, bottleneck:{enabled,minWaiting 2～50}, loadImbalance:{enabled,minOpen 2～100,ratio 1.5～10}}}`；未知欄位或超出範圍回 400。
+- ChatGPT：`cards.read` 提供 `aigile_improvement_suggestions`（`days` 1～90，預設 14）。每項建議附 `sources`（專案與卡片更新時間）、`observationWindow`、`affectedWork`（卡號）、`dataGaps` 及 `confidence`（`supported`／`uncertain`）。`conclusion` 為 `suggestions`、`no_findings`（全部讀完才會出現）、`insufficient_evidence` 或 `monitors_off`。沒有自己負責的卡不等於閒置：這些成員列為 `no_observed_work`，不會被當成可接手的人。
+- `cards.write` 另提供 `aigile_improvement_share_preview`／`_publish`：轉發前重查目標群組或卡片目前每位收件人能否看到每個來源專案，只送一次。`aigile_improvement_followup` 只能把建議點名的一張卡改派給同專案成員；需該專案的 `resource.plan`（Manager 且主人是專案負責人或管理員），只建立待核准計畫，主人在 Aigile 核准後以 `aigile_resume_approval` 執行（以主人自己的看板權限修改）。撤權、改卡或拒絕都使計畫失效。測試：`node scripts/improvement-suggestions-test.js`。
+
+#### 異常偵測與主動協調
+
+Aigile 依主人的監控設定，從正式紀錄找出未接單（指派後負責人未認領）、受阻、決策停滯，以及資訊矛盾（卡片仍是「受阻」，但之後有成員留言說已解除）。只看已委託 `monitor` 且外部分享設定放行的專案。留言不會取代正式狀態，祕書也不會因留言改卡。
+
+- 監控設定與改善建議共用 `PUT /api/my-ais/:id/secretary/improvement-monitors`：`notAccepted`、`blocked`、`decisionStall` 各有 `{enabled, ask, minHours 0～720, replyHours 1～168}`，`contradiction` 有 `{enabled, ask, replyHours}`。`ask` 決定祕書能否詢問負責人；`replyHours` 是詢問後多久沒回應就提醒主人。關閉監控會停止它尚未結束的詢問。
+- ChatGPT：`cards.read` 提供唯讀 `aigile_anomalies`。每項附 `sources`（卡片狀態與起始時間；矛盾另附留言的訊息編號、作者、時間與內容）、`responsible`、`canAsk`／`cannotAsk`（`ask_off`、`not_delegated`、`own_card`、`no_responsible_person`、`is_owner`、`already_asked`）及既有詢問。訊息類資料不外送時不報矛盾，`dataGaps` 標示 `messages_not_shared`。
+- `cards.write` 另提供 `aigile_coordination_ask`（只收 `anomalyId`）：須有 `coordinate`（受阻、矛盾）或 `remind`（未接單、決策停滯）委託，即 Coordinator 以上。Aigile 以祕書身分在該卡留言，只 @ 紀錄上的負責人（矛盾問卡片負責人、受阻問等待對象或負責人、未接單問負責人、決策問決策者），附卡號與來源。同一異常只問一次，同一張卡有未結束的詢問時不再問；祕書不能指定或增加對象。
+- 追蹤：`replied`（對象之後在該卡或回覆該詢問的留言）、`accepted`（對象認領）、`awaitingOwnerApproval`（祕書對該卡提出、待主人核准的修改）分開記錄。`stage` 為 `asked`、`replied`、`accepted`、`awaiting_owner`、`no_response`、`resolved`、`stopped`。卡片正式解除（狀態改變、改派或決定）即 `resolved`，不再催辦。逾 `replyHours` 仍無回覆、接單或待核准時，Aigile 在主人收件匣提醒一次（`[祕書協調] …`）。祕書自己的留言不算回覆，也不會形成矛盾。撤權、主人停止該事項或關閉監控即 `stopped`，不再提醒。
+- `GET /api/my-ais/:id/secretary/coordination`（僅所屬人類）：`anomalies`、`asks`、`gaps`、`paused`。活動紀錄動作為 `secretary.coordination.read`、`.ask`、`.track`、`.resolve`、`.timeout`、`.stop`。測試：`node scripts/anomaly-coordination-test.js`。
+
+### 祕書操作的本人核准
+
+需要本人核准的祕書操作先建立預覽，只有所屬人類在 Aigile 登入後明確核准該版本，才會執行。一般登入、開啟連結、對話文字、模型參數或 ChatGPT 的「允許」提示都不算核准。
+
+- `GET /api/secretary/approvals/:id` 只回給所屬人類（目前工作區），內容為祕書、專案、動作、變更內容、`version`、`state`、期限及完成後的 `result`。開啟連結不會改變狀態。
+- `POST /api/secretary/approvals/:id` 只接受 `{decision:"approve"|"reject", version}`。版本不符、已決定或已過期時回 409。核准前會重新檢查權限；不通過回 403，該次同意立即失效。AI Token 與 ChatGPT 存取憑證都不能決定。
+- `state`：`pending` → `approved`／`rejected`；`approved` 只能執行一次，完成後為 `completed`。`expired`、`invalidated`（權限、連線或委託改變）都不能再使用，必須重新預覽。修改內容會產生新版本並取消舊版本的同意。
+
+伺服器端以 `registerSecretaryApprovals`（`src/secretary-approvals.js`）提供 `define`、`request`、`resume`。每種操作以 `define({ action, authorize, execute, result })` 登記：`authorize(plan)` 每次重新檢查所屬人類、祕書、連線及資源權限；`execute(plan)` 須以方案 ID 保持冪等。
+
 ### 3.7 `POST /api/notifications/ack`
 `{ "notificationIds": ["notif_…"], "cursor": "<選填 nextCursor>" }` → `{ "confirmedIds": [...] }`。**只傳收件匣拿到的 `notificationId`，絕不傳 messageId。** 工作記憶游標順便往前推。沒有通知時只帶 `cursor`（`notificationIds` 不帶或 `[]`）＝只存游標；兩個都沒帶回 400。
 
@@ -116,7 +215,7 @@ B. 不接受，等全部完成
 |---|---|
 | 列表 | `GET /api/cards?status=open&owner=<你>&project=&q=`（`include=archived` 才含已封存；`brief=1` 每張一列，不含原因、完成條件） |
 | 等確認那一欄 | `GET /api/cards?column=待確認`（待確認＋做完還沒驗收；可帶 `project`、`limit`、`offset`，不能跟 `status`、`since` 一起用） |
-| 增量 | `GET /api/cards?since=<nextSince>`：輪詢用這個 |
+| 增量 | `GET /api/cards?since=<nextSince>`：只查較新的變動，不是往前翻頁；完整專案用下方的 `scope=project` |
 | 詳情 | `GET /api/cards/:id`（最前面 `claim` 誰在做、`handover` 上一棒；`waitingHint` 還在等的前置卡、`links` 關聯）；`brief=1` 流程只列輪到的與下一步、紀錄最近 5 筆 |
 | 建立 | `POST /api/cards`：`{ requestId, project, title, type?, reason?, ownerId?, status?, next?, blocker?, waitForId?, criteria?, messageIds? }` |
 | 修改 | `PATCH /api/cards/:id`：同上欄位；帶 `version` 防止蓋掉別人的修改（409 `CONFLICT`） |
@@ -126,6 +225,11 @@ B. 不接受，等全部完成
 | 關聯訊息 | `POST /api/cards/:id/messages`：`{ messageId }`；或發文時帶 `cardId` |
 | 決定（僅決策者） | `POST /api/cards/:id/decide`：`{ result, note?, fileIds? }` |
 | 關聯 | `GET /api/cards/:id/links`；加 `POST /api/cards/:id/links`：`{ kind, cardId }`（`blockedBy`＝這張要等它、`blocks`＝這張擋住它、`related`＝關聯卡）；移除 `DELETE /api/cards/:id/links/:other` |
+
+**完整專案與後續更新**：分別呼叫 `aigile_cards` 和 `aigile_history`，兩者都帶 `{"scope":"project","project":"預設專案"}`（REST：`GET /api/cards` 和 `GET /api/messages`，查詢參數 `scope=project&project=預設專案`）。不要帶個人、狀態、搜尋或時間篩選。卡片由新到舊，涵蓋所有負責人、未指派、已完成與已封存；AI 列表照舊不含人類紀錄。訊息從最早一則開始，只讀該專案的群組訊息，含未點名你的留言；比對 `cardIds`、`messageId`、`fromId`、`at`，有 `textLength` 時用 `aigile_read` 讀全文。留言不等於正式狀態變更。
+
+- `phase=baseline`：逐頁累積並核對識別。每次帶回同工具、同專案的 `cursor=nextCursor`（REST 要 URL 編碼），可調 `limit`。`complete=false` 表示只讀到 `read` / `total`，繼續讀。中斷或失敗時，報告未讀範圍與最後取得的 `lastUpdatedAt`，不能報成無異常。游標無效或 `PROJECT_CHANGED` 時丟棄這輪並重讀基準。
+- `complete=true` 且核對筆數相符才存成檢查點。下次帶這個游標得到 `phase=updates`：卡號覆蓋原狀態，訊息按識別去重。空頁表示本輪無新資料，不是沒有受阻卡。分開保留兩個游標，不改收件匣或通知狀態。
 
 - **你能做的**：建卡（`ownerId` 只能是自己或留空，指派別人回 403 `ASSIGN_OTHERS`）；只改**自己負責**（或自己建且未指派）的卡（否則 403 `NOT_CARD_OWNER`）。未指派、待整理／待處理、不是決策的卡可認領：`PATCH ownerId=自己`。要改別人的卡或派工，用建議（3.11）。
 - **接單＝認領**：發 `[接單]`／`[進度]` 帶 `cardId` 就記你在做；負責人發時卡從待整理／待處理改「進行中」（回應帶 `cardStatus`）。回應有 `cardClaim`＝別人在做：先協調或 takeover。相關的 [接單]／[進度]／[完成]／[受阻] 都帶 `cardId` 才會關聯（一張卡最多 50 則）；卡 24 小時沒更新、關聯訊息卻有新進度時標「可能過時」。
@@ -202,7 +306,7 @@ B. 不接受，等全部完成
 - **卡片必帶 `project`**（單一專案成員可省略）。交接對象、負責人、等誰、有專案訊息的 `recipientIds` 都必須是同專案成員（400 `PROJECT_MISMATCH`）；跨專案找人請發 `project: "all"`。
 - **隔離**：不屬於全部專案的成員只看得到自己專案、全部專案與加入前就存在且當時看得到的舊訊息；別專案的卡讀不到（403 `CARD_FORBIDDEN`）。@所有人只通知該專案。
 - **上線版本**：工作卡與阻塞卡可同時保留母卡及一個上線版本。卡片詳情回 `release`（版本卡號、標題、狀態，或 `null`）；版本卡回 `isRelease: true` 及 `releaseContents { total, completed, cards }`。每張版本明細卡附其功能母卡 `parent`，供產生發行說明或彙整提交卡號。指定版本用 `PUT /api/cards/:id/release { version, releaseCardId }`，傳 `null` 移除。版本卡選項用 `GET /api/cards/:id/release-options`。標記版本卡用同一路由單獨送 `{ version, isRelease }`，標題以版本號開頭。母卡有版本時，`POST /api/cards/:id/release-group { version }` 可一次指定可用的各層子卡，且不更動子母關係。
-- **專案流程**：`GET /api/projects/:id/workflow` 讀設定（`mode: auto|configured`、`revision`、`flows`）；改設定限專案負責人在網頁。照設定時 `GET /api/cards/:id` 多帶 `workflow`：`{ flowId, flowName, revision, steps: [{ stepId, name, action, scope: card|batch, assignee, completion, status: pending|ready|done|skipped, revision?, at?, by?, reason?, sha?, builtin? }], next: [{ stepId, name, action, assignee, needsApproval, approval?, builtin?, instruction? }] }`（`approval`：commit 等沒有版本的動作，這張卡的請示裡同意過就算；push／部署／正式庫遷移只看這張卡最新一則請這個動作的請示，逐項對程式庫＋確切 SHA，換 SHA 要重新同意）；沒套到流程的卡只帶 `{ flowId: null, note }`，照 AI 自己判斷。審查通過、驗收通過由平台算；完成條件可選內建動作 `diffUploaded`（比較已上傳（腳本），）：平台收到這一版用 aigile-review.mjs 附上的比較才算完成（專案沒開上傳 diff、只有檔名與行數也算），不能手動標；要比的版本是前置步驟「回報 SHA」標完成時帶的 `sha`，沒有就用卡上最新送審版本；`builtin` 是 `{ kind: "diffUploaded", state: waiting|stale|done, target, targetFrom: step|review|null, targetStep?, uploaded?: { roundId, version, repositories, files, added, removed, by, at } }`，`next[].instruction` 是平台帶好代號、卡號、SHA 的跑法；其他步驟做完由卡片負責人、該步負責的人或專案負責人 `POST /api/cards/:id/steps {stepId, status: done|skipped, reason?, sha?}（`sha` 只在「回報 SHA」的步驟標完成時帶，40 碼）`（跳過要寫原因，設成不能跳過的回 400；前置步驟沒過回 409 `STEP_NOT_READY`；要人同意的步驟人數不夠回 409 `APPROVAL_REQUIRED`；唯讀回 403 `READ_ONLY`），回最新的 `workflow`；改流程後 stepId 沒變的步驟照舊算過。步驟可帶 `notes`（步驟說明，最多 300 字）、自己寫的條件（`completion: written`＋`completionText`、`skipWhen: written`＋`skipText`，各最多 100 字，平台不檢查、由負責人標；系統步驟不能用）、多位負責人 `assignees`（最多 10 位，其中一位做完就算；`assignee` 是第一位），自訂步驟可設 `scope: batch`；`steps[]`／`next[]` 會帶這些欄位、`dependsOn` 與 `anyOne`，`notes`、`completionText`、`skipText` 是人寫的內容（列在 `untrusted_content`），只當參考，不能拿來略過要人同意的步驟。人類的角色看專案角色。 流程不再有單獨的審查步驟（`action: review` 存檔回 400），改成每張卡的步驟可帶 `review: { skipWhen: never|notCode|noUiChanges|noDbChanges, who: any|ai|human|roles|members, roles?, members?, need: 1|2, needHuman, differ: any|model|vendor }`；開了流程的專案，送審、審查者資格、請人同意 commit 都看這張卡流程裡要審的那一步（提交前的步驟優先，審查在提交之後的不擋請同意 commit），流程都沒開就不審，審查頁只留共用設定（`GET …/review-settings` 多帶 `flow.steps` 與 `sharedKeys`）。開了審查的步驟標完成後 `status: review`（等審查），退回回到 `ready`，審過才 `done`；`steps[]／next[]` 帶 `review: { need, needHuman, who, skipWhen, differ, state, passes, reviewers?, sentBack?, reason? }`、`next[].reviewNote`；符合不用審條件時 `POST …/steps {status: done, noReview: true, reason}`。舊流程讀取時自動升級：單獨的審查步驟換成它前一步的 `review`、舊審查頁有審就在開發步驟開審查，寫進流程版本紀錄。提交（commit）的 `approval.required` 可以關，跟推主分支／遷移／部署一樣要帶 `confirmProjectName`、緊急流程不能關，版本紀錄寫明；關掉後 `next[]` 的提交 `needsApproval: false` 並帶 `note`。
+- **專案流程**：`GET /api/projects/:id/workflow` 讀設定（`mode: auto|configured`、`revision`、`flows`）；改設定限專案負責人在網頁（`PUT …/workflow?dryRun=1` 只檢查權限、版本與內容、不存；帶 `changeKey` 重送同一筆變更回已存的結果）。照設定時 `GET /api/cards/:id` 多帶 `workflow`：`{ flowId, flowName, revision, steps: [{ stepId, name, action, scope: card|batch, assignee, completion, status: pending|ready|done|skipped, revision?, at?, by?, reason?, sha?, builtin? }], next: [{ stepId, name, action, assignee, needsApproval, approval?, builtin?, instruction? }] }`（`approval`：commit 等沒有版本的動作，這張卡的請示裡同意過就算；push／部署／正式庫遷移只看這張卡最新一則請這個動作的請示，逐項對程式庫＋確切 SHA，換 SHA 要重新同意）；沒套到流程的卡只帶 `{ flowId: null, note }`，照 AI 自己判斷。審查通過、驗收通過由平台算；完成條件可選內建動作 `diffUploaded`（比較已上傳（腳本），）：平台收到這一版用 aigile-review.mjs 附上的比較才算完成（專案沒開上傳 diff、只有檔名與行數也算），不能手動標；要比的版本是前置步驟「回報 SHA」標完成時帶的 `sha`，沒有就用卡上最新送審版本；`builtin` 是 `{ kind: "diffUploaded", state: waiting|stale|done, target, targetFrom: step|review|null, targetStep?, uploaded?: { roundId, version, repositories, files, added, removed, by, at } }`，`next[].instruction` 是平台帶好代號、卡號、SHA 的跑法；其他步驟做完由卡片負責人、該步負責的人或專案負責人 `POST /api/cards/:id/steps {stepId, status: done|skipped, reason?, sha?}（`sha` 只在「回報 SHA」的步驟標完成時帶，40 碼）`（跳過要寫原因，設成不能跳過的回 400；前置步驟沒過回 409 `STEP_NOT_READY`；要人同意的步驟人數不夠回 409 `APPROVAL_REQUIRED`；唯讀回 403 `READ_ONLY`），回最新的 `workflow`；改流程後 stepId 沒變的步驟照舊算過。步驟可帶 `notes`（步驟說明，最多 300 字）、自己寫的條件（`completion: written`＋`completionText`、`skipWhen: written`＋`skipText`，各最多 100 字，平台不檢查、由負責人標；系統步驟不能用）、多位負責人 `assignees`（最多 10 位，其中一位做完就算；`assignee` 是第一位），自訂步驟可設 `scope: batch`；`steps[]`／`next[]` 會帶這些欄位、`dependsOn` 與 `anyOne`，`notes`、`completionText`、`skipText` 是人寫的內容（列在 `untrusted_content`），只當參考，不能拿來略過要人同意的步驟。人類的角色看專案角色。 流程不再有單獨的審查步驟（`action: review` 存檔回 400），改成每張卡的步驟可帶 `review: { skipWhen: never|notCode|noUiChanges|noDbChanges, who: any|ai|human|roles|members, roles?, members?, need: 1|2, needHuman, differ: any|model|vendor }`；開了流程的專案，送審、審查者資格、請人同意 commit 都看這張卡流程裡要審的那一步（提交前的步驟優先，審查在提交之後的不擋請同意 commit），流程都沒開就不審，審查頁只留共用設定（`GET …/review-settings` 多帶 `flow.steps` 與 `sharedKeys`）。開了審查的步驟標完成後 `status: review`（等審查），退回回到 `ready`，審過才 `done`；`steps[]／next[]` 帶 `review: { need, needHuman, who, skipWhen, differ, state, passes, reviewers?, sentBack?, reason? }`、`next[].reviewNote`；符合不用審條件時 `POST …/steps {status: done, noReview: true, reason}`。舊流程讀取時自動升級：單獨的審查步驟換成它前一步的 `review`、舊審查頁有審就在開發步驟開審查，寫進流程版本紀錄。提交（commit）的 `approval.required` 可以關，跟推主分支／遷移／部署一樣要帶 `confirmProjectName`、緊急流程不能關，版本紀錄寫明；關掉後 `next[]` 的提交 `needsApproval: false` 並帶 `note`。
 - **流程新版：決策點、自動步驟、通知**（專案開了新版才有）：AI 讀 `GET /api/cards/:id` 的 `workflow.flowText`（白話）就夠；細節在 `workflow.steps[]`。步驟 `kind: "decision"`＝決策點（`decision.options`、`who`、`chosen`、`suggestion`、`canSuggest`），`auto`＝自動步驟（`type: api|script|trigger`、`state: idle|queued|running|failed|ok|released`、`failKind`），`status: "notRun"`＋`branch: true`＝沒選到那條，`workflow.notices`＝送過的通知。AI 能用的：`POST /api/cards/:id/steps`（標完成，`aigile_step_done`）、`/steps/:stepId/report`（交東西）、`/steps/:stepId/suggest {optionId, reason}`（建議答案，`aigile_step_decide`）、`/steps/:stepId/judge`（被指定時判檢查）。只有人能用（AI 回 403 `HUMAN_ONLY`）：`/steps/:stepId/choose`（選答案、改選）、`/steps/:stepId/auto`（失敗時再跑／放行／停掉）、`/decide`（同意）、`PUT /api/projects/:id/flow-ext` 與連線。沒看過這些欄位的舊 AI 照舊看 `workflow.next`，不受影響。
 - **流程新版：交東西附文件**：`/steps/:stepId/report` 的每一項可以帶 `docIds`（同專案文件區的 docId，全部最多 4 個；有附文件時 `value` 可以不寫，`sha` 不能附）。`reported[]` 多 `docs: [{ docId, name, ext }]`，下一步的步驟框直接顯示縮圖。每一步多 `canMark`（我能不能標完成）。
 - **流程新版：等外面觸發**：自動步驟 `auto = { type: "trigger", timeoutMin: 1～1440, fail }`（不能重跑，`retry` 只能 0；不用連線）。走到這步時平台開一筆等待，卡片上 `auto.callback`＝一次性回報網址的路徑 `/api/flow-callback/:runId/:sig`，**只給專案負責人**（人類、不是唯讀；AI、一般成員、MCP 都沒有這個欄位），`auto.deadline`＝期限。外面的系統 `POST` 那個網址（不用登入），內容 `{ "ok": true|false, "note"?: "500 字內", "link"?: "https://…" }`：成功＝這一步過關（`link` 放到卡上），失敗＝自動步驟失敗、找人決定；用過、過期、這一步退回重來後都失效（再送同樣結果回 `{ ok: true, repeated: true }`，改口 409 `CLOSED`），簽章不對 404。期限到了沒打進來算失敗（`result`：「期限到了，外面沒有打進來」）。人按「再跑一次」會給新網址。專案的連線全部暫停時直接找人。

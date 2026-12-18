@@ -17,4 +17,12 @@
 .ui-sel-menu.ui-sel-pop {
   position: static;
   z-index: 70;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--radix-popover-content-available-height);
+}
+
+/* 搜尋框固定在上方，剩餘高度留給可捲動的選項清單 */
+.ui-sel-pop > .ui-sel-body {
+  display: contents;
 }

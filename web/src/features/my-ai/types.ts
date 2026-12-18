@@ -120,6 +120,32 @@ export interface RowContext {
 }
 /** /api/my-ais 回來、清單與設定分頁要用的欄位 */
 export interface MyAiItem extends MyAi {
+  external?: {
+    connection: 'disconnected' | 'connected' | 'unverified' | 'unavailable';
+    tunnelId?: string;
+    diagnostics?: {
+      checkedAt: string;
+      tunnel: 'polling' | 'not_ready';
+      oauth: 'reachable' | 'unreachable';
+      callback: 'verified' | 'not_configured' | 'unreachable' | 'refused';
+      eventTracking: 'unverified' | 'not_ready';
+    } | null;
+    /** 真實回呼的結果（不論有無隧道）：最近一次驗證或投遞 */
+    eventTracking?: {
+      ready: boolean;
+      reason:
+        'scope_missing' | 'never_verified' | 'verification_failed' | 'outbound_refused' | 'restoring' | null;
+      detail: string | number | null;
+      checkedAt: string | null;
+    };
+    serverUrl?: string;
+    verifiedAt?: string;
+    /** 這個連接目前服務的專案，第一個是未指定專案時使用的 */
+    projects?: string[];
+    cardId?: string;
+  };
+  ownerName?: string;
+  workspaceId?: string;
   shortCode?: string;
   role?: string;
   builtinRoleEn?: string;

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS participants (
   role_key TEXT NOT NULL DEFAULT '',
   code TEXT NOT NULL UNIQUE,               -- 顯示用短代碼，如 TG57
   owner_id TEXT,                           -- AI 所屬的人類
+  is_external INTEGER NOT NULL DEFAULT 0, -- 外部代理（不使用本機 Token）
   duties TEXT NOT NULL DEFAULT '',
   style TEXT NOT NULL DEFAULT '',
   autonomy TEXT NOT NULL DEFAULT '',
@@ -16,7 +17,7 @@ CREATE TABLE IF NOT EXISTS participants (
   avatar_v INTEGER NOT NULL DEFAULT 0,     -- 頭像圖片版本（0＝沒有圖片；圖片存在 avatars）
   token TEXT NOT NULL UNIQUE,              -- 登入碼／AI Token 的雜湊（h: 開頭）；原文只在產生當下給一次
   token_expires_at INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'active',   -- active | disabled（停用，可恢復）| deleted
+  status TEXT NOT NULL DEFAULT 'active',   -- active | disconnected（外部代理未連接）| disabled | paused | deleted
   is_admin INTEGER NOT NULL DEFAULT 0,     -- 群組管理員（同時只有一位人類；可以交給別人）
   workspace_id TEXT NOT NULL DEFAULT 'default',
   platform_role TEXT NOT NULL DEFAULT 'none',
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS messages (
   clear_id TEXT,
   purged_at TEXT,
   created_at TEXT NOT NULL,
+  human_text INTEGER,                      -- 人類成員自己在訊息路由打的開頭字數（整則或附件說明前的附註）；其他（平台通知、AI、舊資料）為 NULL
   UNIQUE (author_id, request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_purge ON messages (purge_at) WHERE purged_at IS NULL;
@@ -234,6 +236,89 @@ CREATE TABLE IF NOT EXISTS suggestions (
 CREATE INDEX IF NOT EXISTS idx_suggestions_state ON suggestions (state, id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_suggestions_request ON suggestions (from_id, request_id);
 
+CREATE TABLE IF NOT EXISTS standing_grants (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  ended_at TEXT,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_standing_agent ON standing_grants (agent_id, owner_id, workspace_id);
+CREATE INDEX IF NOT EXISTS idx_standing_scope ON standing_grants (project, ended_at);
+-- 持續授權內的派工：保留原授權編號，每次執行重查；授權失效即永久停止
+CREATE TABLE IF NOT EXISTS standing_dispatches (
+  id TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  not_before TEXT NOT NULL,
+  state TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  card_seq INTEGER,
+  reason TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_standing_dispatch_request ON standing_dispatches (agent_id, request_id);
+CREATE INDEX IF NOT EXISTS idx_standing_dispatch_due ON standing_dispatches (state, not_before);
+CREATE INDEX IF NOT EXISTS idx_standing_dispatch_grant ON standing_dispatches (grant_id, title);
+-- 長期管理規則：只決定何時檢查、通知誰，不授權；每次執行重查委託與分享設定
+CREATE TABLE IF NOT EXISTS secretary_rules (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  name TEXT NOT NULL,
+  trigger_spec TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  action TEXT NOT NULL,
+  notify TEXT NOT NULL,
+  timeout_minutes INTEGER NOT NULL,
+  on_timeout TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  source TEXT NOT NULL,
+  request_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  active_since TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rules_request ON secretary_rules (agent_id, owner_id, request_id);
+CREATE INDEX IF NOT EXISTS idx_rules_status ON secretary_rules (status);
+CREATE TABLE IF NOT EXISTS secretary_rule_runs (
+  id TEXT PRIMARY KEY,
+  rule_id TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  slot_at TEXT NOT NULL,
+  subject TEXT,
+  state TEXT NOT NULL,
+  digest TEXT,
+  due_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  notified_at TEXT,
+  closed_at TEXT,
+  cleared_at TEXT,
+  wake_round INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (rule_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_rule_runs_state ON secretary_rule_runs (rule_id, state);
+
 -- AI 工作記憶：每個 AI 一列，JSON 文字，內容相同就不重寫
 CREATE TABLE IF NOT EXISTS ai_state (
   participant_id TEXT PRIMARY KEY,
@@ -272,6 +357,8 @@ CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
   create_projects TEXT NOT NULL DEFAULT 'admins',
+  secretary_enabled INTEGER NOT NULL DEFAULT 1,
+  external_sharing TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
   delete_own_messages TEXT NOT NULL DEFAULT 'members',
   recovery_days INTEGER NOT NULL DEFAULT 30,
@@ -291,6 +378,56 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit_log (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS idx_audit_project ON audit_log (project, seq);
+CREATE TABLE IF NOT EXISTS chatgpt_grants (
+  ai_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  card_uid TEXT NOT NULL,
+  card_number TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'local',
+  resource TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  code_hash TEXT UNIQUE,
+  code_until BIGINT NOT NULL,
+  access_hash TEXT UNIQUE,
+  refresh_hash TEXT UNIQUE,
+  access_until BIGINT,
+  expires_at BIGINT NOT NULL,
+  verified_at TEXT,
+  test_events TEXT NOT NULL DEFAULT '{}',
+  callback_check TEXT
+);
+CREATE TABLE IF NOT EXISTS chatgpt_used_refresh (
+  token_hash TEXT PRIMARY KEY,
+  grant_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chatgpt_refresh_expiry ON chatgpt_used_refresh (expires_at);
+CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log (workspace_id, target_id, seq);
+CREATE TABLE IF NOT EXISTS secretary_work (
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  project TEXT,
+  card_uid TEXT,
+  card_number TEXT,
+  state TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, agent_id, owner_id, work_id)
+);
+CREATE TABLE IF NOT EXISTS secretary_requests (
+  agent_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  args_hash TEXT NOT NULL,
+  state TEXT NOT NULL,
+  result TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (agent_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id TEXT NOT NULL,
   participant_id TEXT NOT NULL,
@@ -701,7 +838,8 @@ CREATE TABLE IF NOT EXISTS cloud_runs (
   state TEXT NOT NULL DEFAULT '',           -- 跑到一半的對話（JSON）；結束清空
   lease_until INTEGER NOT NULL DEFAULT 0,   -- 有程式正在跑這一步
   retry_at INTEGER NOT NULL DEFAULT 0,      -- 連不到時排定的重試時間
-  retries INTEGER NOT NULL DEFAULT 0
+  retries INTEGER NOT NULL DEFAULT 0,
+  takeover_id TEXT                          -- 備援接手祕書逾時工作的那一輪（secretary_takeovers）
 );
 CREATE INDEX IF NOT EXISTS idx_cloud_runs_ai ON cloud_runs (ai_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_cloud_runs_result ON cloud_runs (result, lease_until);
@@ -1070,6 +1208,194 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_person ON push_subscriptions (participant_id);
+
+CREATE TABLE IF NOT EXISTS secretary_approvals (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT,
+  receipt TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (agent_id, action, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_approvals_owner ON secretary_approvals (workspace_id, owner_id, state);
+-- Blocked-card tracking for external secretaries: webhook subscriptions and per-block reminders.
+CREATE TABLE IF NOT EXISTS secretary_subscriptions (
+  id TEXT PRIMARY KEY,
+  grant_hash TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  event TEXT NOT NULL,
+  projects TEXT NOT NULL,
+  work TEXT NOT NULL,
+  sealed TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  renewed_at TEXT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  ended_at TEXT,
+  end_reason TEXT,
+  last_sent_at TEXT,
+  last_status INTEGER,
+  surface TEXT NOT NULL DEFAULT 'unknown'
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_subscriptions_live ON secretary_subscriptions (ended_at, expires_at);
+CREATE INDEX IF NOT EXISTS idx_secretary_subscriptions_agent ON secretary_subscriptions (workspace_id, agent_id, owner_id);
+CREATE TABLE IF NOT EXISTS secretary_alerts (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  card_uid TEXT NOT NULL,
+  card_number TEXT NOT NULL,
+  blocked_since TEXT NOT NULL,
+  detected_at TEXT NOT NULL,
+  event_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  accepted_at TEXT,
+  last_status INTEGER,
+  read_at TEXT,
+  resolved_at TEXT,
+  resolution TEXT,
+  task_state TEXT NOT NULL DEFAULT 'pending',
+  task_version INTEGER NOT NULL DEFAULT 0,
+  task_surface TEXT,
+  task_position TEXT,
+  task_note TEXT,
+  task_at TEXT,
+  claim_until TEXT,
+  wake_round INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_alerts_open ON secretary_alerts (agent_id, card_uid) WHERE resolved_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_secretary_alerts_agent ON secretary_alerts (workspace_id, agent_id, owner_id, detected_at);
+CREATE TABLE IF NOT EXISTS secretary_rule_wakes (
+  run_id TEXT PRIMARY KEY,
+  event_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  accepted_at TEXT,
+  last_status INTEGER
+);
+-- Shared tasks: delivery per subscription and read progress per reader; the task state lives on the alert.
+CREATE TABLE IF NOT EXISTS secretary_deliveries (
+  subscription_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  event_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  accepted_at TEXT,
+  last_status INTEGER,
+  wake_round INTEGER NOT NULL DEFAULT 0,
+  first_accepted_at TEXT,
+  retry_at TEXT,
+  PRIMARY KEY (subscription_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_event ON secretary_deliveries (event_id);
+CREATE INDEX IF NOT EXISTS idx_secretary_deliveries_item ON secretary_deliveries (item_id);
+CREATE TABLE IF NOT EXISTS secretary_reads (
+  item_id TEXT NOT NULL,
+  position TEXT NOT NULL,
+  surface TEXT NOT NULL,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, position)
+);
+-- Catch-up: Aigile's clock and the chase per reminder; a re-notification is a new wake round.
+CREATE TABLE IF NOT EXISTS secretary_followups (
+  item_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  since TEXT NOT NULL,
+  state TEXT NOT NULL,
+  reason TEXT,
+  evidence TEXT,
+  owner_reminded_at TEXT,
+  closed_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_followups_agent ON secretary_followups (workspace_id, agent_id, owner_id, closed_at);
+-- Cloud-agent backup: off unless the owner designated one of their cloud agents for a project
+-- and authorized the extra model cost on the terms recorded here.
+CREATE TABLE IF NOT EXISTS secretary_backups (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  backup_id TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  daily_limit INTEGER NOT NULL,
+  authorized_at TEXT NOT NULL,
+  ended_at TEXT,
+  end_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_secretary_backups_active ON secretary_backups (agent_id, owner_id, project) WHERE ended_at IS NULL;
+-- At most one takeover per reminder, whatever retries, processes or late executors do.
+CREATE TABLE IF NOT EXISTS secretary_takeovers (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL UNIQUE,
+  backup_config TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  backup_id TEXT NOT NULL,
+  card_number TEXT NOT NULL,
+  reason TEXT,
+  basis TEXT NOT NULL,
+  task_version INTEGER NOT NULL,
+  run_id TEXT,
+  state TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_takeovers_agent ON secretary_takeovers (workspace_id, agent_id, owner_id, created_at);
+
+-- Questions an external secretary asked about anomalies (work not accepted,
+-- blocked work, stalled decisions, card and message contradictions), with the
+-- reply, acceptance, owner approval and owner reminder tracked apart.
+CREATE TABLE IF NOT EXISTS secretary_asks (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  card_uid TEXT NOT NULL,
+  card_number TEXT NOT NULL,
+  monitor TEXT NOT NULL,
+  anomaly_id TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  message_id TEXT,
+  asked_at TEXT,
+  due_at TEXT,
+  replied_at TEXT,
+  reply_message_id TEXT,
+  accepted_at TEXT,
+  approval_id TEXT,
+  reminded_at TEXT,
+  closed_at TEXT,
+  close_reason TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_secretary_asks_agent ON secretary_asks (workspace_id, agent_id, owner_id, stage);
 
 CREATE VIEW IF NOT EXISTS pending_response_messages AS
 SELECT n.id AS notification_id, n.recipient_id, n.message_id, m.project, m.workspace_id, m.created_at

@@ -8,7 +8,14 @@ import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
 import * as cardState from './card-state.js';
+import { projectQuery, projectCards } from './project-query.js';
+import { canPropose, eligibleTarget, standingGuard } from "./standing-grants.js";
+import { canSecretary } from './secretary-authz.js';
+import { recordSecretaryActivity } from './secretary-activity.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
+// Statuses of work that is not finished, and the blocked status (system statuses, not board columns).
+export const OPEN_STATUSES = CARD_STATUSES.filter(status => !['已完成', '已封存'].includes(status));
+export const BLOCKED_STATUS = '受阻';
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // 人類紀錄卡——人類記內容；AI 平常的列表、增量、計數、團隊狀態都不含，不發任何群組訊息；
 // AI 主動查（type=人類紀錄 或卡號）讀得到（含紀錄），只能讀；唯一能做的是整理完標已完成並註明「已整理到 PLAT-xxx」
@@ -164,6 +171,9 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     deferred: c.status === '受阻' && !c.decision_result && String(c.blocker).startsWith('暫緩（'), result: c.decision_result, by: ref(people, c.decision_by), at: c.decision_at, note: c.decision_note,
   });
 
+  // An external secretary may edit another member's card only for a change its owner
+  // approved in Aigile for exactly this card; the server attaches it, never a client.
+  const approvedFor = (ctx, me, c) => me.kind === 'ai' && Number(me.is_external) === 1 && c.type !== NOTE && ctx?.secretaryApproval?.cardSeq === c.seq;
   const canEdit = (me, c) => me.kind === 'human' || c.owner_id === me.id || (!c.owner_id && c.created_by === me.id);
   const requireEdit = (me, c) => {
     if (!canEdit(me, c)) {
@@ -341,9 +351,11 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   const maxAt = (...xs) => xs.filter(Boolean).sort().at(-1) || null;
 
   // 卡片列表（合併搜尋 /api/search 也用；quota: false 由呼叫端算次數）
-  async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false } = {}) {
-    await maybeArchive(ctx);
+  async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false, projectRowsOnly = false } = {}) {
     const q = url.searchParams, limit = parseLimit(url, 100, 200); // 關鍵字搜尋不另設筆數上限：用 limit／offset 分頁往下抓
+    const query = !search && (q.has('scope') || q.has('cursor'))
+      ? await projectQuery({ url, me, projectsOf, workspaceOf, ApiError }, 'cards') : null;
+    if (!query) await maybeArchive(ctx);
     const offset = Math.max(0, Math.min(Number.parseInt(q.get('offset') || '0', 10) || 0, 100_000)); // 已封存分頁
     const canReadProject = `NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project AND (p.deleted_at IS NOT NULL
       OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))))`;
@@ -354,7 +366,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (column) where.push(`(status IN ('待確認','已完成') AND type != '${NOTE}' AND (status = '待確認' OR (verified_at IS NULL AND type != '決策')))`);
     else if (status === 'open') where.push(`status IN ${UNFINISHED_SQL}`);
     else if (status) { where.push('status = ?'); args.push(checkStatus(status)); }
-    else if (!q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
+    else if (!query && !q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
     if (q.get('owner')) { where.push('owner_id = ?'); args.push(q.get('owner')); }
     if (q.get('type')) { where.push('type = ?'); args.push(checkType(q.get('type'))); }
     else if (me.kind !== 'human') where.push("type != '人類紀錄'"); // AI 平常的列表、增量不含
@@ -367,7 +379,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     }
     // 讀取列數：有狀態或 since 時，專案條件寫成 (project || '')，不讓它搶走狀態／時間索引、把整個專案的卡都讀一遍（AI 每次增量同步都中）
     const PCOL = status || column || q.get('since') || q.get('include') !== 'archived' ? "(project || '')" : 'project';
-    const pf = projectFilter(q.get('project'), me, PCOL, false);
+    const pf = query ? { sql: 'project = ?', args: [query.project] } : projectFilter(q.get('project'), me, PCOL, false);
     if (pf) { where.push(pf.sql); args.push(...pf.args); }
     if (isolatedFrom(me)) { const mine = projectsOf(me); where.push(mine.length ? `${PCOL} IN (${mine.map(() => '?').join(',')})` : '1 = 0'); args.push(...mine); }
     if (q.has('parent')) {
@@ -403,11 +415,14 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const rankExact = !!exactMatch && !rawSince;
     const exactRank = c => Number(rankExact && (kwSeq !== null ? c.seq === kwSeq : c.project === numberProject && c.proj_no === number));
     const order = rawSince ? 'updated_at ASC, seq ASC' : (search ? "CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END, " : '') + 'updated_at DESC, seq DESC'; // 搜尋：沒結案的排前面（完整卡號仍最前）
-    const rows = small
+    const result = query && await projectCards({ db, ApiError, where, args, limit }, query);
+    // Internal read-only projections must not trigger workflow repair or board enrichment.
+    if (projectRowsOnly && result) return result;
+    const rows = result ? result.rows : small
       ? pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq)).slice(offset, offset + limit + 1)
       : await db.all(`SELECT * FROM cards ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
         ORDER BY ${rankExact ? `CASE WHEN ${exactMatch} THEN 0 ELSE 1 END, ` : ''}${order} LIMIT ? OFFSET ?`, ...args, ...(rankExact ? exactArgs : []), limit + 1, offset);
-    const hasMore = rows.length > limit;
+    const hasMore = result ? result.page.hasMore : rows.length > limit;
     const items = rows.slice(0, limit);
     const people = await peopleMap(ctx);
     const stale = await staleHints();
@@ -453,7 +468,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const parentInfo = await parents.summaries(out.filter(c => projectsOf(me).includes(c.project)));
     // 關鍵字搜尋回真正的總數（畫面顯示「共 N 張」，往下分頁看完）
     const total = kw ? (await db.get(`SELECT COUNT(*) AS n FROM cards WHERE ${where.join(' AND ')}`, ...args)).n : undefined;
-    return { ...(noFlow ? { flowWarning: noFlow } : {}), items: out.map(c => ({ ...withStale(view(c, people), c, stale), ...fields.get(c.seq), ...parentInfo.get(c.seq), lastActivityAt: maxAt(c.updated_at, msgTimes.get(c.seq), stale.get(c.seq)?.latestMessageAt), ...(flows.has(c.seq) ? { flow: flows.get(c.seq) } : {}), ...(sums.has(c.seq) ? { linkSum: sums.get(c.seq) } : {}), ...(claims.get(c.seq) ? { claim: mark(people, claims.get(c.seq).by, claims.get(c.seq).at) } : {}), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}), ...(noteMap ? { notes: noteMap.get(c.seq) || [] } : {}) })), hasMore, ...(total !== undefined ? { total } : {}), ...(counts ? { counts } : {}), nextSince };
+    return { ...(noFlow ? { flowWarning: noFlow } : {}), items: out.map(c => ({ ...withStale(view(c, people), c, stale), ...fields.get(c.seq), ...parentInfo.get(c.seq), lastActivityAt: maxAt(c.updated_at, msgTimes.get(c.seq), stale.get(c.seq)?.latestMessageAt), ...(flows.has(c.seq) ? { flow: flows.get(c.seq) } : {}), ...(sums.has(c.seq) ? { linkSum: sums.get(c.seq) } : {}), ...(claims.get(c.seq) ? { claim: mark(people, claims.get(c.seq).by, claims.get(c.seq).at) } : {}), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}), ...(noteMap ? { notes: noteMap.get(c.seq) || [] } : {}) })), hasMore, ...(total !== undefined ? { total } : {}), ...(counts ? { counts } : {}), ...(result ? result.page : { nextSince }) };
   }
   // brief=1 回給 AI 的精簡版（跟 MCP 同一份）；網頁不帶，照舊
   route('GET', '/api/cards', async args => (isBrief(args.url) ? slimCardList(await listCards(args)) : listCards(args)));
@@ -651,12 +666,13 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     };
   }
 
-  route('POST', '/api/cards', async ({ ctx, me, req }) => {
-    const body = await readJson(req);
+  route('POST', '/api/cards', async ({ ctx, me, req }) => createCard(ctx, me, await readJson(req)));
+  async function createCard(ctx, me, body) {
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
     const people = await peopleMap(ctx);
     const dup = await db.get('SELECT * FROM cards WHERE created_by = ? AND request_id = ?', me.id, requestId);
+    if (dup && me.is_external && dup.project !== body.project) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
     if (dup) return { __status: 200, ...view(dup, people), ...(me.kind === 'ai' ? { flowText: (await workflowOf(dup, ctx, me))?.flowText } : {}), duplicate: true };
 
     const mine = projectsOf(me);
@@ -699,7 +715,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       }
     }
     const owner = await validPerson(people, body.ownerId, '負責人');
-    if (me.kind === 'ai' && owner && owner !== me.id) {
+    // New work for another member that the secretary's owner approved in Aigile for exactly this person and project.
+    const dispatched = me.kind === 'ai' && Number(me.is_external) === 1 && !!owner
+      && ctx?.secretaryApproval?.dispatch?.ownerId === owner && ctx.secretaryApproval.dispatch.project === project;
+    if (me.kind === 'ai' && owner && owner !== me.id && !dispatched) {
       throw new ApiError(403, 'ASSIGN_OTHERS', 'AI 不能直接把卡片指派給別人；負責人請留空或填自己，並在 next 寫清楚要誰接手。');
     }
     const defaultStatus = type === '阻塞' ? '受阻' : type === '決策' ? '待確認' : type === NOTE ? '進行中' : '待整理';
@@ -725,7 +744,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (type !== '決策') sameProject(people, waitFor, project, '等誰');
     if (type === NOTE) humansOnly(people, [owner, waitFor]);
     // AI 30 分鐘內在同專案建同標題、還沒結案的卡＝多半是兩個對話各建一次（requestId 不同）→ 回原卡、不重建
-    if (me.kind === 'ai') {
+    if (me.kind === 'ai' && !dispatched) {
       const since = new Date(Date.now() - 30 * 60_000).toISOString();
       const twin = await db.get("SELECT * FROM cards WHERE created_by = ? AND title = ? AND project = ? AND created_at > ? AND status NOT IN ('已完成', '已封存') ORDER BY created_at DESC LIMIT 1", me.id, title, project, since);
       if (twin) return { __status: 200, ...view(twin, people), duplicate: true, warnings: [`30 分鐘內你已建過同標題的卡 ${pub(twin)}，回傳原卡、沒有重建；真的要另一張請改標題。`] };
@@ -744,13 +763,16 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       : `建立卡片（類型：${type}）`;
     const flowLock = await createFlowLock(project, type, body.flowId, me, uid, at);
     const family = parents.createParts(parent, at, me, uid);
+    // A standing grant admits the card only while that exact grant is still active.
+    const standing = dispatched ? ctx.secretaryApproval.when : null;
+    const when = standing ? [`${family.where || ' WHERE 1 = 1'} AND ${standing[0]}`, [...family.args, ...standing[1]]] : [family.where, family.args];
     await db.batch([
       ...family.before,
       cardState.insert({
         uid, type, title, reason: reasonVal, owner_id: owner, status, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
         wait_for_id: waitFor, criteria: criteriaVal, created_by: me.id, request_id: requestId, created_at: at, updated_at: at,
         ...dec, project, parent_seq: parent?.seq ?? null,
-      }, { when: [family.where, family.args] }),
+      }, { when }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
       ...[createLogText, ...(type === '決策' ? [`等 ${people.get(dec.decider_id)?.name} 決定`] : [])]
@@ -759,6 +781,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       ...family.after,
     ]);
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
+    if (!c && standing) throw new ApiError(409, 'STANDING_ENDED', '持續授權已失效，未派工');
     if (!c) throw new ApiError(409, 'CARD_PARENT_CONFLICT', '母卡已變動，請重新選擇');
     if (tpl) await cardTemplates.bumpUsed(project, tpl.id);
     // 建卡時指定了別人（負責人、等誰、決策者）就通知對方，和交接一樣會叫醒 AI
@@ -773,7 +796,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       ...(tplCheck ? { templateCheck: { passed: tplCheck.passed, total: tplCheck.total, failed: tplCheck.failed.map(f => ({ section: f.section, label: f.label, detail: f.detail })) } } : {}),
       ...((w => (w.length ? { warnings: w } : {}))([...tplWarnings, ...(me.kind === 'ai' ? typoWarnings(title, reasonVal, text(body, 'next'), text(body, 'blocker'), criteriaVal, text(body, 'question'), text(body, 'recommendation'), text(body, 'impact')) : [])])),
     };
-  });
+  }
 
   function statusReason(body) {
     const reason = body.statusReason;
@@ -785,7 +808,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (to === c.status) return [];
     const selection = to === '已完成' ? await parents.closeSelection(me, c, body) : {};
     if (me.kind === 'ai') {
-      if (c.type !== '決策' && c.owner_id !== me.id) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
+      if (c.type !== '決策' && c.owner_id !== me.id && !approvedFor(ctx, me, c)) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
     } else if (await manualFlowStatus(ctx, me, c, to, reason, selection)) {
       invalidatePeople();
       return await parents.closedOn(c);
@@ -872,7 +895,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const claiming = me.kind === 'ai' && !c.owner_id && body.ownerId === me.id && c.type !== '決策' && c.type !== NOTE && ['待整理', '待處理'].includes(c.status);
     if (me.kind === 'ai' && body.status !== undefined && checkStatus(body.status) !== c.status && await flowManaged(c))
       throw new ApiError(409, 'FLOW_OWNS_STATUS', '這張卡的狀態由流程決定，請操作目前的步驟。');
-    if (!claiming) requireEdit(me, c);
+    if (!claiming && !approvedFor(ctx, me, c)) requireEdit(me, c);
     if (body.version !== undefined && Number(body.version) !== c.version) {
       throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
     }
@@ -950,7 +973,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       if (w !== c.wait_for_id) { sets.wait_for_id = w; logs.push(`等誰改為 ${people.get(w)?.name || '不用等人'}`); }
     }
     if (body.status !== undefined && checkStatus(body.status) !== c.status) {
-      if (me.kind === 'ai' && c.type !== '決策' && c.owner_id !== me.id && !claiming) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
+      if (me.kind === 'ai' && c.type !== '決策' && c.owner_id !== me.id && !claiming && !approvedFor(ctx, me, c)) throw new ApiError(403, 'NOT_CARD_OWNER', '只有這張卡的負責 AI 能改狀態。');
       await notFlow(c, body.status);
       const ch = statusChange(c, body.status, me, nowIso());
       Object.assign(sets, ch.sets); logs.push(...ch.logs);
@@ -1467,13 +1490,18 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     };
   }
 
-  route('POST', '/api/suggestions', async ({ ctx, me, req }) => {
+  const proposalDenied = () => new ApiError(403, "SECRETARY_FORBIDDEN", "祕書沒有此操作權限");
+  route('POST', '/api/suggestions', async ({ ctx, me, req }) => createSuggestion(ctx, me, await readJson(req)));
+  async function createSuggestion(ctx, me, body, job = null) {
     if (me.kind !== 'ai') throw invalid('建議是給 AI 用的：人類請直接建立或修改卡片。');
-    const body = await readJson(req);
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
     const people = await peopleMap(ctx);
     const dup = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
+    if (dup && job) {
+      const prior = JSON.parse(dup.payload);
+      if (prior.grantId !== job.grantId || prior.title !== body.title || dup.state === "skipped") throw proposalDenied();
+    }
     if (dup) return { __status: 200, ...(await sugView(dup, people)), duplicate: true };
     const why = String(body.why ?? '').trim();
     if (!why) throw invalid('why 為必填：請說明為什麼建議這樣改');
@@ -1511,11 +1539,15 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       if (same) return { __status: 200, ...(await sugView(same, people)), duplicate: true };
     } else throw invalid("kind 需為 'create' 或 'status'");
     const at = nowIso();
-    await db.run('INSERT INTO suggestions (kind, from_id, card_seq, payload, basis_message_id, why, request_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      kind, me.id, cardSeq, JSON.stringify(payload), body.basisMessageId ? String(body.basisMessageId) : null, why, requestId, at);
+    if (job) Object.assign(payload, { grantId: job.grantId, workType: job.workType, principal: job.ownerId });
+    const [guard, params] = job ? standingGuard(job) : ["1=1", []];
+    const inserted = await db.run(`INSERT INTO suggestions (kind, from_id, card_seq, payload, basis_message_id, why, request_id, created_at)
+      SELECT ?,?,?,?,?,?,?,? WHERE ${guard}`, kind, me.id, cardSeq, JSON.stringify(payload),
+    body.basisMessageId ? String(body.basisMessageId) : null, why, requestId, at, ...params);
+    if (!inserted.changes) throw proposalDenied();
     const row = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
     return { __status: 201, ...(await sugView(row, people)) };
-  });
+  }
 
   route('GET', '/api/suggestions', async ({ ctx, me, url }) => {
     const st = url.searchParams.get('state') || 'pending';
@@ -1536,9 +1568,30 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   });
 
   const humanOnly = me => { if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '只有人類成員能採用或略過建議。'); };
+  const notPending = () => new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
   async function claim(r, me, at, resultSeq = null, state = 'applied') {
+    const proposal = JSON.parse(r.payload);
+    if (proposal.grantId && proposal.principal !== me.id) throw proposalDenied();
     const res = await db.run("UPDATE suggestions SET state = ?, resolved_by = ?, resolved_at = ?, result_card_seq = ? WHERE id = ? AND state = 'pending'", state, me.id, at, resultSeq, r.id);
-    if (!res.changes) throw new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
+    if (!res.changes) throw notPending();
+    const secretary = state === 'skipped' && r.kind === 'create' && !proposal.grantId && await secretaryOf(r);
+    if (secretary) await recordSecretaryActivity(db, { ...secretary, project: proposal.project, executorId: me.id, action: 'dispatch.reject',
+      result: 'refused', basis: 'consent', approval: 'refused', source: 'interactive' });
+  }
+  // New work an external secretary proposed for someone else. Only a member who
+  // may edit the project adopts it, and only while the secretary may still
+  // propose work there and the assignee may still take it.
+  async function secretaryOf(r) {
+    const ai = await db.get("SELECT id, owner_id, workspace_id FROM participants WHERE id = ? AND kind = 'ai' AND is_external = 1", r.from_id);
+    return ai && { agentId: ai.id, ownerId: ai.owner_id, workspaceId: ai.workspace_id };
+  }
+  async function secretaryAdoption(secretary, me, project, ownerId) {
+    await assertWritable(me, project);
+    if (await canSecretary(db, { ...secretary, project, action: 'suggest' }) && ownerId
+      && await eligibleTarget(db, { workspaceId: secretary.workspaceId, project, targetId: ownerId })) return;
+    await recordSecretaryActivity(db, { ...secretary, project, executorId: me.id, action: 'dispatch.adopt', result: 'refused',
+      basis: 'consent', approval: 'refused', source: 'interactive' });
+    throw new ApiError(409, 'EXPIRED', '祕書或被指派的成員已無此權限，建議已失效，只能略過。');
   }
 
   route('POST', '/api/suggestions/:id/apply', async ({ ctx, me, req, params }) => {
@@ -1570,6 +1623,11 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       return view(await db.get('SELECT * FROM cards WHERE seq = ?', c.seq), people);
     }
     // create：採用時可以先改欄位
+    // A delegated proposal is immutable and only its owner can adopt it. This
+    // check also covers batch adoption, retries and a change of workspace.
+    const job = p.grantId && { grantId: p.grantId, agentId: r.from_id, ownerId: me.id, workspaceId: workspaceOf(me),
+      project: p.project, workType: p.workType, targetId: p.ownerId, action: "dispatch.plan" };
+    if (job && (Object.keys(body).length || !await canPropose(db, job))) throw proposalDenied();
     const f = { ...p };
     for (const k of ['title', 'reason', 'next', 'blocker', 'criteria']) { const v = text(body, k, { required: k === 'title' }); if (v !== undefined) f[k] = v; }
     if (body.type !== undefined) { f.type = checkType(body.type); if (f.type === '決策') throw invalid('決策卡片請直接建立'); }
@@ -1579,15 +1637,21 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const status = f.type === '阻塞' ? '受阻' : '待處理';
     const uid = randId('card');
     const project = f.project || PROJECTS[0];
+    const secretary = !job && await secretaryOf(r);
+    if (secretary) await secretaryAdoption(secretary, me, project, f.ownerId);
     const flowLock = await createFlowLock(project, f.type, undefined, me, uid, at);
-    await db.batch([
+    const when = job && standingGuard(job);
+    // The suggestion's own request key admits one card, even when two people adopt it at once.
+    const [inserted] = await db.batch([
       cardState.insert({
         uid, type: f.type, title: f.title, reason: f.reason ?? '', owner_id: f.ownerId ?? null, status, next: f.next ?? '', blocker: f.blocker ?? '',
         wait_for_id: f.waitForId ?? null, criteria: f.criteria ?? '', created_by: r.from_id, request_id: `sug_${r.id}`, created_at: at, updated_at: at, project,
-      }),
+      }, { when: [` WHERE ${when ? when[0] : '1 = 1'} AND EXISTS (SELECT 1 FROM suggestions WHERE id = ? AND state = 'pending')`, [...(when ? when[1] : []), r.id]],
+      tail: ' ON CONFLICT (created_by, request_id) DO NOTHING' }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
     ]);
+    if (!inserted) throw job && (await db.get('SELECT state FROM suggestions WHERE id = ?', r.id))?.state === 'pending' ? proposalDenied() : notPending();
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
     await db.batch([
       ...logStmt(c.seq, me, [`採用 ${aiName} 的建議建立卡片（類型：${f.type}）`], at),
@@ -1595,7 +1659,10 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     ]);
     await claim(r, me, at, c.seq);
     invalidatePeople();
-    if (!flowLock?.manual) await note(c, [r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
+    if (secretary) await recordSecretaryActivity(db, { ...secretary, project, executorId: me.id, action: 'dispatch.adopt', result: 'allowed',
+      basis: 'consent', approval: 'approved', source: 'interactive', after: { cardId: pub(c), version: c.version } });
+    // An external secretary has no Aigile inbox; it tracks the result through its own tools.
+    if (!flowLock?.manual) await note(c, [job || secretary ? null : r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
     return { __status: 201, ...view(c, people) };
   }
 
@@ -1668,5 +1735,6 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { listCards, projectTimeline, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  const suggestionProject = async (id, me) => (await loadSug(id, me)).sug_project;
+  return { listCards, projectTimeline, createCard, createCardBy, createSuggestion, suggestionProject, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

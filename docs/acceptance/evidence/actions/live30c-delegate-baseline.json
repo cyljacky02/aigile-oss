@@ -1,0 +1,58 @@
+{
+  "profile": "baseline",
+  "preset": "Manager",
+  "projects": [
+    "prj_maZ29nWG3HDzu72y",
+    "prj_rkviD4SytjC1trgy",
+    "prj_7yUniKogsCgVkjNa",
+    "prj_6ab0kl0z0b1k3m7L"
+  ],
+  "overrides": {},
+  "effective": {
+    "prj_maZ29nWG3HDzu72y": [
+      "read",
+      "summary",
+      "monitor",
+      "card.create",
+      "comment",
+      "suggest",
+      "dispatch.plan",
+      "remind",
+      "coordinate",
+      "workflow.plan",
+      "team.plan",
+      "resource.plan"
+    ],
+    "prj_rkviD4SytjC1trgy": [
+      "read",
+      "summary",
+      "monitor"
+    ],
+    "prj_7yUniKogsCgVkjNa": [
+      "read",
+      "summary",
+      "monitor",
+      "card.create",
+      "comment",
+      "suggest",
+      "dispatch.plan",
+      "remind",
+      "coordinate"
+    ],
+    "prj_6ab0kl0z0b1k3m7L": [
+      "read",
+      "summary",
+      "monitor",
+      "card.create",
+      "comment",
+      "suggest",
+      "dispatch.plan",
+      "remind",
+      "coordinate",
+      "workflow.plan",
+      "team.plan",
+      "resource.plan"
+    ]
+  },
+  "notDelegable": []
+}

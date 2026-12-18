@@ -1,0 +1,66 @@
+{
+  "action": "refusals",
+  "at": "2026-12-13T04:46:31.990Z",
+  "pass": true,
+  "results": [
+    {
+      "check": "member changes the owner's delegation",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "member reads the owner's rules",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "member creates a standing grant",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "member reads tracking",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "member changes sharing",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "admin changes the owner's personal sharing",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "admin reads the owner's rules",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "owner workspace policy write",
+      "status": 403,
+      "refused": true
+    },
+    {
+      "check": "owner reads a card in the hidden project",
+      "status": 404,
+      "refused": true
+    },
+    {
+      "check": "outsider reads a card in 甲",
+      "status": 403,
+      "refused": true
+    },
+    {
+      "check": "owner writes in read-only 乙",
+      "status": 403,
+      "refused": true
+    },
+    {
+      "check": "hidden project absent from the owner's project list",
+      "refused": true
+    }
+  ]
+}
