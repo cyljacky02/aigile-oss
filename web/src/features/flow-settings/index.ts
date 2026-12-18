@@ -1,8 +1,9 @@
 // 流程設定的對外介面：這個檔只放輕的東西（邏輯、查詢、型別）；分頁、彈窗、區塊一律用 lazyModal 匯出，用到才下載
 import { lazyModal } from '../../shared/lazy';
 
-export const FlowAutomationPanel = lazyModal(() =>
-  import('./components/flow-automation-panel').then(m => m.FlowAutomationPanel),
+export const FlowAutomationPanel = lazyModal(
+  () => import('./components/flow-automation-panel').then(m => m.FlowAutomationPanel),
+  'section',
 );
 export const FlowTemplatesTab = lazyModal(() =>
   import('./components/flow-templates-tab').then(m => m.FlowTemplatesTab),
@@ -16,8 +17,9 @@ export const WorkflowEditorModal = lazyModal(() =>
 export const WorkflowMapView = lazyModal(() =>
   import('./components/workflow-map-view').then(m => m.WorkflowMapView),
 );
-export const WorkflowSettingsTab = lazyModal(() =>
-  import('./components/workflow-settings-tab').then(m => m.WorkflowSettingsTab),
+export const WorkflowSettingsTab = lazyModal(
+  () => import('./components/workflow-settings-tab').then(m => m.WorkflowSettingsTab),
+  'section',
 );
 export const WorkflowTryRun = lazyModal(() =>
   import('./components/workflow-try-run').then(m => m.WorkflowTryRun),

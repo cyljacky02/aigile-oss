@@ -25,12 +25,14 @@ export function lazyPage<T extends AnyComponent>(
 
 export function lazyModal<T extends AnyComponent>(
   load: () => Promise<T>,
+  recovery?: 'section' | ((props: ComponentProps<T>) => { open: boolean; onClose: () => void }),
 ): ComponentType<ComponentProps<T>> & Preload {
   // 彈窗只在打開時載入，避免閒置預抓把少用的編輯器也下載下來。
   const Lazy = lazy(() => load().then(c => ({ default: c }))) as unknown as AnyComponent;
   function LazyModal(props: ComponentProps<T>) {
+    const drawer = typeof recovery === 'function' ? recovery(props) : undefined;
     return (
-      <LoadBoundary kind="overlay">
+      <LoadBoundary kind={recovery === 'section' ? 'section' : 'overlay'} drawer={drawer}>
         <Suspense fallback={null}>
           <Lazy {...props} />
         </Suspense>

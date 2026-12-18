@@ -24,7 +24,8 @@ export function reloadOnceForNewVersion(now = Date.now()): boolean {
 }
 
 interface Props {
-  kind: 'page' | 'overlay';
+  kind: 'page' | 'overlay' | 'section';
+  drawer?: { open: boolean; onClose: () => void };
   /** page：換頁時清掉錯誤，別的頁還能開 */
   resetKey?: string;
   children: ReactNode;
@@ -39,6 +40,7 @@ export class LoadBoundary extends Component<Props, { error: unknown; reloading: 
 
   componentDidCatch(error: unknown) {
     console.error('load failed', error);
+    if (this.props.kind === 'section' || this.props.drawer) return;
     if (this.props.kind === 'overlay') {
       toast(L('這個視窗載入失敗，請重新整理', 'This window failed to load. Refresh the page.'), 8000, {
         label: t('重新整理'),
@@ -57,7 +59,38 @@ export class LoadBoundary extends Component<Props, { error: unknown; reloading: 
   render() {
     const { error, reloading } = this.state;
     if (!error) return this.props.children;
-    if (this.props.kind === 'overlay') return null;
+    const { drawer, kind } = this.props;
+    // 舊分頁缺檔時保留操作入口。抽屜關閉後仍掛載，重新開啟同一張卡也要能復原。
+    if (kind === 'section' || drawer) {
+      if (drawer && !drawer.open) return null;
+      return (
+        <div
+          role="alert"
+          className={drawer ? 'toast' : 'muted'}
+          data-testid={drawer ? 'drawer-load-failed' : 'section-load-failed'}
+        >
+          <span>
+            {L(
+              '載入失敗，請先保留未儲存的內容，再重新整理。',
+              'Failed to load. Save any unsaved work before refreshing.',
+            )}
+          </span>
+          <button
+            type="button"
+            className={drawer ? 'link toast-undo' : 'btn small'}
+            onClick={() => location.reload()}
+          >
+            {t('重新整理')}
+          </button>
+          {drawer && (
+            <button type="button" className="toast-close" aria-label={t('關閉')} onClick={drawer.onClose}>
+              ×
+            </button>
+          )}
+        </div>
+      );
+    }
+    if (kind === 'overlay') return null;
     if (reloading)
       return (
         <p className="muted" role="status">
