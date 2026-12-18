@@ -1,7 +1,7 @@
 // 頁面程式用到才下載（shared/lazy.tsx）：部署新版後舊分頁抓不到程式檔要能自己恢復、不會一直重整；
 // 訊息頁還在下載時按「@ 提及」也要接到輸入框
 import { expect, type Page } from '@playwright/test';
-import { call, openApp, setup } from './board-helpers';
+import { call, openApp, requestId, setup } from './board-helpers';
 import { test } from './server';
 
 const MESSAGES_CHUNK = /\/assets\/messages-screen-[\w-]+\.js$/;
@@ -90,6 +90,68 @@ test('without sessionStorage a failing chunk shows the reload button instead of 
   await expect(failed).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1500);
   expect(loads()).toBe(0); // 記不住就不自動重整，讓使用者自己按
+});
+
+test('missing settings sections keep a recovery action without reloading', async ({ page, server }) => {
+  await setup(server);
+  await page.route(
+    /\/assets\/(workflow-settings-tab|flow-automation-panel|card-timing-section)-[\w-]+\.js$/,
+    route => route.fulfill({ status: 404 }),
+  );
+  await openApp(page, server, '/p/main/settings/basics');
+  await expect(page.getByTestId('app')).toBeVisible();
+  const loads = await countLoads(page);
+  for (const section of ['workflow', 'automation', 'card-timing']) {
+    await page.evaluate(s => {
+      history.pushState({}, '', '/p/main/settings/' + s);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, section);
+    await expect(
+      page.getByTestId('section-load-failed').getByRole('button', { name: '重新整理' }),
+    ).toBeVisible();
+  }
+  expect(loads()).toBe(0);
+  await page.unrouteAll();
+  await page.getByTestId('section-load-failed').getByRole('button').click();
+  await expect.poll(loads).toBe(1);
+  await expect(page.getByTestId('app')).toBeVisible();
+  await expect(page.getByTestId('section-load-failed')).toHaveCount(0);
+});
+
+test('a missing drawer keeps the draft and offers a manual reload at the same card', async ({
+  page,
+  server,
+}) => {
+  const s = await setup(server);
+  const card = await call(server, s.ai, '/api/cards', 'POST', {
+    requestId: requestId(),
+    project: '預設專案',
+    title: 'Recovery card',
+    ownerId: s.aiId,
+    status: '進行中',
+  });
+  await page.route(/\/assets\/card-drawer-[\w-]+\.js$/, route => route.fulfill({ status: 404 }));
+  await openApp(page, server, '/p/main/messages');
+  const input = page.locator('#input');
+  await input.fill('draft before drawer');
+  const loads = await countLoads(page);
+  const open = () =>
+    page.evaluate(id => {
+      location.hash = 'card/' + encodeURIComponent(id);
+    }, card.cardId);
+  await open();
+  const failed = page.getByTestId('drawer-load-failed');
+  await expect(failed).toBeVisible();
+  await failed.getByRole('button', { name: '關閉' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(input).toHaveValue('draft before drawer');
+  expect(loads()).toBe(0);
+  await input.fill('');
+  await open();
+  await page.unrouteAll();
+  await failed.getByRole('button', { name: '重新整理' }).click();
+  await expect(page.locator('#card-drawer')).toContainText('Recovery card');
+  expect(loads()).toBe(1);
 });
 
 test('idle preloading skips the installed-app shell and unopened modals', async ({ page, server }) => {
