@@ -80,7 +80,9 @@ try {
   assert.match(rel, /^\s+packages: write\s*$/m, '發佈：GITHUB_TOKEN 可寫 packages');
   for (const a of ['docker/login-action@', 'docker/metadata-action@', 'docker/build-push-action@', 'docker/setup-qemu-action@', 'docker/setup-buildx-action@']) assert.ok(rel.includes('uses: ' + a), '發佈用 ' + a);
   assert.match(rel, /registry: ghcr\.io/, '發佈：登入 ghcr.io');
-  assert.match(rel, /images: ghcr\.io\/\$\{\{ github\.repository \}\}/, '發佈：映像名 ghcr.io/<owner>/<repo>');
+  assert.ok(rel.includes('images: ghcr.io/cyljacky02/aigile-oss-alansid'), '改名不改變既有 GHCR 套件');
+  assert.match(rel, /verify:\s+uses: \.\/\.github\/workflows\/ci\.yml\s+image:\s+needs: verify/, '完整 CI 成功後才發布');
+  assert.ok(rel.includes('git merge-base --is-ancestor HEAD origin/main'), '只發布已整合的提交');
   assert.match(rel, /type=semver,pattern=\{\{version\}\}/, '發佈：標版本號（v1.0.3 → 1.0.3）');
   assert.match(rel, /latest=auto/, '發佈：標 latest');
   assert.match(rel, /platforms: linux\/amd64,linux\/arm64/, '發佈：amd64 與 arm64');
