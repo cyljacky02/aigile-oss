@@ -1,0 +1,30 @@
+import { admin, test } from './server';
+import { expect } from '@playwright/test';
+import { ok, tokenLogin } from './settings-helpers';
+
+test('accounts immediately reflects role changes from the roster', async ({ page, server }) => {
+  await server.createAdmin();
+  const { token } = await server.post('/api/auth/password', admin);
+  await ok(server, token, '/api/auth/reauth', 'POST', { password: admin.password });
+  const target = await server.post('/api/join', { name: 'AdminRefresh', role: 'QA' });
+  const id = target.participant.participantId;
+  await tokenLogin(page, server, token, '/admin/accounts');
+  const revoke = page.locator('[data-adm-revoke]');
+  await expect(revoke).toHaveCount(1);
+  await expect(revoke).toBeDisabled();
+  await page.locator('[data-adm="roster"]').click();
+  const rank = page.locator(`[data-ws-roster-person="${id}"] [data-rank=workspaceRole] button`).first();
+  await rank.click({ timeout: 3500 });
+  await page.locator('[role=option][data-value=admin]').click();
+  await expect(rank).toHaveAttribute('data-value', 'admin');
+  expect((await ok(server, token, '/api/projects')).adminIds).toContain(id);
+  await page.locator('[data-adm="accounts"]').click();
+  await expect(revoke).toHaveCount(2);
+  await expect(page.locator(`[data-adm-revoke="${id}"]`)).toBeEnabled();
+  await page.locator(`[data-adm-revoke="${id}"]`).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(revoke).toHaveCount(1);
+  await expect(revoke).toBeDisabled();
+  await page.locator('[data-adm="roster"]').click();
+  await expect(rank).toHaveAttribute('data-value', 'member');
+});

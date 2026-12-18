@@ -19,6 +19,7 @@ export interface AdminParticipant extends Participant {
   readOnlyIn?: string[];
   projectRoles?: Record<string, string>;
   ownerParticipantId?: string;
+  canResetLogin?: boolean;
   needsLogin?: boolean;
   lastSeenAt?: string | null;
 }

@@ -80,7 +80,9 @@ try {
   assert.match(rel, /^\s+packages: write\s*$/m, '發佈：GITHUB_TOKEN 可寫 packages');
   for (const a of ['docker/login-action@', 'docker/metadata-action@', 'docker/build-push-action@', 'docker/setup-qemu-action@', 'docker/setup-buildx-action@']) assert.ok(rel.includes('uses: ' + a), '發佈用 ' + a);
   assert.match(rel, /registry: ghcr\.io/, '發佈：登入 ghcr.io');
-  assert.match(rel, /images: ghcr\.io\/\$\{\{ github\.repository \}\}/, '發佈：映像名 ghcr.io/<owner>/<repo>');
+  assert.ok(rel.includes('images: ghcr.io/cyljacky02/aigile-oss-alansid'), '改名不改變既有 GHCR 套件');
+  assert.match(rel, /verify:\s+uses: \.\/\.github\/workflows\/ci\.yml\s+image:\s+needs: verify/, '完整 CI 成功後才發布');
+  assert.ok(rel.includes('git merge-base --is-ancestor HEAD origin/main'), '只發布已整合的提交');
   assert.match(rel, /type=semver,pattern=\{\{version\}\}/, '發佈：標版本號（v1.0.3 → 1.0.3）');
   assert.match(rel, /latest=auto/, '發佈：標 latest');
   assert.match(rel, /platforms: linux\/amd64,linux\/arm64/, '發佈：amd64 與 arm64');
@@ -90,13 +92,13 @@ try {
     const r = read(f), i = r.indexOf(title);
     assert.ok(i > 0, f + '：有「不用 clone 直接用映像」');
     const sec = r.slice(i, r.indexOf('</details>', i));
-    assert.match(sec, /docker run -d[^\n]*-v aigile-data:\/data[\s\S]*?ghcr\.io\/alansid\/aigile-oss:latest/, f + '：docker run 掛 volume、用 ghcr 映像');
+    assert.match(sec, /docker run -d[^\n]*-v aigile-data:\/data[\s\S]*?ghcr\.io\/cyljacky02\/aigile-oss-alansid:latest/, f + '：docker run 掛 volume、用 ghcr 映像');
     assert.ok(sec.includes(compose), f + '：有 compose 寫法');
-    assert.match(sec, /image: ghcr\.io\/alansid\/aigile-oss:latest[\s\S]*- aigile-data:\/data[\s\S]*^volumes:\s*\n\s+aigile-data:/m, f + '：compose 用 ghcr 映像、資料掛 volume');
+    assert.match(sec, /image: ghcr\.io\/cyljacky02\/aigile-oss-alansid:latest[\s\S]*- aigile-data:\/data[\s\S]*^volumes:\s*\n\s+aigile-data:/m, f + '：compose 用 ghcr 映像、資料掛 volume');
   }
 
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /os: \[ubuntu-latest, windows-latest, macos-latest\]/, 'CI：三個平台');
+  assert.match(ci, /os: \[ubuntu-latest, windows-latest, macos-[\w-]+\]/, 'CI：三個平台');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');

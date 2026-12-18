@@ -38,7 +38,7 @@ import { RESCUE_SCOPE_SQL } from './restore-write-guard.js';
 export function registerLogin(d) {
   const { route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName, humanTtlMs, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
+    groupName, humanTtlMs, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
     failLimit = 10, captcha = { on: false } } = d;
 
   // ---------- 嘗試失敗的限流（配對碼是短數字，要擋猜測） ----------
@@ -347,10 +347,11 @@ export function registerLogin(d) {
     if (!Object.hasOwn(INVITE_TTLS, raw)) throw invalid(`ttl 只能是 ${Object.keys(INVITE_TTLS).join('、')}`);
     return INVITE_TTLS[raw];
   }
-  async function newInviteToken(ivId, ttlMs) {
+  async function newInviteToken(ivId, ttlMs, resetBy) {
     const token = newToken(), now = Date.now();
-    const { changes } = await db.run('UPDATE invites SET token_hash = ?, created_at = ?, expires_at = ?, revoked_at = NULL WHERE id = ? AND used_at IS NULL',
-      await sha256(token), now, now + ttlMs, ivId);
+    const { changes } = await db.run(`UPDATE invites SET token_hash = ?, created_at = ?, expires_at = ?, revoked_at = NULL
+      ${resetBy ? ', created_by = ?' : ''} WHERE id = ? AND used_at IS NULL`,
+      await sha256(token), now, now + ttlMs, ...(resetBy ? [resetBy] : []), ivId);
     if (!changes) throw new ApiError(400, 'INVITE_USED', '這個邀請已經用過了');
     return token;
   }
@@ -421,6 +422,7 @@ export function registerLogin(d) {
     await requireAdmin(ctx, me, '管理邀請');
     const iv = await db.get('SELECT * FROM invites WHERE id = ? AND workspace_id = ?', id, workspaceOf(me));
     if (!iv) throw new ApiError(404, 'NOT_FOUND', '找不到這個邀請');
+    if (iv.participant_id) await requireResetTarget(me, iv.participant_id);
     return iv;
   }
   // 重新產生／重發：同樣內容換新連結，舊連結立刻失效，重新計時（沒帶 ttl 就沿用原本的有效時間）
@@ -432,7 +434,7 @@ export function registerLogin(d) {
     if (!iv.participant_id && !iv.admission) {
       await assertNameFree(iv.name, { projects: listOf(iv.projects) });
     }
-    return inviteOut(ctx, base, iv.id, await newInviteToken(iv.id, ttlMs));
+    return inviteOut(ctx, base, iv.id, await newInviteToken(iv.id, ttlMs, iv.participant_id && me.id));
   });
   route('POST', '/api/invites/:id/cancel', async ({ me, ctx, params }) => {
     const iv = await myInvite(ctx, me, params.id);
@@ -454,35 +456,73 @@ export function registerLogin(d) {
     if (!iv) { failed(req); return { valid: false }; } // 失效連結不回管理員姓名
     const workspace = await inviteWorkspace(iv), kind = kindOf(iv);
     if (!workspace) return { valid: false };
+    if (iv.participant_id) {
+      const access = resetAccess(workspace.id, iv.created_by, iv.participant_id);
+      if (!await db.get(access.sql, ...access.args)) return { valid: false };
+    }
     const presets = presetsOf(iv);
     return { valid: true, kind, inviterName: people.get(iv.created_by)?.name || (workspace.id === 'default' ? admin?.name ?? null : null),
-      groupName: workspace.name, workspace, name: iv.participant_id ? people.get(iv.participant_id)?.name ?? iv.name : iv.name,
+      groupName: workspace.name, workspace, name: iv.participant_id && workspace.id === 'default' ? people.get(iv.participant_id)?.name ?? iv.name : iv.name,
       role: roleText(iv.role), projects: presets.map(({ project }) => ({ id: project, name: nameOf(project) })),
       presets: presets.map(preset => ({ ...preset, name: nameOf(preset.project) })),
       ...(kind === 'directory' ? { directorySession: !!await inviteDirectorySession(req, admissionOf(iv).directory) } : {}),
       expiresAt: iso(iv.expires_at) };
   }, { open: true });
 
-  // 管理員「重設登入」：作廢舊登入碼、登出該人所有裝置，產生給他的新邀請連結
+  // 重設影響整個帳號。工作區管理員只可復原本區獨有的本機帳號。
+  // 名冊、發行與兌換共用同一條件，避免發行後加入別區仍能用原連結接管。
+  function resetAccess(workspace, actorId, targetId) {
+    const home = workspace === 'default';
+    const inScope = alias => home ? `${alias}.workspace_id = 'default' AND ${alias}.workspace_removed_at IS NULL`
+      : `EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.participant_id = ${alias}.id AND m.role <> 'removed')`;
+    const activeHumans = "FROM participants WHERE kind = 'human' AND status = 'active' AND workspace_removed_at IS NULL";
+    // 舊備份尚未標記管理員時，沿用 adminOf 的首位有效人類規則。
+    const manager = home ? `(a.is_admin = 1 OR (NOT EXISTS (SELECT 1 ${activeHumans} AND is_admin = 1)
+      AND a.id = (SELECT id ${activeHumans} ORDER BY created_at, id LIMIT 1)))`
+      : `EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.participant_id = a.id AND m.role = 'admin')`;
+    const sql = `SELECT p.id FROM participants p JOIN participants a ON a.id = ?
+      WHERE a.kind = 'human' AND a.status = 'active' AND ${inScope('a')}
+      AND p.kind = 'human' AND p.status = 'active' AND p.id <> a.id AND ${inScope('p')}
+      AND NOT EXISTS (SELECT 1 FROM directory_identities d WHERE d.participant_id = p.id)
+      AND (a.platform_role = 'admin' OR (${manager} AND COALESCE(p.platform_role, '') <> 'admin' AND p.workspace_id = ?
+        AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.participant_id = p.id AND m.workspace_id <> ? AND m.role <> 'removed')))
+      ${targetId ? 'AND p.id = ?' : ''}`;
+    const args = [actorId, ...(home ? [] : [workspace, workspace, workspace]), workspace, workspace, ...(targetId ? [targetId] : [])];
+    return { sql, args, condition: `EXISTS (${sql})` };
+  }
+  async function resettableIds(me) {
+    const { sql, args } = resetAccess(workspaceOf(me), me.id);
+    return new Set((await db.all(sql, ...args)).map(row => row.id));
+  }
+  async function requireResetTarget(me, id) {
+    const workspace = workspaceOf(me);
+    const t = workspace === 'default'
+      ? await db.get("SELECT id, name FROM participants WHERE id = ? AND workspace_id = 'default' AND workspace_removed_at IS NULL AND kind = 'human' AND status = 'active'", id)
+      : await db.get(`SELECT p.id, COALESCE(m.display_name, p.name) AS name FROM workspace_members m JOIN participants p ON p.id = m.participant_id
+        WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.id = ? AND p.kind = 'human' AND p.status = 'active'`, workspace, id);
+    if (!t) throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員');
+    if (t.id === me.id) throw new ApiError(400, 'RESET_SELF', '要換自己的登入碼，請到「API 資訊與登入碼」按「換一組登入碼」');
+    const check = resetAccess(workspace, me.id, id);
+    if (!await db.get(check.sql, ...check.args)) throw new ApiError(403, 'NOT_ADMIN', '請聯絡平台管理員協助重設登入。公司帳號請洽公司資訊人員。');
+    return { t, check };
+  }
   route('POST', '/api/participants/:id/reset-login', async ({ me, ctx, params, base, req }) => {
     requireHuman(me);
-    await requireAdmin(ctx, me, '重設成員登入');
-    const t = (await peopleMap(ctx)).get(params.id);
-    if (!t || t.kind !== 'human' || t.status !== 'active') throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員');
-    if (t.id === me.id) throw new ApiError(400, 'RESET_SELF', '要換自己的登入碼，請到「API 資訊與登入碼」按「換一組登入碼」');
+    if (!platformAdmin(me)) await requireAdmin(ctx, me, '重設成員登入');
     const ttlMs = readTtl((await readJson(req).catch(() => ({}))).ttl);
+    const workspace = workspaceOf(me), { t, check } = await requireResetTarget(me, params.id);
     const now = Date.now(), id = randId('inv'), token = newToken();
-    invalidatePeople();
-    await db.batch([
+    await inviteBatch(me, workspace, id, 'workspace.login_reset', check, [
       ['UPDATE participants SET token = ?, updated_at = ? WHERE id = ?', [await tokenKey(newToken()), nowIso(), t.id]],
       ['UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL', [now, t.id]],
       ['DELETE FROM pair_codes WHERE participant_id = ?', [t.id]],
       ['DELETE FROM app_settings WHERE key = ?', ['relogin:' + t.id]], // 匯入後要重設登入：已經發連結了
       ['DELETE FROM credentials WHERE participant_id = ?', [t.id]], // 密碼一起清掉，用新邀請連結重設
       ['UPDATE invites SET revoked_at = ? WHERE participant_id = ? AND used_at IS NULL AND revoked_at IS NULL', [now, t.id]],
-      ['INSERT INTO invites (id, token_hash, name, role, projects, participant_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        [id, await sha256(token), t.name, t.role || '', String(t.projects || ''), t.id, me.id, now, now + ttlMs]],
-    ]);
+      ['INSERT INTO invites (id, token_hash, name, role, projects, participant_id, created_by, created_at, expires_at, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [id, await sha256(token), t.name, '', '', t.id, me.id, now, now + ttlMs, workspace]],
+    ], false);
+    invalidatePeople();
     return inviteOut({}, base, id, token);
   });
 
@@ -683,7 +723,9 @@ export function registerLogin(d) {
           cred = await newCred(body, pid);
         }
         // 先佔用（一次性）：同時按兩次只有一次成功
-        const r = await db.run('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?', now, iv.id, now);
+        const access = pid && resetAccess(iv.workspace_id || 'default', iv.created_by, pid);
+        const r = await db.run(`UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND token_hash = ?
+          ${access ? 'AND ' + access.condition : ''}`, now, iv.id, now, iv.token_hash, ...(access?.args || []));
         if (!r.changes) throw gone();
         if (!pid) {
           pid = randId('p');
@@ -713,13 +755,18 @@ export function registerLogin(d) {
         const c2 = {};
         const people = await peopleMap(c2);
         const p = people.get(pid), inviter = people.get(iv.created_by);
-        if (inviter && inviter.status === 'active') {
+        // 非預設工作區沒有跨專案的 all 頻道，復原帳號也未必有共用專案。
+        if (inviter && inviter.status === 'active' && (!iv.participant_id || iv.workspace_id === 'default')) {
           const text = created
             ? `[通知] ${name} 已加入（${[roleText(iv.role), proj.length ? '專案：' + proj.map(nameOf).join('、') : '還沒有專案'].filter(Boolean).join('，')}）`
             : `[通知] ${name} 已用新的邀請連結重新登入`;
           await createMessage(c2, p, { text, requestId: `invite_${iv.id}_${now}`, recipientIds: [inviter.id], project: proj.length === 1 ? proj[0] : 'all' }, { systemNotice: true }).catch(e => console.error('join notice failed:', e.message));
         }
         Object.assign(ctx, c2);
+        if (iv.participant_id && iv.workspace_id && iv.workspace_id !== 'default') {
+          return { participant: { ...p, name: iv.name, selectedWorkspaceId: iv.workspace_id },
+            token: await issueDevice(pid, req), workspace: await inviteWorkspace(iv) };
+        }
         return p;
       },
     },
@@ -866,5 +913,5 @@ export function registerLogin(d) {
     return { token, participant: publicParticipant(p, await peopleMap(ctx)) };
   }, { open: true });
 
-  return { resolve, touch, touchStmt, methods: Object.keys(PROVIDERS), newCred, saveCred, requireReauth };
+  return { resettableIds, resolve, touch, touchStmt, methods: Object.keys(PROVIDERS), newCred, saveCred, requireReauth };
 }

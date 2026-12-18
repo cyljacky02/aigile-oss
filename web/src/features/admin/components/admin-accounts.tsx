@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { useParticipants, useProjects } from '../../../shared/api/queries';
+import { useProjects } from '../../../shared/api/queries';
 import { adminIdsOf } from '../../../shared/permissions/members';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
@@ -26,11 +26,11 @@ export function AdminAccountsSection({
 }) {
   const qc = useQueryClient();
   const projQ = useProjects();
-  const partQ = useParticipants();
-  const { data: canManageAccounts } = useQuery({
-    queryKey: keys.accountPermissions(),
-    queryFn: async () => (await api<{ can: { manageAccounts: boolean } }>('/api/roster')).can.manageAccounts,
+  const { data: roster } = useQuery({
+    queryKey: [...keys.participants(), 'account-roster'],
+    queryFn: () => api<{ members: AdminParticipant[]; can: { manageAccounts: boolean } }>('/api/roster'),
   });
+  const canManageAccounts = roster?.can.manageAccounts;
   const disabledQ = useQuery({
     queryKey: ['admin', 'disabled-participants'],
     queryFn: () => api<{ items: DisabledParticipant[] }>('/api/participants/disabled'),
@@ -40,9 +40,7 @@ export function AdminAccountsSection({
   const adminIds = adminIdsOf(projQ.data);
   const onlyOneAdmin = adminIds.length <= 1;
   const crossRoleIds = projQ.data?.crossRoleIds ?? [];
-  const people = ((partQ.data ?? []) as AdminParticipant[]).filter(
-    p => p.status !== 'disabled' && p.status !== 'deleted' && p.memberType !== 'system',
-  );
+  const people = roster?.members ?? [];
   const humans = people.filter(p => p.memberType === 'human');
   const ais = people.filter(p => p.memberType === 'ai');
 
@@ -66,7 +64,7 @@ export function AdminAccountsSection({
     crossDraft[p.participantId] ?? crossRoleIds.includes(p.participantId);
 
   function toggleCross(p: AdminParticipant) {
-    if (adminIds.includes(p.participantId) && isCross(p)) return;
+    if (saving || (p.participantId === meId && crossRoleIds.includes(meId))) return;
     const base = crossRoleIds.includes(p.participantId);
     const next = !isCross(p);
     setCrossDraft(prev => {
@@ -156,8 +154,8 @@ export function AdminAccountsSection({
             title: L(`把 ${p.name} 設為管理員？`, `Make ${p.name} an admin?`),
             confirmText: L('設為管理員', 'Make admin'),
             message: L(
-              '管理員可以管理成員、專案與設定，權限和你一樣。他會收到通知。',
-              'Admins can manage members, projects and settings, with the same powers as you. They will be notified.',
+              '工作區管理員可管理這個工作區的成員、專案與設定。他會收到通知。',
+              'Workspace admins can manage members, projects and settings in this workspace. They will be notified.',
             ),
           }
         : self
@@ -222,7 +220,7 @@ export function AdminAccountsSection({
             role="switch"
             data-pm-cross={p.participantId}
             aria-checked={cross}
-            aria-disabled={isAdm && cross ? true : undefined}
+            aria-disabled={saving || (self && crossRoleIds.includes(meId)) || undefined}
             aria-label={`${p.name} ${L('跨專案角色', 'Cross-project role')}`}
             onClick={() => toggleCross(p)}
           />
@@ -235,9 +233,22 @@ export function AdminAccountsSection({
               <>
                 {!self && (
                   <>
-                    <button type="button" className="btn small danger-outline" onClick={() => void reset(p)}>
-                      {L('重設登入…', 'Reset sign-in…')}
-                    </button>
+                    {p.canResetLogin ? (
+                      <button
+                        type="button"
+                        className="btn small danger-outline"
+                        onClick={() => void reset(p)}
+                      >
+                        {L('重設登入…', 'Reset sign-in…')}
+                      </button>
+                    ) : (
+                      <span className="muted small">
+                        {L(
+                          '重設登入請洽平台管理員或公司帳號管理員。',
+                          'Contact a platform or directory admin to reset sign-in.',
+                        )}
+                      </span>
+                    )}
                     {canManageAccounts && (
                       <button
                         type="button"
@@ -292,8 +303,8 @@ export function AdminAccountsSection({
           <strong>{L('每個人的帳號', 'Accounts')}</strong>
           <span className="muted small">
             {L(
-              '跨專案角色開了會自動在所有專案；重設登入、停用、設為／取消管理員會立即執行（會先確認）',
-              'Cross-project roles join all projects automatically. Reset, disable, and admin changes take effect immediately after confirmation.',
+              '開啟後，成員會自動加入此工作區現有和新建的非私密專案。關閉後保留已加入的專案。',
+              'Members automatically join existing and new non-private projects in this workspace. Turning this off keeps current memberships.',
             )}
           </span>
         </div>

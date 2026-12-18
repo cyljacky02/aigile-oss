@@ -156,6 +156,8 @@ try {
   console.log('start-repeat-test：全部通過');
 } finally {
   for (const p of pids) killPid(p);
+  // SIGTERM starts asynchronous watcher shutdown. Let it finish writing before removing its working directory.
+  for (let i = 0; i < 40 && pids.some(alive); i++) await new Promise(resolve => setTimeout(resolve, 50));
   await stopServer(server);
   await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -148,8 +148,24 @@ try {
   await call(company, review, 'GET', undefined, 403);
   const secondaryRole = '/api/participants/' + id(company) + '/workspace-role';
   await call(betaAdmin, secondaryRole, 'PUT', { role: 'admin' });
+  const checkBetaAdmins = async () => {
+    const roster = await call(betaAdmin, '/api/roster');
+    const expected = roster.members.filter(m => m.workspaceRole === 'admin').map(m => m.participantId);
+    assert.deepEqual(new Set((await call(betaAdmin, '/api/projects')).adminIds), new Set(expected), '管理員名單應符合目前工作區');
+  };
+  const dmSettings = `/api/projects/${project}/dm`;
+  await call(company, dmSettings, 'PUT', { on: false });
+  await checkBetaAdmins();
   assert.equal((await call(company, review)).pendingTotal, 2);
   await call(betaAdmin, secondaryRole, 'PUT', { role: 'member' });
+  await checkBetaAdmins();
+  await call(company, dmSettings, 'PUT', { on: false }, 403);
+  // 同一人僅在預設區升權，不能改變他在 Beta 的角色與專案權限。
+  const homeRole = '/api/participants/' + id(existing) + '/workspace-role';
+  await call(admin, homeRole, 'PUT', { role: 'admin' });
+  await checkBetaAdmins();
+  await call(betaExisting, dmSettings, 'PUT', { on: false }, 403);
+  await call(admin, homeRole, 'PUT', { role: 'member' });
   await call(company, review, 'GET', undefined, 403);
   assert.equal((await call(company, requests + '?scope=mine')).items.length, 2);
   assert.equal((await call(admin, review)).pendingTotal, 0);

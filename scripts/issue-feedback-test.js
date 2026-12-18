@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { buildIssueUrl, issueEnvironment } from '../web/src/features/help/issue-feedback.ts';
 import { findBrowser, startKit, until } from './browser-kit.js';
 
-const repo = 'alansid/aigile-oss';
+const repo = 'cyljacky02/aigile-oss';
 const bugInput = { title: '無法儲存 & #', steps: '1. 修改\n2. 儲存', expected: '儲存', version: '1.0.4', extra: 'Chrome 120', token: 'private' };
 const featureInput = { title: 'Dark mode', problem: 'Too bright', idea: 'Add a switch', extra: 'Version: 1.0.4' };
 
@@ -36,7 +36,8 @@ assert.deepEqual(issueEnvironment('Mozilla/5.0 (Windows NT 10.0) HeadlessChrome/
 async function checkSite(env, expectedRepo, testForm) {
   const kit = await startKit('issue-feedback', { env });
   try {
-    assert.deepEqual(await kit.call(null, '/api/feedback-config'), { status: 200, body: { repo: expectedRepo } });
+    const useIssues = expectedRepo === repo;
+    assert.deepEqual(await kit.call(null, '/api/feedback-config'), { status: 200, body: { repo: expectedRepo, ...(useIssues ? { questions: 'issues' } : {}) } });
     if (!findBrowser() || !testForm) return;
     const { status, body: user } = await kit.call(null, '/api/join', 'POST', { name: '回報測試', role: 'PO' });
     assert.equal(status, 201, JSON.stringify(user.error));
@@ -51,7 +52,7 @@ async function checkSite(env, expectedRepo, testForm) {
         assert.equal(await js("!!document.querySelector('.help-feedback')"), false);
         continue;
       }
-      assert.equal(await js("document.querySelector('.help-feedback a').href"), `https://github.com/${expectedRepo}/discussions`);
+      assert.equal(await js("document.querySelector('.help-feedback a').href"), `https://github.com/${expectedRepo}/${useIssues ? 'issues' : 'discussions'}`);
       const buttonText = lang === 'zh' ? '回報問題' : 'Request a feature';
       const button = `[...document.querySelectorAll('.help-feedback button')].find(button => button.textContent.trim() === ${JSON.stringify(buttonText)})`;
       await until(() => js(`!!(${button})`), 10000, buttonText);
@@ -100,7 +101,7 @@ async function checkSite(env, expectedRepo, testForm) {
   } finally { await kit.stop(); }
 }
 
-await checkSite({ FEEDBACK_REPO: undefined }, repo, false);
+await checkSite({ FEEDBACK_REPO: undefined }, repo, true);
 await checkSite({ FEEDBACK_REPO: 'example/fork' }, 'example/fork', true);
 await checkSite({ FEEDBACK_REPO: '0' }, null, true);
 await checkSite({ FEEDBACK_REPO: 'example/..' }, null, false);

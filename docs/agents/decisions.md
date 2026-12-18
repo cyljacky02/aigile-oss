@@ -1,0 +1,7 @@
+# Fork maintenance decisions
+
+## 2026-12-18 — Product main and independent releases
+
+Use the public fork's protected `main` for product development and releases. Branch `feat/*` and `fix/*` from it. Merge upstream history through reviewed `sync/*` PRs. Start optional, general-purpose contributions from `upstream/main` on `upstream/*`. Upstream approval is independent of our releases.
+
+Fetch upstream with `git fetch --no-tags upstream main`. Publish individual version tags from tested main commits. Keep `ghcr.io/cyljacky02/aigile-oss-alansid` stable across the planned repository rename. Preserve historical tags and releases. Revisit the branch model if parallel supported release lines become necessary, and the package path only with a migration plan for installed clients.

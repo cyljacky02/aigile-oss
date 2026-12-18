@@ -1,10 +1,10 @@
-// 管理頁「有新版本」：管理員打開成員與權限時，查 GitHub alansid/aigile-oss 最新 release
+// 管理頁「有新版本」：管理員打開成員與權限時，查此 fork 的最新 release
 // - 一天最多查一次，結果存 app_settings 的 update_check（多台機器共用）；查不到就不顯示，不影響使用
 // - 環境變數 UPDATE_CHECK=0 關掉；只有管理員看得到
 // - 測試不連 GitHub：createApp 的 config.updateFetch 換成假的 fetch
 import { APP_VERSION, cmpVersion } from './version.js';
 
-export const UPDATE_REPO = 'alansid/aigile-oss';
+export const UPDATE_REPO = 'cyljacky02/aigile-oss';
 const DAY_MS = 24 * 3600_000;
 const TIMEOUT_MS = 5000;
 
