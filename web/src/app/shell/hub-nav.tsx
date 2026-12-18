@@ -1,7 +1,7 @@
 // 總覽時側欄直接列專案
 import { useState } from 'react';
-import { NewProjectModal } from '../../features/admin/components/project-modals';
-import { JoinListModal } from '../../features/settings/components/member-roles-panel';
+import { NewProjectModal } from '../../features/admin';
+import { JoinListModal } from '../../features/settings';
 import { L, t } from '../../shared/i18n';
 import { badgeText, setHubView, useStartProject } from '../../shared/todo';
 import type { MyProjects } from '../../shared/permissions/projects';

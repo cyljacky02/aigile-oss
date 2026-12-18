@@ -15,6 +15,8 @@ import { ProjectIcon } from '../../shared/ui/project-icon';
 import { toast } from '../../shared/ui/toast';
 import type { ShellRoute } from '../shell/use-route';
 import './mobile.css';
+// 標頭（.ax-head、.ax-round、.ax-empty）的樣式在 app.css：網站的 /chats 也要，不能等裝起來的 app 外框下載
+import '../installed/app.css';
 
 interface LastMessage {
   text: string;

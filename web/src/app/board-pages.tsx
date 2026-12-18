@@ -1,13 +1,10 @@
 // 看板甲的頁面接線：換頁、開卡、開別區的彈窗（區與區不互相 import，在這裡接）
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { NewProjectModal } from '../features/admin/components/project-modals';
-import { SetupWizardModal } from '../features/admin/components/setup-wizard-modal';
-import { ProjectRequestsModal } from '../features/admin/components/workspaces-modal';
+import { NewProjectModal, ProjectRequestsModal, SetupWizardModal } from '../features/admin';
 import { HubPage } from '../features/board/pages/hub-page';
 import type { BoardActions } from '../features/board/types';
-import { JoinListModal, JoinReviewModal } from '../features/settings/components/member-roles-panel';
-import { SkillsModal } from '../features/settings/components/skills-view';
+import { JoinListModal, JoinReviewModal, SkillsModal } from '../features/settings';
 import { useParticipants, useProjects } from '../shared/api/queries';
 import type { Me } from '../shared/api/types';
 import { requestDm } from '../shared/dm-request';

@@ -1,7 +1,7 @@
 // 主畫面外框：側欄、頂欄、個人選單。類名照舊版，樣式沿用 style.css
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DmButton, DmPanel } from '../../features/messages';
-import { useWide } from '../../features/board/work/use-wide';
+import { useWide } from '../../features/board';
 import { useParticipants, useProjects } from '../../shared/api/queries';
 import { isReadOnly } from '../../shared/permissions/members';
 import type { Me, Participant } from '../../shared/api/types';
@@ -17,9 +17,11 @@ import { useAskAi } from '../ask-ai';
 import { AvatarMenu } from './avatar-menu';
 import { TodoBadges } from './todo-badges';
 import { useRecordVisit } from './use-record-visit';
-import { parseHelpChapter } from '../../features/help/logic';
+import { parseHelpChapter } from '../../features/help';
 import { pageName } from './page-name';
 import { Sheet, SheetTitle } from '../../shared/ui/sheet';
+import { LoadBoundary } from '../../shared/ui/load-boundary';
+import { preloadWhenIdle } from '../../shared/lazy';
 import { NavIcon } from '../../shared/ui/icon';
 import { badgeText } from '../../shared/todo';
 import { SettingsNav } from './settings-nav';
@@ -27,6 +29,12 @@ import { PROJECT_NAV, Sidebar } from './sidebar';
 import { TokenAlert } from './token-alert';
 import { rememberPage, useShellRoute } from './use-route';
 import type { ShellRoute } from './use-route';
+
+/** 放在頁面那層 Suspense 裡：第一個畫面真的畫出來後才開始在閒置時預抓其他畫面，不跟它搬頻寬 */
+function PreloadAfterFirstScreen() {
+  useEffect(preloadWhenIdle, []);
+  return null;
+}
 
 function JoinResultToast() {
   useLiveEvents({
@@ -241,7 +249,19 @@ export function Shell({
                 </div>
               )}
               <div id="page-work" className="page page-work">
-                {content ?? <p className="muted">{t('這一頁還沒轉成 React')}</p>}
+                {/* 頁面程式用到才下載：只在第一次顯示「載入中…」，之後換頁先留著舊畫面，新畫面好了才換 */}
+                <LoadBoundary kind="page" resetKey={`${route.view}/${route.page}`}>
+                  <Suspense
+                    fallback={
+                      <p className="muted" role="status">
+                        {t('載入中…')}
+                      </p>
+                    }
+                  >
+                    <PreloadAfterFirstScreen />
+                    {content ?? <p className="muted">{t('這一頁還沒轉成 React')}</p>}
+                  </Suspense>
+                </LoadBoundary>
               </div>
               {mobileMenu && (
                 <Sheet className="react-mobile-sheet" onClose={() => setMobileMenu(false)}>

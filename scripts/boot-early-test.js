@@ -77,7 +77,7 @@ try {
   const initial = [...early, '/api/messages?limit=300&span=12&min=20', '/api/cards?status=open&limit=200&offset=0&counts=1'];
   const n = await until(async () => { const counts = await apiCount(); return initial.every(p => counts[p]) ? counts : null; }, 20000, '開頁請求完成');
   for (const p of initial) assert.equal(n[p], 1, `${p} 開頁只發一次：${JSON.stringify(n)}`);
-  const t = await js(`(() => { const r = performance.getEntriesByType('resource'), app = r.find(e => { const p = new URL(e.name).pathname; return p.startsWith('/assets/index-') && p.endsWith('.js'); }), me = r.find(e => new URL(e.name).pathname === '/api/me'); return { appEnd: app?.responseEnd, me: me?.startTime }; })()`);
+  const t = await js(`(() => { const r = performance.getEntriesByType('resource'), srcs = [...document.querySelectorAll('script[type=module][src]')].map(s => new URL(s.src).pathname), app = r.filter(e => srcs.includes(new URL(e.name).pathname)), me = r.find(e => new URL(e.name).pathname === '/api/me'); return { appEnd: app.length ? Math.max(...app.map(e => e.responseEnd)) : undefined, me: me?.startTime }; })()`); // React 入口＝網頁裡的 module script（建置可能分成幾個檔，看最後一個下載完的）
   assert.ok(t.me < t.appEnd, `/api/me 在 React 入口下載完之前就發出：${JSON.stringify(t)}`);
   // 5. 再開一次：三個靜態檔用快取
   await cdp('Page.reload');

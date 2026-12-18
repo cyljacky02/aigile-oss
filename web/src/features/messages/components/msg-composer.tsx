@@ -1,7 +1,7 @@
 import { adminIdsOf } from '../../../shared/permissions/members';
 import { ttlLabel } from '../../../shared/ui/file-ttl';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type ApiError } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { useParticipants, useProjects } from '../../../shared/api/queries';
@@ -30,6 +30,7 @@ import { setFlowNote } from '../../../shared/auth-reply/flow-note-store';
 import type { FlowNote } from '../../../shared/auth-reply/types';
 import { markAnswered } from '../../../shared/todo';
 import { toast } from '../../../shared/ui/toast';
+import { takePendingMention } from '../../../shared/mention-insert';
 import { MSG_TAGS } from '../logic';
 import type { MsgItem } from '../types';
 
@@ -61,6 +62,8 @@ export function MsgComposer({
   const partQ = useParticipants();
   const att = useAttachments(COMPOSER_ATT);
   const input = useRef<HTMLTextAreaElement>(null);
+  // 從別頁按「@ 提及」過來：訊息頁剛載好時把 @名字 接上
+  useEffect(() => takePendingMention(input.current), []);
   const mentionAt = useRef<number | null>(null);
   const [tag, setTag] = useState('');
   const [text, setText] = useState('');

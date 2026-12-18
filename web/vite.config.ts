@@ -9,5 +9,21 @@ export default defineConfig({
   root: dir('.'),
   publicDir: dir('../public'),
   plugins: [react()],
-  build: { outDir: dir('../dist'), emptyOutDir: true },
+  build: {
+    outDir: dir('../dist'),
+    emptyOutDir: true,
+    // 第一次開網頁一定要的程式合成兩個檔，不要幾十個小檔（自架 HTTP/1.1 時每個檔都要排隊）：
+    // vendor＝套件（很少變，改版後通常還在瀏覽器快取裡）；index＝自己的程式（沿用 index 檔名，測試認這個名字）。
+    // 頁面、彈窗照舊各自一包，用到才下載（shared/lazy.tsx）
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor', test: /node_modules/, tags: ['$initial'] },
+            { name: 'index', tags: ['$initial'] },
+          ],
+        },
+      },
+    },
+  },
 });

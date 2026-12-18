@@ -1,8 +1,7 @@
 // 訊息頁的接線：「看程式變更」開卡片區的比較視窗
 import { useState } from 'react';
-import { ReviewChangesModal } from '../features/card/components/card-review-section';
-import { useCardDetail } from '../features/card/queries';
-import { MessagesPage } from '../features/messages';
+import { ReviewChangesModal, useCardDetail } from '../features/card';
+import { MessagesPage } from '../features/messages/messages-page';
 import type { Me } from '../shared/api/types';
 
 export function MessagesScreen({

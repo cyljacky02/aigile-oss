@@ -36,6 +36,8 @@ try {
   const first = await card('New work one', '工作');
   const second = await card('New work two', '工作');
   await click('[data-tb-card-new]');
+  // 新增卡片視窗用到才下載：等表單出現再操作
+  await until(() => js("!!document.querySelector('[data-testid=new-card-form] input[required]')"), 12000, 'new card form');
   await js(`[...document.querySelectorAll('[data-testid=new-card-form] button')].find(button => button.textContent.trim() === '備忘').click(); true`);
   await js(`(() => {
     const input = document.querySelector('[data-testid=new-card-form] input[required]');

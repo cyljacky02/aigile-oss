@@ -1,6 +1,6 @@
 // 「管理員設定」加上別區的私訊：本專案角色區的「跟 AI 討論新角色」
 import type { ComponentProps } from 'react';
-import { AdminPage } from '../features/admin';
+import { AdminPage } from '../features/admin/admin-page';
 import type { Me } from '../shared/api/types';
 import { useMyProjects } from '../shared/permissions/projects';
 import { useAskAi } from './ask-ai';

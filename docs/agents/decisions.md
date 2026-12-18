@@ -148,6 +148,10 @@ Q38 依據：[OpenAI dots 資料與記憶說明](https://help.openai.com/en/arti
 | 只關閉 `cards` 時卡號照常保留：卡號只是識別碼，不描述卡片內容。`projects` 關閉時整個專案不提供（既有規則），卡號也不會出現。 | 卡號讓祕書能請主人在 Aigile 查證；不含標題或內容。 | 主人認為卡號本身也屬於卡片資料時。 |
 | 依賴未分享資料的清單與數量一律回 `null`（未知）並列出缺口，不回空清單：摘要與面板的 `cards` 在卡片未分享時為 `null`，`waitingOnOwner` 在卡片或流程未分享時為 `null`（流程未分享時無法知道核准步驟是否等主人）；跨專案摘要中卡片未分享的專案其 `blocked`、`waitingOnOwner`、`cards` 與數量為 `null`；`aigile_blocked_cards` 以 `gaps`（`cards_not_shared`）與 `complete: false` 標出，`blocked`、`resolved` 為 `null`；跨專案摘要的 `counts.read` 亦為 `null`；`aigile_improvement_suggestions` 結論為證據不足時 `suggestions` 為 `null`。面板顯示「未分享」或「未知」，不顯示「沒有」。 | 母票驗收「無法讀完時標示缺口與最後更新，不推斷沒有異常」。 | — |
 
+## 2026-12-18 — Lazy shell before plugin integration
+
+Validate the lazy shell against product main first, then check the ChatGPT plugin and secretary work in #37 against that integration. Revisit the order if compatibility or performance checks fail. This decision does not select releases or authorize merging to main.
+
 ## 2026-12-18 — Product main and independent releases
 
 Use the public fork's protected `main` for product development and releases. Branch `feat/*` and `fix/*` from it. Merge upstream history through reviewed `sync/*` PRs. Start optional, general-purpose contributions from `upstream/main` on `upstream/*`. Upstream approval is independent of our releases.
