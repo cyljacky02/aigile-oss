@@ -1,5 +1,5 @@
 import { workspaceAdminSql } from './access-policy.js';
-// Recovery and append-only management events within the caller's workspace.
+// Recovery and append-only management events within the caller's workspace (audit-log.ts reads them).
 // Adapted from the governance behaviour in cyljacky02/aigile-oss (MIT).
 const DAY = 86_400_000;
 const DEFAULT_DAYS = 30;
@@ -133,32 +133,6 @@ export function registerRecovery({ route, db, ApiError, invalid, readJson, requi
     return policyFor(workspace);
   });
 
-  route('GET', '/api/audit-log', async ({ ctx, me, url }) => {
-    await requireAdmin(ctx, me, '查看管理稽核');
-    const project = url.searchParams.get('project'), action = url.searchParams.get('action'), before = url.searchParams.get('before');
-    const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
-    const where = ['workspace_id = ?'], args = [workspaceOf(me)];
-    const allowed = (await db.all('SELECT id FROM projects WHERE workspace_id = ?', workspaceOf(me))).map(row => row.id); // 只有管理員走得到這裡
-    if (project && !allowed.includes(project)) throw missing();
-    where.push('(project IS NULL OR project IN (SELECT value FROM json_each(?)))');
-    args.push(JSON.stringify(allowed));
-    if (project) { where.push('project = ?'); args.push(project); }
-    if (action) { where.push('action = ?'); args.push(action); }
-    const actor = url.searchParams.get('actorId');
-    if (actor) { where.push('actor_id = ?'); args.push(actor); }
-    for (const [param, clause] of [['from', 'at >= ?'], ['until', 'at < ?']]) {
-      const value = url.searchParams.get(param);
-      if (!value) continue;
-      const time = Date.parse(value);
-      if (!Number.isFinite(time)) throw invalid('稽核查詢的日期格式錯誤');
-      where.push(clause); args.push(new Date(time).toISOString());
-    }
-    if (before && /^\d+$/.test(before)) { where.push('seq < ?'); args.push(Number(before)); }
-    const rows = await db.all(`SELECT * FROM audit_log WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...args, limit + 1);
-    const items = rows.slice(0, limit).map(row => ({ id: row.seq, action: row.action, actorId: row.actor_id, project: row.project,
-      targetId: row.target_id, at: row.at, detail: JSON.parse(row.detail) }));
-    return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
-  });
   route('DELETE', '/api/messages/:id', async ({ ctx, me, params }) => {
     requireHuman(me);
     const row = await visible(me, params.id), workspace = workspaceOf(me);

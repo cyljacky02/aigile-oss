@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { ApiError, invalid } from './api.ts';
+import { auditLog } from './audit-log.ts';
 import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
@@ -5314,6 +5315,7 @@ ${ending}`;
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
     event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
+  api.route('/', auditLog({ db, requireAdmin, workspaceOf }));
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
     adminRecoveryNotice, expireRecoveryFiles,
