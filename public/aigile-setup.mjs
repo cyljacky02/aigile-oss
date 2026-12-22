@@ -157,16 +157,21 @@ async function syncSkills() {
   const mark = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, '.aigile-skill.json'), 'utf8')); } catch { return null; } };
   const mine = dir => mark(dir)?.agent === AGENT; // 只動自己裝的（同資料夾別的 AI 裝的不碰）
   // 安裝：先在暫存資料夾放好全部檔案和標記檔，再改名換上去。中途被中斷，原本的還在，或下一次會重裝，不會留下半套
-  // 改名要在同一個磁碟：技能資料夾在別的磁碟（例如 .claude 是連結）時，暫存放在它旁邊。每次執行各用一份，同時跑兩次不會互相清掉
-  const RUN_ID = crypto.randomUUID(), stagings = new Set();
+  // 改名要在同一個磁碟：先拿空資料夾試，不行（.claude 是連到別的磁碟、分開掛載）就把暫存放在技能資料夾旁邊。每次執行各用一份，同時跑兩次不會互相清掉
+  const RUN_ID = crypto.randomUUID(), stagings = new Map();
   const stagingFor = dir => {
-    fs.mkdirSync(DIR, { recursive: true }); fs.mkdirSync(path.dirname(dir), { recursive: true });
-    const base = fs.statSync(DIR).dev === fs.statSync(path.dirname(dir)).dev ? path.join(DIR, 'staging') : path.join(path.dirname(dir), '.aigile-staging');
-    stagings.add(base);
-    return path.join(base, RUN_ID);
+    const parent = path.dirname(dir);
+    if (!stagings.has(parent)) {
+      const near = path.join(DIR, 'staging', RUN_ID), probe = path.join(near, '.probe'), there = path.join(parent, `.aigile-probe-${RUN_ID}`);
+      fs.mkdirSync(parent, { recursive: true }); fs.mkdirSync(probe, { recursive: true });
+      let base = path.join(DIR, 'staging');
+      try { rename(probe, there); fs.rmdirSync(there); } catch (e) { if (e.code !== 'EXDEV') throw e; base = path.join(parent, '.aigile-staging'); }
+      stagings.set(parent, base);
+    }
+    return path.join(stagings.get(parent), RUN_ID);
   };
   const cleanStaging = () => {
-    for (const base of new Set([path.join(DIR, 'staging'), ...stagings])) try {
+    for (const base of new Set([path.join(DIR, 'staging'), ...stagings.values()])) try {
       for (const n of fs.readdirSync(base)) { const p = path.join(base, n); if (n === RUN_ID || Date.now() - fs.statSync(p).mtimeMs > 3600_000) fs.rmSync(p, { recursive: true, force: true }); } // 一小時前的＝之前中斷留下的
       fs.rmdirSync(base);
     } catch {}
@@ -181,18 +186,17 @@ async function syncSkills() {
   };
   // 換上新的；原本的搬到 aside
   const swapIn = (staged, dir, aside) => {
-    const had = fs.existsSync(dir);
+    const had = !!fs.lstatSync(dir, { throwIfNoEntry: false }); // 失效的連結也算有東西
     if (had) rename(dir, aside);
-    try { rename(staged, dir); } catch (e) { if (had) rename(aside, dir); throw e; }
+    try { rename(staged, dir); } catch (e) { if (had) try { rename(aside, dir); } catch {} throw e; }
   };
   const listFiles = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap(d => { const p = at ? `${at}/${d.name}` : d.name; return d.isDirectory() ? listFiles(dir, p) : [p]; });
-  // 沒有標記檔、每個檔案都跟要裝的相同或只寫了前半：是之前裝到一半留下的
+  // 沒有（完整的）標記檔，每個檔案都跟要裝的相同或只寫了前半：是之前裝到一半留下的。只要有一個不一樣就當成人自己的，不動
   const halfDone = (dir, files) => {
-    if (fs.existsSync(path.join(dir, '.aigile-skill.json'))) return false;
     const text = new Map(files.map(x => [x.path, Buffer.from(x.text)]));
-    try { return listFiles(dir).every(p => { const b = fs.readFileSync(path.join(dir, p)); return text.get(p)?.subarray(0, b.length).equals(b); }); } catch { return false; }
+    try { return listFiles(dir).every(p => { if (p === '.aigile-skill.json' || path.basename(p) === '.DS_Store') return true; const b = fs.readFileSync(path.join(dir, p)); return text.get(p)?.subarray(0, b.length).equals(b); }); } catch { return false; }
   };
-  const want = new Map(), skipped = [];
+  const want = new Map(), skipped = [], unmarked = [];
   for (const it of list) {
     if (isPack(it) && TOOL !== 'claude') { skipped.push(`${it.name}（技能包，${TOOL} 先不支援，沒裝）`); continue; }
     if (it.install) want.set(it.name, it); else skipped.push(`${it.name}（含腳本，等主人在「我的 AI › 技能」允許）`);
@@ -212,7 +216,7 @@ async function syncSkills() {
     // 位置換了（以前的角色技能在共用區； 改發給誰）：另一邊自己裝的搬走、不兩邊都留，別人裝的不碰
     const elsewhere = path.join(isOwn(it) ? root : own, name);
     if (!isPack(it) && elsewhere !== dir && mine(elsewhere)) { fs.rmSync(elsewhere, { recursive: true, force: true }); if (man[name]?.dir === elsewhere) delete man[name]; }
-    if (man[name]?.sha256 === it.sha256 && fs.existsSync(path.join(dir, isPack(it) ? '.claude-plugin/plugin.json' : 'SKILL.md'))) continue; // 技能包最上層沒有 SKILL.md
+    if (man[name]?.sha256 === it.sha256 && fs.existsSync(path.join(dir, isPack(it) ? '.claude-plugin/plugin.json' : 'SKILL.md')) && (!mine(dir) || mark(dir).sha256 === it.sha256)) continue; // 技能包最上層沒有 SKILL.md
     const foreign = fs.existsSync(dir) && !mine(dir), other = foreign ? mark(dir) : null;
     const notMine = () => skipped.push(`${name}（${dir.replace(/\\/g, '/')} 已有不是你裝的同名技能，沒有覆蓋）`);
     if (other?.sha256 === it.sha256) continue; // 同資料夾別的 AI 已裝同一版
@@ -221,16 +225,16 @@ async function syncSkills() {
     const pkg = await pr.json();
     if (sha(canonical(pkg.files)) !== it.sha256) fail('技能', `${name} 的雜湊跟平台給的不一樣`, '不要安裝，告訴所屬人類');
     for (const x of pkg.files) if (path.isAbsolute(x.path) || x.path.split('/').some(seg => !seg || seg === '.' || seg === '..')) fail('技能', `${name} 有不合法的檔名 ${x.path}`, '不要安裝，告訴所屬人類');
-    // 沒有標記檔：安裝紀錄說是你裝在這裡的，或內容看得出是裝到一半的，才換掉；原本的複製一份到 replaced 留著
-    const recorded = !!man[name]?.dir && path.resolve(man[name].dir) === path.resolve(dir);
-    if (foreign && !recorded && !halfDone(dir, pkg.files)) { notMine(); continue; }
-    const base = stagingFor(dir), staged = path.join(base, name), aside = path.join(base, name + '.old'), kept = path.join(DIR, 'replaced', `${name}-${RUN_ID.slice(0, 8)}`);
+    if (foreign && !halfDone(dir, pkg.files)) { notMine(); unmarked.push(dir.replace(/\\/g, '/')); continue; }
+    const base = stagingFor(dir), staged = path.join(base, name), aside = path.join(base, name + '.old');
     for (const x of pkg.files) { const p = path.join(staged, ...x.path.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, x.text); }
     fs.writeFileSync(path.join(staged, '.aigile-skill.json'), JSON.stringify({ agent: AGENT, skillId: it.skillId, version: it.version, sha256: it.sha256, project: it.project }));
-    if (foreign) fs.cpSync(dir, kept, { recursive: true });
     try { swapIn(staged, dir, aside); }
-    catch (e) { fail('技能', `${name} 換不上去（${e.code || e.message}），原本的版本還在`, '關掉正在使用這個技能資料夾的程式，再同步一次'); }
-    if (foreign) out(`! ${name} 之前沒裝完，已重新安裝；原本的檔案留在 ${kept.replace(/\\/g, '/')}`);
+    catch (e) {
+      // 同時跑的另一個同步剛好先裝好同一版：算成功
+      if (!(['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(e.code) && mark(dir)?.sha256 === it.sha256)) fail('技能', `${name} 換不上去（${e.code || e.message}），原本的版本還在`, '關掉正在使用這個技能資料夾的程式，再同步一次');
+    }
+    if (foreign) out(`! ${name} 之前沒裝完，已重新安裝`);
     man[name] ? upd++ : add++;
     man[name] = { skillId: it.skillId, version: it.version, sha256: it.sha256, dir, project: it.project };
   }
@@ -264,6 +268,7 @@ async function syncSkills() {
   const nOwn = Object.values(man).filter(m => path.dirname(m.dir) === own).length;
   out(`✓ 技能${SCOPE ? `【只同步 ${SCOPE}】` : ''}（${TOOL} → ${root.replace(/\\/g, '/')}）：新裝 ${add}、更新 ${upd}、移除 ${rm}，共 ${Object.keys(man).length} 個${nOwn && own !== root ? `；其中指定給你的 ${nOwn} 個在 ${own.replace(/\\/g, '/')}（新對話開始時讀一次）` : ''}`);
   if (skipped.length) out(`! 沒裝：${skipped.join('；')}`);
+  if (unmarked.length) out(`! ${unmarked.join('、')} 不是你放的話，可能是以前沒裝完留下的：把資料夾改名，再同步一次`);
   if (sharedOthers.length) out(`! 同資料夾有別的專案的技能（${sharedOthers.join('、')}，在 ${root.replace(/\\/g, '/')}），別的 AI 也會讀到，建議分開資料夾`);
   // 有技能包就印啟動參數（絕對路徑，不靠從哪個資料夾開）
   const packs = Object.entries(man).filter(([, m]) => path.dirname(m.dir) === plugins).map(([n]) => n);

@@ -83,6 +83,24 @@ try {
     assert.equal(await state(ai), 'done');
     assert.equal((await sync(ai, A)).status, 200);
     assert.equal(await state(ai), 'waiting', '新的一輪不能沿用上一輪的完成');
+    await running(ai, A);
+    assert.equal(await state(ai), 'running');
+    assert.equal((await sync(ai, A)).status, 200);
+    assert.equal(await state(ai), 'waiting', '同步中再按一次：等新的這次');
+    await installed(ai, A);
+    assert.equal(await state(ai), 'done');
+  });
+
+  await check('時鐘落後時，佔住範圍到送出私訊之間的空檔：別的範圍也擋得住', async () => {
+    const ai = await mkAi('空檔', true);
+    clock = T;
+    await sync(ai); await running(ai); await installed(ai);
+    clock = T - 3600_000;
+    const batch = db.batch;
+    let other;
+    db.batch = async stmts => { if (!other && stmts.some(([sql]) => /INSERT INTO dms/.test(sql))) { other = 'sending'; other = await sync(ai, A); } return batch.call(db, stmts); };
+    try { assert.equal((await sync(ai)).status, 200); } finally { db.batch = batch; }
+    assert.deepEqual([other.status, other.body.error?.code], [409, 'SYNC_BUSY']);
   });
 } finally {
   await db.close();

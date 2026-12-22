@@ -69,24 +69,51 @@ try {
     fs.mkdirSync(path.join(demo(wd), 'ref'), { recursive: true }); fs.writeFileSync(path.join(demo(wd), 'SKILL.md'), p['SKILL.md']); fs.writeFileSync(path.join(demo(wd), 'ref/a.md'), p['ref/a.md'].slice(0, 9));
     await run(wd); assert.ok(has(wd, 1));
   });
-  await check('舊版工具升級到一半（安裝紀錄還在、標記檔沒了）會修好，原本的檔案留備份', async () => {
-    version = 2; const wd = work(); fs.cpSync(seeded, wd, { recursive: true, force: true });
-    fs.rmSync(path.join(demo(wd), '.aigile-skill.json')); fs.rmSync(path.join(demo(wd), 'ref'), { recursive: true }); fs.writeFileSync(path.join(demo(wd), 'mine.md'), '主人加的');
+  await check('舊版工具升級到一半（寫了幾個新檔、標記檔寫到一半）會修好', async () => {
+    version = 2; const wd = work(), p = pack(2); fs.cpSync(seeded, wd, { recursive: true, force: true });
+    fs.rmSync(demo(wd), { recursive: true }); fs.mkdirSync(demo(wd));
+    fs.writeFileSync(path.join(demo(wd), 'SKILL.md'), p['SKILL.md']); fs.writeFileSync(path.join(demo(wd), '.aigile-skill.json'), '{"agent":"PG'); fs.writeFileSync(path.join(demo(wd), '.DS_Store'), 'x');
     const o = await run(wd); assert.ok(has(wd, 2), o.out);
-    const kept = fs.readdirSync(path.join(wd, '.aigile/PG_X/replaced')); assert.equal(kept.length, 1);
-    assert.equal(fs.readFileSync(path.join(wd, '.aigile/PG_X/replaced', kept[0], 'mine.md'), 'utf8'), '主人加的');
+  });
+  await check('裝過之後，人把資料夾換成自己的：出新版也不動', async () => {
+    version = 2; const wd = work(); fs.cpSync(seeded, wd, { recursive: true, force: true });
+    fs.rmSync(demo(wd), { recursive: true }); fs.mkdirSync(demo(wd)); fs.writeFileSync(path.join(demo(wd), 'SKILL.md'), '我自己寫的');
+    const o = await run(wd); assert.deepEqual(fs.readdirSync(demo(wd)), ['SKILL.md']); assert.equal(fs.readFileSync(path.join(demo(wd), 'SKILL.md'), 'utf8'), '我自己寫的'); assert.match(o.out, /沒有覆蓋/); assert.match(o.out, /改名/);
+  });
+  await check('技能路徑是失效的連結：換成新裝的', async () => {
+    version = 1; const wd = work(); fs.mkdirSync(path.dirname(demo(wd)), { recursive: true });
+    fs.symlinkSync(path.join(wd, 'gone'), demo(wd), 'junction');
+    const o = await run(wd); assert.ok(has(wd, 1), o.out);
+  });
+  await check('安裝紀錄和實際版本不同：以實際的為準', async () => {
+    version = 2; const wd = work(); fs.cpSync(seeded, wd, { recursive: true, force: true });
+    const man = path.join(wd, '.aigile/PG_X/skills.json'), old = fs.readFileSync(man); await run(wd); assert.ok(has(wd, 2));
+    fs.writeFileSync(man, old); version = 1; await run(wd); assert.ok(has(wd, 1));
   });
   await check('正常裝完不留暫存', async () => { version = 1; const wd = work(); await run(wd); assert.deepEqual([fs.existsSync(path.join(wd, '.aigile/PG_X/staging')), fs.readdirSync(path.join(wd, '.claude/skills'))], [false, ['demo']]); });
   await check('人自己放的同名資料夾不動', async () => {
     version = 1; const wd = work(); fs.mkdirSync(demo(wd), { recursive: true }); fs.writeFileSync(path.join(demo(wd), 'SKILL.md'), '我自己寫的');
     const o = await run(wd); assert.equal(fs.readFileSync(path.join(demo(wd), 'SKILL.md'), 'utf8'), '我自己寫的'); assert.match(o.out, /沒有覆蓋/);
   });
-  await check('換不了資料夾（檔案被別的程式開著）：舊版完整留著，回報失敗', async () => {
-    version = 2; reports = []; const wd = work(); fs.cpSync(seeded, wd, { recursive: true, force: true });
-    const block = path.join(root, 'block.cjs'); fs.writeFileSync(block, `const fs = require('fs'), f = fs.renameSync; fs.renameSync = (a, b) => { if (/[\\\\/]skills[\\\\/]demo$/.test(a)) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return f(a, b); }; require('module').syncBuiltinESMExports();`);
-    const o = await run(wd, { NODE_OPTIONS: `--require ${JSON.stringify(block)}` });
+  // 改名出錯：RULE 是 (來源, 目的, 第幾次) => 錯誤碼
+  const faulty = (wd, rule) => { const f = path.join(root, `rule${++seq}.cjs`); fs.writeFileSync(f, `const fs = require('fs'), real = fs.renameSync; let n = 0; fs.renameSync = (a, b) => { const code = (${rule})(String(a).replace(/\\\\/g, '/'), String(b).replace(/\\\\/g, '/'), () => ++n); if (code) throw Object.assign(new Error(code), { code }); return real(a, b); }; require('module').syncBuiltinESMExports();`); return run(wd, { NODE_OPTIONS: `--require ${JSON.stringify(f)}` }); };
+  const upgrade = () => { version = 2; reports = []; const wd = work(); fs.cpSync(seeded, wd, { recursive: true, force: true }); return wd; };
+  await check('檔案被別的程式開著、一直換不了：舊版完整留著，回報失敗，放開後就好', async () => {
+    const wd = upgrade(), o = await faulty(wd, "a => a.endsWith('/skills/demo') && 'EPERM'");
     assert.equal(o.code, 1, o.out); assert.ok(has(wd, 1), '舊版要完整'); assert.ok(reports.some(([u, b]) => u.endsWith('sync-status') && b.state === 'failed'), '要回報失敗');
-    await run(wd); assert.ok(has(wd, 2), '放開後再同步就好');
+    await run(wd); assert.ok(has(wd, 2));
+  });
+  await check('只是暫時開著：等一下就換好', async () => { const wd = upgrade(), o = await faulty(wd, "(a, b, n) => a.endsWith('/skills/demo') && n() <= 2 && 'EPERM'"); assert.equal(o.code, 0, o.out); assert.ok(has(wd, 2)); });
+  await check('舊的搬走了、新的放不進去：把舊的放回來', async () => { const wd = upgrade(), o = await faulty(wd, "(a, b) => b.endsWith('/skills/demo') && !a.endsWith('.old') && 'EIO'"); assert.equal(o.code, 1, o.out); assert.ok(has(wd, 1)); });
+  await check('技能資料夾和 .aigile 之間不能改名（分開的掛載）：照樣裝得好', async () => { const wd = upgrade(), o = await faulty(wd, "(a, b) => a.includes('.aigile/PG_X') !== b.includes('.aigile/PG_X') && 'EXDEV'"); assert.equal(o.code, 0, o.out); assert.ok(has(wd, 2)); assert.deepEqual(fs.readdirSync(path.join(wd, '.claude/skills')), ['demo']); });
+  await check('另一個同步剛好先裝好同一版：算成功', async () => {
+    const wd = upgrade(), other = work(); await run(other);
+    const o = await faulty(wd, `(a, b) => { if (!b.endsWith('/skills/demo') || a.endsWith('.old')) return; fs.cpSync(${JSON.stringify(demo(other))}, b, { recursive: true }); return 'ENOTEMPTY'; }`);
+    assert.equal(o.code, 0, o.out); assert.ok(has(wd, 2));
+  });
+  await check('別的同步正在用的暫存不清，放很久的才清', async () => {
+    version = 1; const wd = work(), st = path.join(wd, '.aigile/PG_X/staging'); for (const n of ['busy', 'stale']) fs.mkdirSync(path.join(st, n), { recursive: true });
+    fs.utimesSync(path.join(st, 'stale'), new Date(Date.now() - 7200_000), new Date(Date.now() - 7200_000)); await run(wd); assert.deepEqual(fs.readdirSync(st), ['busy']);
   });
 } finally {
   server.close(); server.closeAllConnections?.();
