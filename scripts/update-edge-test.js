@@ -128,7 +128,7 @@ try {
 
   const [ma, mi, pa] = APP_VERSION.split(/[.-]/).map(Number);
   const newer = `${ma}.${mi + 1}.${pa}`;
-  const older = `${ma}.${mi}.${Math.max(0, pa - 1)}`;
+  const older = `${ma - 1}.99.99`;
   const rel = (tag, extra = {}) => ({
     body: {
       tag_name: tag,
