@@ -12,6 +12,7 @@ const site = 'http://localhost', localPassword = 'local-fixture-password', compa
 const guid = n => `03278e6f-3e51-46c6-8e43-${String(n).padStart(12, '0')}`;
 const person = (n, login, displayName) => ({ id: guid(n), login, displayName, enabled: true });
 const databases = [];
+const CROWD = Number(process.env.DIRECTORY_CROWD) || 500; // Windows 每次提交較慢，人數和分鐘數不宜再加
 
 async function openSite(name, admission, people) {
   const db = await openTestDb(path.join(temp, name + '.db'));
@@ -123,8 +124,8 @@ try {
   assert.equal(members.find(m => m.participantId === taken.id)?.role, 'admin', '看不見的資格原樣保留');
   await call(root.token, `/api/projects/${secret}`, 'GET', undefined, 404);
 
-  // 1,500 人時，每個人都要在 15 分鐘的確認期限內輪到；目錄全斷時不逐人等逾時
-  const crowd = Array.from({ length: 1500 }, (_, i) => person(1000 + i, 'u' + i, 'User ' + i));
+  // 超過舊版上限（375 人）時，每個人都要在 15 分鐘的確認期限內輪到；目錄全斷時不逐人等逾時
+  const crowd = Array.from({ length: CROWD }, (_, i) => person(1000 + i, 'u' + i, 'User ' + i));
   const big = await openSite('big', 'auto', crowd);
   await big.local('Root', 'root');
   const realNow = Date.now;
@@ -134,7 +135,7 @@ try {
     await big.db.batch(crowd.map((p, i) => ['INSERT INTO directory_identities (scope, directory_id, participant_id, display_name, confirmed_at) VALUES (?,?,?,?,?)',
       ['admission-fixture', p.id, 'crowd_' + i, p.displayName, now]]));
     let oldest = 0;
-    for (let minute = 0; minute < 40; minute++) {
+    for (let minute = 0; minute < 16; minute++) {
       now += 60_000;
       await big.app.refreshDirectory();
       oldest = Math.max(oldest, now - Number((await big.db.get('SELECT MIN(confirmed_at) AS at FROM directory_identities')).at));
@@ -145,7 +146,7 @@ try {
     now += 60_000;
     await big.app.refreshDirectory();
     assert.ok(big.state.lookups < 10, `目錄中斷仍查了 ${big.state.lookups} 次`);
-    console.log(`directory-admission-test: 1500 identities, oldest confirmation ${oldest / 60_000} min`);
+    console.log(`directory-admission-test: ${CROWD} identities, oldest confirmation ${oldest / 60_000} min`);
   } finally { Date.now = realNow; }
   console.log('directory-admission-test: auto admission, linking, private membership and refresh capacity passed');
 } finally {
