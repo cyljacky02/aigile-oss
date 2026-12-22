@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.1.0-rc.3",
+      "at": "2026-12-22T17:00:00.000Z",
+      "title": "候選版 3：技能同步狀態正確，安裝中斷可修復 · Release candidate 3: reliable skill sync status and recoverable installs"
+    },
+    {
       "version": "2.1.0-rc.2",
       "at": "2026-12-22T12:30:00.000Z",
       "title": "候選版 2：補上 Docker 的公司登入設定與 AD 檢查工具 · Release candidate 2: company sign-in settings and AD check for Docker"
