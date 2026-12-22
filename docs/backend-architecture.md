@@ -1,0 +1,110 @@
+# 後端架構：TypeScript 與 Hono
+
+狀態：第一階段已實作（分支 `cyljacky02/refactor/backend-modernization-phase-1`，以 PR #40 為基礎）。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
+
+## 1. 決定
+
+**Hono 取代 `core.js` 自製的路由比對，所有 API 都從同一個 Hono 進來。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
+
+```text
+server.js / worker.js          平台差異：代理標頭、請求大小、SSE、靜態檔、排程（不變）
+  └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
+      └ Hono
+          ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
+          ├ route(…)           既有的 JavaScript API，446 支，handler 一行都沒改
+          └ api.route('/', …)  TypeScript 模組，目前是 audit-log.ts
+```
+
+第一個搬過來的是 `GET /api/audit-log`（管理稽核查詢）。它唯讀、要登入、要管理員權限、受工作區與專案隔離，也有 7 個查詢參數，剛好用到架構的每一部分。網址、參數、錯誤和回應都沒變。
+
+### 為什麼不選其他做法
+
+| 做法 | 結果 |
+| --- | --- |
+| A. Hono 當入口，沒搬的轉給舊程式 | **採用，但不留舊路由器。** 舊路由器只有一個迴圈和一條正規表示式，直接換掉比兩套並存簡單，也不會有「哪一套先比對」的問題 |
+| B. 舊入口不動，只有搬過的走 Hono | 兩套路由並存。`guard` 要抽出來給兩邊用，工作量跟 A 一樣，但舊路由器還在 |
+| C. 只上 TypeScript，之後再導入 Hono | 正式環境沒有用到 Hono，驗證不到這個架構能不能用 |
+
+A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑比對了 351,735 次，新舊結果完全相同；比對一次從約 12 微秒降到約 1 微秒。
+
+### 換到了什麼，沒換到什麼
+
+- 新功能可以照 Hono 官方文件的寫法寫，有完整型別，權限檢查自動套用。
+- 自製的路由比對和參數解析沒有了。
+- `core.js` 沒有變短（多 19 行）。它大的原因是業務規則都在裡面，要靠之後一個一個功能搬出來。
+
+## 2. 三個一定要知道的 Hono 行為
+
+都有測試（`http-contract-test`）守著，改 `core.js` 的路由設定前先看。
+
+1. **Hono 預設會在 handler 那一層就把例外變成回應。** 這樣 `guard` 會以為寫入成功，例如改密碼失敗卻解除「必須改預設密碼」。所以 `onError` 只把錯誤再丟出去，由 `handleInner` 統一處理。
+2. **Hono 會把 `HEAD` 當成 `GET`，也會先解碼網址再比對。** 舊行為是 `HEAD` 回 404、照原始路徑比對。`guard` 和 `getPath` 維持舊行為。
+3. **`guard` 換掉了 `c.json`。** 平台回應要隱藏看不到的專案、替 AI 標示人寫的內容。放在 `c.json` 裡，照一般 Hono 寫法就會套用，不會漏。
+
+## 3. TypeScript 怎麼執行
+
+沒有編譯步驟。Node 直接去掉型別執行，Workers 由 wrangler 打包。
+
+| 環境 | 做法 |
+| --- | --- |
+| Node 22.18 以上、Docker | 內建支援 |
+| Node 22.13–22.17 | `src/ts-loader.js` 補上（用 Node 內建的 `stripTypeScriptTypes`），啟動時會多印一行實驗功能警告 |
+| Workers | wrangler 內建 |
+
+最低版本提高到 22.18 之後，刪掉 `ts-loader.js`，並把 `server.js` 的 `core.js` 改回一般 import。
+
+**安裝方式有一個改變：** SQLite 版以前不裝任何套件就能跑，現在一定要有 `hono` 和 `zod`。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。只有「不裝套件、直接 `node server.js`」不能再用，會印出該執行的指令後停止。
+
+## 4. 保留與暫時的部分
+
+| 項目 | 處理 | 原因 |
+| --- | --- | --- |
+| `server.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
+| 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
+| MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
+| 安全標頭 | 保留 | 一份常數，網頁、API、Workers 共用 |
+| `route()` | 暫時 | 讓 446 支 JavaScript API 不用改。搬完就刪 |
+| `src/ts-loader.js` | 暫時 | 見第 3 節 |
+| `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
+
+## 5. 還沒搬的部分
+
+共 446 支 JavaScript API，在 36 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
+
+| 順序 | 範圍 | API 數 | 說明 |
+| --- | --- | --- | --- |
+| 1 | `card-timing`、`push`、`project-templates` | 11 | 小、相依少，適合確認寫法 |
+| 2 | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 有寫入，第一次在 TypeScript 用到還原鎖和 `db.batch` |
+| 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
+| 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |
+| 5 | `login`、`launcher`、`cloud-ai`、`flow-*`、`approvals` 等 | 200 | 安全或流程核心，最後搬 |
+
+## 6. 第二階段建議：資料庫
+
+現況：80 張表、87 個索引、3 個觸發器、1 個 view；47 個檔案直接寫 SQL，約 1,280 處。SQL 一律照 SQLite 寫，連 Postgres 時由 `sql-pg.js`（122 行）即時翻譯。51 個升級檔已經在使用者的資料庫裡留下紀錄。
+
+**建議先用 Drizzle 產生型別和檢查結構，不要先換掉升級機制或查詢。**
+
+2026-12-23 用目前的 `schema.sql` 試過 Drizzle Kit：
+
+- 穩定版 0.31.11 讀不了我們的資料庫，停在 view。
+- 1.0.0-rc.6 讀得出 80 張表和 view，但**漏掉 3 個觸發器和 `COLLATE NOCASE`**。用它產生的檔案建新站，名稱會變成區分大小寫，流程送達的觸發器也會消失。
+- Drizzle 的 SQLite 和 Postgres 要各寫一份結構，而我們現在只有一份。
+
+| 步驟 | 內容 | 完成條件 |
+| --- | --- | --- |
+| 2.1 | 等 Drizzle 1.0 正式版，用它從 `schema.sql` 產生 TypeScript 型別，只當開發工具 | 測試會在型別和 `schema.sql` 不一致時失敗；正式環境不載入 Drizzle |
+| 2.2 | `Db` 介面補上 `get`、`run`、`batch` 的型別，搬第 5 節的第 1、2 組 | SQLite、D1、Postgres 都通過 |
+| 2.3 | 只在 `audit-log.ts` 試 Drizzle ORM，量 Worker 大小、查詢結果和還原鎖 | 三種資料庫結果相同，而且比現在的 SQL 好讀 |
+| 2.4 | 決定要不要全面採用。**這一步由負責人決定** | 2.3 的數據 |
+
+不建議用 Drizzle Kit 接手既有的升級檔。`schema_migrations` 的紀錄、`migrations/pg/` 的差異和「資料庫比程式新就停止啟動」都已經能用，換掉只有風險。
+
+2.3 沒有明顯好處的話，停在 2.2 也是合理的結果：有型別、有檢查、沒有新的執行相依。
+
+## 7. 回復方式
+
+這次沒有改資料庫、升級檔、Token 或對外介面，所以可以直接換回舊版程式，不用還原資料。
+
+- 程式：revert 這個分支的合併提交，或部署前一個映像。PR #40 自己的升級檔 051 不受影響。
+- 只回復稽核 API：把 `recovery.js` 的舊寫法放回來，拿掉 `core.js` 的 `api.route('/', auditLog(…))`。

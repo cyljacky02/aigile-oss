@@ -35,6 +35,19 @@ node scripts/<name>-test.js  # Run one script test
 5. Changes to downloadable scripts in `public/` (`watcher.mjs`, `aigile-setup.mjs`, etc.) have their hashes verified automatically.
 6. Any new or updated UI Chinese strings (`web/src`, `web/index.html`, server error messages) must have English translations in `public/i18n/en.js` (and React strings use `L()` / `t()`). Run `node scripts/i18n-scan.js` / `i18n-test` to verify. Message bodies and protocol tags (`[接單]`, `[完成]`, etc.) stay as-is.
 
+## Backend code
+
+The backend is moving from JavaScript to TypeScript and Hono one feature at a time. The design, the reasons and what is left are in [Backend architecture](docs/backend-architecture.md) (in Chinese).
+
+- Write new APIs in TypeScript, following `src/audit-log.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. Editing an existing JavaScript API does not mean you have to migrate it.
+- Sign-in, workspaces, project isolation and the restore lock are handled by `guard` in `core.js` for both styles. A module only checks its own permission (for example `requireAdmin`) and never parses tokens.
+- Always return data with `c.json()`. `guard` uses it to hide projects the caller cannot see and to mark text written by people. `new Response(JSON.stringify(…))` skips both.
+- To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which always answers 404.
+- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first.
+- The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
+- `src/*.ts` runs on both Node and Workers: use Web standard APIs only, use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
+- `npm run server:check` checks types, lint and format. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
+
 ## Database schema changes
 
 Based on 1.0 `src/schema.sql`, schema changes must always update both places together:

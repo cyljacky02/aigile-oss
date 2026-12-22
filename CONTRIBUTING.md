@@ -35,6 +35,19 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 5. 改了 `public/` 底下給 AI 下載的腳本（`watcher.mjs`、`aigile-setup.mjs` 等），雜湊會自動重算，不用手改。
 6. 新增或修改網頁上的中文（`web/src`、`web/index.html`、伺服器回的錯誤訊息），要在 `public/i18n/en.js` 補英文，React 文案使用 `L()` 或 `t()`（中文原文當 key，用詞照開頭的用詞表）；`node scripts/i18n-scan.js` 列出還沒翻的，`i18n-test` 會擋。訊息內文、協定標籤（`[接單]`、`[完成]`…）不翻。
 
+## 後端程式
+
+後端正在從 JavaScript 逐步換成 TypeScript＋Hono。做法、原因和還沒搬的部分見[後端架構](docs/backend-architecture.md)。
+
+- 新的 API 用 TypeScript 寫，照 `src/audit-log.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。改既有的 JavaScript API 不必順便搬。
+- 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。
+- 回傳資料一律用 `c.json()`。`guard` 會在裡面隱藏看不到的專案、標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過這些檢查。
+- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功，後者一律回 404。
+- 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬。
+- 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
+- `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
+- `npm run server:check` 檢查型別、lint 和格式；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
+
 ## 資料表變更
 
 以 1.0 的 `src/schema.sql` 為基準，改資料表一定要兩件一起做：
