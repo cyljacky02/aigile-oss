@@ -1,9 +1,9 @@
 {
   "releases": [
     {
-      "version": "2.1.0-rc.3",
+      "version": "2.1.0-rc.4",
       "at": "2026-12-22T17:00:00.000Z",
-      "title": "候選版 3：技能同步狀態正確，安裝中斷可修復 · Release candidate 3: reliable skill sync status and recoverable installs"
+      "title": "候選版 4：技能同步狀態正確，安裝中斷可修復 · Release candidate 4: reliable skill sync status and recoverable installs"
     },
     {
       "version": "2.1.0-rc.2",

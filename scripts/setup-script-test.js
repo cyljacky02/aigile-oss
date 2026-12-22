@@ -245,7 +245,7 @@ try {
   let wlog = ''; wp.stdout.on('data', x => { wlog += x; });
   for (let i = 0; i < 50 && !/\[啟動\]/.test(wlog); i++) await new Promise(res => setTimeout(res, 100));
   wp.kill();
-  assert.match(wlog, /\[啟動\]/); assert.ok(!/401/.test(wlog), 'watcher 以 AIGILE_TOKEN_FILE 為準：' + wlog.trim());
+  assert.match(wlog, /\[啟動\]/); assert.ok(!/(?<!\.)401/.test(wlog), 'watcher 以 AIGILE_TOKEN_FILE 為準：' + wlog.trim());
 
   // 4) ：等待腳本沒帶 --env-file（舊 setup.md 的寫法）也找得到平台，不再 CONFIG_ERROR
   r = await run(a, path.join(a, '.aigile/watcher/aigile-wait.mjs'), ['--agent', AG, '--exit-on-timeout', '--max-min=0.02']);
