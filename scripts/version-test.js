@@ -6,7 +6,7 @@ import assert from 'node:assert';
 const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 try {
   const pkg = JSON.parse(read('package.json')).version;
-  assert.match(pkg, /^\d+\.\d+\.\d+$/, 'package.json 的版本要是 x.y.z');
+  assert.match(pkg, /^\d+\.\d+\.\d+(-rc\.\d+)?$/, 'package.json 的版本要是 x.y.z 或 x.y.z-rc.N');
   assert.match(read('web/src/features/help/components/issue-feedback-modal.tsx'), /import \{ version as appVersion \} from ['"]\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/package\.json['"]/, 'React 回報使用 package.json 版本');
   assert.ok(read('src/version.js').includes(`export const APP_VERSION = '${pkg}'`), `src/version.js 的 APP_VERSION 要等於 ${pkg}`);
   console.log('version-test：全部通過');

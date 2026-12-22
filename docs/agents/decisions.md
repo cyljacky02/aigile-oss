@@ -1,5 +1,12 @@
 # Fork maintenance decisions
 
+## 2026-12-22 — Admin inheritance, RC from a branch, and PostgreSQL deferred
+
+- Adopt strict inheritance: platform admin includes workspace admin, which includes project admin, with content access. An admin's AI agents never inherit it. Admins are not added to member lists, mentions or notifications by having access. Direct messages stay private.
+- A private project only hides itself from ordinary members, who cannot see it or ask to join. It does not restrict admins, and admin entry needs no separate audit record.
+- Publish `-rc.N` tags from a reviewed branch before merging. Stable tags still require main.
+- SQLite on a single host is the primary deployment. Defer PostgreSQL and multi-instance permission fixes. Reopen before anyone runs a PostgreSQL or multi-instance site in production.
+
 ## 2026-12-22 — Access grants, phase 2
 
 The owner approved starting phase 2 of `docs/access-architecture.md`: project existing membership into `access_grants` and compare old and new decisions without changing access. The owner's intended role model is strict inheritance: platform admins hold every workspace admin right, and workspace admins hold every project admin right, including access to private projects. This does not yet authorize switching reads or enabling inheritance. Reopen if shadow comparison on live traffic reports `policy` differences.

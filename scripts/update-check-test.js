@@ -12,6 +12,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { APP_VERSION, cmpVersion } from '../src/version.js';
+import { isNewer } from '../src/update.js';
 const databases = [];
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-upd-'));
@@ -33,12 +34,13 @@ const site = async (name, config = {}) => {
   };
   return { db, call };
 };
-const [ma, mi, pa] = APP_VERSION.split('.').map(Number);
-const newer = `${ma}.${mi + 1}.${pa}`, older = `${ma}.${mi}.${Math.max(0, pa - 1)}`;
+const [ma, mi, pa] = APP_VERSION.split(/[.-]/).map(Number);
+const newer = `${ma}.${mi + 1}.${pa}`, older = `${ma - 1}.99.99`;
 const release = (tag, extra = {}) => ({ body: { tag_name: tag, name: '新版說明', html_url: `https://github.com/cyljacky02/aigile-oss/releases/tag/${tag}`, draft: false, prerelease: false, ...extra } });
 
 try {
   assert.ok(cmpVersion('1.10.0', '1.9.9') > 0 && cmpVersion('v1.0.0', '1.0.0') === 0 && cmpVersion('1.0.0', '1.0.1') < 0, '版本比較');
+  assert.ok(isNewer('2.1.0', '2.1.0-rc.1') && !isNewer('2.1.0-rc.1', '2.1.0-rc.1') && !isNewer('2.0.17', '2.1.0-rc.1') && !isNewer('2.1.0', '2.1.0'), '候選版會收到同號正式版的通知');
   const A = await site('a');
   const boss = (await A.call(null, '/api/join', 'POST', { name: '王小明', role: 'PO' })).body;
   const chen = (await A.call(null, '/api/join', 'POST', { name: '陳大文', role: 'PG' })).body;

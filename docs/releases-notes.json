@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.1.0-rc.1",
+      "at": "2026-12-22T08:00:00.000Z",
+      "title": "候選版：公司帳號免邀請登入、私人專案與 AI 權限修正 · Release candidate: company sign-in without invites, private project and AI access fixes"
+    },
+    {
       "version": "2.0.17",
       "at": "2026-12-18T09:46:00.000Z",
       "title": "按需載入頁面與視窗、更新後復原 · On-demand pages and dialogs, recovery after updates"

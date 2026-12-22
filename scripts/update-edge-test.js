@@ -126,7 +126,7 @@ try {
     return { db, call };
   };
 
-  const [ma, mi, pa] = APP_VERSION.split('.').map(Number);
+  const [ma, mi, pa] = APP_VERSION.split(/[.-]/).map(Number);
   const newer = `${ma}.${mi + 1}.${pa}`;
   const older = `${ma}.${mi}.${Math.max(0, pa - 1)}`;
   const rel = (tag, extra = {}) => ({
