@@ -33,7 +33,7 @@ try {
   assert.match(installs[0], /npm ci --omit=dev/, '用 npm ci 照 package-lock 裝，不裝開發用的');
   assert.ok(stages[1].indexOf('COPY package.json package-lock.json') < stages[1].indexOf('npm ci'), '先複製 package*.json 再安裝');
   const pkg = JSON.parse(read('package.json'));
-  // 執行一定要的套件只有 HTTP 路由與輸入驗證，版本固定；npm start 會自動安裝（runtime-deps-test 驗）
+  // 執行一定要的套件要少而且有理由（CONTRIBUTING「相依套件」），版本固定；要加就連這裡一起改。npm start 會自動安裝（runtime-deps-test 驗）
   assert.deepEqual(Object.keys(pkg.dependencies), ['hono', 'zod'], '必要套件只有 hono、zod');
   for (const [name, version] of Object.entries(pkg.dependencies)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, `${name} 版本固定`);

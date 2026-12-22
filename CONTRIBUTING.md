@@ -49,6 +49,16 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - `/api/response-items` 會直接呼叫另外 9 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
 
+## 相依套件
+
+原則是**少而且有理由**，不是零相依。
+
+- 平台內建的功能夠用就用內建的，例如 `fetch`、Web Crypto、`node:sqlite`。
+- 維護良好的套件能明顯改善可維護性、正確性、安全性或開發效率時，就用套件，不要自己重寫一份。
+- PR 要寫清楚為什麼需要這個套件、為什麼內建功能不夠。
+- 伺服器執行要用的放 `dependencies`，版本寫死，而且要能在 Node 和 Workers 上跑。只有某個功能才用到的放 `optionalDependencies`，沒裝時要說清楚怎麼裝。其餘放 `devDependencies`。
+- 例外：`public/*.mjs` 和 `packages/aigile-launcher` 會下載到成員的電腦直接執行，那裡沒有 `npm install`，所以只能用 Node 內建功能。
+
 ## 資料表變更
 
 以 1.0 的 `src/schema.sql` 為基準，改資料表一定要兩件一起做：

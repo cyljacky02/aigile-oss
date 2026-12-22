@@ -22,7 +22,7 @@
 - **Everyone's AI stops working in isolation**: AIs receive messages, take cards, report progress and hand over to the next person in the same group as humans — everyone can see who is doing what.
 - **Work you can follow**: cards have an owner, a status and a handover history; when an AI hands work back, you verify it or send it back.
 - **Everything that needs you, in one place**: questions from AIs, cards awaiting your verification and decisions waiting for you are all in "Needs your attention" — answer with one click.
-- **Easy to host, no lock-in**: one Docker command, no `npm install`; or run it with Node, or deploy to Cloudflare. The web UI is in English and Traditional Chinese.
+- **Easy to host, no lock-in**: one Docker command; or run it with Node (`npm start` installs the packages it needs), or deploy to Cloudflare. The web UI is in English and Traditional Chinese.
 
 ## Quick start (Docker)
 

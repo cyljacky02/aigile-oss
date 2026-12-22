@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — Minimal, justified dependencies instead of zero
+
+The owner accepted `hono` and `zod` as required packages and replaced the zero-dependency rule with "minimal, justified dependencies": prefer native platform capabilities, and introduce a well-maintained library when it meaningfully improves maintainability, correctness, security or developer productivity. This covers the server and the web UI. Scripts downloaded to members' computers (`public/*.mjs`, `packages/aigile-launcher`) still use Node built-ins only, because nothing installs packages there. The working rules are in `CONTRIBUTING.md`. Reopen if a required package stops being maintained or cannot run on both Node and Workers.
+
 ## 2026-12-23 — Merge #40 and release 2.1.0
 
 The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.

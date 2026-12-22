@@ -2,7 +2,7 @@
 # and build the Docker image, on every push and pull request.
 # SQLite uses unpdf for PDF extraction and does not need the optional Postgres driver.
 # Two small jobs cover runtimes the full suite does not: the oldest supported Node, and the Worker in local workerd.
-# The Postgres job installs the one optional dependency (pg) and runs the same full suite against a Postgres service.
+# The Postgres job runs the same full suite against a Postgres service.
 # Publishing the image to ghcr.io on a version tag is in release.yml.
 name: CI
 

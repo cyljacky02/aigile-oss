@@ -49,6 +49,16 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - `/api/response-items` calls the handlers of 9 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use.
 - `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
 
+## Dependencies
+
+The rule is **minimal and justified**, not zero.
+
+- Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:sqlite`.
+- Use a well-maintained library when it clearly improves maintainability, correctness, security or developer productivity. Do not write your own copy instead.
+- Say in the PR why the package is needed and why built-in features are not enough.
+- Packages the server needs to run go in `dependencies` with an exact version, and must work on both Node and Workers. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
+- Exception: `public/*.mjs` and `packages/aigile-launcher` are downloaded to members' computers and run without `npm install`, so they use Node built-ins only.
+
 ## Database schema changes
 
 Based on 1.0 `src/schema.sql`, schema changes must always update both places together:

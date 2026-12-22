@@ -1,5 +1,5 @@
 // Postgres 轉接（選用）：設了 DATABASE_URL 才會載入。包成跟 db-node.js、db-d1.js 一樣的非同步介面（get／all／run／batch），
-// 業務程式照寫 SQLite 的 SQL，這裡用 sql-pg.js 轉成 Postgres 寫法。需要 pg 套件：只有用 Postgres 才要 npm install。
+// 業務程式照寫 SQLite 的 SQL，這裡用 sql-pg.js 轉成 Postgres 寫法。需要選用套件 pg。
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -16,7 +16,7 @@ const LOCK_ID = 4_236_900; // 同時啟動兩個程式時，只讓一個做資�
 async function loadPg() {
   try { return (await import('pg')).default; }
   catch (e) {
-    if (e?.code === 'ERR_MODULE_NOT_FOUND') throw new Error('設了 DATABASE_URL 要先安裝 Postgres 套件：在程式資料夾執行 npm install（只用 SQLite 不用裝）');
+    if (e?.code === 'ERR_MODULE_NOT_FOUND') throw new Error('設了 DATABASE_URL 要先安裝 Postgres 套件：在程式資料夾執行 npm install');
     throw e;
   }
 }

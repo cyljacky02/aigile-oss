@@ -53,7 +53,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 最低版本提高到 22.18 之後，刪掉 `ts-loader.js` 和 `run-all.js` 的那一行，並把 `server.js` 的 `core.js` 改回一般 import。
 
-**安裝方式有一個改變：** SQLite 版以前不裝任何套件就能跑，現在一定要有 `hono` 和 `zod`。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。「不裝套件、直接 `node server.js`」不能再用，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
+**安裝方式有一個改變：** `hono` 和 `zod` 是必要套件，負責人已同意（見 [decisions.md](agents/decisions.md)，原則見 [CONTRIBUTING.md](../CONTRIBUTING.md#相依套件)）。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。沒裝套件就直接 `node server.js`，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
 
 ## 4. 保留與暫時的部分
 
