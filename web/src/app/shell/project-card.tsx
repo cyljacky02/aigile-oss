@@ -50,6 +50,11 @@ export function ProjectCard({ projects, route, counts }: Props) {
           {t('‹ 總覽')}
         </button>
         <b>{label(v)}</b>
+        {projects.managed.includes(v) && (
+          <span className="muted small" data-testid="managed-note">
+            {L('你以管理員身分檢視，不是成員', 'Viewing as an admin, not a member')}
+          </span>
+        )}
       </span>
       {projects.mine.length > SEARCH_FROM ? (
         <ProjectSearchSwitcher

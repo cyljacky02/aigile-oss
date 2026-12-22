@@ -8,6 +8,10 @@ export const UPDATE_REPO = 'cyljacky02/aigile-oss';
 const DAY_MS = 24 * 3600_000;
 const TIMEOUT_MS = 5000;
 
+// 候選版（2.1.0-rc.1）看到同號的正式版（2.1.0）也算有新版
+export const isNewer = (version, current = APP_VERSION) => cmpVersion(version, current) > 0
+  || (cmpVersion(version, current) === 0 && current.includes('-') && !version.includes('-'));
+
 export function registerUpdateCheck({ route, db, requireAdmin, requireHuman, config = {} }) {
   const enabled = !(config.updateCheck === false || String(config.updateCheck ?? '') === '0');
   const doFetch = config.updateFetch || ((...a) => fetch(...a));
@@ -37,6 +41,6 @@ export function registerUpdateCheck({ route, db, requireAdmin, requireHuman, con
       await save(c);
     }
     const l = c.latest;
-    return { enabled: true, current: APP_VERSION, checkedAt: new Date(Number(c.at)).toISOString(), ...(c.failed ? { failed: true } : {}), ...(l && cmpVersion(l.version, APP_VERSION) > 0 ? { newer: l } : {}) };
+    return { enabled: true, current: APP_VERSION, checkedAt: new Date(Number(c.at)).toISOString(), ...(c.failed ? { failed: true } : {}), ...(l && isNewer(l.version) ? { newer: l } : {}) };
   });
 }

@@ -402,6 +402,14 @@ export function NewProjectModal({
                 ]}
                 onChange={setVisibility}
               />
+              {visibility === 'private' && (
+                <span className="field-hint" data-testid="np-private-note">
+                  {L(
+                    '私人：一般成員看不到，也不能申請加入。工作區與平台管理員可以存取。',
+                    'Private: ordinary members cannot see it or ask to join. Workspace and platform admins have access.',
+                  )}
+                </span>
+              )}
             </label>
             <details className="ui-fold">
               <summary>{L('看板欄位', 'Board columns')}</summary>

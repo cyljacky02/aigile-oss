@@ -173,7 +173,10 @@ try {
   await call({ ...outsider, workspace }, '/api/notifications', 'GET', undefined, 404);
   await call(device, '/api/participants/' + outsider.participant.participantId + '/platform-role', 'PUT', { role: 'admin' });
   await call(outsider, '/api/platform/settings');
-  assert.ok(!(await call(outsider, '/api/workspaces')).items.some(row => row.id === workspace));
+  // 平台管理員看得到也進得去每個工作區，但不會因此成為成員
+  assert.deepEqual((await call(outsider, '/api/workspaces')).items.find(row => row.id === workspace), { id: workspace, name: (await call(scoped, '/api/workspaces')).items.find(row => row.id === workspace).name, role: 'admin', joined: false });
+  assert.ok((await call({ ...outsider, workspace }, '/api/projects')).items.some(row => row.id === second && row.canManage && row.joined === false));
+  assert.ok(!(await call(scoped, '/api/roster')).members.some(row => row.participantId === outsider.participant.participantId));
   const secondaryCard = await call(scoped, '/api/cards', 'POST',
     { project: second, requestId: 'workspace-nonmember-card', title: 'Secondary workspace card' }, 201);
   const [homeProjects, secondaryProjects, homeCard, scopedCard, homeBoardSearch, secondaryBoardSearch] = await Promise.all([
@@ -198,9 +201,11 @@ try {
     '/api/projects/' + second + '/docs', '/api/audit-log?project=' + second];
   for (const url of deniedReads) {
     assert.equal((await call(outsider, url, 'GET', undefined, 404)).error.code, 'NOT_FOUND');
-    assert.equal((await call({ ...outsider, workspace }, url, 'GET', undefined, 404)).error.code, 'NOT_FOUND');
+    await call({ ...outsider, workspace }, url); // 平台管理員切到該工作區就能讀
   }
-  await call({ ...outsider, workspace }, '/api/team-status', 'GET', undefined, 404);
+  await call({ ...outsider, workspace }, '/api/team-status');
+  await call(device, '/api/participants/' + outsider.participant.participantId + '/platform-role', 'PUT', { role: 'none' });
+  for (const url of [...deniedReads, '/api/team-status']) await call({ ...outsider, workspace }, url, 'GET', undefined, 404); // 收回後立刻失效
   const homeEvents = '/api/projects/' + first + '/events';
   const secondaryEvents = '/api/projects/' + second + '/events';
   await call(owner, '/api/messages', 'POST', { project: first, text: 'Home workspace event', requestId: 'workspace-home-event' }, 201);

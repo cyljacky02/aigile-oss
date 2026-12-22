@@ -8,7 +8,7 @@ import { migrateNode } from './migrations.js';
 export function openNodeDb(file, { legacyProjects = true, exclusive = false } = {}) { // legacyProjects：測試用，先建「預設專案」「第二專案」（代號固定）
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let closed = false;
-  const db = new DatabaseSync(file, exclusive ? { timeout: 2000 } : {});
+  const db = new DatabaseSync(file, { timeout: 2000 }); // 別的程序正在寫（admin-rescue、手動改資料庫）：最多等 2 秒，不要馬上失敗
   try {
     if (exclusive) db.exec('PRAGMA locking_mode = EXCLUSIVE;');
     db.exec('PRAGMA journal_mode = WAL;');

@@ -22,6 +22,13 @@ try {
   assert.equal(run().status, 0);
   put('public/watcher.mjs', '// changed\n'); git('add', '.'); git('commit', '-qm', 'changed');
   const bad = run(); assert.notEqual(bad.status, 0); assert.match(bad.stderr, /not increased/);
+  // A bundled script waiting for an npm release may keep the version, but only the listed one, and never the launcher itself
+  const list = scripts => put('packages/aigile-launcher/unpublished.json', JSON.stringify({ scripts }));
+  list(['public/other.mjs']); git('add', '.'); git('commit', '-qm', 'other listed'); assert.notEqual(run().status, 0, 'only listed scripts are exempt');
+  list(['public/watcher.mjs', 'packages/aigile-launcher/src/core.js']); git('add', '.'); git('commit', '-qm', 'listed');
+  const listed = run(); assert.equal(listed.status, 0, listed.stderr);
+  put('packages/aigile-launcher/src/core.js', '// launcher\n'); git('add', '.'); git('commit', '-qm', 'launcher');
+  const launcher = run(); assert.notEqual(launcher.status, 0, 'launcher code cannot be exempted'); assert.match(launcher.stderr, /src\/core\.js/);
   put('packages/aigile-launcher/package.json', '{"version":"1.4.3"}'); git('add', '.'); git('commit', '-qm', 'bump');
   const good = run(); assert.equal(good.status, 0, good.stderr);
   console.log('launcher-version-guard-test: passed');

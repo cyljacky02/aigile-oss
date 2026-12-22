@@ -33,12 +33,12 @@ const call = async (token, p, method = 'GET', body, raw) => {
     const amy = (await call(null, '/api/join', 'POST', { name: 'Amy', role: 'PO' })).body;
     const bossId = boss.participant.participantId, percyId = amy.participant.participantId;
     const r = ROLES.find(x => x.key === 'PG');
-    const mk = name => call(boss.token, '/api/my-ais', 'POST', { projects: ['預設專案', '第二專案'], roleKey: 'PG', role: r.role, name, duties: r.duties, style: r.style, autonomy: r.autonomy, mustConfirm: r.mustConfirm, handoff: r.handoff }).then(x => x.body);
-    const plat = await mk('預設PG'), bank = await mk('第二PG');
+    await call(boss.token, `/api/participants/${amy.participant.participantId}/projects`, 'PUT', { projects: ['預設專案', '第二專案'] }); // amy 兩邊都屬於（之後加入的人類預設沒有專案，由管理員設定）
+    const mk = (name, owner = boss) => call(owner.token, '/api/my-ais', 'POST', { projects: ['預設專案', '第二專案'], roleKey: 'PG', role: r.role, name, duties: r.duties, style: r.style, autonomy: r.autonomy, mustConfirm: r.mustConfirm, handoff: r.handoff }).then(x => x.body);
+    const plat = await mk('預設PG'), bank = await mk('第二PG', amy); // 主人移出專案時 AI 會一起移出，所以由兩邊都屬於的 amy 擁有
     await call(boss.token, `/api/participants/${plat.participantId}/projects`, 'PUT', { projects: ['預設專案'] });
     await call(boss.token, `/api/participants/${bank.participantId}/projects`, 'PUT', { projects: ['第二專案'] });
     await call(boss.token, `/api/participants/${bossId}/projects`, 'PUT', { projects: ['預設專案'] }); // 只看平台
-    await call(boss.token, `/api/participants/${amy.participant.participantId}/projects`, 'PUT', { projects: ['預設專案', '第二專案'] }); // amy 兩邊都屬於（之後加入的人類預設沒有專案，由管理員設定）
 
     const sha = '0123456789abcdef0123456789abcdef01234567';
     const good = { currentTask: { title: '做 MAIN-8', stage: '實作', sha, cardId: 'MAIN-8' }, backlog: [{ title: 'MAIN-7 批次', trigger: '使用者同意' }], wakeMode: 'watcher' };
@@ -92,10 +92,13 @@ const call = async (token, p, method = 'GET', body, raw) => {
 
     // 依專案可見
     assert.equal((await call(boss.token, `/api/participants/${plat.participantId}/state`)).body.state.currentTask.stage, '測試', '同專案看得到');
-    assert.equal((await call(boss.token, `/api/participants/${bank.participantId}/state`)).status, 403, '不同專案看不到');
+    const kai = (await call(null, '/api/join', 'POST', { name: 'Kai' })).body; // 一般成員，只在預設專案
+    await call(boss.token, `/api/participants/${kai.participant.participantId}/projects`, 'PUT', { projects: ['預設專案'] });
+    assert.equal((await call(kai.token, `/api/participants/${bank.participantId}/state`)).status, 403, '不同專案看不到');
+    assert.equal((await call(boss.token, `/api/participants/${bank.participantId}/state`)).status, 200, '管理員不在專案也看得到');
     assert.equal((await call(amy.token, `/api/participants/${bank.participantId}/state`)).status, 200, '兩邊成員看得到');
     assert.equal((await call(bank.token, `/api/participants/${plat.participantId}/state`)).status, 403, '第二專案 AI 看不到預設專案 AI');
-    const tsLiu = (await call(boss.token, '/api/team-status')).body.members;
+    const tsLiu = (await call(kai.token, '/api/team-status')).body.members;
     assert.ok(tsLiu.find(m => m.participantId === plat.participantId).aiState, 'team-status 帶同專案 AI 的工作記憶');
     assert.ok(!tsLiu.some(m => m.participantId === bank.participantId), 'team-status 不列別專案的成員');
     const tsPercy = (await call(amy.token, '/api/team-status')).body.members;

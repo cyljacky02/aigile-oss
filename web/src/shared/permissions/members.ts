@@ -4,10 +4,11 @@ import type { Participant } from '../api/types';
 type Admins = string | readonly string[] | null | undefined;
 /** 這個人是不是任一位管理員（adminIds 優先，舊伺服器只有 adminId） */
 export function isAdminOf(
-  list: { adminId?: string | null; adminIds?: readonly string[] } | null | undefined,
+  list: { adminId?: string | null; adminIds?: readonly string[]; viewerAdminId?: string } | null | undefined,
   id: string | null | undefined,
 ) {
   if (!list || !id) return false;
+  if (list.viewerAdminId === id) return true;
   return list.adminIds ? list.adminIds.includes(id) : list.adminId === id;
 }
 export function adminIdsOf(

@@ -294,7 +294,7 @@ export function registerLogin(d) {
     if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw)) throw invalid('projects 需為陣列，例如 ["預設專案"]');
     const list = [...new Set(raw.map(x => String(x).trim()))];
-    if (list.some(x => !PROJECTS.includes(x))) throw invalid(`projects 只能是（專案編號）：${PROJECTS.join('、')}`);
+    if (list.some(x => !PROJECTS.includes(x))) throw invalid('projects 只能是這個工作區的專案編號');
     return PROJECTS.filter(x => list.includes(x));
   }
   async function readPresets(body, workspace) {
@@ -888,6 +888,21 @@ export function registerLogin(d) {
       now, me.deviceId, me.id, now);
     if (!changes) throw new ApiError(403, 'DEVICE_REQUIRED', '裝置登入已失效');
     return { ok: true, reauthUntil: iso(now + REAUTH_MS) };
+  });
+  // 本機帳號自行連結公司身分：兩邊的密碼都要驗過，所以不需要管理員代辦
+  route('POST', '/api/me/directory-identity', async ({ me, req }) => {
+    requireHuman(me);
+    if (!directoryEnabled) throw new ApiError(404, 'NOT_FOUND', '沒有啟用公司登入');
+    await requireReauth(me);
+    guard(req);
+    const body = await readJson(req);
+    if (needCaptcha(req)) await captcha.verify(body.turnstileToken, req);
+    const identity = await directoryAdmission.verifyIdentity(body, req);
+    if (!identity) {
+      failed(req);
+      throw new ApiError(400, 'LOGIN_FAILED', FAIL_MSG.directory, { captchaRequired: needCaptcha(req) });
+    }
+    return directoryAdmission.link(me, { id: me.id }, identity);
   });
   route('POST', '/api/auth/:method', async ({ req, params, ctx }) => {
     const restoring = await restoreSession();

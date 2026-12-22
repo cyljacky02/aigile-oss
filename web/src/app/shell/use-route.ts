@@ -16,7 +16,7 @@ export function rememberPage(meId: string, view: string, page: Page) {
 export function useShellRoute(projects: MyProjects, meId: string) {
   const location = useLocation();
   const navigate = useNavigate();
-  const route = parseRoute(location.pathname, projects.all, projects.mine);
+  const route = parseRoute(location.pathname, projects.all, projects.openable);
   const go = (next: Route) => void navigate(routePath(next, projects.all));
   return {
     ...route,

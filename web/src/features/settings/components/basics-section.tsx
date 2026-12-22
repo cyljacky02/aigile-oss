@@ -194,6 +194,14 @@ function ProjectAccessModal({ project, onClose }: { project: ProjectBasicsInfo; 
                 </option>
               ))}
             </select>
+            {project.visibility === 'private' && (
+              <span className="field-hint" data-testid="private-note">
+                {L(
+                  '私人：一般成員看不到，也不能申請加入。工作區與平台管理員可以存取。',
+                  'Private: ordinary members cannot see it or ask to join. Workspace and platform admins have access.',
+                )}
+              </span>
+            )}
           </label>
           {members.map(m => (
             <div key={m.participantId} className="settings-detail" data-member-id={m.participantId}>

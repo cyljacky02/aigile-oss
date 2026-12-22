@@ -102,14 +102,14 @@ try {
   const env = { AD_LDAPS_URL: url, AD_BASE_DN: baseDN, AD_BIND_DN: serviceDN, AD_BIND_PASSWORD: 'test-service-secret', AD_CA_FILE: path.join(dir, 'test-ca.pem'), AD_DIRECTORY_SCOPE: 'example.test' };
   const directory = await createLdapsDirectory(env, { timeoutMs: 500 });
   const credentials = { login: 'worker@example.test', password: 'test-worker-secret' };
-  const identity = { id: guid, displayName: 'Test Worker' };
+  const identity = { id: guid, displayName: 'Test Worker', login: 'worker' };
   assert.deepEqual(await directory.verify(credentials), identity);
   assert.equal(await directory.verify({ ...credentials, password: 'wrong' }), null);
   assert.equal(await directory.verify({ ...credentials, login: '*)(objectClass=*)' }), null);
-  assert.deepEqual(await directory.lookupById(guid), { ...identity, enabled: true, login: 'worker' });
+  assert.deepEqual(await directory.lookupById(guid), { ...identity, enabled: true });
   mode = 'disabled';
   assert.equal(await directory.verify(credentials), null);
-  assert.deepEqual(await directory.lookupById(guid), { ...identity, enabled: false, login: 'worker' });
+  assert.deepEqual(await directory.lookupById(guid), { ...identity, enabled: false });
   mode = 'deleted';
   assert.equal(await directory.lookupById(guid), null);
   mode = 'timeout';

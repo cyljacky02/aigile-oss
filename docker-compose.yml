@@ -38,6 +38,33 @@ services:
       - SUPABASE_TOPIC
       - UPDATE_CHECK
       - FEEDBACK_REPO
+      # 公司目錄登入（選用，見 README「公司目錄登入」）。AD_TLS_CA_PATH 是容器內的路徑，CA 檔要另外掛進容器
+      - AD_ENABLED
+      - AD_ADMISSION
+      - AD_PROTOCOL
+      - AD_DISCOVERY_MODE
+      - AD_DOMAIN
+      - AD_DNS_SERVERS
+      - AD_DIRECTORY_SCOPE
+      - AD_HOST
+      - AD_HOSTS
+      - AD_PORT
+      - AD_BIND_DN
+      - AD_BIND_PASSWORD
+      - AD_BASE_DN
+      - AD_USER_ATTRIBUTE
+      - AD_SEARCH_FILTER
+      - AD_ALLOW_INSECURE
+      - AD_ALLOW_INSECURE_HTTP
+      - AD_TLS_CA_PATH
+      - AD_CONNECT_TIMEOUT
+      - AD_TIMEOUT
+      - AD_TOTAL_TIMEOUT
+      - AD_FAILOVER_ENABLED
+      - AD_LDAPS_URL
+      - AD_CA_FILE
+      # 1＝並行比對新舊權限規則，只記錄差異
+      - ACCESS_SHADOW
       # Postgres（選用）：沒設＝SQLite（資料在 volume）；設了 postgres://… 就改用 Postgres，專案文件照樣放 volume
       - DATABASE_URL
       - DATABASE_SCHEMA

@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { setToken } from '../../../shared/auth/session';
-import { t } from '../../../shared/i18n';
+import { L, t } from '../../../shared/i18n';
 import { PasswordInput } from './password-input';
 
 export type Login = (method: string, body: Record<string, unknown>, remember?: string) => Promise<void>;
@@ -27,7 +27,7 @@ function useSubmit(initial = '') {
 }
 const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
 
-export function DirectoryForm({ login }: { login: Login }) {
+export function DirectoryForm({ login, autoJoin = false }: { login: Login; autoJoin?: boolean }) {
   const form = useSubmit();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -37,9 +37,17 @@ export function DirectoryForm({ login }: { login: Login }) {
     (el.elements.namedItem('password') as HTMLInputElement).value = '';
   }
   return (
-    <details id="directory-signin">
+    <details id="directory-signin" open={autoJoin}>
       <summary>{t('公司帳號登入')}</summary>
       <form id="directory-form" className="stack" onSubmit={submit}>
+        {autoJoin && (
+          <p className="muted small">
+            {L(
+              '第一次登入會自動建立你的平台帳號，不用邀請連結。',
+              'Your account is created automatically the first time you sign in. No invite needed.',
+            )}
+          </p>
+        )}
         <label>
           {t('公司帳號')}
           <input name="username" autoComplete="username" required />

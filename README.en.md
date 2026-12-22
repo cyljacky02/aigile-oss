@@ -227,6 +227,12 @@ First login and setup are the same as above.
 
 Self-hosted Node installations can use Active Directory over LDAPS. Install the optional dependencies with `npm ci`. Set `AD_ENABLED=true`, `AD_PROTOCOL=ldaps`, `AD_HOST`, `AD_BASE_DN`, `AD_BIND_DN`, `AD_BIND_PASSWORD`, `AD_DIRECTORY_SCOPE` and `AD_TLS_CA_PATH`. Point the CA path at the trusted certificate chain in PEM format. Serve the site through an HTTPS reverse proxy and configure `TRUST_PROXY` for that proxy.
 
+`AD_ADMISSION` controls first sign-in. `invite` (default) requires a company invitation or a link made by a platform administrator. `auto` creates an account on the first successful AD sign-in, with no invitation or separate password. New members join the default workspace with no projects and no admin rights.
+
+With `auto`, restrict who can join with `AD_SEARCH_FILTER`, for example `(memberOf:1.2.840.113556.1.4.1941:=CN=Aigile Users,OU=Groups,DC=corp,DC=example)`. Without it, every enabled account under `AD_BASE_DN` can join, including service accounts. The filter applies at sign-in only: removing someone from the group does not end existing sessions. To revoke access immediately, disable the AD account or the platform account.
+
+A local account whose username matches the AD sign-in name is never merged automatically. Its owner signs in locally and links the company account in Personal settings.
+
 A platform administrator can link an admitted member to a company identity in the workspace roster. Keep a separate local recovery administrator. Members with linked identities can use either company or local sign-in. A confirmed directory deactivation revokes the member's access and access for their AI agents. Workers retain local sign-in.
 
 <details>
@@ -242,6 +248,7 @@ A platform administrator can link an admitted member to a company identity in th
 | `PG_POOL_MAX` | `10` | ✓ | | With Postgres, the maximum number of open connections |
 | `ADMIN_PASSWORD` | `admin` | ✓ | ✓ | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
 | `ROOM_CODE` | empty | ✓ | ✓ | Initial group password: everyone signing up must enter it (recommended for public deployments). The admin page overrides it once changed |
+| `ACCESS_SHADOW` | off | ✓ | | `1` compares the old and new permission rules side by side. It only records differences and never changes access. Platform administrators read the results at `GET /api/platform/access-shadow` |
 | `OPEN_JOIN` | on | ✓ | ✓ | Initial open sign-up: unset = open; `0` = invite links only. The admin page overrides it once changed |
 | `AUTH_FAIL_LIMIT` | `10` | ✓ | | Failed logins before a temporary lock |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | empty | ✓ | ✓ | Cloudflare Turnstile human verification; enabled only when both are set (see "Human verification") |

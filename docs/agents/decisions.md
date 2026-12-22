@@ -1,5 +1,24 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — Merge #40 and release 2.1.0
+
+The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.
+
+## 2026-12-22 — Ship admin inheritance in 2.1.0-rc.1
+
+The owner chose to hold the RC until workspace and platform admins can open private projects. This replaces the earlier plan to compare on live traffic for a week first; allow and deny tests and the random comparison gate it instead. Reopen if `ACCESS_SHADOW=1` reports `policy` differences.
+
+## 2026-12-22 — Admin inheritance, RC from a branch, and PostgreSQL deferred
+
+- Adopt strict inheritance: platform admin includes workspace admin, which includes project admin, with content access. An admin's AI agents never inherit it. Admins are not added to member lists, mentions or notifications by having access. Direct messages stay private.
+- A private project only hides itself from ordinary members, who cannot see it or ask to join. It does not restrict admins, and admin entry needs no separate audit record.
+- Publish `-rc.N` tags from a reviewed branch before merging. Stable tags still require main.
+- SQLite on a single host is the primary deployment. Defer PostgreSQL and multi-instance permission fixes. Reopen before anyone runs a PostgreSQL or multi-instance site in production.
+
+## 2026-12-22 — Access grants, phase 2
+
+The owner approved starting phase 2 of `docs/access-architecture.md`: project existing membership into `access_grants` and compare old and new decisions without changing access. The owner's intended role model is strict inheritance: platform admins hold every workspace admin right, and workspace admins hold every project admin right, including access to private projects. This does not yet authorize switching reads or enabling inheritance. Reopen if shadow comparison on live traffic reports `policy` differences.
+
 ## 2026-12-18 — Release the lazy shell without #37
 
 The owner approved merging #38 and publishing the performance update independently. Keep #37 in draft: the ChatGPT plugin and AI Secretary are optional, not part of the current product release. Preserve the compatibility branch. Reconsider adoption only when the owner explicitly reopens it.

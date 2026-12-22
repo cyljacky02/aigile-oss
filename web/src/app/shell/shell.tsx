@@ -27,6 +27,7 @@ import { badgeText } from '../../shared/todo';
 import { SettingsNav } from './settings-nav';
 import { PROJECT_NAV, Sidebar } from './sidebar';
 import { TokenAlert } from './token-alert';
+import { useOpenManaged } from './use-open-managed';
 import { rememberPage, useShellRoute } from './use-route';
 import type { ShellRoute } from './use-route';
 
@@ -85,6 +86,7 @@ export function Shell({
     ? `${pageName(route.page)} · ${L(`第 ${helpCh} 章`, `Chapter ${helpCh}`)}`
     : pageName(route.page);
   const inProject = projects.mine.includes(route.view);
+  useOpenManaged(projects.managed.includes(route.view) ? route.view : '');
   const roleHintKey = `aigile-role-hint:${me.participantId}:${route.view}`;
   const [roleHintDismissed, setRoleHintDismissed] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -278,7 +280,7 @@ export function Shell({
                       {t('總覽')}
                     </button>
                     {route.view === 'hub' &&
-                      projects.mine.map(id => (
+                      projects.openable.map(id => (
                         <button
                           key={id}
                           type="button"

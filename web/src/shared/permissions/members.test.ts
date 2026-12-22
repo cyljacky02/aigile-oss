@@ -21,3 +21,10 @@ test('no list or no id is never an admin', () => {
   assert.equal(isAdminOf({ adminIds: ['a'] }, null), false);
   assert.deepEqual(adminIdsOf(null), []);
 });
+
+test('a platform admin viewing a workspace counts as its admin without being listed', () => {
+  const list = { adminIds: ['a'], viewerAdminId: 'platform' };
+  assert.equal(isAdminOf(list, 'platform'), true);
+  assert.equal(isAdminOf(list, 'someone'), false);
+  assert.deepEqual(adminIdsOf(list), ['a']);
+});

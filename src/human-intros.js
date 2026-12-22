@@ -8,7 +8,7 @@ export function registerHumanIntros({ route, db, readJson, invalid, requireHuman
     const target = params?.id ? people.get(params.id) : me;
     const self = target?.id === me.id;
     const admin = adminOf.is(people, me);
-    const projects = target ? projectsOf(target).filter(p => self || admin || projectsOf(me).includes(p)) : [];
+    const projects = target ? projectsOf.joined(target).filter(p => self || admin || projectsOf(me).includes(p)) : [];
     if (target?.kind !== 'human' || (!self && !admin && !projects.length)) throw new ApiError(404,'NOT_FOUND','Introduction unavailable');
     const leaders = await loadLeaders(true);
     const writable = me.kind === 'human' ? projects.filter(p => self || admin || leaders[p]?.includes(me.id)) : [];

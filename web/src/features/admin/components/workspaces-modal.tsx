@@ -84,7 +84,11 @@ export function WorkspacesModal({ onClose, onOpenAdmin }: { onClose: () => void;
                 <Select
                   label={L('目前工作區', 'Current workspace')}
                   value={targetId}
-                  options={items.map(w => ({ value: w.id, label: w.name, keep: true }))}
+                  options={items.map(w => ({
+                    value: w.id,
+                    label: w.joined === false ? L(`${w.name}（未加入）`, `${w.name} (not joined)`) : w.name,
+                    keep: true,
+                  }))}
                   onChange={setSelectedId}
                 />
               </div>

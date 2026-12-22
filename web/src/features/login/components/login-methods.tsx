@@ -3,7 +3,7 @@ import { ApiError } from '../../../shared/api/api';
 import type { Health } from '../../../shared/api/types';
 import { authLogin } from '../../../shared/auth/session';
 import { store } from '../../../shared/auth/store';
-import { t } from '../../../shared/i18n';
+import { L, t } from '../../../shared/i18n';
 import { useTurnstile } from '../../../shared/auth/use-turnstile';
 import { CodeForm, DirectoryForm, PairForm, PasswordForm, type Login } from './login-forms';
 
@@ -57,7 +57,7 @@ export function LoginMethods({ health, tokenError, code, onRegister }: Props) {
 
   return (
     <div id="login-main" className="login-main">
-      {health.directorySignIn && <DirectoryForm login={login} />}
+      {health.directorySignIn && <DirectoryForm login={login} autoJoin={health.directoryAutoJoin} />}
       <div className="login-tabs" role="tablist" aria-label={t('登入方式')} hidden={!more} onKeyDown={onKey}>
         {TABS.map(x => (
           <button
@@ -114,6 +114,11 @@ export function LoginMethods({ health, tokenError, code, onRegister }: Props) {
             {t('預設管理員帳號是 admin。密碼請看安裝說明（README）或主機設定的 ADMIN_PASSWORD。其他人：')}
           </span>
         )}
+        {health.directoryAutoJoin &&
+          L(
+            '有公司帳號就用上面的「公司帳號登入」，不用註冊。沒有公司帳號：',
+            'With a company account, use “Company sign-in” above; no registration needed. Without one: ',
+          )}
         {health.openJoin && (
           <span id="self-join-wrap">
             <button type="button" className="link" id="self-join" onClick={onRegister}>

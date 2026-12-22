@@ -94,7 +94,7 @@ export async function teamCards(db, keyOf = c => cardNo(c.seq), workspace = 'def
   return { work, open, decisions: decisions.map(d => ({ cardId: keyOf(d), title: d.question || d.title, createdAt: d.created_at, proposerId: d.proposer_id, deciderId: d.decider_id, project: d.project })) };
 }
 
-export function registerCards({ projectBoard, workspaceOf, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, archivedCountMs = 5 * 60_000, PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
+export function registerCards({ projectBoard, workspaceOf, accessList, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, archivedCountMs = 5 * 60_000, PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
   const STALE_CARD_MS = (cardStaleHours !== undefined && cardStaleHours !== '' && Number.isFinite(Number(cardStaleHours)) ? Number(cardStaleHours) : 24) * 3600_000; // 卡片多久沒更新才可能過時
   const BOARD_LIMIT = boardLimit;
   const notFound = () => new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
@@ -218,7 +218,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
   const ASSIGN_PROJ_NO_SQL = "UPDATE cards SET proj_no = COALESCE((SELECT MAX(n) FROM (SELECT c2.proj_no AS n FROM cards c2 WHERE c2.project = cards.project UNION ALL SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'pnomax:' || cards.project) AS used), 0) + 1 WHERE uid = ? AND proj_no IS NULL";
   const assignProjNo = uid => db.run(ASSIGN_PROJ_NO_SQL, uid);
   async function load(no, me = null) {
-    const memberIds = me ? JSON.stringify(String(me.projects || '').split(',')) : null;
+    const memberIds = me ? JSON.stringify(accessList(me)) : null;
     const args = me ? [workspaceOf(me), memberIds] : [];
     const c = await db.get(`SELECT * FROM cards WHERE seq = ? AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project
       AND (p.deleted_at IS NOT NULL${me ? " OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))" : ''}))`,
@@ -347,7 +347,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const offset = Math.max(0, Math.min(Number.parseInt(q.get('offset') || '0', 10) || 0, 100_000)); // 已封存分頁
     const canReadProject = `NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project AND (p.deleted_at IS NOT NULL
       OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))))`;
-    const scope = [workspaceOf(me), JSON.stringify(String(me.projects || '').split(','))];
+    const scope = [workspaceOf(me), JSON.stringify(accessList(me))];
     const where = [canReadProject], args = [...scope];
     const status = q.get('status'), column = q.get('column'); // column=待確認 只回看板「等確認」那一欄（待確認＋做完還沒驗收），跟 counts.byColumn 同一個算法
     if (column && (column !== '待確認' || status || q.get('since'))) throw invalid('column 只能是「待確認」，而且不能跟 status、since 一起用');
@@ -422,7 +422,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     }
     let counts;
     if (q.get('counts') === '1') { // 已封存總數＋未結案總數與看板上限（依可見專案）
-      const mine = isolatedFrom(me) ? projectsOf(me) : null;
+      const mine = !q.get('project') && projectsOf.shown(me).length < projectsOf(me).length ? projectsOf.shown(me) : isolatedFrom(me) ? projectsOf(me) : null;
       const cw = mine ? ` AND (project || '') IN (${mine.map(() => '?').join(',') || "''"})` : ''; // 不讓專案索引搶走狀態索引
       const vis = `${cw}${me.kind === 'human' ? '' : " AND type != '人類紀錄'"}`;
       const [archRow, openRows] = await Promise.all([
@@ -659,13 +659,13 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const dup = await db.get('SELECT * FROM cards WHERE created_by = ? AND request_id = ?', me.id, requestId);
     if (dup) return { __status: 200, ...view(dup, people), ...(me.kind === 'ai' ? { flowText: (await workflowOf(dup, ctx, me))?.flowText } : {}), duplicate: true };
 
-    const mine = projectsOf(me);
+    const mine = projectsOf(me), own = projectsOf.joined(me); // 沒帶專案時的預設值只看自己加入的
     let project = body.project;
     if (project === undefined || project === null || project === '') {
-      if (mine.length !== 1) throw invalid(`project 為必填：${PROJECTS.join('、')}`);
-      project = mine[0];
+      if (own.length !== 1) throw invalid(`project 為必填：${projectsOf(me).join('、')}`);
+      project = own[0];
     }
-    if (!PROJECTS.includes(project)) throw invalid(`project 需為：${PROJECTS.join('、')}`);
+    if (!PROJECTS.includes(project)) throw invalid(`project 需為：${projectsOf(me).join('、')}`);
     if (!mine.includes(project)) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案，不能在這個專案建卡。');
 
     // 套用專案級卡片範本（不擋建卡；AI 沒給的欄位由範本補，並回傳未通過的檢核）
@@ -894,7 +894,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     if (body.project !== undefined && body.project !== c.project) {
       await parents.rejectProjectMove(c);
       releases.assertCanMove(c);
-      if (!PROJECTS.includes(body.project)) throw invalid(`project 需為：${PROJECTS.join('、')}`);
+      if (!PROJECTS.includes(body.project)) throw invalid(`project 需為：${projectsOf(me).join('、')}`);
       if (me.kind === 'ai' && !projectsOf(me).includes(body.project)) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案，不能把卡片改到那個專案。');
       sets.project = body.project; logs.push(`專案改為 ${body.project}（原卡號 ${pub(c)}）`);
       sets.proj_no = null; // 在新專案拿新號；存檔後用同一條語句取號（先查再寫會在同時移卡時撞號）
@@ -1492,9 +1492,9 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
       if (type === NOTE) throw new ApiError(403, 'HUMAN_ONLY', '人類紀錄只有人類能建立。');
       const owner = await validPerson(people, body.ownerId, '負責人');
       if (!owner || owner === me.id) throw new ApiError(400, 'USE_POST', '替自己建卡或不指派負責人，請直接用 POST /api/cards；建議只用在「把工作指派給別人」。');
-      const mineP = projectsOf(me);
+      const mineP = projectsOf.joined(me);
       const sp = body.project ?? (mineP.length === 1 ? mineP[0] : undefined);
-      if (!PROJECTS.includes(sp)) throw invalid(`project 為必填：${PROJECTS.join('、')}`);
+      if (!PROJECTS.includes(sp)) throw invalid(`project 為必填：${projectsOf(me).join('、')}`);
       payload = { type, project: sp, title, reason: text(body, 'reason') ?? '', ownerId: owner, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
         waitForId: await validPerson(people, body.waitForId, '等誰'), criteria: text(body, 'criteria') ?? '' };
     } else if (kind === 'status') {
@@ -1521,7 +1521,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const st = url.searchParams.get('state') || 'pending';
     if (!['pending', 'applied', 'skipped'].includes(st)) throw invalid('state 需為 pending、applied 或 skipped');
     const limit = parseLimit(url, 100, 200);
-    const mine = isolatedFrom(me) ? projectsOf(me) : null; // 只屬部分專案的人類只看自己專案的建議
+    const mine = isolatedFrom(me) || projectsOf.joined(me).length < projectsOf(me).length ? projectsOf.joined(me) : null; // 只列實際加入的專案
     const rows = me.kind !== 'human'
       ? await db.all('SELECT * FROM suggestions WHERE state = ? AND from_id = ? ORDER BY id DESC LIMIT ?', st, me.id, limit)
       : !mine
@@ -1573,7 +1573,7 @@ export function registerCards({ projectBoard, workspaceOf, route, flowWarning = 
     const f = { ...p };
     for (const k of ['title', 'reason', 'next', 'blocker', 'criteria']) { const v = text(body, k, { required: k === 'title' }); if (v !== undefined) f[k] = v; }
     if (body.type !== undefined) { f.type = checkType(body.type); if (f.type === '決策') throw invalid('決策卡片請直接建立'); }
-    if (body.project !== undefined) { if (!PROJECTS.includes(body.project)) throw invalid(`project 需為：${PROJECTS.join('、')}`); f.project = body.project; }
+    if (body.project !== undefined) { if (!PROJECTS.includes(body.project)) throw invalid(`project 需為：${projectsOf(me).join('、')}`); f.project = body.project; }
     if (body.ownerId !== undefined) f.ownerId = await validPerson(people, body.ownerId, '負責人');
     if (body.waitForId !== undefined) f.waitForId = await validPerson(people, body.waitForId, '等誰');
     const status = f.type === '阻塞' ? '受阻' : '待處理';

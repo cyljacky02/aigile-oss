@@ -42,6 +42,15 @@ export interface ApiOptions {
   reauthed?: boolean;
 }
 
+// 管理員打開沒加入的專案時，請伺服器把這個專案也放進「不指定專案」的訊息與卡片清單
+let openManaged = '';
+/** 回傳有沒有變 */
+export function setOpenManaged(project: string) {
+  if (openManaged === project) return false;
+  openManaged = project;
+  return true;
+}
+
 function headers(multipart: boolean, token: string | null, explicitWorkspace: boolean) {
   const h: Record<string, string> = multipart ? {} : { 'Content-Type': 'application/json' };
   if (token) {
@@ -49,6 +58,7 @@ function headers(multipart: boolean, token: string | null, explicitWorkspace: bo
     if (explicitWorkspace) h['X-Aigile-Workspace'] = workspaceId || 'default';
     h.Authorization = `Bearer ${token}`;
   }
+  if (openManaged) h['X-Aigile-Also'] = encodeURIComponent(openManaged);
   if (document.hidden) h['X-Aigile-Bg'] = '1'; // 背景分頁，伺服器少寫在線時間
   return h;
 }
@@ -80,7 +90,7 @@ async function send(path: string, token: string | null, options: ApiOptions) {
   const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : 0;
   const multipart = body instanceof FormData;
   try {
-    const early = method === 'GET' ? takeEarly(path, token) : null;
+    const early = method === 'GET' && !openManaged ? takeEarly(path, token) : null;
     if (early) return await early;
     return await fetch(path, {
       method,

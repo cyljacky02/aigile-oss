@@ -43,6 +43,8 @@ export interface Health {
   roomCodeRequired?: boolean;
   turnstileSiteKey?: string;
   directorySignIn?: boolean;
+  /** 公司帳號首登即建立平台帳號，不用邀請 */
+  directoryAutoJoin?: boolean;
 }
 export interface DeviceToken {
   token: string;
@@ -53,6 +55,8 @@ export interface Project {
   name: string;
   slug?: string;
   archived?: boolean;
+  /** false＝沒加入，因為是工作區或平台管理員才看得到 */
+  joined?: boolean;
   code?: string;
   description?: string;
   starred?: boolean;
@@ -75,6 +79,8 @@ export interface ProjectList {
   adminId: string | null;
   /** 全部管理員（可以有好幾位）；舊伺服器沒帶就只有 adminId */
   adminIds?: string[];
+  /** 這次登入的人有這個工作區的管理權（平台管理員不一定在 adminIds） */
+  viewerAdminId?: string;
   adminName?: string;
   crossRoleIds?: string[];
   leaders?: Record<string, string[]>;

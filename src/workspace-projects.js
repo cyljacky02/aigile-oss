@@ -1,4 +1,6 @@
-export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
+import { workspaceAdminSql } from './access-policy.js';
+
+export function registerWorkspaceProjects({ event, route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
   isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify }) {
   const workspaceUrl = '/api/workspaces';
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到工作區或申請');
@@ -16,6 +18,12 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     const home = workspaceOf(actor);
     const id = header || home;
     if (actor.kind === 'ai' && id !== home) throw missing();
+    if (isPlatformAdmin(actor)) { // 平台管理員能進每個工作區，權限等同該區管理員；不會因此成為成員
+      const row = id === 'default' ? { id } : /^[A-Za-z0-9_-]{1,80}$/.test(id) && await db.get(`SELECT w.id, m.display_name FROM workspaces w
+        LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.participant_id = ? AND m.role <> 'removed' WHERE w.id = ?`, actor.id, id);
+      if (!row) throw missing();
+      return { ...actor, ...(row.display_name ? { name: row.display_name } : {}), selectedWorkspaceId: id, selectedWorkspaceRole: 'admin' };
+    }
     if (id === 'default') {
       if (!await isMember(id, actor) && !listOnly) throw missing();
       return { ...actor, selectedWorkspaceId: 'default' };
@@ -33,7 +41,15 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
       WHERE m.participant_id = ? AND w.id <> 'default' AND m.role <> 'removed' ORDER BY w.name, w.id`, keyOf(me)) : [];
     const home = await settings('default');
     const defaultMember = await isMember('default', { ...me, selectedWorkspaceId: undefined });
-    return { items: [...(defaultMember ? [{ id: 'default', name: home?.name || '預設工作區', role: Number(me.is_admin) === 1 ? 'admin' : 'member' }] : []), ...memberships],
+    const platform = isPlatformAdmin(me), defaultItem = role => ({ id: 'default', name: home?.name || '預設工作區', role });
+    if (platform) {
+      const joined = new Set(memberships.map(row => row.id));
+      const others = secondarySelection ? await db.all("SELECT id, name FROM workspaces WHERE id <> 'default' ORDER BY name, id") : [];
+      return { items: [{ ...defaultItem('admin'), ...(defaultMember ? {} : { joined: false }) },
+        ...others.map(row => ({ ...row, role: 'admin', ...(joined.has(row.id) ? {} : { joined: false }) }))],
+      currentWorkspaceId: workspaceOf(me), canCreate: await canCreateWorkspace(me) };
+    }
+    return { items: [...(defaultMember ? [defaultItem(Number(me.is_admin) === 1 ? 'admin' : 'member')] : []), ...memberships],
       currentWorkspaceId: workspaceOf(me), canCreate: await canCreateWorkspace(me) };
   });
   route('POST', workspaceUrl, async ({ me, req }) => {
@@ -68,9 +84,12 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
     const { participantId } = await readJson(req);
     const target = await db.get("SELECT id FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", String(participantId || ''));
     if (!target) throw missing();
-    await db.run(`INSERT INTO workspace_members (workspace_id, participant_id, role) VALUES (?,?,'member')
-      ON CONFLICT (workspace_id, participant_id) DO UPDATE SET role = 'member' WHERE workspace_members.role = 'removed'`,
-      params.id, target.id);
+    const existing = await db.get("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND participant_id = ? AND role <> 'removed'", params.id, target.id);
+    if (!existing) await db.batch([
+      [`INSERT INTO workspace_members (workspace_id, participant_id, role) VALUES (?,?,'member')
+        ON CONFLICT (workspace_id, participant_id) DO UPDATE SET role = 'member' WHERE workspace_members.role = 'removed'`, [params.id, target.id]],
+      event(me, 'workspace.member_add', target.id),
+    ]);
     return { ok: true, participantId: target.id, role: 'member' };
   });
 
@@ -102,14 +121,15 @@ export function registerWorkspaceProjects({ route, db, ApiError, invalid, readJs
   const path = '/api/project-creation-requests';
   const approvalPolicy = "(SELECT 1 FROM workspaces WHERE id = ? AND create_projects = 'approval')";
   function activeMember(workspace, id, admin = false) {
+    if (admin) return workspaceAdminSql(workspace, id);
     if (workspace === 'default') return {
       sql: `EXISTS (SELECT 1 FROM participants WHERE id = ? AND workspace_id = 'default'
-        AND kind = 'human' AND status = 'active' AND workspace_removed_at IS NULL${admin ? ' AND is_admin = 1' : ''})`,
+        AND kind = 'human' AND status = 'active' AND workspace_removed_at IS NULL)`,
       args: [id],
     };
     return { sql: `EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
       WHERE m.workspace_id = ? AND p.id = ? AND p.kind = 'human' AND p.status = 'active'
-      AND m.role ${admin ? "= 'admin'" : "<> 'removed'"})`, args: [workspace, id] };
+      AND m.role <> 'removed')`, args: [workspace, id] };
   }
   const requireReviewer = me => {
     requireHuman(me);

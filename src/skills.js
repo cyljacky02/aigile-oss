@@ -605,6 +605,10 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
   // 同步範圍記在 app_settings 'syncscope:<aiId>'，值＝「範圍\n這次的編號\n佔住的時間」，範圍 * ＝全部；編號讓同一個範圍的兩次叫醒也分得出先後
   const scopeOfRaw = raw => { const s = raw == null ? null : String(raw).split('\n')[0]; return !s || s === '*' ? null : s; };
   const claimedAt = raw => (raw == null ? 0 : ms(String(raw).split('\n')[2]));
+  // 一隻 AI 的同步事件（佔住、請求、開始、結束）時間一定嚴格遞增：同一毫秒或時鐘倒退時，取上一個事件加 1 毫秒，先後才不會看錯
+  const nextAt = (raw, s) => new Date(Math.max(Date.now(), ...[claimedAt(raw), ms(s?.requested_at), ms(s?.started_at), ms(s?.finished_at)].map(t => t + 1))).toISOString();
+  const syncRow = aiId => db.get('SELECT * FROM skill_syncs WHERE ai_id = ?', aiId);
+  const claimRaw = async aiId => (await db.get('SELECT value FROM app_settings WHERE key = ?', 'syncscope:' + aiId))?.value;
   const scopeRows = ids => db.all('SELECT key, value FROM app_settings WHERE key IN (SELECT value FROM json_each(?))', JSON.stringify(ids.map(id => 'syncscope:' + id))); // 鍵先組好：SQL 裡接字串在 Postgres 會接到帶引號的 JSON 值，永遠對不上
   // 每隻 AI × 每個技能：latest ✓ 最新／new ● 有新版（已裝舊版或沒裝）／fix ⚠ 要處理（角色技能在共用區、同步工具太舊）
   async function syncView(ais) {
@@ -641,9 +645,8 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
   // scope：只同步這個專案的技能——指令帶 --project，同步工具只裝、更新、移除這個專案的，別的專案的照舊不動
   async function requestSync(people, me, ai, base, scope = null) {
     const pj = scope || projectsOf(ai).find(x => PROJECTS.includes(x)) || null;
-    const tool = toolOf(await db.get('SELECT tool FROM skill_syncs WHERE ai_id = ?', ai.id));
-    const at = nowIso();
-    await writeDm({ human: people.get(me.id) || me, ai, from: me.id, project: pj, requestId: 'skillsync_' + ai.id + '_' + Date.now(),
+    const last = await syncRow(ai.id), tool = toolOf(last), at = nextAt(await claimRaw(ai.id), last);
+    await writeDm({ human: people.get(me.id) || me, ai, from: me.id, project: pj, requestId: 'skillsync_' + ai.id + '_' + crypto.randomUUID(),
       text: `[技能同步] 請在你的工作資料夾跑一次：node .aigile/watcher/aigile-setup.mjs --agent ${agentOf(ai)} --base ${base} --skills-only${scope ? ` --project "${scope}"` : ''}${tool ? ` --tool ${tool}` : '（第一次要加 --tool <claude|codex|antigravity|copilot|other>）'}。`
         + (setupSha ? `跑之前先核對 .aigile/watcher/aigile-setup.mjs 的 SHA-256 是 ${setupSha}；不同或沒有這個檔，先從 ${base}/aigile-setup.mjs 重新下載、核對相符再跑。` : '')
         + '結果腳本會自己回報平台，成功不用回我；腳本沒辦法回報（例如連不到平台）才把最後幾行回給我。' });
@@ -660,7 +663,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     for (const v of await syncView(ais)) if (['waiting', 'running'].includes(v.sync.state) && v.sync.scope !== scope) throw busyError(v.name, v.sync.scope, scope);
     const got = [];
     for (const ai of ais) {
-      const key = 'syncscope:' + ai.id, prev = raws.get(ai.id) ?? null, val = (scope || '*') + '\n' + crypto.randomUUID() + '\n' + nowIso();
+      const key = 'syncscope:' + ai.id, prev = raws.get(ai.id) ?? null, val = (scope || '*') + '\n' + crypto.randomUUID() + '\n' + nextAt(prev, await syncRow(ai.id));
       const r = prev === null ? await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', key, val)
         : await db.run('UPDATE app_settings SET value = ? WHERE key = ? AND value = ?', val, key, prev);
       if (r.changes) { got.push([key, prev, val]); continue; }
@@ -709,13 +712,13 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     return { items: await syncView(ais) };
   });
   // 回報的範圍（project；沒帶＝全部）跟目前叫醒的範圍（沒記＝全部）不同：是先前那次晚到的，只記已裝紀錄，不改同步進度（免得算成這次的結果）
-  const staleScope = async (me, b) => (typeof b.project === 'string' ? b.project : null) !== scopeOfRaw((await db.get('SELECT value FROM app_settings WHERE key = ?', 'syncscope:' + me.id))?.value);
+  const isStale = (raw, b) => (typeof b.project === 'string' ? b.project : null) !== scopeOfRaw(raw);
   // 同步工具回報：開始（running）、失敗（failed＋最後一行；平台私訊主人一則）
   route('POST', '/api/me/skills/sync-status', async ({ ctx, me, req, base }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '技能是給 AI 的');
     const b = await readJson(req);
     if (!['running', 'failed'].includes(b.state)) throw invalid('state 需為 running 或 failed');
-    const at = nowIso(), tool = toolOf(b), sha = shaOf(b), stale = await staleScope(me, b);
+    const raw = await claimRaw(me.id), at = nextAt(raw, await syncRow(me.id)), tool = toolOf(b), sha = shaOf(b), stale = isStale(raw, b);
     if (stale && b.state === 'running') return { ok: true, stale: true };
     if (b.state === 'running') {
       await db.run('INSERT INTO skill_syncs (ai_id, started_at, tool, setup_sha) VALUES (?,?,?,?) ON CONFLICT(ai_id) DO UPDATE SET started_at = excluded.started_at, tool = COALESCE(excluded.tool, skill_syncs.tool), setup_sha = COALESCE(excluded.setup_sha, skill_syncs.setup_sha)', me.id, at, tool, sha);
@@ -740,10 +743,10 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     // 帶了專案但已經不在那個專案（叫醒後被移出）：這次回報過期，不動任何已裝紀錄（不能當成全部，會清掉別的專案的）
     if (scope !== null && (typeof scope !== 'string' || !projectsOf(me).includes(scope))) throw new ApiError(409, 'SYNC_SCOPE_GONE', '你已經不在這個專案，這次同步的結果沒有記下；請主人重新按同步');
     const ok = new Set((await skillsFor(me)).filter(x => !scope || x.project === scope).map(x => x.skillId));
-    const at = nowIso();
+    const raw = await claimRaw(me.id), at = nextAt(raw, await syncRow(me.id));
     // 同資料夾共用區有別的專案裝的技能（同步工具找到的名稱）→ 存成這次同步的提醒；成功時 last_line 就是提醒
     const others = Array.isArray(b.sharedOthers) ? [...new Set(b.sharedOthers.filter(x => typeof x === 'string' && x.length <= 64 && NAME_RE.test(x)))].slice(0, 20) : [];
-    const warn = others.length ? SHARED_WARN(others) : null, stale = await staleScope(me, b);
+    const warn = others.length ? SHARED_WARN(others) : null, stale = isStale(raw, b);
     await db.batch([scope ? [`DELETE FROM skill_installs WHERE ai_id = ? AND skill_id IN (SELECT id FROM skills WHERE project = ? OR (project = '${SHARED}' AND name IN (SELECT name FROM skill_uses WHERE project = ?)))`, [me.id, scope, scope]] : ['DELETE FROM skill_installs WHERE ai_id = ?', [me.id]],
       ...ids.filter(x => ok.has(x)).map(x => ['INSERT OR IGNORE INTO skill_installs (ai_id, skill_id, at, place) VALUES (?,?,?,?)', [me.id, x, at, ['own', 'shared'].includes(places[x]) ? places[x] : null]]),
       // 舊腳本不帶 setupSha → 記成 NULL（狀態顯示「同步工具太舊」）；晚到的別範圍回報不改進度

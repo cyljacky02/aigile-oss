@@ -123,7 +123,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
 
   // 等我的：要我回答、確認，或（專案負責人）要我決定
   route('GET', '/api/flow-qa', async ({ ctx, me }) => {
-    const mine = (await v2Projects()).filter(p => projectsOf(me).includes(p));
+    const mine = (await v2Projects()).filter(p => projectsOf.joined(me).includes(p));
     if (!mine.length || me.kind !== 'human') return { items: [] };
     const cards = await db.all(`SELECT DISTINCT c.* FROM card_step_events e JOIN cards c ON c.seq = e.card_seq WHERE e.ev IN ('${OPENERS.join("','")}') AND c.project IN (${mine.map(() => '?').join(',')}) AND c.status IN ${OPEN} ORDER BY c.seq DESC LIMIT 100`, ...mine);
     const items = [];

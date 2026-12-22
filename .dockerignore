@@ -21,6 +21,7 @@ scripts/*
 !scripts/release-data.mjs
 !scripts/script-hashes.mjs
 !scripts/admin-rescue.js
+!scripts/ad-check.js
 !scripts/sqlite-to-pg.js
 docs/*
 !docs/ai-integration.md

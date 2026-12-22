@@ -230,6 +230,7 @@ B. 不接受，等全部完成
 
 #### 工作區邀請、保存設定與建案申請
 
+- 公司登入用 `POST /api/auth/directory` 帶公司帳密。`GET /api/health` 的 `directoryAutoJoin: true` 表示首登會自動建立帳號，否則未受邀的人得到 403 `DIRECTORY_INVITE_REQUIRED`。409 `DIRECTORY_LINK_REQUIRED` 表示已有同名的本機帳號：本人先用本機登入並再驗證，再用 `POST /api/me/directory-identity` 帶公司帳密連結。
 - 工作區管理員用 `GET /api/invites` 查邀請，`?status=pending` 只列有效的加入邀請。用 `POST /api/invites` 送 `name`、選填的 `ttl` 和 `projects`。`projects` 可帶舊格式的專案代號陣列，或每個專案的 `{project, role, title}`，其中 `role` 是 `member`、`viewer` 或 `admin`。啟用目錄時可選填 `directoryLogin`，邀請只給該公司帳號使用。
 - `POST /api/auth/invite/peek {token}` 回傳工作區、邀請種類、專案和 `presets`。用 `POST /api/auth/invite` 帶 `token` 接受邀請。既有帳號另帶 `account: true` 和帳密或登入碼。目錄邀請可以傳公司帳密，或使用已驗證的目錄裝置並帶 `directorySession: true`。名稱衝突回 409 `NAME_TAKEN`，有可用名稱時放在 `error.suggestion`。
 - 平台管理員用 `GET /api/platform/settings` 讀 `fileTtl`，用 `PUT` 帶 `fileTtlHours` 改平台預設。工作區用 `GET /api/file-ttl` 讀實際生效的 `hours`、平台 `defaultHours` 及本區 `workspaceHours`。管理員明帶 `X-Aigile-Workspace` 後可用 `PUT {hours}` 設定覆寫，`null` 表示回到平台預設。變更適用於之後上傳的附件。

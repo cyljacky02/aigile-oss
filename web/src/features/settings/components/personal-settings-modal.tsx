@@ -14,6 +14,7 @@ import { copyText } from '../../../shared/ui/copy';
 import { Modal } from '../../../shared/ui/modal';
 import { Select } from '../../../shared/ui/select';
 import { toast } from '../../../shared/ui/toast';
+import { DirectoryLink } from './directory-link';
 import { PasswordSettings } from './password-form';
 import { AskAiStyleModal } from './ai-style-modal';
 import { useCreateInvite } from '../queries';
@@ -501,6 +502,7 @@ export function PersonalSettingsModal({
             {tab === 'acct' && (
               <>
                 {!viewOnly && <PasswordSettings me={me} onDirtyChange={setPasswordDirty} />}
+                {!viewOnly && <DirectoryLink />}
                 <div className="field set-links">
                   <span className="field-label">{L('登入與裝置', 'Sign-in and devices')}</span>
                   <div className="row">
