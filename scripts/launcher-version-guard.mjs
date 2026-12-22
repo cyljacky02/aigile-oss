@@ -27,7 +27,7 @@ const paths = new Set([...packFiles(base), ...packFiles()]);
 const changed = git('diff', '--name-only', base, 'HEAD', '--', 'packages/aigile-launcher', 'public').trim().split('\n').filter(Boolean);
 // This fork cannot publish aigile-cli to npm. The site has to keep naming the newest published version (running launchers upgrade themselves to it),
 // so a changed bundled script may keep the version only when unpublished.json lists it. Changes to the launcher itself always need a new version.
-const waiting = new Set(JSON.parse(fs.readFileSync('packages/aigile-launcher/unpublished.json', 'utf8')).scripts);
+const waiting = new Set(JSON.parse(at('', 'packages/aigile-launcher/unpublished.json') || '{"scripts":[]}').scripts);
 const needsVersion = changed.filter(p => !(paths.has(p) && waiting.has(p)) && (paths.has(p) || /^packages\/aigile-launcher\/(?:bin|src|scripts)\//.test(p) || p === 'packages/aigile-launcher/package.json'));
 if (needsVersion.length) {
   const before = JSON.parse(git('show', `${base}:packages/aigile-launcher/package.json`)).version;
