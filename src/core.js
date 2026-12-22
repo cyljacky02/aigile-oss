@@ -1,3 +1,4 @@
+import { ApiError, invalid } from './api.ts';
 import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
@@ -89,13 +90,7 @@ async function sha256(data) {
 
 const encodeCursor = seq => 'cur_' + b64url(new TextEncoder().encode(JSON.stringify({ s: seq })));
 
-export class ApiError extends Error {
-  constructor(status, code, message, extra = {}) {
-    super(message || code);
-    this.status = status; this.code = code; this.extra = extra;
-  }
-}
-const invalid = msg => new ApiError(400, 'INVALID_REQUEST', msg);
+export { ApiError };
 // 不認得的查詢參數回 400，不再默默忽略（例 cursor= 打錯成 after 以外的名字，會從頭回舊訊息）
 // 兩種句子分開寫：英文字典照整句比對，提示不接在變數後面
 const onlyParams = (url, allowed, ep) => {

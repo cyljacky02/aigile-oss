@@ -178,7 +178,7 @@ volumes:
 
 ## 本機啟動（不用 Docker）
 
-需要 Node.js 22.13 以上（建議 24）。剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
+需要 Node.js 22.13 以上（建議 24）。剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
 
 ```bash
 npm start            # http://localhost:3000，資料放 ./data
@@ -349,7 +349,7 @@ npm run deploy                                # 產生版本紀錄與腳本雜�
 預設用 SQLite（一個檔案，不用另外裝資料庫）。人多、想用現成的資料庫備份與監控，可以改用 Postgres（16 以上）：
 
 - **怎麼選**：設了環境變數 `DATABASE_URL=postgres://使用者:密碼@主機:5432/資料庫` 就用 Postgres；沒設就是 SQLite，跟以前完全一樣。
-- **只有用 Postgres 才要 `npm install`**（會裝連線套件 pg，版本固定在 package-lock.json）；只用 SQLite 照舊不用裝任何東西。Docker 映像已經裝好。
+- **Postgres 要先 `npm install`**（會裝連線套件 pg，版本固定在 package-lock.json）；只用 SQLite 時 `npm start` 會自動裝好需要的套件。Docker 映像已經裝好。
 - **第一次啟動自動建表**，之後的資料庫升級也跟 SQLite 一樣啟動時自動套用（記在 `schema_migrations`）。資料庫帳號要有建表權限。
 - **專案文件**還是存在 `DATA_DIR/docs`（資料夾），換成 Postgres 也要保留這個資料夾（Docker 是 volume `aigile-data`）。
 - 想跟別的程式共用同一個資料庫：設 `DATABASE_SCHEMA=aigile`，表都放在這個 schema（沒有會自動建）。

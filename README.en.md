@@ -178,7 +178,7 @@ The knowledge base holds only the docs you put in it. People use "Docs › 📚 
 
 ## Run locally (without Docker)
 
-Requires Node.js 22.13+ (24 recommended). A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
+Requires Node.js 22.13+ (24 recommended). A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
 
 ```bash
 npm start            # http://localhost:3000, data in ./data
@@ -353,7 +353,7 @@ Recommended for public deployments with open sign-up, to stop bots from mass sig
 SQLite is the default (a single file, no database to install). For bigger teams, or to use your existing database backups and monitoring, you can switch to Postgres (16 or later):
 
 - **How to choose**: set `DATABASE_URL=postgres://user:password@host:5432/database` to use Postgres; leave it unset and it is SQLite, exactly as before.
-- **Only Postgres needs `npm install`** (it installs the pg driver, pinned in package-lock.json); SQLite still needs nothing installed. The Docker image already includes it.
+- **Postgres needs `npm install` first** (it installs the pg driver, pinned in package-lock.json); with SQLite, `npm start` installs what it needs. The Docker image already includes it.
 - **Tables are created on first start**, and later database upgrades are applied at startup just like SQLite (recorded in `schema_migrations`). The database user needs permission to create tables.
 - **Project docs** are still stored in `DATA_DIR/docs` (a folder); keep that folder when you switch (in Docker it is the `aigile-data` volume).
 - To share one database with other apps, set `DATABASE_SCHEMA=aigile` and all tables go into that schema (created if missing).

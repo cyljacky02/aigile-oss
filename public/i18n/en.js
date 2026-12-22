@@ -184,6 +184,8 @@ window.AIGILE_EN = {
     "不是預期的操作？到復原區查看，或查稽核紀錄。": "Unexpected? Check the recovery area or the audit log.",
     "只有空站能匯入": "Import is only available on an empty site",
     "次工作區寫入需重新啟用": "Writes to secondary workspaces must be activated again",
+    "kind 需為 'create' 或 'status'": "kind must be 'create' or 'status'",
+    "action 需為 'apply' 或 'skip'": "action must be 'apply' or 'skip'",
     "此部署的次工作區僅供讀取": "Secondary workspaces are read-only on this deployment",
     "「{0}」已被用作目前或舊專案代號": "\"{0}\" is already used as a current or former project code",
     "專案已清除": "This project has been purged",

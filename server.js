@@ -1,9 +1,9 @@
-// 本機啟動：node server.js（零相依，Node 22.13+）
+// 本機啟動：node server.js（Node 22.13+）
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './src/core.js';
+import './src/ts-loader.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
 import { openNodeDb } from './src/db-node.js';
 import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
@@ -17,6 +17,13 @@ import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
 import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Supabase）
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
+
+// 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
+const { createApp } = await import('./src/core.js').catch(e => {
+  if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+  console.error(`缺少執行需要的套件，請先執行 npm ci --omit=dev，或改用 npm start（會自動安裝）。\n${e.message}`);
+  process.exit(1);
+});
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 let PORT, HOST;

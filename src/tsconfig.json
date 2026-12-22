@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    // 不放 node 型別：這裡的程式 Node 與 Workers 共用，只能用 Web 標準 API
+    "lib": ["ES2022", "WebWorker"],
+    "types": [],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    // 直接由 Node 去掉型別執行，沒有編譯步驟
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    // 可以 import 既有的 .js（型別自動推論，不檢查 .js 本身）
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true
+  },
+  "include": ["**/*.ts"]
+}
