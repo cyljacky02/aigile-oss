@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — Merge #40 and release 2.1.0
+
+The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.
+
 ## 2026-12-22 — Ship admin inheritance in 2.1.0-rc.1
 
 The owner chose to hold the RC until workspace and platform admins can open private projects. This replaces the earlier plan to compare on live traffic for a week first; allow and deny tests and the random comparison gate it instead. Reopen if `ACCESS_SHADOW=1` reports `policy` differences.

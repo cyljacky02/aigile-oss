@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.1.0",
+      "at": "2026-12-22T19:30:00.000Z",
+      "title": "公司帳號免邀請登入、上層管理員包含下層權限、技能同步更可靠 · Company sign-in without invites, inherited admin access and more reliable skill sync"
+    },
+    {
       "version": "2.1.0-rc.4",
       "at": "2026-12-22T17:00:00.000Z",
       "title": "候選版 4：技能同步狀態正確，安裝中斷可修復 · Release candidate 4: reliable skill sync status and recoverable installs"
