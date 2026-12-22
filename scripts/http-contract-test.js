@@ -61,6 +61,8 @@ try {
   assert.ok(Array.isArray((await expect(send(admin, '/api/files/audit'), 200)).items), '/api/files/audit 不是檔案代號');
   await expect(send(admin, '/api/files/:id'), 404, 'NOT_FOUND');
   assert.ok(Array.isArray((await expect(send(admin, '/api/participants/disabled'), 200)).items));
+  // 身分檢查看的是真正會執行的那一支：reauth 要登入，同時對得上的 /api/auth/:method 不用
+  await expect(send(null, '/api/auth/reauth', 'POST', { password: 'x' }), 401, 'INVALID_TOKEN');
 
   // 6. 中文專案代號編碼後找得到；多編一層就是另一個代號
   const id = encodeURIComponent(projects[0].id);
