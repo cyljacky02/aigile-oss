@@ -54,8 +54,9 @@ export const PACK_MAX_FILES = 800;
 // 技能包的檔案本體放分塊儲存（D1 單列 2 MB 上限）；skills.files 欄只存這個小清單
 export const packMeta = r => { const s = r?.files ?? r?.pack_meta; if (typeof s !== 'string' || s[0] !== '{') return null; try { return JSON.parse(s).pack || null; } catch { return null; } };
 
+import { registerSkillDesired } from './skill-desired.js';
 export function registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf,
-  loadLeaders, adminOf, workspaceOf, workspaceAdmin, canDiscover, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly = async () => ({}), roIn = () => false, readOnlyError = null, setupSha = '', roleDefsMap = async () => ({}), storage = null }) {
+  loadLeaders, adminOf, workspaceOf, workspaceAdmin, canDiscover, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly = async () => ({}), roIn = () => false, readOnlyError = null, setupSha = '', ringSkills = () => {}, roleDefsMap = async () => ({}), storage = null }) {
   const bytes = s => new TextEncoder().encode(s).length;
   const TPL_HINT = `CASE WHEN substr(files, 1, 1) = '[' AND instr(files, '\\n  ${TEMPLATE_MARK}:') > 0 THEN substr(files, instr(files, '\\n  ${TEMPLATE_MARK}:'), 100) END AS tpl`; // 範本標記那一小段（JSON 裡 frontmatter 縮排那一行，其他檔隨口提到不算）
   // 這個技能發不發給這隻 AI——安裝、私訊主人、同名檢查、待允許數、安裝統計都用這一個判斷
@@ -801,5 +802,6 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     }
     return out;
   }
-  return { waitingAllow, templateState };
+  const desiredApi = registerSkillDesired({ route, db, ApiError, invalid, readJson, nowIso, sha256, requireHuman, myAi, skillsFor, projectsOf, filesOf, ring: ringSkills });
+  return { waitingAllow, templateState, skillsEtag: desiredApi.etag };
 }

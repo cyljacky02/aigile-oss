@@ -4561,7 +4561,7 @@ ${ending}`;
       return { pending: 0, wake: 0, stop: { at: iso(forced.at), by: forced.byName || '' } };
     }
     const rules = me.kind === 'ai' && req.headers.get('X-Aigile-Approval-Rules') === '1'
-      ? { approvalRuleVersions: await projectApprovalRules.versions(me) } : {};
+      ? { approvalRuleVersions: await projectApprovalRules.versions(me), skillsEtag: await skillsApi.skillsEtag(me) } : {};
     const { sql: join, args: sArgs } = await notificationScope(me);
     const r = await db.get(`SELECT COUNT(*) AS c FROM notifications n WHERE n.recipient_id = ? AND n.status = 'pending'${join}`, me.id, ...sArgs); // 私訊通知也算
     // ?wake=1 另回「要叫醒的」數量，知會類（wake:false）不算；分批掃描，大量知會不會遮住後面的派工
@@ -5373,7 +5373,7 @@ ${ending}`;
     findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
     maxTotalBytes: (Number(config.docMaxTotalMb) || 0) * 1048576 || DOC_MAX_TOTAL_BYTES });
-  const skillsApi = registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly, roIn, readOnlyError, setupSha: SETUP_SHA256, roleDefsMap, storage,
+  const skillsApi = registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly, roIn, readOnlyError, setupSha: SETUP_SHA256, roleDefsMap, storage, ringSkills: ai => ringDoorbell([ai.id], nowIso(), { workspace: workspaceOf(ai) }),
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectRows.find(row => row.id === pj), me) });
   const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
     await requireAdmin(ctx, me, what);

@@ -34,6 +34,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+const skillReconcile = import('./aigile-skill-reconcile.mjs').then(m => m.reconcileSkills, () => null);
 const projectRules = import('./aigile-project-rules.mjs').then(m => m.syncProjectApprovalRules, () => null);
 import { createHash, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -723,6 +724,10 @@ async function unread() {
     }
   }
   if (data.stop) { await forceStopped(data.stop); return null; }
+  if (data.skillsEtag && skillReconcile) { // PROTOTYPE
+    const f = env.AIGILE_TOKEN_FILE || PID_FILE || BELL_FILE;
+    try { const run = await skillReconcile; if (f && run && await run({ agentDir: path.dirname(f), base: BASE, token: TOKEN, etag: data.skillsEtag })) log('技能已同步（沒有叫醒 AI）'); } catch (e) { log(`技能同步失敗，下次巡檢再試：${e.message}`); }
+  }
   return { pending: data.pending ?? 0, wake: typeof data.wake === 'number' ? data.wake : null };
 }
 // 強制停止：回報收到、停掉叫醒的程序、寫門鈴檔讓等待腳本結束、自己結束
