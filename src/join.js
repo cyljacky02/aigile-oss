@@ -50,7 +50,7 @@ export function registerJoin(d) {
     requireHuman(me);
     await loadProjects('fresh');
     const [set, leaders, people] = [await joinSettings(), await loadLeaders(), await peopleMap(ctx)];
-    const mine = projectsOf(me), admin = adminOf(people);
+    const mine = projectsOf.joined(me), admin = adminOf(people);
     const reqs = await db.all('SELECT * FROM join_requests WHERE participant_id = ? ORDER BY created_at DESC LIMIT 200', me.id);
     const last = pj => reqs.find(r => r.project === pj);
     const members = pj => [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && projectsOf(p).includes(pj)).length;
@@ -70,7 +70,7 @@ export function registerJoin(d) {
     await loadProjects('fresh');
     const row = requireDiscoverable(activeProject(params.id), me);
     if (row.archived || row.visibility !== 'open') throw new ApiError(403, 'JOIN_CLOSED', '這個專案不可直接加入');
-    if (!projectsOf(me).includes(row.id)) {
+    if (!projectsOf.joined(me).includes(row.id)) {
       await applyMembership(ctx, me, [{ id: me.id, projects: [...new Set([...String(me.projects || '').split(',').filter(pj => PROJECTS.includes(pj)), row.id])] }],
         { openJoinProject: row.id });
     }
@@ -84,8 +84,8 @@ export function registerJoin(d) {
     const row = activeProject(params.id), set = await joinSettings();
     if (row) requireDiscoverable(row, me);
     if (row?.visibility === 'open') throw new ApiError(409, 'JOIN_DIRECT', '開放專案可直接加入');
-    if (!row || (!joinOpen(set, params.id) && !projectsOf(me).includes(params.id))) throw new ApiError(403, 'JOIN_CLOSED', '這個專案目前不開放申請');
-    if (projectsOf(me).includes(row.id)) throw new ApiError(409, 'ALREADY_MEMBER', '你已經在這個專案');
+    if (!row || (!joinOpen(set, params.id) && !projectsOf.joined(me).includes(params.id))) throw new ApiError(403, 'JOIN_CLOSED', '這個專案目前不開放申請');
+    if (projectsOf.joined(me).includes(row.id)) throw new ApiError(409, 'ALREADY_MEMBER', '你已經在這個專案');
     if (row.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '這個專案已封存');
     const body = await readJson(req);
     const note = String(body.note ?? '').trim();

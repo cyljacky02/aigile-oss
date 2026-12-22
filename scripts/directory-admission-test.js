@@ -104,25 +104,25 @@ try {
   await db.run('UPDATE devices SET reauth_at = 0 WHERE participant_id = ?', stale.id);
   assert.equal((await call(stale.token, linkPath, 'POST', credentials, 403)).error.code, 'REAUTH_REQUIRED');
 
-  // 私人專案：不屬於它的管理員不能用批次寫入加入，也不能在存其他變更時誤清成員資格
-  const owner = await local('Owner', 'owner');
+  // 私人專案：只帶別的專案的負責人不能用批次寫入加入，也不能在存其他變更時誤清看不見的資格
+  const owner = await local('Owner', 'owner'), lead = await local('Lead', 'lead');
   await call(root.token, `/api/participants/${owner.id}/workspace-role`, 'PUT', { role: 'admin' });
   const secret = (await call(owner.token, '/api/projects', 'POST', { name: 'Secret', visibility: 'private' }, 201)).id;
   const open = (await call(owner.token, '/api/projects', 'POST', { name: 'Open' }, 201)).id;
+  await call(owner.token, `/api/projects/${open}/members`, 'POST', { participantIds: [lead.id], role: 'admin' }, 201);
   await call(owner.token, `/api/projects/${secret}/members`, 'POST', { participantIds: [taken.id], role: 'admin' }, 201);
   const matrix = change => ['/api/members/matrix', 'PUT', { changes: [change] }];
-  await call(root.token, ...matrix({ id: root.id, projects: [secret] }), 404);
-  await call(root.token, `/api/participants/${root.id}/projects`, 'PUT', { projects: [secret] }, 404);
-  for (const projects of [[secret], [{ project: secret, role: 'admin', title: '' }]]) {
-    await call(root.token, '/api/invites', 'POST', { name: 'Mole', projects }, 400);
-    await call(owner.token, '/api/invites', 'POST', { name: 'Guest' + typeof projects[0], projects }, 201);
-  }
-  await call(root.token, ...matrix({ id: stale.id, readOnlyIn: [secret] }), 404);
-  await call(root.token, ...matrix({ id: stale.id, projectRoles: { [secret]: 'QA' } }), 404);
-  await call(root.token, ...matrix({ id: taken.id, projects: [open], leaderOf: [], readOnlyIn: [] }));
-  const members = (await call(owner.token, `/api/projects/${secret}/members`)).members;
-  assert.equal(members.find(m => m.participantId === taken.id)?.role, 'admin', '看不見的資格原樣保留');
-  await call(root.token, `/api/projects/${secret}`, 'GET', undefined, 404);
+  await call(lead.token, ...matrix({ id: lead.id, projects: [open, secret] }), 403);
+  await call(lead.token, ...matrix({ id: stale.id, readOnlyIn: [secret] }), 404);
+  await call(lead.token, ...matrix({ id: stale.id, projectRoles: { [secret]: 'QA' } }), 404);
+  await call(lead.token, ...matrix({ id: taken.id, projects: [open] }));
+  const secretMembers = async () => (await call(owner.token, `/api/projects/${secret}/members`)).members;
+  assert.equal((await secretMembers()).find(m => m.participantId === taken.id)?.role, 'admin', '看不見的資格原樣保留');
+  await call(lead.token, `/api/projects/${secret}`, 'PATCH', { name: 'Leak' }, 404);
+  // 不屬於它的工作區管理員有完整權限，包括邀請，但不會變成成員
+  assert.equal((await call(root.token, `/api/projects/${secret}/members`)).canManage, true);
+  await call(root.token, '/api/invites', 'POST', { name: 'Guest', projects: [secret] }, 201);
+  assert.ok(!(await secretMembers()).some(m => m.participantId === root.id));
 
   // 超過舊版上限（375 人）時，每個人都要在 15 分鐘的確認期限內輪到；目錄全斷時不逐人等逾時
   const crowd = Array.from({ length: CROWD }, (_, i) => person(1000 + i, 'u' + i, 'User ' + i));

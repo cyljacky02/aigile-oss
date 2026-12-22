@@ -100,8 +100,12 @@ try {
   const { id: project } = await call(owner, '/api/projects', 'POST', { name: '私有工作', visibility: template.visibility, statuses: template.statuses }, 201);
   const projectPath = `/api/projects/${project}`;
   assert.ok(!(await call(viewer, '/api/joinable-projects')).items.some(item => item.id === project));
-  await call(manager, projectPath + '/members', 'GET', undefined, 404);
-  assert.ok(!(await call(manager, '/api/roster')).members.flatMap(person => person.memberships).some(member => member.project === project));
+  await call(ordinary, projectPath + '/members', 'GET', undefined, 404);
+  // 工作區管理員有權限，但不會因此成為成員
+  const seen = await call(manager, projectPath + '/members');
+  assert.equal(seen.canManage, true);
+  assert.ok(!seen.members.some(person => person.participantId === managerId));
+  assert.ok(!(await call(ordinary, '/api/roster')).members.flatMap(person => person.memberships).some(member => member.project === project));
   await call(owner, projectPath + '/members', 'POST', { participantIds: [viewerId], role: 'viewer' }, 201);
   const members = (await call(viewer, projectPath + '/members')).members;
   assert.equal(members.find(person => person.participantId === viewerId).role, 'viewer');
@@ -284,7 +288,8 @@ try {
   let authorityRechecked = false;
   db.batch = async statements => {
     if (statements.some(([, args]) => args.includes('message.clear'))) {
-      authorityRechecked = true;
+      authorityRechecked = true; // 平台與工作區管理權都在寫入前被收回
+      await db.run("UPDATE participants SET platform_role = 'none' WHERE id = ?", ownerId);
       await db.run("UPDATE workspace_members SET role = 'member' WHERE workspace_id = ? AND participant_id = ?", workspace.id, ownerId);
     }
     return batchWrite.call(db, statements);
@@ -297,6 +302,7 @@ try {
     assert.equal(await db.get("SELECT 1 FROM audit_log WHERE project = ? AND action = 'message.clear'", scopedRecovery), null);
   } finally {
     db.batch = batchWrite;
+    await db.run("UPDATE participants SET platform_role = 'admin' WHERE id = ?", ownerId);
     await db.run("UPDATE workspace_members SET role = 'admin' WHERE workspace_id = ? AND participant_id = ?", workspace.id, ownerId);
   }
   const cleared = await call(scopedAdmin, scopedPath + '/messages/clear', 'POST', { confirmName: '次工作區復原' });

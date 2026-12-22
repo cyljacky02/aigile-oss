@@ -1144,7 +1144,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
   }
   // 「要你處理」：提醒 3 次還沒動、找的人是我的步驟（標紅）
   route('GET', '/api/flow-v2/overdue', async ({ ctx, me }) => {
-    const mine = (await v2Projects()).filter(p => projectsOf(me).includes(p));
+    const mine = (await v2Projects()).filter(p => projectsOf.joined(me).includes(p));
     if (!mine.length) return { items: [] };
     const cards = await db.all(`SELECT DISTINCT c.* FROM card_step_events e JOIN cards c ON c.seq = e.card_seq WHERE e.ev = 'timeout' AND e.round = ? AND c.project IN (${mine.map(() => '?').join(',')}) AND c.status IN ${OPEN} ORDER BY c.seq DESC LIMIT 50`, REMIND_MAX, ...mine);
     const items = [];
@@ -1155,7 +1155,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
   });
   route('GET', '/api/flow-v2/delegated', async ({ ctx, me }) => {
     if (me.kind !== 'human') return { items: [] };
-    const projects = (await v2Projects()).filter(project => projectsOf(me).includes(project) && !roIn(me, project));
+    const projects = (await v2Projects()).filter(project => projectsOf.joined(me).includes(project) && !roIn(me, project));
     if (!projects.length) return { items: [] };
     const principals = await delegationPrincipals(db, ctx, me.id, Date.now());
     if (!principals.length) return { items: [] };

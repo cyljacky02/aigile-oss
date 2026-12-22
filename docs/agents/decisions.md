@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-22 — Ship admin inheritance in 2.1.0-rc.1
+
+The owner chose to hold the RC until workspace and platform admins can open private projects. This replaces the earlier plan to compare on live traffic for a week first; allow and deny tests and the random comparison gate it instead. Reopen if `ACCESS_SHADOW=1` reports `policy` differences.
+
 ## 2026-12-22 — Admin inheritance, RC from a branch, and PostgreSQL deferred
 
 - Adopt strict inheritance: platform admin includes workspace admin, which includes project admin, with content access. An admin's AI agents never inherit it. Admins are not added to member lists, mentions or notifications by having access. Direct messages stay private.

@@ -1,3 +1,4 @@
+import { workspaceAdminSql } from './access-policy.js';
 // Recovery and append-only management events within the caller's workspace.
 // Adapted from the governance behaviour in cyljacky02/aigile-oss (MIT).
 const DAY = 86_400_000;
@@ -64,9 +65,9 @@ export function registerRecovery({ route, db, ApiError, invalid, readJson, requi
               ORDER BY created_at, id LIMIT 1))))`;
       actor = [me.id];
     } else {
-      authority = `EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-        WHERE m.workspace_id = ? AND p.id = ? AND p.kind = 'human' AND p.status = 'active' AND m.role = 'admin')`;
-      actor = [workspace, me.id];
+      const check = workspaceAdminSql(workspace, me.id);
+      authority = check.sql;
+      actor = check.args;
     }
     try {
       return await together(workspace, [assertEvent(`${authority} AND (${condition})`, [...actor, ...args], audit), ...statements]);
@@ -137,8 +138,7 @@ export function registerRecovery({ route, db, ApiError, invalid, readJson, requi
     const project = url.searchParams.get('project'), action = url.searchParams.get('action'), before = url.searchParams.get('before');
     const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
     const where = ['workspace_id = ?'], args = [workspaceOf(me)];
-    const allowed = (await db.all('SELECT id, visibility FROM projects WHERE workspace_id = ?', workspaceOf(me)))
-      .filter(row => row.visibility !== 'private' || me.projects.split(',').includes(row.id)).map(row => row.id);
+    const allowed = (await db.all('SELECT id FROM projects WHERE workspace_id = ?', workspaceOf(me))).map(row => row.id); // 只有管理員走得到這裡
     if (project && !allowed.includes(project)) throw missing();
     where.push('(project IS NULL OR project IN (SELECT value FROM json_each(?)))');
     args.push(JSON.stringify(allowed));

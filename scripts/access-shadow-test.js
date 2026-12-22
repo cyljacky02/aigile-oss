@@ -15,14 +15,15 @@ const grant = (type, id, role, extra = {}) => ({ resource_type: type, resource_i
 const secret = { id: 'p', workspace: 'w', visibility: 'private' };
 const human = (...grants) => ({ kind: 'human', grants });
 const all = { discover: true, read: true, write: true, manage: true };
-const allows = (actor, project, mode) => { const { via, ...rest } = projectAccess(actor, project, { mode }); return rest; };
+const allows = (actor, project) => { const { via, ...rest } = projectAccess(actor, project); return rest; };
 const wsAdmin = human(grant('workspace', 'w', 'admin')), platform = human(grant('platform', '*', 'admin'));
-assert.deepEqual(allows(wsAdmin, secret, 'current'), { discover: false, read: false, write: false, manage: false });
-assert.deepEqual(allows(platform, secret, 'current'), { discover: false, read: false, write: false, manage: false });
-for (const admin of [wsAdmin, platform, human(grant('workspace', 'w', 'member'), grant('project', 'p', 'admin'))]) assert.deepEqual(allows(admin, secret, 'hierarchy'), all);
-assert.equal(projectAccess(human(grant('workspace', 'other', 'admin')), secret, { mode: 'hierarchy' }).discover, false, '別區的管理員沒有權限');
+const none = { discover: false, read: false, write: false, manage: false };
+for (const admin of [platform, wsAdmin, human(grant('workspace', 'w', 'member'), grant('project', 'p', 'admin'))]) assert.deepEqual(allows(admin, secret), all);
+assert.deepEqual(allows(human(grant('workspace', 'w', 'member')), secret), none, '一般成員看不到私人專案');
+assert.deepEqual(allows(human(grant('workspace', 'other', 'admin')), secret), none, '別區的管理員沒有權限');
+assert.deepEqual(allows(human(grant('project', 'p', 'admin')), secret), none, '離開工作區後，留下的專案授權不生效');
 const bot = { kind: 'ai', grants: [grant('workspace', 'w', 'member')], ownerGrants: wsAdmin.grants };
-assert.equal(projectAccess(bot, secret, { mode: 'hierarchy' }).read, false, 'AI 不繼承主人的管理權');
+assert.equal(projectAccess(bot, secret).read, false, 'AI 不繼承主人的管理權');
 assert.equal(roleOn([grant('project', 'p', 'admin', { expires_at: 5 }), grant('project', 'p', 'viewer')], 'project', 'p', 9), 'viewer', '過期的授權不算');
 assert.ok(touchesAccess('INSERT INTO app_settings (key, value) VALUES (?, ?)', ['project_leaders', '{}']));
 assert.ok(!touchesAccess('UPDATE participants SET last_seen_at = ? WHERE projects = ?', [1, '']));
@@ -76,13 +77,17 @@ try {
       if (role !== 'none') await db.run('INSERT INTO workspace_members (workspace_id, participant_id, role) VALUES (?,?,?)', 'ws_beta', h.id, role);
       for (const id of mine) { const r = rnd(); if (r < 0.25) (leaders[id] ||= []).push(h.id); else if (r < 0.5) (readOnly[id] ||= []).push(h.id); }
     }
-    for (const ai of ais) await db.run('UPDATE participants SET projects = ? WHERE id = ?', memberOf.get(ai.owner).filter(() => chance(0.6)).join(','), ai.id);
+    for (const ai of ais) {
+      memberOf.set(ai.id, memberOf.get(ai.owner).filter(() => chance(0.6)));
+      await db.run('UPDATE participants SET projects = ? WHERE id = ?', memberOf.get(ai.id).join(','), ai.id);
+    }
     await setting('project_leaders', leaders);
     await setting('read_only', readOnly);
     app = open(); // 直接改資料庫，所以換一份沒有快取的程式
     for (const actor of [...humans, ...ais]) for (const workspace of ['default', 'ws_beta']) {
       const me = await send(app, actor.token, '/api/me', 'GET', undefined, workspace);
       if (me.status !== 200) { assert.equal(workspace, 'ws_beta'); continue; }
+      assert.deepEqual(me.body.projects.filter(p => !memberOf.get(actor.id).includes(p)), [], '有權限不等於已加入');
       const rows = await db.all('SELECT * FROM access_grants WHERE subject_id IN (?, ?)', actor.id, actor.owner || '');
       const view = { kind: actor.owner ? 'ai' : 'human', grants: rows.filter(r => r.subject_id === actor.id), ownerGrants: rows.filter(r => r.subject_id === actor.owner) };
       const id = pick(workspace === 'default' ? projects.slice(0, 4) : projects.slice(4));
@@ -133,7 +138,6 @@ try {
   await db.run("UPDATE participants SET platform_role = 'admin' WHERE id = ?", rootId);
   const report = await send(open(), root.token, '/api/platform/access-shadow');
   assert.equal(report.status, 200);
-  assert.ok(report.body.impact.items.some(item => item.participantId === rootId && item.read > 0), '影響報告要列出會多看到專案的管理員');
   await db.run('DELETE FROM access_grants');
   const off = createApp({ db, config: { rateLimitPerMin: '1000000' } });
   if (!globalThis[Symbol.for('aigile.accessShadow')]) { // 全套測試開著比對跑時，關不掉

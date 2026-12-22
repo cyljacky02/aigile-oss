@@ -294,15 +294,8 @@ export function registerLogin(d) {
     if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw)) throw invalid('projects 需為陣列，例如 ["預設專案"]');
     const list = [...new Set(raw.map(x => String(x).trim()))];
-    if (list.some(x => !PROJECTS.includes(x))) throw invalid(`projects 只能是（專案編號）：${PROJECTS.join('、')}`);
+    if (list.some(x => !PROJECTS.includes(x))) throw invalid('projects 只能是這個工作區的專案編號');
     return PROJECTS.filter(x => list.includes(x));
-  }
-  const notOffered = () => invalid('請選擇這個工作區的專案，每個專案只能選一次');
-  // 發邀請的人不屬於的私人專案，視同不存在；否則管理員能用邀請把別的帳號放進去
-  async function assertInvitable(me, projects) {
-    const own = String(me.projects || '').split(',').map(id => id.trim());
-    const outside = projects.filter(id => !own.includes(id));
-    if (outside.length && await db.get("SELECT 1 FROM projects WHERE visibility = 'private' AND id IN (SELECT value FROM json_each(?))", JSON.stringify(outside))) throw notOffered();
   }
   async function readPresets(body, workspace) {
     const options = await db.all('SELECT id FROM projects WHERE workspace_id = ? AND archived = 0 AND deleted_at IS NULL', workspace);
@@ -311,7 +304,7 @@ export function registerLogin(d) {
     for (const value of body.projects || []) {
       const entry = typeof value === 'string' ? { project: value.trim() } : value;
       const project = entry?.project;
-      if (typeof project !== 'string' || !ids.has(project) || presets.has(project)) throw notOffered();
+      if (typeof project !== 'string' || !ids.has(project) || presets.has(project)) throw invalid('請選擇這個工作區的專案，每個專案只能選一次');
       const role = entry.role ?? (body.readOnly?.includes(project) ? 'viewer' : 'member');
       if (!['member', 'viewer', 'admin'].includes(role)) throw invalid('專案角色須為 member、viewer 或 admin');
       presets.set(project, { project, role, title: readRole(entry.title ?? body.roles?.[project] ?? body.role) });
@@ -378,7 +371,6 @@ export function registerLogin(d) {
       if (removed && !directory) await assertAdmissionName(name, workspace, removed.id);
       else if (!directory) await assertAdmissionName(name, workspace);
       const presets = await readPresets(body, workspace), ttlMs = readTtl(body.ttl);
-      await assertInvitable(me, presets.map(p => p.project));
       const id = randId('inv'), token = newToken(), now = Date.now();
       const invitation = { presets, ...(directory ? { directory } : removed ? { rejoinId: removed.id } : {}) };
       const params = [workspace, name, now];
@@ -393,7 +385,6 @@ export function registerLogin(d) {
       return { __status: 201, ...(await inviteOut(ctx, base, id, token)) };
     }
     const projects = readInviteProjects(body.projects);
-    await assertInvitable(me, projects);
     await assertNameFree(name, { projects });
     const now = Date.now();
     const invs = await db.all("SELECT id, projects FROM invites WHERE workspace_id = 'default' AND name = ? COLLATE NOCASE AND participant_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?", name, now);

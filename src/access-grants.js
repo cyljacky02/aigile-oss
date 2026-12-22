@@ -116,29 +116,5 @@ export function createAccessShadow({ db, onDifference = () => {} }) {
       onDifference(sample);
     }
   }
-  // 改成 hierarchy 後，誰會多看到或多管到哪些專案（只計數，不改權限）
-  async function impact() {
-    await reconcile();
-    const [people, projects, grants] = await Promise.all([
-      db.all("SELECT id, name, kind, owner_id FROM participants WHERE status = 'active' AND kind <> 'system'"),
-      db.all('SELECT id, workspace_id, visibility FROM projects WHERE deleted_at IS NULL'),
-      db.all('SELECT subject_id, resource_type, resource_id, role, expires_at FROM access_grants'),
-    ]);
-    const by = new Map();
-    for (const grant of grants) by.set(grant.subject_id, [...(by.get(grant.subject_id) || []), grant]);
-    const items = [];
-    for (const p of people) {
-      const actor = { kind: p.kind, grants: by.get(p.id) || [], ownerGrants: by.get(p.owner_id) || [] };
-      const gain = { read: 0, manage: 0, privateRead: 0 };
-      for (const row of projects) {
-        const project = { id: row.id, workspace: row.workspace_id || 'default', visibility: row.visibility };
-        const now = projectAccess(actor, project), next = projectAccess(actor, project, { mode: 'hierarchy' });
-        if (next.read && !now.read) { gain.read++; if (row.visibility === 'private') gain.privateRead++; }
-        if (next.manage && !now.manage) gain.manage++;
-      }
-      if (gain.read || gain.manage) items.push({ participantId: p.id, name: p.name, ...gain });
-    }
-    return { projects: projects.length, items };
-  }
-  return { db: observed, compare, reconcile, impact, stats };
+  return { db: observed, compare, reconcile, stats };
 }

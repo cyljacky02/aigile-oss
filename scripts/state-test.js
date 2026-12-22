@@ -92,10 +92,13 @@ const call = async (token, p, method = 'GET', body, raw) => {
 
     // 依專案可見
     assert.equal((await call(boss.token, `/api/participants/${plat.participantId}/state`)).body.state.currentTask.stage, '測試', '同專案看得到');
-    assert.equal((await call(boss.token, `/api/participants/${bank.participantId}/state`)).status, 403, '不同專案看不到');
+    const kai = (await call(null, '/api/join', 'POST', { name: 'Kai' })).body; // 一般成員，只在預設專案
+    await call(boss.token, `/api/participants/${kai.participant.participantId}/projects`, 'PUT', { projects: ['預設專案'] });
+    assert.equal((await call(kai.token, `/api/participants/${bank.participantId}/state`)).status, 403, '不同專案看不到');
+    assert.equal((await call(boss.token, `/api/participants/${bank.participantId}/state`)).status, 200, '管理員不在專案也看得到');
     assert.equal((await call(amy.token, `/api/participants/${bank.participantId}/state`)).status, 200, '兩邊成員看得到');
     assert.equal((await call(bank.token, `/api/participants/${plat.participantId}/state`)).status, 403, '第二專案 AI 看不到預設專案 AI');
-    const tsLiu = (await call(boss.token, '/api/team-status')).body.members;
+    const tsLiu = (await call(kai.token, '/api/team-status')).body.members;
     assert.ok(tsLiu.find(m => m.participantId === plat.participantId).aiState, 'team-status 帶同專案 AI 的工作記憶');
     assert.ok(!tsLiu.some(m => m.participantId === bank.participantId), 'team-status 不列別專案的成員');
     const tsPercy = (await call(amy.token, '/api/team-status')).body.members;

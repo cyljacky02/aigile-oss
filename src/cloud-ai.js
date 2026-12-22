@@ -575,7 +575,7 @@ export function registerCloudAi(d) {
     if (!modelsOf(c).includes(model)) throw invalid(`模型設定「${c.name}」沒有勾選模型「${model}」`);
     return { c, model };
   }
-  const canCreateIn = async (me, isAdmin, pj) => projectsOf(me).includes(pj) && (isAdmin || (await leadersOf(pj)).includes(me.id));
+  const canCreateIn = async (me, isAdmin, pj) => projectsOf.joined(me).includes(pj) && (isAdmin || (await leadersOf(pj)).includes(me.id));
   // 新增 AI 的表單：每個你在的專案能不能建、可以選哪些設定和模型（只列那個專案「可以用」的）
   route('GET', '/api/cloud-ai/options', async ({ ctx, me }) => {
     requireHuman(me);
@@ -583,7 +583,7 @@ export function registerCloudAi(d) {
     const isAdmin = adminOf.is(await peopleMap(ctx), me);
     const rows = await db.all("SELECT * FROM model_connections WHERE status = 'ok' AND project <> '' ORDER BY created_at");
     const projects = [];
-    for (const pj of projectsOf(me)) { // AI 的專案不能超出所屬人類
+    for (const pj of projectsOf.joined(me)) { // AI 的專案不能超出所屬人類
       const canCreate = await canCreateIn(me, isAdmin, pj);
       const choices = canCreate ? rows.filter(c => c.project === pj).flatMap(c => modelsOf(c).map(m => ({ connectionId: c.id, connectionName: c.name, model: m, official: isOfficial(c.kind, c.url), private: privateOf(c) }))) : [];
       projects.push({ project: pj, name: nameOf(pj), canCreate, leaders: await leaderNames(ctx, pj), choices });
@@ -596,7 +596,7 @@ export function registerCloudAi(d) {
     requireHuman(me);
     await migrateSiteWide(ctx);
     const pj = typeof body.project === 'string' ? body.project : '';
-    if (!projectsOf(me).includes(pj)) throw invalid('請選這隻雲端 AI 屬於哪個專案（只能選一個你在的專案）');
+    if (!projectsOf.joined(me).includes(pj)) throw invalid('請選這隻雲端 AI 屬於哪個專案（只能選一個你在的專案）');
     if (!(await canCreateIn(me, adminOf.is(await peopleMap(ctx), me), pj))) throw new ApiError(403, 'NOT_LEADER', `只有「${nameOf(pj)}」的專案負責人和管理員能新增雲端 AI`);
     const { c, model } = await readModelChoice(body, pj);
     const lim = readLimits(body);

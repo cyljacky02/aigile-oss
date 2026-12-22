@@ -1,3 +1,4 @@
+import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
@@ -277,11 +278,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function liveViewers(people, workspace) {
     const ids = live?.connectedIds(workspace) || [];
     if (!ids.length) return [];
-    const members = workspace === 'default' ? null : new Set((await db.all(
-      "SELECT participant_id FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace)).map(row => row.participant_id));
+    const members = workspace === 'default' ? null : new Map((await db.all(
+      "SELECT participant_id, role FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace)).map(row => [row.participant_id, row.role]));
     return ids.map(id => people.get(id)).filter(p => p?.status === 'active' && (p.kind !== 'ai' || workspaceOf(p) === workspace)
-        && (members ? members.has(p.owner_id || p.id) : workspaceOf(p) === 'default' && !p.workspace_removed_at))
-      .map(p => ({ ...p, selectedWorkspaceId: workspace }));
+        && (platformAdmin(p) || (members ? members.has(p.owner_id || p.id) : workspaceOf(p) === 'default' && !p.workspace_removed_at)))
+      .map(p => ({ ...p, isViewer: true, selectedWorkspaceId: workspace, ...(members ? { selectedWorkspaceRole: members.get(p.owner_id || p.id) || 'member' } : {}) }));
   }
   async function liveMessage(people, m, recipients, kind = 'message') {
     const workspace = workspaceOf(m);
@@ -483,7 +484,19 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const seqOfCardId = async id => { const m = /^C-(\d+)$/i.exec(String(id || '').trim()); return m ? Number(m[1]) - 100 : cardSeqByKey(id); };
   const invalidateProjects = () => { projectsGen++; projectsAt = 0; projectsTouched = true; }; // 下一次載入時整張重讀；請求結束時換新版本記號
   // 成員所屬專案：欄位是空字串＝沒有任何專案（只看得到「全部專案」）；沒有欄位值（舊資料）＝所有專案
+  // isViewer 只標在發出請求（或連著即時通道）的人身上。請求者（me）是上層管理員時，projectsOf(me) 是他能存取的全部專案；成員表裡的人物件沒有這個標記，
+  // 所以名單、@ 提及、指派、通知仍只看實際加入的專案。要「我加入的」用 projectsOf.joined(me)
+  const inherits = p => p?.isViewer === true && p.kind === 'human' && (platformAdmin(p) || workspaceAdmin(p));
   const projectsOf = p => {
+    if (inherits(p)) return projectRows.filter(row => !row.archived && workspaceOf(row) === workspaceOf(p)).map(row => row.id);
+    return projectsOf.joined(p);
+  };
+  // 不指定專案的清單要列哪些：加入的專案＋網頁正開著、有管理權但沒加入的那一個（X-Aigile-Also）
+  projectsOf.shown = me => {
+    const joined = projectsOf.joined(me);
+    return me?.also && !joined.includes(me.also) && projectsOf(me).includes(me.also) ? [...joined, me.also] : joined;
+  };
+  projectsOf.joined = p => {
     const raw = p?.projects;
     const workspace = p?.selectedWorkspaceId || (p?.kind === 'ai' ? workspaceOf(p) : null);
     const active = workspace ? projectRows.filter(row => !row.archived && workspaceOf(row) === workspace).map(row => row.id) : PROJECTS;
@@ -493,14 +506,15 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   function readProjects(raw) {
     if (!Array.isArray(raw)) throw invalid('projects 需為陣列，例如 ["預設專案"]');
     const list = [...new Set(raw.map(x => String(x).trim()))];
-    if (!list.length || list.some(x => !PROJECTS.includes(x))) throw invalid(`projects 至少選一個，且只能是（專案編號）：${PROJECTS.join('、')}`);
+    if (!list.length || list.some(x => !PROJECTS.includes(x))) throw invalid('projects 至少選一個，而且要是你看得到的專案編號');
     return PROJECTS.filter(x => list.includes(x)); // 固定順序
   }
   // ?project= 過濾：專案代號｜mine（我的專案）；回傳 SQL 片段（含「全部專案」的訊息）；兩邊成員的 mine 不過濾
   function projectFilter(raw, me, col = 'project', withNull = true) {
-    if (!raw) return null;
+    if (!raw && !inherits(me)) return null;
     let list;
-    if (raw === 'mine') list = projectsOf(me);
+    if (!raw) list = projectsOf.shown(me); // 管理員沒指定專案時，只列他加入的，加上畫面正開著的那個
+    else if (raw === 'mine') list = projectsOf.joined(me);
     else if (PROJECTS.includes(raw)) {
       requireDiscoverable(projectRows.find(row => row.id === raw), me);
       list = [raw];
@@ -550,7 +564,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return m.created_at >= since ? !m.project : m.created_at >= (me.created_at || '');
   }
   function identity(p, people) {
-    const out = { participantId: p.id, name: p.status === 'deleted' ? p.name + '（已刪除）' : p.name, role: p.role, roleKey: p.role_key || null, avatar: p.avatar || null, avatarImg: p.avatar_v || null, shortCode: p.code, memberType: p.kind, projects: projectsOf(p) };
+    const out = { participantId: p.id, name: p.status === 'deleted' ? p.name + '（已刪除）' : p.name, role: p.role, roleKey: p.role_key || null, avatar: p.avatar || null, avatarImg: p.avatar_v || null, shortCode: p.code, memberType: p.kind, projects: projectsOf.joined(p) };
     if (p.status === 'deleted') out.deleted = true; // 已刪除成員的舊訊息仍顯示原名稱，前端加註（已刪除）
     if (p.kind === 'human' && p.status === 'disabled') out.disabled = true;
     if (Number(p.is_admin) === 1 && p.kind === 'human') out.isAdmin = true;
@@ -931,11 +945,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
     // 專案：只屬一個專案的人沒帶＝自己的專案（回覆全部專案的訊息也一樣，不再繼承「全部專案」）；
     // 兩邊成員從 API 發文（checkProject）沒帶一律 400，要發全部專案必須明確帶 'all'；'all'＝全部專案
-    const mine = projectsOf(me);
+    const mine = projectsOf(me), own = projectsOf.joined(me); // 沒帶專案時的預設值只看自己加入的
     let project;
     if (body.project === undefined || body.project === null || body.project === '') {
-      if (mine.length === 1) project = mine[0];
-      else if (checkProject && mine.length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', `你屬於多個專案，發訊息一定要帶 project（${mine.map(nameOf).join('、')}）；要發給全部專案請明確帶 project: "all"。`);
+      if (own.length === 1) project = own[0];
+      else if (checkProject && own.length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', `你屬於多個專案，發訊息一定要帶 project（${own.map(nameOf).join('、')}）；要發給全部專案請明確帶 project: "all"。`);
       else project = replyTo?.project && (!isolatedFrom(me) || mine.includes(replyTo.project)) ? replyTo.project : null; // 不屬於那個專案就不繼承
     } else if (body.project === 'all') project = null;
     else if (PROJECTS.includes(body.project)) {
@@ -1054,7 +1068,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     }
     ringDoorbell([...recipientIds].filter(rid => people.get(rid)?.kind === 'ai' && needsWake(ask ? ask.includes(rid) : null, reasons.get(rid) || [], text)), createdAt, { messageId: id, authorId: me.id, workspace }); // B
     pushAsked({ ids: [...recipientIds].filter(rid => ask?.includes(rid) && people.get(rid)?.kind === 'human'), messageId: id, text, requestId, authorName: me.name, project });
-    if (live) await liveMessage(people, { id, project, created_at: createdAt, workspace_id: workspace }, [...recipientIds]).catch(e => console.error('live push failed:', e.message));
+    if (live) await liveMessage(everyone, { id, project, created_at: createdAt, workspace_id: workspace }, [...recipientIds]).catch(e => console.error('live push failed:', e.message));
     if (inferState(text) === 'waiting') teamCache = { at: 0, data: null }; // 新的 [需確認] 馬上出現在收件匣與「要你處理」（不等 60 秒快取）
     if (replyTo && me.kind === 'human') {
       teamCache = { at: 0, data: null }; // 人類回覆 [需確認] 後，收件匣立即更新
@@ -1461,9 +1475,9 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const ts = nowIso();
     const id = randId('p');
     // 新增 AI 必須選專案（至少一個）；沒帶時，所屬人類只有一個專案才自動帶入
-    const mineP = projectsOf(me);
+    const mineP = projectsOf.joined(me); // AI 不繼承主人的管理權，只能放進主人實際加入的專案
     const aiProjects = body.projects !== undefined ? readProjects(body.projects).join(',') : mineP.length === 1 ? mineP[0] : null;
-    if (aiProjects === null) throw invalid(`projects 為必填：這位 AI 屬於哪些專案（至少一個，專案編號：${PROJECTS.join('、')}）`);
+    if (aiProjects === null) throw invalid(`projects 為必填：這位 AI 屬於哪些專案（至少一個，專案編號：${mineP.join('、')}）`);
     await assertNameFree(name, { projects: aiProjects.split(',') });
     const s = readSettings(body, null, await projRoleKeys(aiProjects.split(',')));
     await loadReadOnly(); { const bad = aiProjects.split(',').filter(pj => roHuman(me.id, pj)); if (bad.length) throw readOnlyError(me, bad[0]); }
@@ -1485,7 +1499,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const ai = await myAi(me, id);
     const nextProj = body.projects !== undefined ? readProjects(body.projects) : null;
     if (nextProj) {
-      const mineP = projectsOf(me);
+      const mineP = projectsOf.joined(me);
       const outside = nextProj.filter(x => !mineP.includes(x));
       if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `你不在「${outside.map(nameOf).join('、')}」，AI 的專案不能超出所屬人類。`);
     }
@@ -1952,9 +1966,10 @@ ${ending}`;
     return row;
   }
   function canManageProject(me, project) {
-    return me.kind === 'human' && !roIn(me, project) && (workspaceAdmin(me) || (platformAdmin(me) && workspaceOf(me) === 'default') // 與 requireAdmin 同一條規則
+    return me.kind === 'human' && !roIn(me, project) && (workspaceAdmin(me) || platformAdmin(me)
       || (listOf(me).includes(project) && (leadersMap[project] || []).includes(me.id)));
   }
+  const alsoOf = req => { try { return decodeURIComponent(req.headers.get('X-Aigile-Also') || '') || null; } catch { return null; } };
   const shadowSeen = new Map(); // 正式站每人每 5 秒最多比對一次
   async function shadowCheck(me, pattern) {
     if (!shadowProbe && Date.now() - (shadowSeen.get(me.id) || 0) < 5_000) return;
@@ -2043,7 +2058,7 @@ ${ending}`;
     return roMap;
   }
   const roHuman = (id, pj, map = roMap) => !!pj && (map[pj] || []).includes(id);
-  const roIn = (p, pj, map = roMap) => !!p && roHuman(p.kind === 'ai' ? p.owner_id : p.id, pj, map);
+  const roIn = (p, pj, map = roMap) => !!p && !inherits(p) && roHuman(p.kind === 'ai' ? p.owner_id : p.id, pj, map);
   const roList = (p, map = roMap) => PROJECTS.filter(pj => roIn(p, pj, map));
   const readOnlyError = (p, pj) => new ApiError(403, 'READ_ONLY', `${p?.kind === 'ai' ? '你的所屬人類' : '你'}在「${nameOf(pj)}」是唯讀，只能看，不能發訊息、回覆、建卡、改卡、交接、上傳或私訊。需要權限請找管理員或該專案負責人。AI 收到這個就停下、在本機對話告訴所屬人類，不要重試。`);
   // pj 沒有（全部專案頻道等）：只要在任何專案是唯讀就擋
@@ -2065,7 +2080,7 @@ ${ending}`;
     if (me?.kind !== 'human' || (method === 'GET' ? !RO_HIDDEN.has(pattern) : RO_ALLOWED.has(`${method} ${pattern}`))) return;
     await loadReadOnly();
     const mine = projectsOf(me);
-    if (mine.length && mine.every(pj => roHuman(me.id, pj))) throw new ApiError(403, 'READ_ONLY', '你在所有專案都是唯讀，只能看、登出或標已讀。需要編輯權限或登入碼時，請找管理員或專案負責人。');
+    if (!inherits(me) && mine.length && mine.every(pj => roHuman(me.id, pj))) throw new ApiError(403, 'READ_ONLY', '你在所有專案都是唯讀，只能看、登出或標已讀。需要編輯權限或登入碼時，請找管理員或專案負責人。');
   }
   // 專案 leader（每個專案可多位、只能人類），存在 app_settings 的 project_leaders（{ 專案id: [成員id] }）
   let leadersMap = {}, leadersAt = 0;
@@ -2116,7 +2131,8 @@ ${ending}`;
   // 誰能改某人在某專案的角色：管理員全部；該專案 leader；本人只改自己
   const canSetRole = (me, target, pj, isAdmin) => isAdmin || leaderProjectsOf(me.id).includes(pj) || me.id === target.id;
   const crossRole = (p, ov = crossOv) => p.status === 'active' && p.kind !== 'system' && !ov.remove.has(p.id) && (ov.add.has(p.id) || defaultCross(p));
-  const listOf = p => String(p?.projects ?? '').split(',').map(x => x.trim()).filter(Boolean);
+  const listOf = p => (inherits(p) ? projectRows.filter(row => workspaceOf(row) === workspaceOf(p)).map(row => row.id) : joinedList(p));
+  const joinedList = p => String(p?.projects ?? '').split(',').map(x => x.trim()).filter(Boolean);
   const projEvent = (projectId, actorId, text, at) => ['INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', [projectId, at, actorId, text]];
   const nameOf = id => projectRows.find(r => r.id === id)?.name || id;
 
@@ -2308,7 +2324,7 @@ ${ending}`;
     const items = await projectViews(ctx);
     mark('views');
     const archivedLeaders = Object.fromEntries(items.filter(p => p.archived).map(p => [p.id, (leadersMap[p.id] || []).filter(id => people.get(id)?.status === 'active')])); // leader 要能還原自己封存的專案
-    const result = { items, adminId: admin?.id || null, adminIds: admins.map(p => p.id), adminName: admin?.name || null, crossRoleIds, leaders, archivedLeaders, readOnly, join, ...extra };
+    const result = { items, adminId: admin?.id || null, adminIds: admins.map(p => p.id), ...(inherits(ctx?.viewer) ? { viewerAdminId: ctx.viewer.id } : {}), adminName: admin?.name || null, crossRoleIds, leaders, archivedLeaders, readOnly, join, ...extra };
     if (ctx.viewer) return scopeProjects(result, ctx.viewer);
     return result;
   }
@@ -2676,7 +2692,7 @@ ${ending}`;
     const workspace = workspaceOf(me);
     if (!Array.isArray(body.changes) || !body.changes.length || Object.keys(body).some(k => k !== 'changes')) throw invalid('changes 需為非空陣列');
     await loadProjects(true);
-    const eligible = crossProjects(workspace), seen = new Set(), stmts = [], at = nowIso();
+    const authority = workspaceAdminSql(workspace, me.id), eligible = crossProjects(workspace), seen = new Set(), stmts = [], at = nowIso();
     const rows = await db.all(`SELECT p.id, p.projects FROM participants p JOIN workspace_members m ON p.id = m.participant_id
       WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.kind = 'human' AND p.status = 'active'`, workspace);
     const members = new Map(rows.map(p => [p.id, p]));
@@ -2688,10 +2704,10 @@ ${ending}`;
       const p = members.get(id);
       if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
       if (!enabled && id === me.id) throw new ApiError(400, 'ADMIN_CROSS_ROLE', '管理員本人不能關掉自己的跨專案角色');
-      stmts.push(recovery.assertEvent(`EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ? AND participant_id = ? AND role = 'admin')
+      stmts.push(recovery.assertEvent(`${authority.sql}
         AND EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
           WHERE m.workspace_id = ? AND p.id = ? AND m.role <> 'removed' AND p.status = 'active' AND p.projects = ?)`,
-      [workspace, me.id, workspace, id, p.projects], recovery.event(me, 'workspace.cross_role', id, null, { enabled }, at)));
+      [...authority.args, workspace, id, p.projects], recovery.event(me, 'workspace.cross_role', id, null, { enabled }, at)));
       const key = workspaceCrossKey(workspace, id);
       if (enabled) {
         stmts.push(["INSERT INTO app_settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING", [key]]);
@@ -2807,7 +2823,7 @@ ${ending}`;
   route('GET', '/api/projects', async ({ ctx, me }) => {
     const [full, prefRows] = await Promise.all([projectsResponse(ctx), db.all('SELECT * FROM project_preferences WHERE participant_id = ?', me.id)]); // 偏好跟專案一起讀
     const result = scopeProjects(full, me), prefs = new Map(prefRows.map(p => [p.project, p]));
-    return { ...result, items: result.items.map(p => ({ ...p, canManage: !p.archived && canManageProject(me, p.id), starred: !!prefs.get(p.id)?.starred, visitedAt: prefs.get(p.id)?.visited_at || null })) };
+    return { ...result, items: result.items.map(p => ({ ...p, canManage: !p.archived && canManageProject(me, p.id), ...(joinedList(me).includes(p.id) ? {} : { joined: false }), starred: !!prefs.get(p.id)?.starred, visitedAt: prefs.get(p.id)?.visited_at || null })) };
   });
   route('PUT', '/api/projects/:id/preference', async ({ me, params, req }) => {
     requireHuman(me);
@@ -3068,7 +3084,7 @@ ${ending}`;
     }
     leadersAt = 0;
     invalidatePeople(); invalidateProjects();
-    return { __status: 201, ...await projectsResponse({ ...ctx, viewer: { ...me, projects: [...listOf(me), id].join(',') } }), id };
+    return { __status: 201, ...await projectsResponse({ ...ctx, viewer: { ...me, projects: [...joinedList(me), id].join(',') } }), id };
   }
   route('POST', '/api/projects', async ({ ctx, me, req }) => createProject(ctx, me, await readJson(req)));
   route('PUT', '/api/projects/:id/visibility', async ({ ctx, me, req, params }) => {
@@ -4147,11 +4163,11 @@ ${ending}`;
       ? "SELECT 1 FROM participants WHERE id <> ? AND workspace_id = ? AND is_admin = 1 AND status = 'active' AND workspace_removed_at IS NULL"
       : "SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE p.id <> ? AND m.workspace_id = ? AND m.role = 'admin' AND p.status = 'active'";
     if (admin && !await db.get(activeAdmin, person.id, workspace)) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能移出最後一位工作區管理員');
-    const actorCheck = home
-      ? `SELECT 1 FROM participants WHERE id = ? AND status = 'active' AND workspace_removed_at IS NULL${leaving ? '' : " AND (is_admin = 1 OR platform_role = 'admin')"}`
-      : `SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE p.id = ? AND m.workspace_id = ?
-        AND m.role ${leaving ? "<> 'removed'" : "= 'admin'"} AND p.status = 'active'`;
-    const at = nowIso(), args = home ? [me.id] : [me.id, workspace];
+    const actor = !leaving ? workspaceAdminSql(workspace, me.id) : home
+      ? { sql: "EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'active' AND workspace_removed_at IS NULL)", args: [me.id] }
+      : { sql: `EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE p.id = ? AND m.workspace_id = ?
+        AND m.role <> 'removed' AND p.status = 'active')`, args: [me.id, workspace] };
+    const at = nowIso(), args = actor.args;
     const primary = home ? "EXISTS (SELECT 1 FROM participants WHERE id = ? AND workspace_removed_at IS NULL AND is_admin = ?)"
       : 'EXISTS (SELECT 1 FROM workspace_members WHERE participant_id = ? AND workspace_id = ? AND role = ?)';
     const targetArgs = home ? [person.id, person.is_admin] : [person.id, workspace, member.role];
@@ -4169,7 +4185,7 @@ ${ending}`;
       (SELECT 1 FROM workspace_members WHERE participant_id = ? AND workspace_id <> 'default' AND role <> 'removed')`,
     [Date.now(), person.id, person.id]]] : [];
     await recovery.together(workspace, [
-      recovery.assertEvent(`EXISTS (${actorCheck}) AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
+      recovery.assertEvent(`${actor.sql} AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
         [...args, ...targetArgs, Number(admin), person.id, workspace],
         recovery.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
       ...(!home ? [['DELETE FROM app_settings WHERE key = ?', [workspaceCrossKey(workspace, person.id)]]] : []),
@@ -4201,25 +4217,26 @@ ${ending}`;
   async function changeAdminRole({ ctx, me, req, params }, level) {
     requireHuman(me);
     const { role } = await readJson(req), isPlatform = level === 'platform';
-    const column = isPlatform ? 'platform_role' : 'is_admin', demoted = isPlatform ? 'none' : 'member';
+    const demoted = isPlatform ? 'none' : 'member';
     if (role !== 'admin' && role !== demoted) throw invalid(`角色只能是 admin 或 ${demoted}`);
     const workspace = workspaceOf(me), granting = role === 'admin';
-    if (!isPlatform && workspace !== 'default') {
+    if (isPlatform) return changePlatformRole(ctx, me, params.id, granting);
+    if (workspace !== 'default') {
       await requireAdmin(ctx, me, '任免工作區管理員');
       const target = await db.get(`SELECT m.role FROM workspace_members m JOIN participants p ON p.id = m.participant_id
         WHERE m.workspace_id = ? AND p.id = ? AND p.kind = 'human' AND p.status = 'active' AND m.role <> 'removed'`, workspace, params.id);
       if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
       if (target.role === role) return { participantId: params.id, role };
       await login.requireReauth(me);
+      const authority = workspaceAdminSql(workspace, me.id);
       const anotherAdmin = `SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
         WHERE m.workspace_id = ? AND p.id <> ? AND m.role = 'admin' AND p.status = 'active'`;
       if (!granting && !await db.get(anotherAdmin, workspace, params.id)) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能降級最後一位工作區管理員');
       await recovery.together(workspace, [
-        recovery.assertEvent(`EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-          WHERE m.workspace_id = ? AND p.id = ? AND m.role = 'admin' AND p.status = 'active')
+        recovery.assertEvent(`${authority.sql}
           AND EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ? AND participant_id = ? AND role = ?)
           AND (? = 1 OR EXISTS (${anotherAdmin}))`,
-        [workspace, me.id, workspace, params.id, target.role, Number(granting), workspace, params.id],
+        [...authority.args, workspace, params.id, target.role, Number(granting), workspace, params.id],
         recovery.event(me, 'workspace.admin_role', params.id, null, { role })),
         ['UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND participant_id = ?', [role, workspace, params.id]],
         adminRoleNotice(params.id, granting, me),
@@ -4228,35 +4245,52 @@ ${ending}`;
       await notifyProjectRequests(ctx, me);
       return { participantId: params.id, role };
     }
-    const restored = isPlatform ? (granting ? 'admin' : 'none') : Number(granting);
     const caller = await db.get('SELECT * FROM participants WHERE id = ?', me.id);
-    const canManage = isPlatform ? platformAdmin(caller) : workspaceAdmin(caller) || platformAdmin(caller);
-    if (!canManage) throw new ApiError(403, 'NOT_ADMIN', '你沒有任免這類管理員的權限');
-    const target = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND workspace_id = ?", params.id, workspace);
+    if (!workspaceAdmin(caller) && !platformAdmin(caller)) throw new ApiError(403, 'NOT_ADMIN', '你沒有任免這類管理員的權限');
+    const target = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND workspace_id = 'default' AND workspace_removed_at IS NULL", params.id);
     if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的人類成員');
-    if (restored === target[column]) return { participantId: target.id, role };
+    if (Number(granting) === Number(target.is_admin)) return { participantId: target.id, role };
     await login.requireReauth(me);
-    const roleValue = isPlatform ? 'admin' : 1;
-    const authority = isPlatform ? "platform_role = 'admin'" : "(is_admin = 1 OR platform_role = 'admin')";
-    const at = nowIso();
+    const at = nowIso(), authority = workspaceAdminSql('default', me.id);
     const [, count] = await db.batch([
-      ['UPDATE workspaces SET revision = revision + 1 WHERE id = ?', [workspace]],
-      [`UPDATE participants SET ${column} = ?, updated_at = ?, version = version + 1 WHERE id = ? AND workspace_id = ?
-        AND kind = 'human' AND status = 'active' AND ${column} = ?
-        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND workspace_id = ? AND kind = 'human' AND status = 'active' AND ${authority})
-        AND (? = 1 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND workspace_id = ? AND kind = 'human' AND status = 'active' AND ${column} = ?))`,
-      [restored, at, target.id, workspace, target[column], me.id, workspace, Number(granting), target.id, workspace, roleValue]],
+      ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
+      [`UPDATE participants SET is_admin = ?, updated_at = ?, version = version + 1 WHERE id = ? AND workspace_id = 'default'
+        AND kind = 'human' AND status = 'active' AND is_admin = ? AND ${authority.sql}
+        AND (? = 1 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND workspace_id = 'default' AND kind = 'human' AND status = 'active' AND is_admin = 1))`,
+      [Number(granting), at, target.id, target.is_admin, ...authority.args, Number(granting), target.id]],
       [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
-        SELECT ?, ?, ?, id, ?, ? FROM participants WHERE id = ? AND workspace_id = ? AND ${column} = ? AND updated_at = ?`,
-      [workspace, me.id, `${level}.admin_role`, JSON.stringify({ role }), at, target.id, workspace, restored, at]],
-      // 通知當事人（只有這次真的改成功才寫；平台管理員不通知）
-      ...(isPlatform ? [] : [adminRoleNotice(target.id, granting, me, `AND updated_at = '${at}'`)]),
+        SELECT 'default', ?, 'workspace.admin_role', id, ?, ? FROM participants WHERE id = ? AND is_admin = ? AND updated_at = ?`,
+      [me.id, JSON.stringify({ role }), at, target.id, Number(granting), at]],
+      adminRoleNotice(target.id, granting, me, `AND updated_at = '${at}'`), // 只有這次真的改成功才寫
     ]);
-    if (!count) throw new ApiError(409, isPlatform ? 'LAST_PLATFORM_ADMIN' : 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
+    if (!count) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
     invalidatePeople();
     ctx.people = null;
     await notifyProjectRequests(ctx, me);
     return { participantId: target.id, role };
+  }
+  // 平台管理員與工作區無關：對象的主要工作區、操作者目前在哪個工作區都不影響
+  async function changePlatformRole(ctx, me, id, granting) {
+    const role = granting ? 'admin' : 'none';
+    if (!platformAdmin(await db.get('SELECT * FROM participants WHERE id = ?', me.id))) throw new ApiError(403, 'NOT_ADMIN', '你沒有任免這類管理員的權限');
+    const target = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", id);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的人類成員');
+    if (target.platform_role === role) return { participantId: id, role };
+    await login.requireReauth(me);
+    const at = nowIso(), admin = "kind = 'human' AND status = 'active' AND platform_role = 'admin'";
+    const [, count] = await db.batch([
+      ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
+      [`UPDATE participants SET platform_role = ?, updated_at = ?, version = version + 1 WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = ?
+        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND ${admin}) AND (? = 1 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND ${admin}))`,
+      [role, at, id, target.platform_role, me.id, Number(granting), id]],
+      [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
+        SELECT 'default', ?, 'platform.admin_role', id, ?, ? FROM participants WHERE id = ? AND platform_role = ? AND updated_at = ?`,
+      [me.id, JSON.stringify({ role }), at, id, role, at]],
+    ]);
+    if (!count) throw new ApiError(409, 'LAST_PLATFORM_ADMIN', '不能降級最後一位管理員，或權限已變更');
+    invalidatePeople();
+    ctx.people = null;
+    return { participantId: id, role };
   }
   route('PUT', '/api/participants/:id/workspace-role', args => changeAdminRole(args, 'workspace'));
   route('PUT', '/api/participants/:id/platform-role', args => changeAdminRole(args, 'platform'));
@@ -4388,6 +4422,7 @@ ${ending}`;
     const kw = (url.searchParams.get('q') || '').trim();
     const project = url.searchParams.get('project');
     const only = url.searchParams.get('only');
+    if (project) me.also = project; // 管理員在沒加入的專案裡搜尋，結果要包含這個專案（沒有權限的人不受影響）
     const oneDigit = /^[1-9]$/.test(kw) && projectsOf(me).includes(project);
     if ((!oneDigit && kw.length < 2) || kw.length > 50) throw invalid('q 需為 2～50 字');
     const continued = !!url.searchParams.get('before') || Number(url.searchParams.get('cardOffset')) > 0; // 「載入更多」接著上一次的搜尋，不另外算次數
@@ -4745,7 +4780,7 @@ ${ending}`;
       return new ApiError(status, code, message);
     };
     // ；唯讀擋下也記進稽核（查「AI 上傳 403」時才知道是不是平台擋的）
-    try { const qp = q.get('project'); await assertWritable(me, PROJECTS.includes(qp) ? qp : qp === 'all' ? null : projectsOf(me).length === 1 ? projectsOf(me)[0] : null); }
+    try { const qp = q.get('project'); await assertWritable(me, PROJECTS.includes(qp) ? qp : qp === 'all' ? null : projectsOf.joined(me).length === 1 ? projectsOf.joined(me)[0] : null); }
     catch (e) { if (e instanceof ApiError && e.status === 403) throw await reject(403, e.code, e.message, Number(req.headers.get('content-length')) || 0); throw e; }
     requireStorage();
     try { bytes = await readBody(req, MAX_FILE_BYTES, `檔案超過 ${MAX_FILE_BYTES / 1048576} MB 上限`, 'FILE_TOO_LARGE'); }
@@ -4761,7 +4796,7 @@ ${ending}`;
 
     // 不屬於的專案先擋（原本存完檔才在發訊息時 403，留下沒掛訊息的檔、也沒稽核）
     if (PROJECTS.includes(q.get('project')) && !projectsOf(me).includes(q.get('project'))) throw await reject(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案，只能上傳到自己的專案或全部專案（project=all）。');
-    if (!q.get('project') && projectsOf(me).length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', '你屬於多個專案，上傳文件要帶 project（查詢參數）；要發給全部專案請帶 project=all。');
+    if (!q.get('project') && projectsOf.joined(me).length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', '你屬於多個專案，上傳文件要帶 project（查詢參數）；要發給全部專案請帶 project=all。');
     const id = randId('file');
     const hash = await sha256(bytes);
     const now = Date.now();
@@ -5238,10 +5273,8 @@ ${ending}`;
   }
   async function inviteBatch(actor, workspace, id, action, check, statements, admin, admittedId = actor?.id) {
     if (admin) {
-      const authority = workspace === 'default'
-        ? "SELECT 1 FROM participants WHERE id = ? AND status = 'active' AND workspace_removed_at IS NULL AND (is_admin = 1 OR platform_role = 'admin')"
-        : "SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE m.participant_id = ? AND m.workspace_id = ? AND m.role = 'admin' AND p.status = 'active'";
-      check = { condition: `EXISTS (${authority}) AND ${check.condition}`, args: [actor.id, ...(workspace === 'default' ? [] : [workspace]), ...check.args] };
+      const authority = workspaceAdminSql(workspace, actor.id);
+      check = { condition: `${authority.sql} AND ${check.condition}`, args: [...authority.args, ...check.args] };
     }
     await recovery.together(workspace, [...(admin ? [] : [['UPDATE invites SET used_at = used_at WHERE id = ?', [id]]]),
       recovery.assertEvent(check.condition, check.args,
@@ -5271,7 +5304,7 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
+    event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
@@ -5312,7 +5345,7 @@ ${ending}`;
       const seq = cardSeq(params.id), c = seq !== null ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
       if (!c) return; // 找不到卡交給原本的路由回 404
       pj = c.project;
-    } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf(me).length === 1 ? projectsOf(me)[0] : null);
+    } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf.joined(me).length === 1 ? projectsOf.joined(me)[0] : null);
     else if (PROJECTS.includes(body.project)) pj = body.project;
     await assertWritable(me, pj);
     if (body.project && body.project !== pj && PROJECTS.includes(body.project)) await assertWritable(me, body.project);
@@ -5380,7 +5413,7 @@ ${ending}`;
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), hosted: config.hosted === true || config.hosted === '1', cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ projectBoard, workspaceOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
+  const cardsApi = registerCards({ projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
@@ -5569,8 +5602,8 @@ ${ending}`;
     // 只屬部分專案的成員，「等你決定」只留看得到的（訊息依隔離規則、決策卡依卡片專案）
     const decisions = [];
     for (const x of d.decisions) {
-      if (x.cardId) { if (!isolatedFrom(me) || projectsOf(me).includes(x.project)) decisions.push({ ...x }); continue; }
-      if (closed.has(x.messageId) || !askedMe(x)) continue;
+      if (x.cardId) { if (projectsOf.joined(me).includes(x.project)) decisions.push({ ...x }); continue; }
+      if (closed.has(x.messageId) || !askedMe(x) || (inherits(me) && x.project && !projectsOf.joined(me).includes(x.project))) continue;
       if (await canSeeMessage(me, { workspace_id: workspace, project: x.project, created_at: x.at })) {
         const { _ask, _legacyApprovalOwner, ...rest } = x;
         if (_legacyApprovalOwner === owner) rest.category = 'approve';
@@ -5693,7 +5726,7 @@ ${ending}`;
   route('GET', '/api/platform/access-shadow', async ({ me }) => {
     requireHuman(me);
     if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能查看權限比對');
-    return accessShadow ? { enabled: true, ...accessShadow.stats, impact: await accessShadow.impact() } : { enabled: false };
+    return accessShadow ? { enabled: true, ...accessShadow.stats } : { enabled: false };
   });
   handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
   handle.refreshDirectory = directoryAccess.refresh;
@@ -5827,6 +5860,7 @@ ${ending}`;
         }));
         const me = r.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
           r.method === 'GET' && r.pattern === '/api/workspaces');
+        if (me) Object.assign(me, { isViewer: true, also: alsoOf(req) });
         ctx.viewer = me;
         if (me && accessShadow) await shadowCheck(me, r.pattern);
         if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
@@ -5913,7 +5947,7 @@ ${ending}`;
     if (pattern === '/api/participants/:id/reset-login') return true;
     if (pattern.startsWith('/api/projects/:id') || pattern.startsWith('/api/cards/:id')) return true;
     if (['/api/projects/deleted', '/api/message-clears', '/api/message-clears/:id/restore', '/api/file-ttl', '/api/platform/settings',
-      '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/disable',
+      '/api/participants/:id/remove', '/api/participants/:id/workspace-role', '/api/participants/:id/platform-role', '/api/participants/:id/disable',
       '/api/participants/:id/enable', '/api/participants/disabled', '/api/leave'].includes(pattern)) return true;
     if (['/api/notifications', '/api/notifications/count', '/api/notifications/ack', '/api/me/state', '/api/me/reconnect', '/api/participants/:id/state', '/api/files', '/api/files/:id', '/api/files/audit', '/api/live', '/api/team-status', '/api/response-items', '/api/response-items/closed', '/api/decisions/:id/resolve'].includes(pattern)) return true;
     if (['/api/skill-templates', '/api/skills', '/api/skills/:id', '/api/skills/:id/review', '/api/skill-sync', '/api/me/skills', '/api/me/skills/:id/files', '/api/me/skills/installed', '/api/me/skills/sync-status'].includes(pattern)) return true;

@@ -13,9 +13,11 @@ export function useMyProjects(me: Me) {
   const all = data?.items ?? [];
   const active = all.filter(p => !p.archived);
   const mine = (me.projects ?? []).filter(id => active.some(p => p.id === id));
+  // 沒加入但有管理權：打得開、管得了，不算「我的專案」
+  const managed = active.filter(p => p.joined === false && !mine.includes(p.id)).map(p => p.id);
   const isAdmin = isAdminOf(data, me.participantId);
   const leads = mine.filter(id => data?.leaders?.[id]?.includes(me.participantId));
   const name = (id: string) => projectDisplayName(id, all.find(p => p.id === id)?.name);
-  return { loaded: !!data, all, mine, isAdmin, leads, name };
+  return { loaded: !!data, all, mine, managed, openable: [...mine, ...managed], isAdmin, leads, name };
 }
 export type MyProjects = ReturnType<typeof useMyProjects>;

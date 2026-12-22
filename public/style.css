@@ -2751,6 +2751,8 @@ html:not(.gn-ready) [data-group-name] { visibility: hidden; }
 .hs-muted { color: var(--muted); }
 .hs-add { color: var(--primary); font-size: .85rem; }
 .hs-empty { margin: 4px 8px; }
+.hs-managed > summary { cursor: pointer; }
+.narrow .hs-managed { display: none; }
 .hub-side .pico { flex: none; }
 .hub-todo.flash { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 12px; }
 /* 專案卡：白底細邊、左邊專案色條；數字不上底色，受阻紅字、待驗收橘字、0 灰 */

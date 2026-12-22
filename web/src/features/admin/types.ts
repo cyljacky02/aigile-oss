@@ -44,6 +44,8 @@ export interface WorkspaceSummary {
   id: string;
   name: string;
   role: string;
+  /** false＝平台管理員沒加入這個工作區 */
+  joined?: boolean;
 }
 
 export interface WorkspacesRes {

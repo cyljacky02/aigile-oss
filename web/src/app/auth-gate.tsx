@@ -130,6 +130,7 @@ function AuthenticatedApp({ me }: { me: Me }) {
   const projData = useProjects().data;
   const amAdmin = isAdminOf(projData, me.participantId);
   const projects = useMemo(() => projData?.items ?? [], [projData?.items]);
+  const openable = useMemo(() => projects.map(p => p.id), [projects]); // 伺服器只回打得開的專案
   const [hashCardId, setHashCardId] = useState<string | null>(readHashCardId);
   // 卡片抽屜第一次打開才載入，之後一直掛著（關掉再開時保留抽屜裡的狀態，跟原本一樣）
   const [drawerUsed, setDrawerUsed] = useState(hashCardId !== null);
@@ -161,7 +162,7 @@ function AuthenticatedApp({ me }: { me: Me }) {
         isAdmin: amAdmin,
         leadersOf: (pj: string) => projData?.leaders?.[pj] ?? [],
         meId: me.participantId,
-        currentRoute: () => parseRoute(location.pathname, projects, me.projects ?? []),
+        currentRoute: () => parseRoute(location.pathname, projects, openable),
         goTo: next => navigate(routePath(next as Parameters<typeof routePath>[0], projects)),
         goTop: page =>
           navigate(
@@ -169,10 +170,8 @@ function AuthenticatedApp({ me }: { me: Me }) {
               {
                 view:
                   page === 'myai' &&
-                  (me.projects ?? []).includes(
-                    parseRoute(location.pathname, projects, me.projects ?? []).view,
-                  )
-                    ? parseRoute(location.pathname, projects, me.projects ?? []).view
+                  (me.projects ?? []).includes(parseRoute(location.pathname, projects, openable).view)
+                    ? parseRoute(location.pathname, projects, openable).view
                     : 'hub',
                 page: page as 'myai',
               },
@@ -184,7 +183,7 @@ function AuthenticatedApp({ me }: { me: Me }) {
     };
     window.addEventListener('aigile:start-tour', onTour);
     return () => window.removeEventListener('aigile:start-tour', onTour);
-  }, [me.projects, me.participantId, amAdmin, projData?.leaders, projects, navigate]);
+  }, [me.projects, me.participantId, amAdmin, projData?.leaders, projects, openable, navigate]);
 
   function openCard(cardId: string | null, step?: string | null) {
     setHashCardId(cardId);
@@ -317,7 +316,7 @@ function AuthenticatedApp({ me }: { me: Me }) {
               isAdmin: amAdmin,
               leadersOf: (pj: string) => projData?.leaders?.[pj] ?? [],
               meId: me.participantId,
-              currentRoute: () => parseRoute(location.pathname, projects, me.projects ?? []),
+              currentRoute: () => parseRoute(location.pathname, projects, openable),
               goTo: next => route.goTo(next as Parameters<typeof route.goTo>[0]),
               goTop: page => route.goTop(page as Parameters<typeof route.goTop>[0]),
             };

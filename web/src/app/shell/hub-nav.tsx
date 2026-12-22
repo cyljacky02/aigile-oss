@@ -77,6 +77,30 @@ export function HubNav({ projects, route, counts }: Props) {
           {projects.loaded && !projects.mine.length && (
             <p className="muted small hs-empty">{t('還沒有加入任何專案')}</p>
           )}
+          {projects.managed.length > 0 && (
+            <details className="hs-managed" data-testid="side-managed">
+              <summary className="hs-head">
+                {L(
+                  `可管理的其他專案（${projects.managed.length}）`,
+                  `Other projects you manage (${projects.managed.length})`,
+                )}
+              </summary>
+              {projects.managed.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  className="hs-item"
+                  data-testid="side-managed-project"
+                  data-id={id}
+                  title={projects.name(id)}
+                  onClick={() => route.setView(id)}
+                >
+                  <ProjectIcon id={id} projects={projects} size={22} />
+                  <span className="hs-name">{projects.name(id)}</span>
+                </button>
+              ))}
+            </details>
+          )}
           <button type="button" className="hs-item hs-muted" onClick={() => route.setView('cross')}>
             <ProjectIcon id="cross" projects={projects} size={22} />
             <span className="hs-name">{t('跨專案頻道')}</span>

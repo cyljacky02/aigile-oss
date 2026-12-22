@@ -3,7 +3,7 @@
     {
       "version": "2.1.0-rc.1",
       "at": "2026-12-22T08:00:00.000Z",
-      "title": "候選版：公司帳號免邀請登入、私人專案與 AI 權限修正 · Release candidate: company sign-in without invites, private project and AI access fixes"
+      "title": "候選版：公司帳號免邀請登入、上層管理員包含下層權限 · Release candidate: company sign-in without invites and inherited admin access"
     },
     {
       "version": "2.0.17",
