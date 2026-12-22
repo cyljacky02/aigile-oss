@@ -43,6 +43,8 @@ export interface Health {
   roomCodeRequired?: boolean;
   turnstileSiteKey?: string;
   directorySignIn?: boolean;
+  /** 公司帳號首登即建立平台帳號，不用邀請 */
+  directoryAutoJoin?: boolean;
 }
 export interface DeviceToken {
   token: string;

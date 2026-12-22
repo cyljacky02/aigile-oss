@@ -611,6 +611,7 @@ async function loadRuntime(env, options = {}) {
     scope: config.scope,
     protocol: config.protocol,
     allowInsecureHttp: config.allowInsecureHttp,
+    admission: config.admission,
 
     async lookupByLogin(login) {
       if (typeof login !== 'string' || !login || login.includes('\0')) return null;
@@ -651,7 +652,7 @@ async function loadRuntime(env, options = {}) {
             () => closeClient(client),
             'AD employee bind timed out',
           );
-          return { id: identity.id, displayName: identity.displayName };
+          return { id: identity.id, displayName: identity.displayName, login: identity.login };
         } catch (err) {
           if (err instanceof InvalidCredentialsError) return null;
           if (passwordSent) {
@@ -765,6 +766,10 @@ export async function diagnoseDirectory(env, options = {}) {
     warnings.push('Insecure HTTP company sign-in is enabled (AD_ALLOW_INSECURE_HTTP=true). Browser credentials and rescue links may be transmitted in cleartext over HTTP; use only on a trusted isolated intranet.');
   }
 
+  if (config.admission === 'auto' && !config.searchFilter) {
+    warnings.push('AD_ADMISSION=auto without AD_SEARCH_FILTER: every enabled user object under AD_BASE_DN, including service accounts, can create an account on first sign-in.');
+  }
+
   const deadline = now() + config.totalTimeoutMs;
   const summary = {
     mode: config.mode,
@@ -779,6 +784,7 @@ export async function diagnoseDirectory(env, options = {}) {
     scope: config.scope,
     userAttribute: config.userAttribute,
     searchFilterConfigured: Boolean(config.searchFilter),
+    admission: config.admission,
     caConfigured: Boolean(config.caPath),
     allowInsecureHttp: config.allowInsecureHttp,
     failoverEnabled: config.failoverEnabled,

@@ -227,6 +227,12 @@ First login and setup are the same as above.
 
 Self-hosted Node installations can use Active Directory over LDAPS. Install the optional dependencies with `npm ci`. Set `AD_ENABLED=true`, `AD_PROTOCOL=ldaps`, `AD_HOST`, `AD_BASE_DN`, `AD_BIND_DN`, `AD_BIND_PASSWORD`, `AD_DIRECTORY_SCOPE` and `AD_TLS_CA_PATH`. Point the CA path at the trusted certificate chain in PEM format. Serve the site through an HTTPS reverse proxy and configure `TRUST_PROXY` for that proxy.
 
+`AD_ADMISSION` controls first sign-in. `invite` (default) requires a company invitation or a link made by a platform administrator. `auto` creates an account on the first successful AD sign-in, with no invitation or separate password. New members join the default workspace with no projects and no admin rights.
+
+With `auto`, restrict who can join with `AD_SEARCH_FILTER`, for example `(memberOf:1.2.840.113556.1.4.1941:=CN=Aigile Users,OU=Groups,DC=corp,DC=example)`. Without it, every enabled account under `AD_BASE_DN` can join, including service accounts. The filter applies at sign-in only: removing someone from the group does not end existing sessions. To revoke access immediately, disable the AD account or the platform account.
+
+A local account whose username matches the AD sign-in name is never merged automatically. Its owner signs in locally and links the company account in Personal settings.
+
 A platform administrator can link an admitted member to a company identity in the workspace roster. Keep a separate local recovery administrator. Members with linked identities can use either company or local sign-in. A confirmed directory deactivation revokes the member's access and access for their AI agents. Workers retain local sign-in.
 
 <details>

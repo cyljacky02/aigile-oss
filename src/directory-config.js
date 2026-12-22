@@ -5,6 +5,7 @@ import path from 'node:path';
 
 export const DIRECTORY_ENV_KEYS = Object.freeze([
   'AD_ENABLED',
+  'AD_ADMISSION',
   'AD_PROTOCOL',
   'AD_DISCOVERY_MODE',
   'AD_DOMAIN',
@@ -336,6 +337,10 @@ export function parseDirectoryConfig(env, options = {}) {
     userAttribute = rawUserAttr;
   }
 
+  // invite：沿用邀請或管理員連結；auto：通過 AD_BASE_DN／AD_SEARCH_FILTER 與密碼驗證的人首登即建立帳號
+  const admission = (trimmedValue(env, 'AD_ADMISSION') || 'invite').toLowerCase();
+  if (admission !== 'invite' && admission !== 'auto') throw new Error('AD_ADMISSION must be invite or auto');
+
   const rawSearchFilter = rawValue(env, 'AD_SEARCH_FILTER');
   const searchFilter = rawSearchFilter !== undefined && rawSearchFilter.trim() !== ''
     ? validateSearchFilterSyntax(rawSearchFilter)
@@ -363,6 +368,7 @@ export function parseDirectoryConfig(env, options = {}) {
     scope,
     userAttribute,
     searchFilter,
+    admission,
     allowInsecure,
     allowInsecureHttp,
     caPath,

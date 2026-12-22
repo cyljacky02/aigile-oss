@@ -88,11 +88,11 @@ test('LDAPS 與 StartTLS 驗證可信 CA、DNS 與 IP SAN、並拒絕錯誤 CA�
 
   // 1. LDAPS + DNS localhost
   const d1 = await createLdapsDirectory(baseEnv({ AD_PORT: String(ldapsDns.port) }));
-  assert.deepEqual(await d1.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await d1.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
 
   // 2. LDAPS + IP 127.0.0.1 (with IP SAN)
   const d2 = await createLdapsDirectory(baseEnv({ AD_HOST: '127.0.0.1', AD_PORT: String(ldapsIp.port) }));
-  assert.deepEqual(await d2.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await d2.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
 
   // 3. LDAPS + IP against DNS-only cert -> rejected before any bind
   const beforeDns = ldapsDns.state.stats.serviceBinds;
@@ -102,13 +102,13 @@ test('LDAPS 與 StartTLS 驗證可信 CA、DNS 與 IP SAN、並拒絕錯誤 CA�
 
   // 4. StartTLS + DNS localhost -> upgrades before any bind (0 plaintext binds!)
   const dStartDns = await createLdapsDirectory(baseEnv({ AD_PROTOCOL: 'starttls', AD_PORT: String(starttlsDns.port) }));
-  assert.deepEqual(await dStartDns.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dStartDns.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(starttlsDns.state.stats.plaintextBinds, 0, 'StartTLS 升級前不得傳送任何明文 bind');
   assert.ok(starttlsDns.state.stats.startTlsRequests >= 2);
 
   // 5. StartTLS + IP 127.0.0.1 (with IP SAN) & rejected against DNS-only cert
   const dStartIp = await createLdapsDirectory(baseEnv({ AD_PROTOCOL: 'starttls', AD_HOST: '127.0.0.1', AD_PORT: String(starttlsIp.port) }));
-  assert.deepEqual(await dStartIp.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dStartIp.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(starttlsIp.state.stats.plaintextBinds, 0);
 
   const dStartWrongIp = await createLdapsDirectory(baseEnv({ AD_PROTOCOL: 'starttls', AD_HOST: '127.0.0.1', AD_PORT: String(starttlsDns.port) }));
@@ -166,7 +166,7 @@ test('LDAPS 與 StartTLS 驗證可信 CA、DNS 與 IP SAN、並拒絕錯誤 CA�
   const dPlain = await createLdapsDirectory(baseEnv({
     AD_PROTOCOL: 'ldap', AD_ALLOW_INSECURE: 'true', AD_PORT: String(plainServer.port), AD_TLS_CA_PATH: '',
   }));
-  assert.deepEqual(await dPlain.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dPlain.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
 });
 
 test('DNS SRV 自動探索：查詢 _ldap._tcp.dc._msdcs.<AD_DOMAIN>、套用設定 Port、有界快取與到期／故障刷新', async t => {
@@ -196,7 +196,7 @@ test('DNS SRV 自動探索：查詢 _ldap._tcp.dc._msdcs.<AD_DOMAIN>、套用設
   });
 
   // 第一次查詢觸發 DNS SRV
-  assert.deepEqual(await dir.verify({ login: 'worker@example.test', password: 'test-worker-secret' }), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dir.verify({ login: 'worker@example.test', password: 'test-worker-secret' }), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.deepEqual(queriedNames, ['_ldap._tcp.dc._msdcs.corp.example.test']);
 
   // 快取有效期內重複查詢不重打 DNS
@@ -312,7 +312,7 @@ test('多台 DC Failover、停用 Failover、TLS 錯誤備援、防鎖定（錯�
   // 1. DC1 暫時不可用 (52 Unavailable) -> 自動備援到 DC2，搜尋與員工 bind 都在 DC2 完成！
   pair.s1.state.searchBehavior = 'unavailable';
   const dirFailover = await createLdapsDirectory(envDual());
-  assert.deepEqual(await dirFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(pair.s1.state.stats.userBinds, 0, 'DC1 失敗時員工 bind 不可送往 DC1');
   assert.equal(pair.s2.state.stats.searches, 1);
   assert.equal(pair.s2.state.stats.userBinds, 1, '搜尋與員工 bind 都在同一台 DC2 完成');
@@ -368,7 +368,7 @@ test('多台 DC Failover、停用 Failover、TLS 錯誤備援、防鎖定（錯�
     AD_TIMEOUT: '1500',
     AD_TOTAL_TIMEOUT: '4000',
   }));
-  assert.deepEqual(await dirTlsFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirTlsFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(tlsPair.s1.state.stats.serviceBinds, 0, 'TLS 驗證失敗的 DC1 絕不得送出任何 bind');
   assert.equal(tlsPair.s2.state.stats.serviceBinds, 1);
   assert.equal(tlsPair.s2.state.stats.userBinds, 1);
@@ -386,7 +386,7 @@ test('多台 DC Failover、停用 Failover、TLS 錯誤備援、防鎖定（錯�
     AD_TIMEOUT: '1500',
     AD_TOTAL_TIMEOUT: '4000',
   }));
-  assert.deepEqual(await dirStartTlsFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirStartTlsFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(startTlsPair.s1.state.stats.plaintextBinds, 0);
   assert.equal(startTlsPair.s1.state.stats.serviceBinds, 0);
   assert.equal(startTlsPair.s2.state.stats.plaintextBinds, 0);
@@ -405,7 +405,7 @@ test('多台 DC Failover、停用 Failover、TLS 錯誤備援、防鎖定（錯�
     AD_TIMEOUT: '1500',
     AD_TOTAL_TIMEOUT: '4000',
   }));
-  assert.deepEqual(await dirPreBindFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirPreBindFailover.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(preBindDropPair.s1.state.stats.userBinds, 0, 'DC1 在送出員工密碼前已斷線，0 次員工 bind');
   assert.equal(preBindDropPair.s2.state.stats.searches, 1, '備援後 DC2 重新完成搜尋');
   assert.equal(preBindDropPair.s2.state.stats.userBinds, 1, '備援後 DC2 完成員工 bind');
@@ -639,7 +639,7 @@ test('AD_DNS_SERVERS 使用獨立 DNS Resolver 完成真實 UDP SRV 與 DC 主�
     AD_HOST: '',
     AD_PORT: String(ldapsDc.port),
   }));
-  assert.deepEqual(await dirLdaps.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirLdaps.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
 
   // 2. StartTLS + auto + AD_DNS_SERVERS -> 同樣透過獨立 DNS 完成 TCP 連線與 StartTLS 憑證驗證
   const dirStartTls = await createLdapsDirectory(baseEnv({
@@ -650,7 +650,7 @@ test('AD_DNS_SERVERS 使用獨立 DNS Resolver 完成真實 UDP SRV 與 DC 主�
     AD_HOST: '',
     AD_PORT: String(startTlsDc.port),
   }));
-  assert.deepEqual(await dirStartTls.verify(creds), { id: workerGuid, displayName: 'Test Worker' });
+  assert.deepEqual(await dirStartTls.verify(creds), { id: workerGuid, displayName: 'Test Worker', login: 'worker@example.test' });
   assert.equal(startTlsDc.state.stats.plaintextBinds, 0);
 
   assert.ok(queries.some(q => q.name === '_ldap._tcp.dc._msdcs.dns-test.invalid' && q.qtype === 33), '應向自訂 DNS 查詢 SRV');

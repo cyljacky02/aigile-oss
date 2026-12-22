@@ -1809,7 +1809,7 @@ ${ending}`;
       claimActivation: workspaceDeployment.refusal ? 'refused' : await workspaceActivationMatches(db, workspaceDeployment.claimActivation) ? 'active' : 'inactive',
       ...(workspaceDeployment.refusal ? { reason: workspaceDeployment.refusal } : {}),
     } : undefined;
-    return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(TURNSTILE ? { turnstileSiteKey: TS_SITE, captchaAfterFails: TS_AFTER } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
+    return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(directoryAccess.autoAdmission ? { directoryAutoJoin: true } : {}), ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(TURNSTILE ? { turnstileSiteKey: TS_SITE, captchaAfterFails: TS_AFTER } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
   }, { open: true });
   route('GET', '/api/roles', () => ({ items: ROLES, fields: SETTING_FIELDS }), { open: true });
   const feedbackRepo = String(config.feedbackRepo ?? UPDATE_REPO).trim();
@@ -1940,6 +1940,8 @@ ${ending}`;
   function projectDiscoverable(row, me) {
     return !!row && workspaceOf(row) === workspaceOf(me) && (row.visibility !== 'private' || listOf(me).includes(row.id));
   }
+  // 這位操作者看不到的專案（不屬於的私人專案）。成員批次寫入不能藉此加入，也不能順手清掉既有資格
+  const hiddenFrom = (me, id) => !projectDiscoverable(projectRows.find(row => row.id === id), me);
   function requireDiscoverable(row, me) {
     if (!projectDiscoverable(row, me)) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
     return row;
@@ -2303,6 +2305,10 @@ ${ending}`;
       // 開啟跨專案角色只新增資格。readProjects 只列未封存專案，不能用它覆寫原有的封存資格。
       if (ch.keepExisting) next.push(...listOf(target).filter(id => !next.includes(id)));
       const cur = listOf(target).filter(x => PROJECTS.includes(x));
+      const had = listOf(target); // 含已封存與其他工作區的既有資格，不算新增
+      const unseen = next.find(x => !had.includes(x) && hiddenFrom(me, x));
+      if (unseen) requireDiscoverable(null, me);
+      next.push(...cur.filter(x => !next.includes(x) && hiddenFrom(me, x)));
       const added = next.filter(x => PROJECTS.includes(x) && !cur.includes(x)), removed = cur.filter(x => !next.includes(x));
       if (crossRole(target, ov) && removed.length) {
         throw new ApiError(400, 'CROSS_ROLE_FIXED', `${target.name} 是跨專案角色（PO／SM），固定屬於所有專案，不能移出「${removed.map(nameOf).join('、')}」。`);
@@ -2482,10 +2488,12 @@ ${ending}`;
       crossChanges.push({ participantId: p.id, name: p.name, crossRole: ch.crossRole });
     }
     const memberChanges = [];
-    for (const ch of body.changes) {
-      if (ch.projects === undefined && ch.crossRole !== true) continue;
-      const p = person(ch.id);
+    for (const raw of body.changes) {
+      if (raw.projects === undefined && raw.crossRole !== true) continue;
+      const p = person(raw.id);
       const cur = listOf(p).filter(x => PROJECTS.includes(x));
+      // 操作者的名單裡沒有他看不到的專案；補回去，下面才不會當成移出而清掉資格與負責人
+      const ch = Array.isArray(raw.projects) ? { ...raw, projects: [...raw.projects, ...cur.filter(x => !raw.projects.includes(x) && hiddenFrom(me, x))] } : raw;
       if (crossRole(p, ov)) {
         if (!isAdmin && Array.isArray(ch.projects) && PROJECTS.some(x => !ch.projects.includes(x))) throw forbid(`${p.name} 是跨專案角色，專案負責人不能改。`);
         const projects = ch.crossRole === true || !Array.isArray(ch.projects)
@@ -2514,6 +2522,7 @@ ${ending}`;
       for (const pj of PROJECTS) {
         const has = nextLeaders[pj].includes(p.id), on = want.includes(pj);
         if (has === on) continue;
+        if (hiddenFrom(me, pj)) { if (on) requireDiscoverable(null, me); continue; }
         if (!isAdmin && managedProject !== pj) throw forbid('只有管理員能指定專案負責人。');
         if (on && !crossRole(p, ov) && !projAfter(p.id).includes(pj)) throw new ApiError(400, 'LEADER_NOT_MEMBER', `${p.name} 要先加入「${nameOf(pj)}」才能當專案負責人。`);
         nextLeaders[pj] = on ? [...nextLeaders[pj], p.id] : nextLeaders[pj].filter(x => x !== p.id);
@@ -2536,6 +2545,7 @@ ${ending}`;
       if (p.kind !== 'human') throw invalid('AI 的角色在「我的 AI」改，不分專案');
       const after = crossRole(p, ov) ? [...PROJECTS] : projAfter(p.id);
       for (const [pj, v] of Object.entries(ch.projectRoles)) {
+        if (hiddenFrom(me, pj)) requireDiscoverable(null, me);
         if (!after.includes(pj)) throw invalid(`${p.name} 不在「${nameOf(pj)}」，不能設那個專案的角色`);
         if (!isAdmin && !myLead.includes(pj)) throw forbid(`你不是「${nameOf(pj)}」的專案負責人，不能改那個專案的角色。`);
         const role = readRole(v);
@@ -2554,6 +2564,7 @@ ${ending}`;
       for (const pj of PROJECTS) {
         const has = nextRo[pj].includes(p.id), on = want.includes(pj);
         if (has === on) continue;
+        if (hiddenFrom(me, pj)) { if (on) requireDiscoverable(null, me); continue; }
         if (!isAdmin && !myLead.includes(pj)) throw forbid(`你不是「${nameOf(pj)}」的專案負責人，不能改那個專案的權限。`);
         if (on && !after.includes(pj)) throw invalid(`${p.name} 不在「${nameOf(pj)}」，不能設唯讀`);
         if (on && (workspaceAdmin(p) || platformAdmin(p) || adminOf.is(people, p))) throw invalid('管理員不能設成唯讀');
@@ -5208,6 +5219,7 @@ ${ending}`;
       verifyIdentity: (...args) => directoryAccess.verifyIdentity(...args),
       linked: (...args) => directoryAccess.linked(...args),
       checkActor: (...args) => directoryAccess.checkActor(...args),
+      link: (...args) => directoryAccess.link(...args),
     },
     directoryEnabled: !!config.directory, directoryVerify: (...args) => directoryAccess.verify(...args),
     captcha: { on: TURNSTILE, after: TS_AFTER, verify: verifyTurnstile } });
@@ -5240,7 +5252,7 @@ ${ending}`;
   });
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
-    invalidatePeople, dropPerson: id => live?.dropPerson?.(id) });
+    invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
   registerProjectTemplates({ route, db, ApiError, invalid, readJson, requireHuman, requireWorkspaceAdmin: requireAdmin,
     canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso });
   // 卡片的寫入一律先擋唯讀（不用改 cards.js 每條路由）

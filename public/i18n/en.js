@@ -106,6 +106,8 @@ window.AIGILE_EN = {
     "用這個一次性連結，以<0>管理員</0>身分登入這台裝置。連結 15 分鐘內有效、只能用一次；登入後管理員會收到安全通知。": "Use this one-time link to log in to this device as <0>Admin</0>. The link is valid for 15 minutes and can only be used once; the admin will get a security notice after login.",
     "下次登入請用帳號 <0>{name}</0> 和剛設的新密碼。": "Next time, sign in with username <0>{name}</0> and the new password you just set.",
     '公司帳號登入': 'Company sign-in',
+    '已有相同名稱的本機帳號。若是你本人，請先用本機帳密登入，再到個人設定連結公司帳號；不是你的帳號，請管理員發公司邀請給你': 'A local account with this name already exists. If it is yours, sign in with your local password and link your company account in Personal settings. If it is not yours, ask an admin for a company invite.',
+    '沒有啟用公司登入': 'Company sign-in is not enabled',
     '公司帳號': 'Company account',
     '公司帳號密碼': 'Company account password',
     '使用公司帳號登入': 'Sign in with company account',

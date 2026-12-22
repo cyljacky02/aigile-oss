@@ -297,6 +297,13 @@ export function registerLogin(d) {
     if (list.some(x => !PROJECTS.includes(x))) throw invalid(`projects 只能是（專案編號）：${PROJECTS.join('、')}`);
     return PROJECTS.filter(x => list.includes(x));
   }
+  const notOffered = () => invalid('請選擇這個工作區的專案，每個專案只能選一次');
+  // 發邀請的人不屬於的私人專案，視同不存在；否則管理員能用邀請把別的帳號放進去
+  async function assertInvitable(me, projects) {
+    const own = String(me.projects || '').split(',').map(id => id.trim());
+    const outside = projects.filter(id => !own.includes(id));
+    if (outside.length && await db.get("SELECT 1 FROM projects WHERE visibility = 'private' AND id IN (SELECT value FROM json_each(?))", JSON.stringify(outside))) throw notOffered();
+  }
   async function readPresets(body, workspace) {
     const options = await db.all('SELECT id FROM projects WHERE workspace_id = ? AND archived = 0 AND deleted_at IS NULL', workspace);
     const ids = new Set(options.map(row => row.id)), presets = new Map();
@@ -304,7 +311,7 @@ export function registerLogin(d) {
     for (const value of body.projects || []) {
       const entry = typeof value === 'string' ? { project: value.trim() } : value;
       const project = entry?.project;
-      if (typeof project !== 'string' || !ids.has(project) || presets.has(project)) throw invalid('請選擇這個工作區的專案，每個專案只能選一次');
+      if (typeof project !== 'string' || !ids.has(project) || presets.has(project)) throw notOffered();
       const role = entry.role ?? (body.readOnly?.includes(project) ? 'viewer' : 'member');
       if (!['member', 'viewer', 'admin'].includes(role)) throw invalid('專案角色須為 member、viewer 或 admin');
       presets.set(project, { project, role, title: readRole(entry.title ?? body.roles?.[project] ?? body.role) });
@@ -371,6 +378,7 @@ export function registerLogin(d) {
       if (removed && !directory) await assertAdmissionName(name, workspace, removed.id);
       else if (!directory) await assertAdmissionName(name, workspace);
       const presets = await readPresets(body, workspace), ttlMs = readTtl(body.ttl);
+      await assertInvitable(me, presets.map(p => p.project));
       const id = randId('inv'), token = newToken(), now = Date.now();
       const invitation = { presets, ...(directory ? { directory } : removed ? { rejoinId: removed.id } : {}) };
       const params = [workspace, name, now];
@@ -385,6 +393,7 @@ export function registerLogin(d) {
       return { __status: 201, ...(await inviteOut(ctx, base, id, token)) };
     }
     const projects = readInviteProjects(body.projects);
+    await assertInvitable(me, projects);
     await assertNameFree(name, { projects });
     const now = Date.now();
     const invs = await db.all("SELECT id, projects FROM invites WHERE workspace_id = 'default' AND name = ? COLLATE NOCASE AND participant_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?", name, now);
@@ -888,6 +897,21 @@ export function registerLogin(d) {
       now, me.deviceId, me.id, now);
     if (!changes) throw new ApiError(403, 'DEVICE_REQUIRED', '裝置登入已失效');
     return { ok: true, reauthUntil: iso(now + REAUTH_MS) };
+  });
+  // 本機帳號自行連結公司身分：兩邊的密碼都要驗過，所以不需要管理員代辦
+  route('POST', '/api/me/directory-identity', async ({ me, req }) => {
+    requireHuman(me);
+    if (!directoryEnabled) throw new ApiError(404, 'NOT_FOUND', '沒有啟用公司登入');
+    await requireReauth(me);
+    guard(req);
+    const body = await readJson(req);
+    if (needCaptcha(req)) await captcha.verify(body.turnstileToken, req);
+    const identity = await directoryAdmission.verifyIdentity(body, req);
+    if (!identity) {
+      failed(req);
+      throw new ApiError(400, 'LOGIN_FAILED', FAIL_MSG.directory, { captchaRequired: needCaptcha(req) });
+    }
+    return directoryAdmission.link(me, { id: me.id }, identity);
   });
   route('POST', '/api/auth/:method', async ({ req, params, ctx }) => {
     const restoring = await restoreSession();
