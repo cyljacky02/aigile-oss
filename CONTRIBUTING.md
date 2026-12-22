@@ -4,7 +4,7 @@
 
 ## 本機開發
 
-需要 Node.js 22.13 以上（建議 24）。SQLite 可直接啟動。要使用 PostgreSQL 或擷取 PDF 的文字，先跑 `npm install` 安裝選用套件。
+需要 Node.js 22.13 以上（建議 24）。`npm start` 會自動安裝需要的套件，用 SQLite 可直接啟動。要跑測試、使用 PostgreSQL 或擷取 PDF 的文字，先跑 `npm install`。
 
 ```bash
 npm start      # http://localhost:3000，資料存在 ./data
@@ -17,7 +17,7 @@ npm start      # http://localhost:3000，資料存在 ./data
 ```bash
 npm test                 # 跑完整測試（scripts 內約 263 支＋單元測試＋Playwright 兩版畫面測試；CI 跑完一輪約 20 分鐘），最後列出失敗項目
 npm test -- skill        # 只跑檔名含 skill 的測試
-node scripts/<名稱>-test.js   # 單獨跑一支
+node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊的用 npm test -- <名稱>）
 ```
 
 - 測試會在暫存資料夾開獨立的本機伺服器，不會碰你的 `./data`。
@@ -40,13 +40,14 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 後端正在從 JavaScript 逐步換成 TypeScript＋Hono。做法、原因和還沒搬的部分見[後端架構](docs/backend-architecture.md)。
 
 - 新的 API 用 TypeScript 寫，照 `src/audit-log.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。改既有的 JavaScript API 不必順便搬。
-- 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。
+- 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。TypeScript 模組一律要登入；不用登入的 API 目前只能用 `route(…, { open: true })`。
 - 回傳資料一律用 `c.json()`。`guard` 會在裡面隱藏看不到的專案、標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過這些檢查。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功，後者一律回 404。
 - 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
-- `npm run server:check` 檢查型別、lint 和格式；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
+- `/api/response-items` 會直接呼叫另外 9 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用。
+- `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
 
 ## 資料表變更
 

@@ -35,7 +35,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 ## 2. 三個一定要知道的 Hono 行為
 
-都有測試（`http-contract-test`）守著，改 `core.js` 的路由設定前先看。
+都有測試（`http-contract-test`）守著，改 `core.js` 的路由設定前先看。這支測試也在舊路由器上跑過，結果相同。
 
 1. **Hono 預設會在 handler 那一層就把例外變成回應。** 這樣 `guard` 會以為寫入成功，例如改密碼失敗卻解除「必須改預設密碼」。所以 `onError` 只把錯誤再丟出去，由 `handleInner` 統一處理。
 2. **Hono 會把 `HEAD` 當成 `GET`，也會先解碼網址再比對。** 舊行為是 `HEAD` 回 404、照原始路徑比對。`guard` 和 `getPath` 維持舊行為。
@@ -48,12 +48,12 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | 環境 | 做法 |
 | --- | --- |
 | Node 22.18 以上、Docker | 內建支援 |
-| Node 22.13–22.17 | `src/ts-loader.js` 補上（用 Node 內建的 `stripTypeScriptTypes`），啟動時會多印一行實驗功能警告 |
+| Node 22.13–22.17 | 伺服器由 `src/ts-loader.js` 補上（用 Node 內建的 `stripTypeScriptTypes`），啟動時會多印一行實驗功能警告。`npm test` 由 `run-all.js` 補上 |
 | Workers | wrangler 內建 |
 
-最低版本提高到 22.18 之後，刪掉 `ts-loader.js`，並把 `server.js` 的 `core.js` 改回一般 import。
+最低版本提高到 22.18 之後，刪掉 `ts-loader.js` 和 `run-all.js` 的那一行，並把 `server.js` 的 `core.js` 改回一般 import。
 
-**安裝方式有一個改變：** SQLite 版以前不裝任何套件就能跑，現在一定要有 `hono` 和 `zod`。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。只有「不裝套件、直接 `node server.js`」不能再用，會印出該執行的指令後停止。
+**安裝方式有一個改變：** SQLite 版以前不裝任何套件就能跑，現在一定要有 `hono` 和 `zod`。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。「不裝套件、直接 `node server.js`」不能再用，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
 
 ## 4. 保留與暫時的部分
 
@@ -62,7 +62,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | `server.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
 | 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
 | MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
-| 安全標頭 | 保留 | 一份常數，網頁、API、Workers 共用 |
+| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js`；Workers 的靜態檔另外用 `public/_headers` |
 | `route()` | 暫時 | 讓 446 支 JavaScript API 不用改。搬完就刪 |
 | `src/ts-loader.js` | 暫時 | 見第 3 節 |
 | `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
@@ -78,6 +78,8 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
 | 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |
 | 5 | `login`、`launcher`、`cloud-ai`、`flow-*`、`approvals` 等 | 200 | 安全或流程核心，最後搬 |
+
+`GET /api/response-items`（收件匣）會直接呼叫另外 9 支 API 的 handler，分別在 `cards`、`flow-qa-cards`、`flow-v2-cards`、`join`、`skills`、`reviews`、`workspace-projects`。搬到這些檔案時，要把查詢抽成一般函式。
 
 ## 6. 第二階段建議：資料庫
 

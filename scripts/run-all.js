@@ -26,6 +26,9 @@ const CODEX_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-codexhome-')); /
 const GEMINI_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-geminihome-')); // Antigravity CLI 的 ~/.gemini 也隔離
 const COPILOT_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-copilothome-')); // Copilot CLI 版會改 ~/.copilot/mcp-config.json，也隔離
 
+// Node 22.13–22.17 要加這個參數，測試才能直接 import src/ 的 .ts（伺服器自己有 src/ts-loader.js）
+if (!process.features.typescript) process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS} --experimental-strip-types`;
+
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const filters = process.argv.slice(2).filter(a => !a.startsWith('-'));
 const TIMEOUT_MS = (Number(process.env.TEST_TIMEOUT_SEC) || 300) * 1000;

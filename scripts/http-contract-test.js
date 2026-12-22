@@ -79,16 +79,25 @@ try {
   // 8. 不是 JSON 的回應原樣送出
   const flows = await send(admin, '/api/flows');
   assert.deepEqual([flows.headers.get('content-type'), flows.headers.get('cache-control'), await flows.text()], ['text/markdown; charset=utf-8', 'private, no-cache', '# flows']);
+  const stages = r => r.headers.get('server-timing').replace(/;dur=[\d.]+/g, '');
+  assert.equal(stages(flows), 'proj, auth, route, total');
+  assert.equal(stages(await send(admin, '/api/projects')), 'proj, auth, settings, people, views, route, json, total');
 
   // 9. 同時進來的請求各用各的身分
   const people = await Promise.all(['甲', '乙', '丙'].map(name => expect(send(null, '/api/join', 'POST', { name: '並行' + name }), 201)));
   const seen = await Promise.all(Array.from({ length: 30 }, (_, i) => expect(send(people[i % 3].token, '/api/me'), 200)));
   seen.forEach((me, i) => assert.equal(me.participantId, people[i % 3].participant.participantId));
 
-  // 10. MCP 走自己的協定：GET 是 405，工具呼叫回到同一個分派層
+  // 10. AI 讀到人寫的內容要標示；人類讀的不標。收件匣會在內部呼叫另外幾支 API
+  const ai = await expect(send(admin, '/api/my-ais', 'POST', { projects: [projects[0].id], roleKey: 'PG', role: '程式開發', name: '契約助手', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' }), 201);
+  assert.ok((await expect(send(ai.token, '/api/messages?limit=5'), 200)).untrusted_content.includes('text'));
+  assert.equal((await expect(send(admin, '/api/messages?limit=5'), 200)).untrusted_content, undefined);
+  for (const token of [admin, ai.token]) assert.ok(Array.isArray((await expect(send(token, '/api/response-items'), 200)).items));
+
+  // 11. MCP 走自己的協定：GET 是 405，工具呼叫回到同一個分派層
   assert.equal((await send(null, '/api/mcp')).status, 405);
   await expect(send(admin, '/api/mcp', 'POST', {}), 403, 'FORBIDDEN');
-  console.log('http-contract-test：全部通過（標頭、404／HEAD、參數解碼、失敗不生效、優先順序、請求內容、並行身分）');
+  console.log('http-contract-test：全部通過（標頭、404／HEAD、參數解碼、失敗不生效、優先順序、請求內容、並行身分、AI 標示）');
 } finally {
   await db.close();
   fs.rmSync(temp, { recursive: true, force: true });

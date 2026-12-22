@@ -1,13 +1,13 @@
 // Cloudflare Workers 版的啟動檢查：打包 worker.js，用本機 workerd＋模擬的 D1、R2 跑起來，走一遍主要行為。
-// 不登入 Cloudflare、不部署；資料放暫存資料夾，不碰 .wrangler。
+// 不登入 Cloudflare、不部署。模擬的資料放暫存資料夾，不動 npm run cf:dev 用的那份；會重新產生 generated/ 與 dist/。
 // 用法：npm ci && node scripts/worker-smoke.mjs
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './browser-kit.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-worker-smoke-'));
@@ -27,7 +27,7 @@ try {
   const state = path.join(temp, 'state');
   wrangler('d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', 'src/schema.sql', '--yes');
 
-  const port = await new Promise(resolve => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => resolve(p)); }); });
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   server = spawn('npx', ['--yes', 'wrangler@4', 'dev', '--local', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--test-scheduled', '--var', 'ADMIN_PASSWORD:smoke-first-1'],
     { cwd: ROOT, env, shell, detached: !shell, stdio: ['ignore', 'pipe', 'pipe'] });

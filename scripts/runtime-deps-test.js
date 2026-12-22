@@ -4,12 +4,12 @@
 // 3. Node 22.13–22.17 不會直接執行 .ts：ts-loader.js 補上後照常啟動（用關掉內建支援的 Node 模擬）
 // 用法：node scripts/runtime-deps-test.js（用假的 npm，不連網路）
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './browser-kit.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-runtime-deps-'));
@@ -61,7 +61,7 @@ try {
   const flag = ['--no-experimental-strip-types', '--no-strip-types'].find(f => spawnSync(process.execPath, [f, '-e', '0']).status === 0);
   const noTs = [flag, '-p', 'process.features.typescript'];
   assert.equal(spawnSync(process.execPath, noTs, { encoding: 'utf8' }).stdout.trim(), 'false', '模擬舊版 Node');
-  const port = await new Promise(resolve => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => resolve(p)); }); });
+  const port = await freePort();
   const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: ROOT, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', AIGILE_TEST_PG_URL: '', DATABASE_URL: '' } });
   const closed = new Promise(resolve => server.on('close', resolve));
   let out = ''; for (const s of [server.stdout, server.stderr]) s.on('data', d => { out += d; });
