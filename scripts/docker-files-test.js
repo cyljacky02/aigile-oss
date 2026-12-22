@@ -63,6 +63,7 @@ try {
     ...[...server.matchAll(/from '\.\/(scripts\/[^']+)'/g)].map(m => m[1]),
     ...[...server.matchAll(/path\.join\(ROOT, 'docs', '([^']+)'\)/g)].map(m => 'docs/' + m[1]),
     ...[...server.matchAll(/path\.join\(ROOT, '(docs\/[^']+)'\)/g)].map(m => m[1]),
+    'scripts/ad-check.js', // README 教的 npm run ad:check
     'scripts/admin-rescue.js', 'scripts/sqlite-to-pg.js', // README 教的管理員救援、SQLite 搬到 Postgres
   ]);
   assert.ok(needed.size >= 7, '找得到伺服器要讀的檔：' + [...needed]);
