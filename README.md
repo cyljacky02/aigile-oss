@@ -244,6 +244,7 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 | `FLOW_NET` | `lan` | ✓ | | 自動流程的連線範圍。`lan` 允許內網，`cloud` 只允許公網網域，`strict` 只允許公網 HTTPS。 |
 | `ADMIN_PASSWORD` | `admin` | ✓ | ✓ | 預設管理員（帳號 admin）的初始密碼；只在新站第一次啟動時用，第一次登入一定要改。公開部署請先設 |
 | `ROOM_CODE` | 空 | ✓ | ✓ | 群組密碼初始值：設定後，每個人自己註冊都要輸入（公開部署建議設）。管理頁改過就以管理頁為準 |
+| `ACCESS_SHADOW` | 關 | ✓ | | 設 `1` 會並行比對新舊權限規則，只記錄差異，不影響權限。平台管理員用 `GET /api/platform/access-shadow` 看結果 |
 | `OPEN_JOIN` | 開 | ✓ | ✓ | 開放註冊初始值：沒設＝開放自己註冊；設 `0` 就只能用管理員的邀請連結加入。管理頁改過就以管理頁為準 |
 | `AUTH_FAIL_LIMIT` | `10` | ✓ | | 登入失敗幾次後暫時鎖住 |
 | `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET` | 空 | ✓ | ✓ | Cloudflare Turnstile 人機驗證；兩個都設才啟用（見下方「人機驗證」） |

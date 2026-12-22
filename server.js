@@ -94,6 +94,7 @@ const handle = createApp({
   config: {
     directory,
     roomCode: process.env.ROOM_CODE,
+    accessShadow: process.env.ACCESS_SHADOW, // 1＝新舊權限並行比對，只記錄差異
     openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關（跟 Workers 一樣）
     defaultAdmin: process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : '1', // 新站自動建預設管理員（測試模式不建，照舊第一位註冊＝管理員）
     adminPassword: process.env.ADMIN_PASSWORD,

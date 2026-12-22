@@ -248,6 +248,7 @@ A platform administrator can link an admitted member to a company identity in th
 | `PG_POOL_MAX` | `10` | ✓ | | With Postgres, the maximum number of open connections |
 | `ADMIN_PASSWORD` | `admin` | ✓ | ✓ | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
 | `ROOM_CODE` | empty | ✓ | ✓ | Initial group password: everyone signing up must enter it (recommended for public deployments). The admin page overrides it once changed |
+| `ACCESS_SHADOW` | off | ✓ | | `1` compares the old and new permission rules side by side. It only records differences and never changes access. Platform administrators read the results at `GET /api/platform/access-shadow` |
 | `OPEN_JOIN` | on | ✓ | ✓ | Initial open sign-up: unset = open; `0` = invite links only. The admin page overrides it once changed |
 | `AUTH_FAIL_LIMIT` | `10` | ✓ | | Failed logins before a temporary lock |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | empty | ✓ | ✓ | Cloudflare Turnstile human verification; enabled only when both are set (see "Human verification") |

@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-22 — Access grants, phase 2
+
+The owner approved starting phase 2 of `docs/access-architecture.md`: project existing membership into `access_grants` and compare old and new decisions without changing access. The owner's intended role model is strict inheritance: platform admins hold every workspace admin right, and workspace admins hold every project admin right, including access to private projects. This does not yet authorize switching reads or enabling inheritance. Reopen if shadow comparison on live traffic reports `policy` differences.
+
 ## 2026-12-18 — Release the lazy shell without #37
 
 The owner approved merging #38 and publishing the performance update independently. Keep #37 in draft: the ChatGPT plugin and AI Secretary are optional, not part of the current product release. Preserve the compatibility branch. Reconsider adoption only when the owner explicitly reopens it.

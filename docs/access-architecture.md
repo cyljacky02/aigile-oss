@@ -1,6 +1,6 @@
 # 成員與權限：現況與目標架構
 
-狀態：第一階段已實作（分支 `feat/access-architecture`），第二階段以後是提案，等 owner 決定。
+狀態：第一、二階段已實作（分支 `feat/access-architecture`）。第三階段以後還沒開始。
 現況以 v2.0.17（`de9c441`）實測，不是只讀程式碼。
 
 ## 1. 三個問題的現況
@@ -48,6 +48,8 @@
 | 7 | 工作區管理員能把建立該區的平台管理員降為一般成員，之後平台管理員無法收回 | 實測，自行恢復得到 403 | 未修 |
 | 8 | 私人專案的成員都離開後，沒有人能接手 | 實測，原負責人與平台管理員都得到 404 | 未修 |
 | 9 | 專案 ID 填錯時，錯誤訊息列出全站專案 ID，含私人與其他工作區的（`src/cards.js`、`src/core.js`、`src/login.js` 共 8 處） | 邀請路由實測，其餘讀程式碼。第 4 項修好後，只有 ID 讀不到內容 | 未修 |
+| 10 | 平台管理員以一般成員身分加入其他工作區時，介面顯示可管理專案，操作卻回 403 | 隨機差異測試發現，再以 API 實測 | 已修，介面改為與實際一致 |
+| 11 | 從成員矩陣或單人設定把人移出專案時，他的 AI 沒有一起移出，仍讀得到訊息 | 並行比對發現，再以 API 實測。從專案頁移出則正常 | 已修，三條路徑都有回歸測試 |
 
 第 1、2 項的根因相同：授權事實散在五種格式，寫入時整份覆蓋，讀取時各自快取。逐一補丁無法根治。
 
@@ -56,9 +58,9 @@
 ### 原則
 
 1. **身分、准入、授權分開。** AD 證明你是誰，准入規則決定你能不能進來，授權決定你能做什麼。
-2. **治理權不等於內容權。** 管理員能管成員、設定和生命週期，不因此能讀訊息。
+2. **上層包含下層。** 平台管理員能做工作區管理員的所有事，工作區管理員能做專案管理員的所有事。
 3. **每筆授權是一列資料，並記錄來源。** AD 群組移除時，只收回 AD 給的授權，不動手動給的。
-4. **AI 的權限不超過所屬人類。** 實際權限是兩者的交集，人類被撤權時 AI 立即失效。
+4. **AI 不繼承管理權。** AI 只能用自己被加入的專案，而且不超過所屬人類的直接資格。管理員的 AI 若能讀全站，一則惡意訊息就可能讓它外洩所有專案。
 5. **預設拒絕，而且能解釋。** 每個決定都能回答「因為哪一筆授權」。
 
 ### 資料模型
@@ -83,32 +85,43 @@ CREATE TABLE access_grants (
 
 ### 角色與能力
 
+這是 owner 在 2026-12-22 提出的方向：
+
 | 能力 | 平台管理員 | 工作區管理員 | 專案管理員 | 成員 | 唯讀 |
 | --- | --- | --- | --- | --- | --- |
 | 平台設定、帳號停用、建立工作區 | ✓ | | | | |
 | 列出所有工作區、任免其管理員 | ✓ | | | | |
-| 工作區設定、成員、邀請 | 提權 | ✓ | | | |
-| 列出區內所有專案（含私人的名稱與負責人） | 提權 | ✓ | | | |
-| 任免專案管理員、封存專案 | 提權 | ✓ | ✓ | | |
-| 讀專案內容 | 提權 | 提權或加入 | ✓ | ✓ | ✓ |
-| 寫專案內容 | 加入 | 加入 | ✓ | ✓ | |
+| 工作區設定、成員、邀請 | ✓ | ✓ | | | |
+| 看到並管理區內所有專案，含私人專案 | ✓ | ✓ | | | |
+| 專案成員、審核加入申請、專案設定 | ✓ | ✓ | ✓ | | |
+| 讀寫專案內容 | ✓ | ✓ | ✓ | ✓ | 只能讀 |
 
-**提權**：填寫理由並再驗證身分，得到限時 60 分鐘的授權。專案管理員會收到通知，過程留下稽核，到期自動失效。
+配套建議，等 owner 確認：
 
-### 為什麼不讓管理員預設看得到全部？
+1. **有權限不等於已參與。** 管理員不會自動出現在成員名單、`@所有人`、流程指派或通知裡。要參與就把自己加入。
+2. **私人專案要說清楚。** 建立時和專案頁都標明「工作區與平台管理員可以存取」。
+3. **管理員進入未加入的私人專案時留下稽核**，專案管理員看得到。
+4. **私訊不在範圍內。** 維持只有當事人看得到。
 
-成熟產品的做法不一致：
+### 其他產品怎麼做
 
-- [Slack](https://slack.com/help/articles/360052445454-Manage-permissions-for-channel-management-tools)：可管理私人頻道的人，用管理工具看不到訊息和檔案。
-- [GitHub Enterprise Server](https://docs.github.com/en/enterprise-server@3.21/admin/managing-accounts-and-repositories/managing-users-in-your-enterprise/impersonating-a-user)：模擬使用者要填理由，限一小時，會稽核並通知當事人。
-- [Mattermost](https://docs.mattermost.com/end-user-guide/collaborate/learn-about-roles)：團隊管理員可以加入並管理自己不在其中的私人頻道。
-- [Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/ldap/)：伺服器管理員對所有組織都有管理權。
+| 產品 | 上層管理員對下層內容 | 學到的事 |
+| --- | --- | --- |
+| [GitHub](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) | 組織擁有者對每個儲存庫都有管理權 | 公司擁有的工作內容，由上往下繼承是常見做法 |
+| [GitLab](https://docs.gitlab.com/user/permissions/) | 管理員擁有全部權限；群組角色往下繼承，取最高的角色 | 繼承規則要單純，成員頁標出權限來源 |
+| [GitLab Admin Mode](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/151722) | 可設定成要再次驗證才取得管理權 | 可作為日後的選項 |
+| [Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/ldap/) | 伺服器管理員管理所有組織和使用者 | 平台與組織管理員是兩個不同角色 |
+| [Mattermost](https://docs.mattermost.com/end-user-guide/collaborate/learn-about-roles) | 團隊管理員能加入並管理不在其中的私人頻道 | 對話型產品也有採用繼承的 |
+| [Slack](https://slack.com/help/articles/360052445454-Manage-permissions-for-channel-management-tools) | 可管理私人頻道，但管理工具看不到訊息 | 對話比程式碼敏感，私訊要排除 |
+| [GitHub Enterprise Server](https://docs.github.com/en/enterprise-server@3.21/admin/managing-accounts-and-repositories/managing-users-in-your-enterprise/impersonating-a-user) | 模擬使用者要填理由、限一小時、通知當事人 | 高風險操作要留下紀錄並通知 |
 
-這裡選前兩者的方向。本產品的內容包含人與 AI 的完整對話，而管理員帳號被盜時，常設的全讀權限會讓損害擴及全站。提權保留了救援能力，代價是多一個步驟。
+第一版曾建議管理員讀內容前要先限時提權。改採繼承的理由：這是公司自架、內容屬於公司的系統，與 GitHub、GitLab 的情境相同，而且現行規則已經造成無人能接手的私人專案（缺陷 8）。代價是管理員帳號被盜時影響全站，所以管理員人數要少，並使用公司登入。
 
 ### 為什麼不用 OpenFGA、SpiceDB 或 Cedar？
 
-- 本產品同時跑在 SQLite、Postgres 和 Cloudflare D1。外部授權服務會讓單機部署多一個必要元件。
+[OpenFGA](https://openfga.dev/docs/fga) 是獨立的開源授權服務，源自 Google Zanzibar 的設計，屬於 CNCF 孵化專案。應用程式把「誰和哪個資源有什麼關係」寫進去，再用 HTTP 或 gRPC 問它能不能做某件事。
+
+- 本產品同時跑在 SQLite、Postgres 和 Cloudflare D1。OpenFGA 支援前兩者，沒有列出 D1；而且每個部署都要多維運一個服務，它停擺時整站都無法判斷權限。
 - 層級固定為三層，不需要任意深度的關係圖。
 - 授權和內容在同一個資料庫，就能在同一筆交易裡檢查。[Zanzibar](https://www.usenix.org/conference/atc19/presentation/pang) 需要額外的一致性權杖，正是因為兩者分開存放。
 
@@ -130,12 +143,21 @@ CREATE TABLE access_grants (
 | 階段 | 內容 | 通過條件 |
 | --- | --- | --- |
 | 1（已完成） | AD 免邀請首登、自行連結公司帳號、複查容量、私人專案繞過 | SQLite 與 Postgres 測試、真實伺服器與瀏覽器首登 |
-| 2 | `access_grants` 與單一判斷函式；新舊並行，只比對不生效 | 隨機差異測試與實際流量的差異為 0，已列出的缺陷除外 |
-| 3 | 切換讀取來源，移除舊欄位、JSON 與快取 | 缺陷 1、2 的重現腳本結果為 0 |
-| 4 | 平台主控台：列出所有工作區、任免管理員、提權；修缺陷 5～9 | 每個能力都有允許與拒絕測試 |
+| 2（已完成，預設關閉） | `access_grants`、單一判斷函式、新舊並行比對 | 測試差異為 0；**線上流量還沒跑過** |
+| 3 | 寫入改為直接寫授權列，切換讀取來源，移除舊欄位、JSON 與快取 | 缺陷 1、2 的重現腳本結果為 0 |
+| 4 | 啟用上層包含下層、平台主控台；修缺陷 5～9 | 每個能力都有允許與拒絕測試 |
 | 5 | AD 群組對應 | 在真實 AD 驗證巢狀群組、移出群組、目錄中斷 |
 
-第二階段可以隨時停用。第三階段先保留舊欄位雙寫一個版本，才能退回。
+### 第二階段怎麼用
+
+設 `ACCESS_SHADOW=1` 後重新啟動。每人每 5 秒最多比對一次，結果只記錄，不改變任何權限。比對失敗也不會讓請求失敗。平台管理員用 `GET /api/platform/access-shadow` 看結果：
+
+- `policy`：規則真的不同。切換前必須為 0。
+- `projection`：授權列沒跟上舊資料，已自動修回。多實例時會有少量，因為別的實例寫入後，這個實例要到比對時才知道。
+- `staleLegacy`：舊快取過期，也就是缺陷 2 在線上發生的次數。
+- `impact`：改成上層包含下層後，哪些管理員會多看到或多管到幾個專案。
+
+`src/access-policy.js` 是規則，`src/access-grants.js` 是投影與比對。第三階段的寫入尚未改動，所以缺陷 1 現在仍然存在。
 
 ## 5. 尚未驗證
 

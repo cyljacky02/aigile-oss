@@ -1,3 +1,4 @@
+import { createAccessShadow } from './access-grants.js';
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
@@ -135,6 +136,10 @@ export function serverTiming(now = () => performance.now()) {
 export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（本機／Docker，見 src/live.js）；Workers 沒有
   const restoreWrites = bindRestoreWrites(db);
   db = restoreWrites.db;
+  // 新舊權限並行比對：預設關閉，ACCESS_SHADOW=1 才開。只記錄差異，任何失敗都不影響請求
+  const shadowProbe = globalThis[Symbol.for('aigile.accessShadow')];
+  const accessShadow = config.accessShadow === '1' || shadowProbe ? createAccessShadow({ db, onDifference: item => (shadowProbe || (d => console.warn('權限比對差異', JSON.stringify(d))))(item) }) : null;
+  if (accessShadow) db = accessShadow.db;
   storage = storage?.forDatabase?.(db) ?? storage;
   const rawDocStorage = docStorage?.forDatabase?.(db) ?? docStorage;
   docStorage = resolveDocStorage(db, rawDocStorage);
@@ -1947,8 +1952,27 @@ ${ending}`;
     return row;
   }
   function canManageProject(me, project) {
-    return me.kind === 'human' && !roIn(me, project) && (workspaceAdmin(me) || platformAdmin(me)
+    return me.kind === 'human' && !roIn(me, project) && (workspaceAdmin(me) || (platformAdmin(me) && workspaceOf(me) === 'default') // 與 requireAdmin 同一條規則
       || (listOf(me).includes(project) && (leadersMap[project] || []).includes(me.id)));
+  }
+  const shadowSeen = new Map(); // 正式站每人每 5 秒最多比對一次
+  async function shadowCheck(me, pattern) {
+    if (!shadowProbe && Date.now() - (shadowSeen.get(me.id) || 0) < 5_000) return;
+    if (shadowSeen.size > 5_000) shadowSeen.clear();
+    shadowSeen.set(me.id, Date.now());
+    try {
+      await accessShadow.compare(async fresh => {
+        await Promise.all([loadProjects(fresh ? 'fresh' : false), loadLeaders(fresh), loadReadOnly(fresh)]);
+        const actor = fresh ? { ...me, ...await db.get('SELECT * FROM participants WHERE id = ?', me.id),
+          ...(me.selectedWorkspaceId ? { selectedWorkspaceId: me.selectedWorkspaceId, selectedWorkspaceRole: me.selectedWorkspaceRole } : {}) } : me;
+        const workspace = workspaceOf(actor);
+        return { me: actor, projects: projectRows.filter(row => workspaceOf(row) === workspace).map(row => ({ id: row.id, workspace, visibility: row.visibility })),
+          decide: ({ id }) => {
+            const discover = projectDiscoverable(projectRows.find(row => row.id === id), actor), read = listOf(actor).includes(id);
+            return { discover, read, write: read && !roIn(actor, id), manage: discover && canManageProject(actor, id) };
+          } };
+      });
+    } catch (error) { console.error('權限比對失敗', pattern, error.message); }
   }
   async function requireAdmin(ctx, me, what = '管理專案與成員所屬專案') {
     if (workspaceOf(me) !== 'default') {
@@ -2296,6 +2320,20 @@ ${ending}`;
     await loadProjects(true);
     ov = ov || await loadCrossRoles();
     const people = await peopleMap(ctx, changes.map(ch => String(ch.id)));
+    // 人被移出專案，他名下的 AI 一起移出：AI 的專案不能超出所屬人類
+    for (const ch of [...changes]) {
+      const owner = people.get(String(ch.id));
+      if (owner?.kind !== 'human' || !Array.isArray(ch.projects)) continue;
+      const lost = listOf(owner).filter(id => PROJECTS.includes(id) && !ch.projects.includes(id) && !hiddenFrom(me, id));
+      if (!lost.length) continue;
+      for (const ai of people.values()) {
+        if (ai.kind !== 'ai' || ai.status !== 'active' || ai.owner_id !== owner.id) continue;
+        const own = changes.find(c => String(c.id) === ai.id), before = own?.projects ?? listOf(ai).filter(id => PROJECTS.includes(id));
+        const projects = before.filter(id => !lost.includes(id));
+        if (projects.length === before.length) continue;
+        changes = [...changes.filter(c => c !== own), { ...own, id: ai.id, projects, allowEmpty: true, allowEmptyAi: true }];
+      }
+    }
     const plan = [];
     for (const ch of changes) {
       const target = people.get(String(ch.id));
@@ -5652,6 +5690,12 @@ ${ending}`;
       ...(origin ? [`<meta property="og:image" content="${escHtml(origin)}/og-image.png">`, '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta name="twitter:card" content="summary_large_image">'] : [])].join('\n  ');
     return html.split(DEFAULT_GROUP_NAME).join(name).replace('</title>', `</title>\n  ${meta}`);
   };
+  route('GET', '/api/platform/access-shadow', async ({ me }) => {
+    requireHuman(me);
+    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能查看權限比對');
+    return accessShadow ? { enabled: true, ...accessShadow.stats, impact: await accessShadow.impact() } : { enabled: false };
+  });
+  handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
   handle.refreshDirectory = directoryAccess.refresh;
   // 讀取成本（PLAT-635）：排程每 10 分鐘跑，但「掃整個專案的卡」的重工作（流程逾時／問答提醒、自動封存）
   // 全站共用上次執行時間（app_settings 1 列），預設每小時才做一次。逾時最短 4 小時、封存 7 天，晚到不到 1 小時沒差。
@@ -5784,6 +5828,7 @@ ${ending}`;
         const me = r.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
           r.method === 'GET' && r.pattern === '/api/workspaces');
         ctx.viewer = me;
+        if (me && accessShadow) await shadowCheck(me, r.pattern);
         if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
           throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
         }

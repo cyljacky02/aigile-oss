@@ -108,6 +108,7 @@ window.AIGILE_EN = {
     '公司帳號登入': 'Company sign-in',
     '已有相同名稱的本機帳號。若是你本人，請先用本機帳密登入，再到個人設定連結公司帳號；不是你的帳號，請管理員發公司邀請給你': 'A local account with this name already exists. If it is yours, sign in with your local password and link your company account in Personal settings. If it is not yours, ask an admin for a company invite.',
     '沒有啟用公司登入': 'Company sign-in is not enabled',
+    '只有平台管理員能查看權限比對': 'Only platform admins can view the permission comparison',
     '公司帳號': 'Company account',
     '公司帳號密碼': 'Company account password',
     '使用公司帳號登入': 'Sign in with company account',
