@@ -130,9 +130,9 @@ try {
   await pollOnce({ home, spawnTerminal: () => assert.fail('unexpected launch') });
   assert.equal((await call(owner.token, '/api/launcher')).ais[ai.participantId].running, true);
 
-  // 網頁叫人執行的 CLI 版本，站台要接受
+  // 啟動器版本範圍包含這版 CLI
   const health = await call(null, '/api/health');
-  assert.equal(health.launcherVersions.max, /aigile-cli@([\d.]+)'/.exec(fs.readFileSync(new URL('../web/src/features/my-ai/tools.ts', import.meta.url), 'utf8'))[1]);
+  assert.equal(health.launcherVersions.max, JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version);
   // 舊的「終端機給碼→回網頁輸入」端點已拿掉
   for (const route of ['/api/launcher/browser-request', '/api/launcher/browser-result']) assert.equal((await kit.call(null, route, 'POST', {})).status, 404, route);
   for (const route of ['/api/launcher/browser-preview', '/api/launcher/pair-code']) assert.equal((await kit.call(owner.token, route, 'POST', {})).status, 404, route);

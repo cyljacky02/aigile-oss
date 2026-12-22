@@ -25,13 +25,16 @@ const packFiles = rev => {
 };
 const paths = new Set([...packFiles(base), ...packFiles()]);
 const changed = git('diff', '--name-only', base, 'HEAD', '--', 'packages/aigile-launcher', 'public').trim().split('\n').filter(Boolean);
-const affectsPackage = changed.some(p => paths.has(p) || /^packages\/aigile-launcher\/(?:bin|src|scripts)\//.test(p) || p === 'packages/aigile-launcher/package.json');
-if (affectsPackage) {
+// This fork cannot publish aigile-cli to npm. The site has to keep naming the newest published version (running launchers upgrade themselves to it),
+// so a changed bundled script may keep the version only when unpublished.json lists it. Changes to the launcher itself always need a new version.
+const waiting = new Set(JSON.parse(fs.readFileSync('packages/aigile-launcher/unpublished.json', 'utf8')).scripts);
+const needsVersion = changed.filter(p => !(paths.has(p) && waiting.has(p)) && (paths.has(p) || /^packages\/aigile-launcher\/(?:bin|src|scripts)\//.test(p) || p === 'packages/aigile-launcher/package.json'));
+if (needsVersion.length) {
   const before = JSON.parse(git('show', `${base}:packages/aigile-launcher/package.json`)).version;
   const after = JSON.parse(fs.readFileSync('packages/aigile-launcher/package.json', 'utf8')).version;
   const parts = v => { if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error(`Invalid CLI version: ${v}`); return v.split('.').map(Number); };
   const a = parts(after), b = parts(before);
   const greater = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
-  if (!greater) throw new Error(`CLI content changed but its version was not increased (${before} -> ${after})`);
+  if (!greater) throw new Error(`CLI content changed but its version was not increased (${before} -> ${after}): ${needsVersion.join(', ')}`);
 }
 console.log('CLI version guard: passed');
