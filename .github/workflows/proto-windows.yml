@@ -1,0 +1,18 @@
+name: Prototype on Windows
+on:
+  push:
+    branches: ['proto/skill-desired-state']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node scripts/proto/edge.mjs
+      - run: node scripts/proto/compare.mjs
+        if: always()
+        env: { N: '40' }

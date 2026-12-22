@@ -26,6 +26,7 @@ export async function reconcileSkills({ agentDir, base, token, etag, tool }) {
   const api = async (p, body) => { const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' }); if (!r.ok) throw new Error(`${p} HTTP ${r.status}`); return r.json(); };
   try {
     const want = await api('/api/me/skills/desired'), blocked = [], keep = new Set();
+    if (!want.generation) return false; // nothing approved yet (a site that just upgraded): an empty list is not an instruction to delete
     const mark = d => readJson(path.join(d, MARK), null);
     const intact = (d, it) => { const m = mark(d); if (m?.sha256 !== it.sha256) return false; try { return sha(canonical(walk(d).filter(p => p !== MARK).map(p => ({ path: p, text: fs.readFileSync(path.join(d, p), 'utf8') })))) === it.sha256; } catch { return false; } };
     for (const it of want.items) {

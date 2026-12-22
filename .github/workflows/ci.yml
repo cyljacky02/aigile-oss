@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!proto/**']
   pull_request:
   workflow_call:
   workflow_dispatch:

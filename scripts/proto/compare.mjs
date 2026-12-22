@@ -59,6 +59,7 @@ const lost = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 }
 // ---- B. the page's digests: a version published after the page was drawn is refused
 { const ai = await mk('seen'); const seen = (await call(ai.tok, '/api/me/skills')).body.items.map(s => s.sha256); await publish(PJ[0], skill('one', ++ver[0])); R.B_staleReview = (await call(me.token, `/api/my-ais/${ai.id}/skills/approve`, 'POST', { seen })).body.error?.code; }
+{ const ai = await mk('upgrade'); const its = (await call(ai.tok, '/api/me/skills')).body.items; await call(ai.tok, '/api/me/skills/installed', 'POST', { skillIds: its.map(s => s.skillId) }); await call(me.token, `/api/my-ais/${ai.id}/skills/approve`, 'POST', { project: PJ[0] }); R.B2_firstScopedApprovalKeepsOtherProject = (await call(ai.tok, '/api/me/skills/desired')).body.items.map(s => s.project).sort(); }
 // ---- C. leaving a project withdraws its skills without anybody clicking
 { const ai = await mk('leave'); await call(me.token, `/api/my-ais/${ai.id}/skills/approve`, 'POST', {}); const a = (await call(ai.tok, '/api/me/skills/desired')).body; await db.run('UPDATE participants SET projects = ? WHERE id = ?', PJ[0], ai.id); await new Promise(r => setTimeout(r, PG ? 11000 : 50)); const b = (await call(ai.tok, '/api/me/skills/desired')).body; R.C_leaveProject = { before: a.items.length, after: b.items.length, etagChanged: a.etag !== b.etag }; }
 
@@ -85,13 +86,13 @@ if (!PG) {
     for (const d of ['current', 'desiredState']) {
       const cf = path.join(dir, `count-${d}-${phase}`), mkwd = i => { const wd = fresh(`${d}-${phase}-`, i); if (phase === 'upgrade') { fs.rmSync(wd, { recursive: true }); fs.cpSync(seeds[d], wd, { recursive: true }); } return wd; };
       let wd = mkwd(0); await exec(wd, args[d](wd, e), { COUNT: cf }); const steps = Number(fs.readFileSync(cf, 'utf8').trim().split('\n').at(-1)); let tornSeen = 0, stuck = 0;
-      for (let i = 1; i <= steps; i++) { wd = mkwd(i); const k = await exec(wd, args[d](wd, e), { KILL_AT: String(i) }); if (k.code !== 'SIGKILL') throw Error(`no kill at ${i}: ${k.code} ${k.err}`); if (torn(wd)) tornSeen++; await exec(wd, args[d](wd, e), {}); if (!good(wd, want)) { stuck++; if (d === 'desiredState') { const l = path.join(wd, '.aigile', ai.ag, 'skills.lock'); (R.stuckDetail ||= []).push({ phase, i, lock: fs.existsSync(l) ? fs.readFileSync(l, 'utf8') : null }); } } }
+      for (let i = 1; i <= steps; i++) { wd = mkwd(i); const k = await exec(wd, args[d](wd, e), { KILL_AT: String(i) }); if (k.code === 0) throw Error(`no kill at ${i}: ${k.code} ${k.err}`); if (torn(wd)) tornSeen++; await exec(wd, args[d](wd, e), {}); if (!good(wd, want)) { stuck++; if (d === 'desiredState') { const l = path.join(wd, '.aigile', ai.ag, 'skills.lock'); (R.stuckDetail ||= []).push({ phase, i, lock: fs.existsSync(l) ? fs.readFileSync(l, 'utf8') : null }); } } }
       (R.D_killSweep[d] ||= {})[phase] = { killPoints: steps, tornFolderVisibleToAI: tornSeen, permanentlyBroken: stuck };
     }
   }
   // folders already broken by the current client, repaired by the new one
   { await publish(PJ[0], skill('kill', 3, 6)); await call(me.token, `/api/my-ais/${ai.id}/skills/approve`, 'POST', {}); const base3 = Object.fromEntries(skill('kill', 3, 6).map(f => [f.path, f.text])); let broken = 0, repaired = 0;
-    for (let i = 1; i <= 20; i++) { const wd = fresh('legacy-', i); const k = await exec(wd, args.current(), { KILL_AT: String(i) }); await exec(wd, args.current(), {}); if (k.code !== 'SIGKILL' || good(wd, base3)) continue; broken++; await exec(wd, args.desiredState(wd, await etag()), {}); if (good(wd, base3)) repaired++; }
+    for (let i = 1; i <= 20; i++) { const wd = fresh('legacy-', i); const k = await exec(wd, args.current(), { KILL_AT: String(i) }); await exec(wd, args.current(), {}); if (k.code === 0 || good(wd, base3)) continue; broken++; await exec(wd, args.desiredState(wd, await etag()), {}); if (good(wd, base3)) repaired++; }
     R.E_repairsExistingDamage = { brokenByCurrent: broken, repaired }; }
   { const wd = fresh('human', 0), d = path.join(wd, '.claude/skills/kill'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), 'my own notes'); await exec(wd, args.desiredState(wd, await etag()), {}); R.F_humanFolder = { untouched: fs.readFileSync(path.join(d, 'SKILL.md'), 'utf8') === 'my own notes', state: (await call(me.token, `/api/my-ais/${ai.id}/skills/delivery`)).body.state }; }
   server.close(); server.closeAllConnections?.();

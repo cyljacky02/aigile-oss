@@ -23,8 +23,10 @@ export function registerSkillDesired({ route, db, ApiError, invalid, readJson, n
     const now = await skillsFor(ai), pick = now.filter(x => x.install && (!scope || x.project === scope)).map(({ skillId, project, name, version, sha256: s, own, kind }) => ({ skillId, project, name, version, sha256: s, own, kind }));
     // the page sends the digests it displayed; anything that changed since then is refused, not silently substituted
     if (b.seen !== undefined && (!Array.isArray(b.seen) || pick.some(x => !b.seen.includes(x.sha256)))) throw new ApiError(409, 'SKILLS_CHANGED', '技能在你確認之後有新版，請重新確認');
+    // First approval on an existing site: what is installed today is the starting point, so approving one project does not remove the others.
+    const installed = async () => { const own = new Map(now.map(x => [x.skillId, x])); return (await db.all('SELECT s.id, s.project, s.name, s.version, s.sha256, i.place FROM skill_installs i JOIN skills s ON s.id = i.skill_id WHERE i.ai_id = ?', ai.id)).map(r => ({ skillId: r.id, project: own.get(r.id)?.project || r.project, name: r.name, version: r.version, sha256: r.sha256, own: own.get(r.id)?.own ?? r.place === 'own', kind: own.get(r.id)?.kind || 'skill' })); };
     for (let i = 0; i < 20; i++) {
-      const head = await headOf(ai.id), old = head ? JSON.parse(head.items) : [];
+      const head = await headOf(ai.id), old = head ? JSON.parse(head.items) : await installed();
       const items = JSON.stringify([...(scope ? old.filter(x => x.project !== scope) : []), ...pick].sort((x, y) => (x.skillId < y.skillId ? -1 : 1)));
       if (head?.items === items) return { generation: head.generation, joined: true };
       const r = await db.run('INSERT INTO skill_approvals (ai_id, generation, items, by_id, at) VALUES (?,?,?,?,?) ON CONFLICT(ai_id, generation) DO NOTHING', ai.id, (head?.generation || 0) + 1, items, me.id, nowIso());
