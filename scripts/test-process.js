@@ -50,7 +50,8 @@ export async function stopBrowsers(ws, kids) {
   }
 }
 
-export async function removeBrowserFixture(dir) {
+// Windows 上剛停掉的程序還會佔住資料夾一下。Node 22 的 rmSync 第一次遇到 EBUSY 就直接丟錯，不會照 maxRetries 重試，所以整個重來
+export async function removeFixture(dir) {
   const deadline = Date.now() + 15000;
   for (;;) {
     try {

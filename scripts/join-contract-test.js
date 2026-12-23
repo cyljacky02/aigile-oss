@@ -113,6 +113,16 @@ try {
   await fails(409, 'JOIN_CLOSED', ...decide(admin, second.id, 'approve', {}));
   await db.run('UPDATE projects SET visibility = ?, archived = 1 WHERE id = ?', 'review', B);
   await fails(409, 'PROJECT_ARCHIVED', ...decide(admin, second.id, 'approve', {}));
+  // 專案裡已經有同名的人：不能加入，申請還在，改好名字再核准一次就好
+  const rename = async (person, name) => {
+    await db.run('UPDATE participants SET name = ? WHERE id = ?', name, person.id);
+    await db.run("UPDATE app_settings SET value = ? WHERE key = 'people_ver'", name);
+    await ok(admin, '/api/me', 'PATCH', { avatar: 'A' });
+  };
+  await rename(lead, 'Amy');
+  await fails(409, 'NAME_TAKEN', ...decide(lead, again.id, 'approve', { readOnly: true }));
+  assert.equal((await db.get('SELECT status FROM join_requests WHERE id = ?', again.id)).status, 'pending', '沒加入就不算核准');
+  await rename(lead, 'Lead');
   pushed();
   assert.deepEqual(await ok(...decide(lead, again.id, 'approve', { role: ' QA ', readOnly: true })),
     { id: again.id, status: 'approved', project: A, participantId: amy.id, role: 'QA', readOnly: true });

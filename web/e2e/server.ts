@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test as base, type Page, type TestInfo } from '@playwright/test';
 import { openStageDb, startServer } from '../../scripts/browser-kit.js';
-import { removeBrowserFixture, stopChild } from '../../scripts/test-process.js';
+import { removeFixture, stopChild } from '../../scripts/test-process.js';
 
 /** 直接開這支測試的資料庫（同步；用完 close） */
 export const openDb = (server: { dataDir: string }) => openStageDb(server.dataDir);
@@ -60,7 +60,7 @@ async function serve(env: Record<string, string>, use: (server: Server) => Promi
         "DO $$ BEGIN IF current_schema() IS NOT NULL THEN EXECUTE format('DROP SCHEMA %I CASCADE', current_schema()); END IF; END $$",
       )
       .run();
-    await removeBrowserFixture(dir);
+    await removeFixture(dir);
   }
 }
 

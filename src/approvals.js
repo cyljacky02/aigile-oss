@@ -1084,10 +1084,14 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     const sameMark = waiver ? ' WHERE card_steps.at = ? AND card_steps.status = ?' : '';
     const writeMark = ['INSERT INTO card_steps (card_seq, flow_id, step_id, name, status, revision, reason, sha, by_id, at)' + values + ' ON CONFLICT (card_seq, flow_id, step_id) DO UPDATE SET name = excluded.name, status = excluded.status, revision = excluded.revision, reason = excluded.reason, sha = excluded.sha, by_id = excluded.by_id, at = excluded.at' + sameMark,
       [c.seq, flow.id, step.id, step.name, body.status, definition.revision, (noReview ? NO_REVIEW + reason : reason).slice(0, 300) || null, testedSha || reportedSha || sha, me.id, at, ...(guard?.args || []), ...(waiver ? [waiver.key, waiver.value, prior?.at || '', prior?.status || ''] : [])]];
+    const marked = [' WHERE EXISTS (SELECT 1 FROM card_steps WHERE card_seq = ? AND flow_id = ? AND step_id = ? AND status = ? AND by_id = ? AND at = ?)',
+      [c.seq, flow.id, step.id, body.status, me.id, at]];
     const receipt = used.length ? skillUseWrites(c, step, me, at, used, loaded.v2.events,
-      resetsOf(loaded.v2.events).seq.get(step.id) || 0,
-      ' WHERE EXISTS (SELECT 1 FROM card_steps WHERE card_seq = ? AND flow_id = ? AND step_id = ? AND status = ? AND by_id = ? AND at = ?)',
-      [c.seq, flow.id, step.id, 'done', me.id, at]) : [];
+      resetsOf(loaded.v2.events).seq.get(step.id) || 0, ...marked) : [];
+    const done = `流程「${step.name}」${body.status === 'done' ? '完成' + (sha ? ' ' + sha.slice(0, 7) : '') + (noReview ? '，不用審：' + reason : '') : '跳過：' + reason}（v${definition.revision}）`;
+    const follow = [...receipt,
+      ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,?' + marked[0], [c.seq, at, me.id, 'API', done, ...marked[1]]],
+      ...(rows.length ? v2hooks.assign.writes(c, loaded, me, rows, marked) : [])];
     let changed;
     if (waiver) {
       const { by, at: setAt, revision } = waiver;
@@ -1100,14 +1104,11 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
           [c.seq, at, 'system', '系統', audit, ...savedArgs]],
         ['INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, value, by_id, at) SELECT ?,?,?,?,?,?,?' + savedMark,
           [c.seq, step.id, 'sys', 'protectionWaived', JSON.stringify({ by, at: setAt, revision }), me.id, at, ...savedArgs]],
-        ...receipt,
+        ...follow,
       ]);
-    } else if (receipt.length) [changed] = await db.batch([writeMark, ...receipt]);
-    else ({ changes: changed } = await db.run(writeMark[0], ...writeMark[1]));
+    } else [changed] = await db.batch([writeMark, ...follow]);
     if (!changed && waiver) throw new ApiError(409, 'APPROVAL_RULES_CHANGED', '條件或完成狀態已更新，請重讀卡片並依目前的規則操作');
     if (!changed && guard?.sql) throw new ApiError(409, 'COLLECTION_BASE_CHANGED', '有緊急版剛上線，請重整卡片並重新測試');
-    await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', c.seq, at, me.id, 'API', `流程「${step.name}」${body.status === 'done' ? '完成' + (sha ? ' ' + sha.slice(0, 7) : '') + (noReview ? '，不用審：' + reason : '') : '跳過：' + reason}（v${definition.revision}）`);
-    if (rows.length) await v2hooks.assign.save(c, loaded, me, rows);
     if (v2hooks && loaded.v2) return v2hooks.after(c, ctx, me, loaded);
     return cardWorkflow(c, ctx, await loadFlow(c, ctx, loaded), me);
   });

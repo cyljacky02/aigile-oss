@@ -77,6 +77,18 @@ try {
   const done1 = ok(await call(admin.token, `/api/cards/${c1.cardId}/steps`, 'POST', { stepId: 'confirm', status: 'done' }));
   assert.equal(stepOf(done1).doer?.participantId, pgOn.id, '應跳過離線的 pgOff（雖 <24h）而挑在線的 pgOn');
 
+  // --- 1b. 標完成和指定的人一起寫：寫不進去就整個不算，不會先開始下一步、讓平台挑別人 ---
+  const c1b = ok(await call(admin.token, '/api/cards', 'POST', {
+    project, title: '指定的人和標完成一起成功或一起失敗', ownerId: pgOn.id, status: '進行中', requestId: 'c789-1b',
+  }));
+  const doneFor = to => call(admin.token, `/api/cards/${c1b.cardId}/steps`, 'POST', { stepId: 'confirm', status: 'done', next: [{ stepId: 'dev', to }] });
+  kit.breakInsert('card_step_events', "NEW.ev = 'assign'");
+  assert.equal((await doneFor(pgOff.id)).status, 500);
+  kit.healInsert('card_step_events');
+  const seq1b = get('SELECT seq FROM cards WHERE title = ?', '指定的人和標完成一起成功或一起失敗').seq;
+  assert.equal(get("SELECT COUNT(*) AS n FROM card_steps WHERE card_seq = ? AND step_id = 'confirm' AND status = 'done'", seq1b).n, 0, '人選沒寫進去，這一步就不算完成');
+  assert.equal(stepOf(ok(await doneFor(pgOff.id))).doer?.participantId, pgOff.id, '再標一次，照指定的人');
+
   // --- 2. 全部 PG AI 都離線（就算都在 24 小時內上線過）→ 不預設指派、通知負責人 ---
   await setPresence(pgOff.id, oneHourAgo);
   await setPresence(pgOn.id, oneHourAgo);
