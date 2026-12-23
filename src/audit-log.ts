@@ -63,10 +63,7 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
     if (!parsed.success) throw invalid(parsed.error.issues[0].message);
     const { action, actorId, from, until, before, limit } = parsed.data;
 
-    const where = [
-      "workspace_id = ?",
-      "(project IS NULL OR project = ANY(?))",
-    ];
+    const where = ["workspace_id = ?", "(project IS NULL OR project = ANY(?))"];
     const args: unknown[] = [workspace, allowed];
     const filter = (clause: string, value: unknown) => {
       if (value === undefined) return;
