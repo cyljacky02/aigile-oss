@@ -14,7 +14,7 @@ export function dbStorage(db) {
     async get(key) {
       const rows = await db.all('SELECT data FROM file_chunks WHERE file_id = ? ORDER BY idx', key);
       if (!rows.length) return null;
-      const parts = rows.map(r => r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data));
+      const parts = rows.map(r => r.data);
       const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
       let off = 0;
       for (const p of parts) { out.set(p, off); off += p.length; }

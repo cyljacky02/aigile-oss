@@ -38,7 +38,6 @@ const pageOf = t => PAGES[t] || 500;
 
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => { const bin = atob(s); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-const toU8 = v => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : Array.isArray(v) ? Uint8Array.from(v) : null);
 const requestStatus = ['pending', 'approved', 'rejected', 'withdrawn', 'cancelled'];
 function validCreationRequest(row) {
   if (!['id', 'workspace_id', 'requester_id', 'request_id', 'name', 'created_at'].every(key => typeof row[key] === 'string' && row[key].trim())
@@ -137,7 +136,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       const o = {};
       for (const [k, v] of Object.entries(r)) {
         if (k === '__rowid' || drop.includes(k)) continue;
-        o[k] = blobs.includes(k) && v != null ? { $b64: b64(toU8(v) || new Uint8Array(0)) } : v;
+        o[k] = blobs.includes(k) && v != null ? { $b64: b64(v) } : v;
       }
       return o;
     });

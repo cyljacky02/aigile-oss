@@ -1,7 +1,7 @@
 // 驗收測試：專案文件區（每個專案一個長期保存的文件區，有資料夾、可多選上傳）
 // 修正前：檔案只能掛在訊息上、單檔 2 MB、1 小時自動刪除、一次一個，沒有地方放長期共用的文件（/api/projects/:id/docs 404）
 // 修正後：專案成員可在文件區建資料夾（兩層內）、放檔、改名、搬移、刪除，留紀錄；別專案的人（含 API）看不到；
-//         唯讀成員只能看／下載；單檔 20 MB、類型白名單與巨集檢查照舊；文件不會自動消失；本體存 R2（測試用記憶體假儲存）
+//         唯讀成員只能看／下載；單檔 20 MB、類型白名單與巨集檢查照舊；文件不會自動消失；本體存 docStorage（測試用記憶體）
 // 用法：node scripts/project-docs-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -111,8 +111,8 @@ try {
   let list = (await req(chen.token, `/api/projects/${pj}/docs`)).body;
   const doc = list.items.find(d => d.name === '需求.pdf');
   assert.equal(list.items.length, 4); assert.equal(doc.folderId, spec.folderId); assert.equal(doc.uploader.name, '陳昭宇');
-  assert.equal(store.map.size, 4, '本體存在文件儲存（R2），不在 D1');
-  assert.equal((await db.get('SELECT COUNT(*) AS n FROM file_chunks')).n, 0, 'D1 沒有文件本體');
+  assert.equal(store.map.size, 4, '本體存在文件儲存，不在資料庫');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM file_chunks')).n, 0, '資料庫沒有文件本體');
 
   // 下載
   r = await req(chen.token, doc.downloadUrl);

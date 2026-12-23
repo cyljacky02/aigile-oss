@@ -1916,8 +1916,7 @@ ${ending}`;
   route('GET', '/api/avatars/:id', async ({ params }) => {
     const a = await db.get('SELECT mime, data FROM avatars WHERE participant_id = ?', params.id);
     if (!a) throw new ApiError(404, 'NOT_FOUND', '沒有頭像圖片');
-    const bytes = a.data instanceof Uint8Array ? a.data : new Uint8Array(a.data);
-    return new Response(bytes, { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+    return new Response(a.data, { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
   });
 
   // 更新自己的頭像文字或顯示名稱（名稱只限人類；同專案不可重複）
@@ -3587,8 +3586,7 @@ ${ending}`;
     const p = await apOf(me, params.id);
     if (apStatus(p) !== 'pending') throw new ApiError(410, 'GONE', '這個提案已處理或過期，圖已刪掉。');
     const row = await db.get('SELECT data FROM avatar_proposals WHERE id = ?', p.id);
-    const bytes = row.data instanceof Uint8Array ? row.data : new Uint8Array(row.data);
-    return new Response(bytes, { headers: { 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
+    return new Response(row.data, { headers: { 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
   });
   // 套用：先把目前的頭像存成「上一張」，再換成提案圖；提案圖刪掉
   route('POST', '/api/avatar-proposals/:id/apply', async ({ ctx, me, params }) => {

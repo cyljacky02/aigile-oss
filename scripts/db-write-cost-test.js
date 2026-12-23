@@ -1,8 +1,8 @@
-// 驗收測試：D1 讀取／寫入量
+// 驗收測試：資料庫讀取／寫入量
 //   - app_settings 前綴查詢改鍵範圍（走主鍵）、卡片計數改 status IN（走 idx_cards_status）→ 量測 /api/projects 讀取列數
 //   - 人類在線時間：前景 60 秒、背景分頁 5 分鐘才寫一次
 // 量測方式：照報告的規模塞資料（app_settings 300 列、cards 600 張），看查詢計畫；
-//   SCAN（全表）＝讀整張表，SEARCH（走索引）＝讀符合的列。D1 的 rows_read 也是這樣算。
+//   SCAN（全表）＝讀整張表，SEARCH（走索引）＝讀符合的列。
 // 用法：node scripts/db-write-cost-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,7 @@ const call = async (token, p, method = 'GET', body, headers = {}) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
-// 查詢計畫是量 SQLite／D1 讀取成本用的；Postgres 模式（AIGILE_TEST_PG_URL）不比計畫，其他照驗
+// 查詢計畫是量 SQLite 讀取成本用的；Postgres 模式（AIGILE_TEST_PG_URL）不比計畫，其他照驗
 const plan = async sql => (TEST_PG_URL ? null : (await db.all('EXPLAIN QUERY PLAN ' + sql)).map(r => r.detail).join(' | '));
 const count = async (sql, ...a) => (await db.get(sql, ...a)).n;
 
