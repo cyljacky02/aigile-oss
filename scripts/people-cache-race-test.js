@@ -65,12 +65,13 @@ try {
 
   // 2. 成員表讀到一半被清快取
   const h2 = hold('SELECT * FROM participants ORDER BY rowid');
-  const pending = [touchPeople('清快取三'), call(boss.token, '/api/team-status')]; // 清快取後第一個重讀成員表的請求會卡住
+  await raw.run("UPDATE app_settings SET value = 'changed' WHERE key = 'people_ver'"); // 讓下一個請求整張重讀成員表
+  const pending = call(boss.token, '/api/team-status'); // 卡在讀成員表。會寫入的請求一次只跑一個，所以卡住的是讀取
   await h2.hit;
   await setWakes(9);
   await touchPeople('清快取四'); // 這個請求重讀到新的成員表並存進快取
   h2.release();
-  await Promise.all(pending);
+  await pending;
   assert.equal(await wakes(), 9, '成員表讀到一半被清快取：舊的這份不存回成員快取');
 
   // 沒有寫入時照舊用快取（不會每次都重算）
