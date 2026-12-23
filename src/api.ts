@@ -1,4 +1,6 @@
 // TypeScript 後端模組共用的型別與錯誤。模組寫法照 audit-log.ts，規則見 CONTRIBUTING.md「後端程式」
+import type { Context } from "hono";
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -37,3 +39,7 @@ export interface RequestScope {
 export interface ApiEnv {
   Variables: { me: Viewer; ctx: RequestScope };
 }
+
+/** 查詢參數，重複的取第一個。不用 Hono 的 c.req.query()：壞掉的 % 編碼（例如 %FF）結果跟其他 API 不同 */
+export const queryOf = (c: Context): Record<string, string> =>
+  Object.fromEntries([...new URL(c.req.url).searchParams].reverse());

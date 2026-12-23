@@ -6111,6 +6111,7 @@ window.AIGILE_EN = {
     "名稱「{0}」在「{1}」已被使用，請先請其中一位改名再加入": "The name \"{0}\" is already used in \"{1}\". Ask one of them to rename before adding.",
     "名稱「{0}」在「{1}」已被使用，請先請其中一位改名再設跨專案": "The name \"{0}\" is already used in \"{1}\". Ask one of them to rename before enabling cross-project.",
     "查看即時通道狀態": "view realtime channel status",
+    "查看管理稽核": "view the management audit log",
     "即時通道": "Realtime channel",
     "輪詢": "Polling",
     "尚未送出": "None sent yet",

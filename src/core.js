@@ -5869,7 +5869,7 @@ ${ending}`;
   // 所有 API 共用的一關：身分、工作區、資料還原、專案隔離、唯讀、預設帳密，然後才執行 handler
   async function guard(c, next) {
     const { url, timing } = c.env, req = c.req.raw, method = req.method;
-    const pattern = matchedRoutes(c).find(r => r.method === method)?.path; // 會執行的那一支。HEAD（Hono 會當成 GET）與 app.all 都對不到，一律 404
+    const pattern = matchedRoutes(c).find(r => r.method === method)?.path; // 會執行的那一支。Hono 會把 HEAD 當成 GET，這裡用原本的方法比對，所以照舊 404
     if (!pattern) return c.notFound();
     const routeKey = `${method} ${pattern}`;
     let params; // 壞的 % 編碼回 400，不是 500
@@ -5936,7 +5936,7 @@ ${ending}`;
     }
     c.set('params', params); c.set('me', me); c.set('ctx', ctx);
     let changedCard = null, isJson = false;
-    // c.json 換成平台的 JSON 回應，這樣每支 API 都照規則隱藏別的專案、標示人寫的內容，不會漏
+    // c.json 換成平台的 JSON 回應，每支 API 都套用：拿掉別人所屬、但看的人不在的專案（scrubProjects），AI 讀取時標示人寫的內容（markUntrusted）
     const toJson = c.json;
     Object.defineProperty(c, 'json', { value: (out, init, headers) => {
       timing.mark('route');

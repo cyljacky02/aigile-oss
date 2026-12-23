@@ -67,7 +67,7 @@ try {
   // 6. 中文專案代號編碼後找得到；多編一層就是另一個代號
   const id = encodeURIComponent(projects[0].id);
   await expect(send(admin, `/api/projects/${id}/members`), 200);
-  assert.notEqual((await send(admin, `/api/projects/${encodeURIComponent(id + '%')}/members`)).status, 200);
+  await expect(send(admin, `/api/projects/${encodeURIComponent(id)}/members`), 404, 'NOT_FOUND');
 
   // 7. 請求內容：壞 JSON 400、超過上限 413、正常只處理一次
   await expect(send(admin, '/api/messages', 'POST', '{bad'), 400, 'INVALID_REQUEST');

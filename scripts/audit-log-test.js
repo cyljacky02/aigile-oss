@@ -53,7 +53,7 @@ try {
   }
   assert.equal(ok(await call(admin.token, auditPath + '&limit=10')).items.length, 2, 'audit events remain append-only');
 
-  // Query contract: lenient paging values, empty filters ignored, strict dates, project check before date check
+  // Query contract: lenient paging values, empty filters ignored, unparseable dates rejected, project check before date check
   ok(await call(admin.token, rolePath, 'PUT', { role: 'admin' }));
   const all = ok(await call(admin.token, '/api/audit-log?limit=100'));
   assert.ok(all.items.length > 2 && all.nextBefore === null);
@@ -79,6 +79,12 @@ try {
   assert.deepEqual([missing.status, missing.body], [404, { error: { code: 'NOT_FOUND', message: '找不到這筆資料' } }]);
   assert.equal((await call(member.token, '/api/audit-log?from=nope')).status, 403, 'permission is checked before the query');
   assert.equal((await call(admin.token, '/api/audit-log/')).status, 404);
+
+  // Broken percent encoding is read the way URLSearchParams reads it, and + is a space
+  for (const [action, query] of [['\uFFFD', '%FF'], ['100%', '100%'], ['a b', 'a+b'], ['稽核', encodeURIComponent('稽核')]]) {
+    await db.run("INSERT INTO audit_log (workspace_id, project, actor_id, action, target_id, detail, at) VALUES ('default', NULL, ?, ?, 'x', '{}', ?)", ownerId, action, new Date().toISOString());
+    assert.equal((await ids('action=' + query)).length, 1, query);
+  }
 
   // Another workspace's events and projects stay invisible, even by direct filter
   await db.run("INSERT INTO workspaces (id, name) VALUES ('ws_other', 'Other')");

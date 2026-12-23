@@ -61,8 +61,11 @@ try {
   const flag = ['--no-experimental-strip-types', '--no-strip-types'].find(f => spawnSync(process.execPath, [f, '-e', '0']).status === 0);
   const noTs = [flag, '-p', 'process.features.typescript'];
   assert.equal(spawnSync(process.execPath, noTs, { encoding: 'utf8' }).stdout.trim(), 'false', '模擬舊版 Node');
+  for (const f of ['docs', 'migrations', 'public']) fs.cpSync(path.join(ROOT, f), path.join(bare, f), { recursive: true });
+  write(path.join(bare, 'dist/index.html'), '<!doctype html>'); // 不用先建置網頁
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(bare, 'node_modules'), 'junction');
   const port = await freePort();
-  const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: ROOT, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', AIGILE_TEST_PG_URL: '', DATABASE_URL: '' } });
+  const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: bare, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', AIGILE_TEST_PG_URL: '', DATABASE_URL: '' } });
   const closed = new Promise(resolve => server.on('close', resolve));
   let out = ''; for (const s of [server.stdout, server.stderr]) s.on('data', d => { out += d; });
   try {

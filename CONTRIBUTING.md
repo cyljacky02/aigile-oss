@@ -41,8 +41,9 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 - 新的 API 用 TypeScript 寫，照 `src/audit-log.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。改既有的 JavaScript API 不必順便搬。
 - 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。TypeScript 模組一律要登入；不用登入的 API 目前只能用 `route(…, { open: true })`。
-- 回傳資料一律用 `c.json()`。`guard` 會在裡面隱藏看不到的專案、標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過這些檢查。
-- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功，後者一律回 404。
+- 回傳資料一律用 `c.json()`。`guard` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
+- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `guard` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
+- 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
 - 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。

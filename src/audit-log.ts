@@ -4,6 +4,7 @@ import * as z from "zod"; // 用 * 才能去掉沒用到的部分，Workers 版�
 import {
   ApiError,
   invalid,
+  queryOf,
   type ApiEnv,
   type Db,
   type RequestScope,
@@ -62,11 +63,12 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
       workspace,
     );
     const allowed = projects.map((row) => row.id);
-    const project = c.req.query("project") || undefined;
+    const query = queryOf(c);
+    const project = query.project || undefined;
     if (project && !allowed.includes(project))
       throw new ApiError(404, "NOT_FOUND", "找不到這筆資料");
 
-    const parsed = Query.safeParse(c.req.query());
+    const parsed = Query.safeParse(query);
     if (!parsed.success) throw invalid(parsed.error.issues[0].message);
     const { action, actorId, from, until, before, limit } = parsed.data;
 

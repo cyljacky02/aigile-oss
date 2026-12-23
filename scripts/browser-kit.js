@@ -78,7 +78,7 @@ export function findBrowser() {
 // 測試直接查／改伺服器的暫存庫（同步）：SQLite 直接開檔；Postgres 模式（AIGILE_TEST_PG_URL）在子程序跑同一句，schema 跟伺服器一樣由資料夾決定
 const PG = !!process.env.AIGILE_TEST_PG_URL;
 const sqliteDo = (dir, fn) => {
-  const d = new DatabaseSync(path.join(dir, 'data', 'switch.db'), { timeout: 2000 });
+  const d = new DatabaseSync(path.join(dir, 'data', 'switch.db'));
   try {
     d.exec('PRAGMA busy_timeout = 5000');
     return fn(d);

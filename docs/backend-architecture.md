@@ -1,17 +1,17 @@
 # 後端架構：TypeScript 與 Hono
 
-狀態：第一階段已實作（分支 `cyljacky02/refactor/backend-modernization-phase-1`，以 PR #40 為基礎）。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
+狀態：第一階段已實作（PR #45）。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
 
 ## 1. 決定
 
-**Hono 取代 `core.js` 自製的路由比對，所有 API 都從同一個 Hono 進來。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
+**Hono 取代 `core.js` 自製的路由比對，447 支 API 都從同一個 Hono 進來（MCP 入口和規格文件照舊在它前面處理）。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
 
 ```text
 server.js / worker.js          平台差異：代理標頭、請求大小、SSE、靜態檔、排程（不變）
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
           ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
-          ├ route(…)           既有的 JavaScript API，446 支，handler 一行都沒改
+          ├ route(…)           既有的 JavaScript API，446 支。handler 只有收件匣改了一行
           └ api.route('/', …)  TypeScript 模組，目前是 audit-log.ts
 ```
 
@@ -30,7 +30,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 ### 換到了什麼，沒換到什麼
 
 - 新功能可以照 Hono 官方文件的寫法寫，有完整型別，權限檢查自動套用。
-- 自製的路由比對和參數解析沒有了。
+- 自製的路由比對沒有了。路徑參數仍由 `guard` 解碼，因為壞掉的 % 編碼要照舊回 400。
 - `core.js` 沒有變短（多 19 行）。它大的原因是業務規則都在裡面，要靠之後一個一個功能搬出來。
 
 ## 2. 三個一定要知道的 Hono 行為
@@ -39,7 +39,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 1. **Hono 預設會在 handler 那一層就把例外變成回應。** 這樣 `guard` 會以為寫入成功，例如改密碼失敗卻解除「必須改預設密碼」。所以 `onError` 只把錯誤再丟出去，由 `handleInner` 統一處理。
 2. **Hono 會把 `HEAD` 當成 `GET`，也會先解碼網址再比對。** 舊行為是 `HEAD` 回 404、照原始路徑比對。`guard` 和 `getPath` 維持舊行為。
-3. **`guard` 換掉了 `c.json`。** 平台回應要隱藏看不到的專案、替 AI 標示人寫的內容。放在 `c.json` 裡，照一般 Hono 寫法就會套用，不會漏。
+3. **`guard` 換掉了 `c.json`。** 平台回應要拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容。放在 `c.json` 裡，照一般 Hono 寫法就會套用，不會漏。
 
 ## 3. TypeScript 怎麼執行
 
@@ -73,8 +73,8 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 | 順序 | 範圍 | API 數 | 說明 |
 | --- | --- | --- | --- |
-| 1 | `card-timing`、`push`、`project-templates` | 11 | 小、相依少，適合確認寫法 |
-| 2 | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 有寫入，第一次在 TypeScript 用到還原鎖和 `db.batch` |
+| 1 | `card-timing`、`push`、`project-templates` | 11 | 小、相依少，適合確認寫法。`push` 和 `project-templates` 有少量寫入 |
+| 2 | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 寫入較多，會用到還原鎖和 `db.batch` |
 | 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
 | 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |
 | 5 | `login`、`launcher`、`cloud-ai`、`flow-*`、`approvals` 等 | 200 | 安全或流程核心，最後搬 |
@@ -115,7 +115,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 - CI 全過：Linux、Windows、macOS、Postgres、Docker（含 Postgres compose、amd64／arm64）、Node 22.13.0、本機 workerd＋D1。
 - Docker 用同一份資料從舊版升到新版再換回舊版：資料表結構、升級紀錄和稽核查詢結果都一樣，在新版寫入的資料換回後還在。
-- 已知差異只有一個：稽核查詢的文字參數帶壞掉的 UTF-8（例如 `%FF`）時，以前當成 `�` 比對，現在照原字串比對。
+- 目前沒有已知的 API 行為差異。
 
 **沒有驗證：** 真正的 Cloudflare 部署（含 Hyperdrive 和一鍵部署按鈕）、真正的 Microsoft AD。
 

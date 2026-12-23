@@ -126,9 +126,7 @@ jobs:
           node-version: 22.13.0
       - run: npm ci --omit=dev
       - name: Start the server and call the API
-        run: |
-          mkdir dist && echo '<!doctype html>' > dist/index.html
-          node scripts/run-all.js runtime-deps http-contract audit-log-test
+        run: node scripts/run-all.js runtime-deps http-contract audit-log-test
 
   # Bundle worker.js and run it in workerd with a local D1. Needs no Cloudflare account and deploys nothing.
   worker:
