@@ -81,13 +81,13 @@
   "statements": 2168
  },
  "runtimeSql": {
-  "distinct": 1713,
-  "onlyPlaceholders": 1407,
-  "needTranslation": 306,
+  "distinct": 1722,
+  "onlyPlaceholders": 1415,
+  "needTranslation": 307,
   "perRule": {
    "json_each": 188,
    "json_extract": 4,
-   "LIKE (case-insensitive)": 120,
+   "LIKE (case-insensitive)": 121,
    "INSERT OR IGNORE": 7,
    "instr": 5,
    "json_valid": 1,
@@ -96,7 +96,7 @@
    "PRAGMA": 23
   },
   "returning": 4,
-  "writes": 728,
+  "writes": 733,
   "translatorThrows": 0
  }
 }
