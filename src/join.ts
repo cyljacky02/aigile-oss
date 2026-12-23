@@ -402,18 +402,29 @@ export function joinRequests({
           "申請人已停用或刪除，請拒絕這個申請",
         );
       const at = nowIso();
-      // 先改狀態（同一筆只會成功一次），再加入專案
-      const { changes } = await db.run(
-        "UPDATE join_requests SET status = 'approved', role = ?, read_only = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
-        role,
-        readOnly ? 1 : 0,
-        me.id,
-        at,
-        request.id,
-      );
-      if (!changes) throw decided("這個申請已經處理過了");
       const current = projectsOf(person);
-      if (!current.includes(project.id))
+      const joined = current.includes(project.id);
+      // 唯讀先寫好才加入，最後才標核准：中間停了，申請還在，再核准一次就好，也不會先拿到能改的權限
+      const viewers = await loadReadOnly(true);
+      const ids = new Set(viewers[project.id]);
+      if (readOnly) ids.add(person.id);
+      else if (!joined) ids.delete(person.id);
+      if (ids.size !== (viewers[project.id]?.length ?? 0)) {
+        const [sql, args] = saveSetting("read_only", {
+          ...viewers,
+          [project.id]: [...ids],
+        });
+        await db.run(sql, ...args);
+        await loadReadOnly(true);
+      }
+      if (role) {
+        const roles = await loadProjectRoles(true);
+        await saveProjectRoles({
+          ...roles,
+          [person.id]: { ...roles[person.id], [project.id]: role },
+        });
+      }
+      if (!joined)
         await applyMembership(
           ctx,
           me,
@@ -427,23 +438,15 @@ export function joinRequests({
           ],
           { byLeader: !admin },
         );
-      if (role) {
-        const roles = await loadProjectRoles(true);
-        await saveProjectRoles({
-          ...roles,
-          [person.id]: { ...roles[person.id], [project.id]: role },
-        });
-      }
-      if (readOnly) {
-        const viewers = await loadReadOnly(true);
-        const ids = new Set([...(viewers[project.id] ?? []), person.id]);
-        const [sql, args] = saveSetting("read_only", {
-          ...viewers,
-          [project.id]: [...ids],
-        });
-        await db.run(sql, ...args);
-        await loadReadOnly(true);
-      }
+      const { changes } = await db.run(
+        "UPDATE join_requests SET status = 'approved', role = ?, read_only = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+        role,
+        readOnly ? 1 : 0,
+        me.id,
+        at,
+        request.id,
+      );
+      if (!changes) throw decided("這個申請已經處理過了");
       await db.batch([
         projEvent(
           project.id,

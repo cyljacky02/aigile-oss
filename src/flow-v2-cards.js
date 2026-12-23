@@ -455,10 +455,10 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
       ifWritten(logArgs(c, me, line + note), c, step.id, 'choose', me.id, at),
       ...(d.chosen && range.length ? [[`${EVENT_COLS} SELECT ?,?,?,?,?,?,?,?,? ${WRITTEN_EV}`,
         [c.seq, step.id, null, 'back', null, JSON.stringify({ to: step.id, tos: [], range, from: step.id, why: 'rechoose' }), reason, me.id, at, c.seq, step.id, 'choose', me.id, at]]] : []),
+      ...(picks.length ? approvals.assign().writes(c, loaded, me, picks, [' ' + WRITTEN_EV, [c.seq, step.id, 'choose', me.id, at]]) : []),
     ]);
     if (!saved) throw new ApiError(409, 'CHANGED', '剛剛有人動過這張卡，請重新整理再選');
     await dropAsks(c, step.id, [...(d.suggesters || []), ...(d.ai?.who ? [d.ai.who.participantId] : []), ...(d.who || []).map(p => p.participantId)]);
-    if (picks.length) await approvals.assign().save(c, loaded, me, picks);
     if (d.chosen) await notify(ctx, me, c, [c.owner_id], `[通知] ${key(c)} ${line}`, `flowv2_choose_${c.seq}_${step.id}_${Date.parse(at)}`);
     else if (byAi) await notify(ctx, me, c, [c.owner_id], `[通知] ${key(c)}「${step.name}」由 ${me.name}（AI）選「${opt.label}」：${reason}
 人可以在卡片上改選（要寫原因）。`, `flowv2_aichoose_${c.seq}_${step.id}_${Date.parse(at)}`, false);

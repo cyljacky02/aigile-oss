@@ -124,15 +124,21 @@ export function registerFlowAssign({ route, db, approvals, cardSeqByKey, cardKey
     if (must) for (const x of left) if (x.best) rows.push({ stepId: x.step.id, name: x.step.name, to: x.best.participantId, how: x.mine ? 'mine' : 'default' });
     return rows.filter(r => !r.kept);
   }
-  async function save(c, f, me, rows) {
+  // 指定人選要寫的句子，跟讓下一步開始的那筆放同一個 batch：分開寫的話，中間有人打開卡片，平台會先挑別人
+  // written＝那筆真的寫進去才寫的條件 [sql, 參數]
+  function writes(c, f, me, rows, [where, args] = ['', []]) {
+    const at = nowIso(), stmts = [];
     for (const r of rows) {
-      await db.run('INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) VALUES (?,?,?,?,?,?,?,?,?)', c.seq, r.stepId, null, 'assign', null, JSON.stringify({ to: r.to, how: r.how }), r.reason || null, me.id, nowIso());
-      await log(c, me, `流程「${r.name}」指定給 ${f.people.get(r.to)?.name || '?'}${r.how === 'default' ? '（沒挑，平台預設）' : r.how === 'mine' ? '（沒挑，給這張卡的負責人）' : ''}${r.reason ? '：' + r.reason : ''}`);
+      stmts.push(['INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,?' + where, [c.seq, r.stepId, null, 'assign', null, JSON.stringify({ to: r.to, how: r.how }), r.reason || null, me.id, at, ...args]]);
+      const [sql, values] = logStmt(c, me, `流程「${r.name}」指定給 ${f.people.get(r.to)?.name || '?'}${r.how === 'default' ? '（沒挑，平台預設）' : r.how === 'mine' ? '（沒挑，給這張卡的負責人）' : ''}${r.reason ? '：' + r.reason : ''}`);
+      stmts.push([sql + where, [...values, ...args]]);
       // 換人做：原本被叫的人那則「輪到你做」不用再回（同一步只留現在做的人）
-      if (r.how === 'reassign' || r.how === 'again') await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id <> ? AND message_id IN (SELECT id FROM messages WHERE request_id ILIKE ? ESCAPE '!')`, nowIso(), r.to, `flowdoer!_${c.seq}!_${String(r.stepId).replace(/[!%_]/g, m => '!' + m)}!_%`);
+      if (r.how === 'reassign' || r.how === 'again') stmts.push([`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id <> ? AND message_id IN (SELECT id FROM messages WHERE request_id ILIKE ? ESCAPE '!')`, [at, r.to, `flowdoer!_${c.seq}!_${String(r.stepId).replace(/[!%_]/g, m => '!' + m)}!_%`]]);
     }
+    return stmts;
   }
-  const log = (c, me, t) => db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', c.seq, nowIso(), me ? me.id : 'system', me ? (me.kind === 'human' ? '網頁' : 'API') : '系統', t.slice(0, 500));
+  const logStmt = (c, me, t) => ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,?', [c.seq, nowIso(), me ? me.id : 'system', me ? (me.kind === 'human' ? '網頁' : 'API') : '系統', t.slice(0, 500)]];
+  const log = (c, me, t) => { const [sql, args] = logStmt(c, me, t); return db.run(sql, ...args); };
 
   // 卡片重算時：輪到了還沒人做就由平台挑、叫醒那一位（各只一次）；把「誰做」放到 steps[].doer
   // ctx.system＝排程或自動步驟觸發，me 只是借名，不算他看過
@@ -284,8 +290,8 @@ ${turnText({ cardId: cardKey(c), s: cur, events: f.v2.events, ai: list.every(p =
     if (p.participantId === cur.doer?.participantId) throw new ApiError(409, 'SAME_DOER', '現在就是這一位');
     const reason = text(b.reason, 300);
     if (!reason) throw invalid('改派要寫原因（reason）');
-    await save(c, f, me, [{ stepId: s.id, name: s.name, to: p.participantId, how: 'reassign', reason }]);
+    await db.batch(writes(c, f, me, [{ stepId: s.id, name: s.name, to: p.participantId, how: 'reassign', reason }]));
     return approvals.after(c, ctx, me);
   });
-  return { run, plan, save, forAi, doerOf, given: (c, f, s) => { const d = doerOf(c, f, s); return given(d) ? d : null; } };
+  return { run, plan, writes, forAi, doerOf, given: (c, f, s) => { const d = doerOf(c, f, s); return given(d) ? d : null; } };
 }
