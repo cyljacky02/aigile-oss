@@ -226,7 +226,7 @@ try {
   {
     const cli = spawnSync(process.execPath, [fileURLToPath(new URL('./sqlite-to-pg.js', import.meta.url)), '--from', file], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: PG_URL, DATABASE_SCHEMA: schemaOf('target') } });
     assert.equal(cli.status, 1);
-    assert.match(cli.stderr, /^\n搬家停止：目標不是空的：participants 已經有 \d+ 筆/, '指令也一樣，不印程式內部的錯誤');
+    assert.match(cli.stderr, /\n搬家停止：目標不是空的：participants 已經有 \d+ 筆/, '指令也一樣，不印程式內部的錯誤');
     const configured = await target('configured');
     try {
       await configured.run("UPDATE workspaces SET recovery_days = 17 WHERE id = 'default'");

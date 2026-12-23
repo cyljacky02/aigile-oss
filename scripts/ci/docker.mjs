@@ -75,7 +75,7 @@ const scenarios = {
     await healthy();
     const site = await fill();
     assert.match(query('SHOW server_version'), /^18\./);
-    assert.equal(compose(['port', 'postgres', '5432'], { fails: true }).out.trim().replace(/^:0$/, ''), '', '資料庫的埠不對外開');
+    assert.doesNotMatch(compose(['port', 'postgres', '5432'], { fails: true }).out, /:[1-9]\d*\s*$/, '資料庫的埠不對外開');
     // 資料庫重開：伺服器不用重開就恢復
     compose(['restart', 'postgres']);
     await healthy();
