@@ -1,7 +1,8 @@
 // 測試共用：開一個 Postgres 資料庫。同一個檔案路徑對到同一個 schema（重開資料還在），不同路徑互不影響。
 // 安全：AIGILE_TEST_PG_URL 只准本機（localhost、127.0.0.1）或 CI 的 postgres 服務，其他一律拒跑，絕不連正式庫。
 import path from 'node:path';
-import { assertTestPgUrl, connectDb, openPgDb, testSchemaFor } from '../src/db-pg.js';
+import pg from 'pg';
+import { assertTestPgUrl, connectDb, openPgDb, testSchemaFor, types } from '../src/db-pg.js';
 
 export const TEST_PG_URL = process.env.AIGILE_TEST_PG_URL || '';
 if (!TEST_PG_URL) {
@@ -24,3 +25,17 @@ export async function tableNames(db) {
 
 // 測試直接改伺服器（server.js）的資料：例如把時間改成過去。只連線，不升級、不加專案。用完 await close()
 export const peekTestDb = async file => connectDb(assertTestPgUrl(TEST_PG_URL), { schema: schemaOf(file), max: 2 });
+
+/** 空的 schema，給升級測試自己建表：{ pool, schema, rows(sql, values) }。只有一條連線，用完 await pool.end() */
+export async function emptySchema(file) {
+  const schema = schemaOf(file);
+  const pool = new pg.Pool({ connectionString: assertTestPgUrl(TEST_PG_URL), max: 1, types, options: `-c search_path=${schema}` });
+  await pool.query(`CREATE SCHEMA ${schema}`);
+  return { pool, schema, rows: async (sql, values) => (await pool.query(sql, values)).rows };
+}
+
+/** 查詢計畫（文字）。不准整張掃，資料再少也看得出來有沒有索引可以用 */
+export async function explain(db, sql, ...args) {
+  const [, plan] = await db.batch([['SET LOCAL enable_seqscan = off', []], ['EXPLAIN ' + sql, args]], { rows: true });
+  return plan.map(row => row['QUERY PLAN']).join('\n');
+}
