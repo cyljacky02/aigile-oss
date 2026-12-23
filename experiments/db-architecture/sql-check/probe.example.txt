@@ -1,0 +1,35 @@
+import type { Db, Row } from "/Users/bread/orca/workspaces/aigile-oss-alansid/phase-2-research/src/api.ts";
+export async function probe(db: Db, id: string, n: number) {
+  // 1 LEFT JOIN: participants.name is NOT NULL but nullable after LEFT JOIN
+  await db.get<{ name: string }>("SELECT o.name FROM cards c LEFT JOIN participants o ON o.id = c.owner_id WHERE c.seq = ?", n);
+  // 2 aggregate typed wrongly
+  await db.get<{ total: string }>("SELECT COUNT(*) AS total FROM cards");
+  // 3 wrong argument type into column
+  await db.run("UPDATE cards SET version = ? WHERE seq = ?", "abc", id);
+  // 4 double-quoted misspelled identifier (SQLite falls back to string)
+  await db.all<{ seq: number }>('SELECT seq FROM cards WHERE "statux" = ?', id);
+  // 5 swapped args
+  await db.run("UPDATE cards SET title = ?, updated_at = ? WHERE seq = ?", "2026", "title", n);
+  // 6 row type nullable column claimed not null
+  await db.get<{ owner_id: string }>("SELECT owner_id FROM cards WHERE seq = ?", n);
+  // 7 MAX on empty table claimed not null
+  await db.get<{ m: string }>("SELECT MAX(updated_at) AS m FROM cards");
+  // 8 insert misses NOT NULL column without default
+  await db.run("INSERT INTO cards (seq) VALUES (?)", n);
+  // 9 text compared to number literal type mismatch
+  await db.all<Row<"cards","seq">>("SELECT seq FROM cards WHERE title = 5");
+  // 10 runtime-built
+  const col = Math.random() > 0.5 ? "title" : "reasonx";
+  await db.all<Row<"cards","seq">>(`SELECT seq FROM cards WHERE ${col} = ?`, id);
+}
+
+export async function more(db: Db, maybe: string | null, flag: boolean, n: number) {
+  const sql = "SELECT seq FROM cards WHERE seq = ? AND title = ?";
+  await db.all<Row<"cards","seq">>(sql, n); // 11 one bind missing, SQL in a constant
+  await db.run("INSERT INTO invites (id, token_hash, name, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)", "a", "b", "c", "d", n, "soon"); // 12 text into a number
+  await db.run("UPDATE cards SET title = ? WHERE seq = ?", maybe, n); // 13 NULL into NOT NULL
+  await db.run("UPDATE cards SET is_release = ? WHERE seq = ?", flag, n); // 14 boolean
+  await db.get<Row<"cards","seq">>("SELECT nosuch(seq) AS seq FROM cards"); // 15 unknown function
+  await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM cards"); // correct
+  await db.get<{ name: string | null }>("SELECT o.name FROM cards c LEFT JOIN participants o ON o.id = c.owner_id"); // correct
+}

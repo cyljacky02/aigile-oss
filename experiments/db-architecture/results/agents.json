@@ -2,8 +2,9 @@
  {
   "name": "B-1.ts",
   "lines": 126,
-  "casts": 10,
+  "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 0,
   "compile": [],
   "sqlChecker": null,
   "failed": {}
@@ -11,8 +12,9 @@
  {
   "name": "B-2.ts",
   "lines": 135,
-  "casts": 12,
+  "casts": 1,
   "rawSql": 0,
+  "handWrittenRowTypes": 0,
   "compile": [],
   "sqlChecker": null,
   "failed": {}
@@ -20,26 +22,37 @@
  {
   "name": "B-3.ts",
   "lines": 232,
-  "casts": 14,
+  "casts": 0,
   "rawSql": 1,
+  "handWrittenRowTypes": 0,
   "compile": [],
   "sqlChecker": null,
-  "failed": {}
+  "failed": {
+   "renameTemplate: two at once": [
+    "pg16: 2 audit rows for one rename"
+   ]
+  }
  },
  {
   "name": "B-4.ts",
   "lines": 236,
-  "casts": 11,
+  "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 0,
   "compile": [],
   "sqlChecker": null,
-  "failed": {}
+  "failed": {
+   "renameTemplate: two at once": [
+    "pg16: 2 audit rows for one rename"
+   ]
+  }
  },
  {
   "name": "D-1.ts",
   "lines": 195,
   "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 4,
   "compile": [],
   "sqlChecker": {
    "problems": [],
@@ -53,6 +66,7 @@
   "lines": 184,
   "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 4,
   "compile": [],
   "sqlChecker": {
    "problems": [],
@@ -66,19 +80,25 @@
   "lines": 228,
   "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 4,
   "compile": [],
   "sqlChecker": {
    "problems": [],
    "notChecked": 1,
    "of": 10
   },
-  "failed": {}
+  "failed": {
+   "renameTemplate: two at once": [
+    "pg16: 2 audit rows for one rename"
+   ]
+  }
  },
  {
   "name": "D-4.ts",
   "lines": 228,
-  "casts": 2,
+  "casts": 0,
   "rawSql": 0,
+  "handWrittenRowTypes": 3,
   "compile": [],
   "sqlChecker": {
    "problems": [],
@@ -89,6 +109,9 @@
    "claimInvite": [
     "sqlite: Expected values to be strictly deep-equal: + actual - expected   { +   projects: [ +     'A',",
     "pg16: Expected values to be strictly deep-equal: + actual - expected   { +   projects: [ +     'A',"
+   ],
+   "renameTemplate: two at once": [
+    "pg16: 2 audit rows for one rename"
    ]
   }
  }

@@ -41,7 +41,7 @@ const CHECKS = {
   'purgeNotices': async (f, db) => { assert.equal(await f.purgeNotices(60, 2), 2); assert.deepEqual((await db.all('SELECT id FROM account_notices ORDER BY id')).map(r => r.id), ['a1', 'a2', 'a3', 'a6']); assert.equal(await f.purgeNotices(60, 100), 2); assert.equal(await f.purgeNotices(60, 100), 0); },
 };
 const options = { target: 9, module: 99, moduleResolution: 100, allowJs: true, checkJs: false, noEmit: true, strict: true, skipLibCheck: true, allowImportingTsExtensions: true, types: [], lib: ['lib.es2022.d.ts', 'lib.webworker.d.ts'] };
-const program = ts.createProgram(files.map(f => path.join(OUT, f)), options), summary = [];
+const program = ts.createProgram(files.map(f => path.join(OUT, f)), options), summary = [], count = (root, test) => { let n = 0; (function visit(node) { if (test(node)) n++; ts.forEachChild(node, visit); })(root); return n; };
 for (const name of files) {
   const file = path.join(OUT, name), source = program.getSourceFile(file), compile = [...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)].map(d => `${source.getLineAndCharacterOfPosition(d.start).line + 1}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ').slice(0, 160)}`);
   const sql = name[0] === 'D' ? checkSources(program, [file], SCHEMA) : null, failed = {}, warn = [];
@@ -50,10 +50,14 @@ for (const name of files) {
       for (const [check, run] of Object.entries(CHECKS)) try { await run(f, p.db); } catch (e) { (failed[check] ??= []).push(`${platform}: ${String(e.message).split('\n').filter(Boolean).slice(0, 5).join(' ').slice(0, 220)}`); }
     } finally { await p.close(); }
   }
+  { // found by a council reviewer: two renames that wait for the same row on PostgreSQL must not both write an audit row
+    const p = await openPlatform('pg16'); const lock = await p.native.pool.connect(); try { await fixture(p.db); const f = (await import(file)).queries(p.db);
+      await lock.query('BEGIN'); await lock.query("SELECT 1 FROM project_templates WHERE id = 't1' FOR UPDATE"); const both = Promise.allSettled(['X', 'Y'].map(to => f.renameTemplate({ id: 't1', workspace: 'default', from: 'Old', to, actor: 'p1', at: T(8) }))); await new Promise(done => setTimeout(done, 400)); await lock.query('ROLLBACK'); await both;
+      const { n } = await p.db.get('SELECT COUNT(*) AS n FROM audit_log'); if (n !== 1) failed['renameTemplate: two at once'] = [`pg16: ${n} audit rows for one rename`]; } finally { lock.release(); await p.close(); } }
   const text = fs.readFileSync(file, 'utf8');
-  summary.push({ name, lines: text.split('\n').filter(l => l.trim() && !l.trim().startsWith('//')).length, casts: (text.match(/\bas (?!const|["'])[A-Z{\w]/g) || []).length, rawSql: (text.match(/\bsql(<|`)/g) || []).length, compile, sqlChecker: sql && { problems: sql.problems.map(x => `${x.line}: ${x.message}`), notChecked: sql.unknown.length, of: sql.statements }, failed });
+  summary.push({ name, lines: text.split('\n').filter(l => l.trim() && !l.trim().startsWith('//')).length, casts: count(source, n => ts.isAsExpression(n) || ts.isNonNullExpression(n)), rawSql: count(source, n => ts.isTaggedTemplateExpression(n) && n.tag.getText(source).startsWith('sql')), handWrittenRowTypes: count(source, n => ts.isCallExpression(n) && /^db\.(get|all)$/.test(n.expression.getText(source)) && /\{/.test(n.typeArguments?.[0]?.getText(source) ?? '')), compile, sqlChecker: sql && { problems: sql.problems.map(x => `${x.line}: ${x.message}`), notChecked: sql.unknown.length, of: sql.statements }, failed });
 }
-console.table(summary.map(s => ({ name: s.name, lines: s.lines, casts: s.casts, rawSql: s.rawSql, compileErrors: s.compile.length, sqlCheckerProblems: s.sqlChecker?.problems.length, failedChecks: Object.keys(s.failed).length, of: Object.keys(CHECKS).length })));
+console.table(summary.map(s => ({ name: s.name, lines: s.lines, casts: s.casts, rawSql: s.rawSql, handWrittenRowTypes: s.handWrittenRowTypes, compileErrors: s.compile.length, sqlCheckerProblems: s.sqlChecker?.problems.length, failedChecks: Object.keys(s.failed).length, of: Object.keys(CHECKS).length + 1 })));
 for (const s of summary) { console.log('\n== ' + s.name); for (const c of s.compile) console.log('  compiler ' + c); for (const c of s.sqlChecker?.problems ?? []) console.log('  checker ' + c); for (const [k, v] of Object.entries(s.failed)) console.log(`  test ${k}: ${[v].flat().join(' || ')}`); }
 fs.writeFileSync(path.join(HERE, 'results/agents.json'), JSON.stringify(summary, null, 1));
 process.exit(0);
