@@ -96,7 +96,7 @@ function pgSync(dir, op, q, args) {
 // 畫面測試直接開伺服器的暫存庫，介面跟 DatabaseSync 一樣（prepare().run／get／all、close）：SQLite 開檔，Postgres 模式走子程序（dataDir ＝ 伺服器的 DATA_DIR）
 export function openStageDb(dataDir) {
   const dir = path.dirname(dataDir);
-  if (!PG) return new DatabaseSync(path.join(dataDir, 'switch.db'));
+  if (!PG) return new DatabaseSync(path.join(dataDir, 'switch.db'), { timeout: 2000 });
   return { prepare: q => ({ run: (...v) => pgSync(dir, 'run', q, v), get: (...v) => pgSync(dir, 'get', q, v), all: (...v) => pgSync(dir, 'all', q, v) }), close() {} };
 }
 

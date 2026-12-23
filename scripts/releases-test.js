@@ -35,6 +35,7 @@ try {
   for (const d of ['scripts', 'docs', 'public', 'src', 'migrations', 'dist']) fs.cpSync(new URL(d + '/', root), path.join(bare, d), { recursive: true });
   fs.copyFileSync(new URL('package.json', root), path.join(bare, 'package.json'));
   fs.copyFileSync(new URL('server.js', root), path.join(bare, 'server.js'));
+  fs.symlinkSync(new URL('node_modules', root), path.join(bare, 'node_modules'), 'junction'); // 這裡只測沒有 git；沒裝套件的情形在 runtime-deps-test
   const { startKit } = await import(pathToFileURL(path.join(bare, 'scripts/browser-kit.js')));
   const kit = await startKit('fresh-releases', { env: { DATABASE_URL: '', AIGILE_TEST_PG_URL: '' } });
   try {

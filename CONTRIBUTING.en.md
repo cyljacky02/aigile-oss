@@ -4,7 +4,7 @@ Thank you for contributing! This guide covers local development, testing, and wh
 
 ## Local development
 
-Requires Node.js 22.13+ (24 recommended). SQLite works out of the box. To use PostgreSQL or extract text from PDFs, run `npm install` to install the optional dependencies (`pg`, `unpdf`).
+Requires Node.js 22.13+ (24 recommended). `npm start` installs the packages it needs, so SQLite works out of the box. To run tests, use PostgreSQL or extract text from PDFs, run `npm install` first.
 
 ```bash
 npm start      # http://localhost:3000, data stored in ./data
@@ -17,7 +17,7 @@ Opening the app for the first time creates the "Default project" and an initial 
 ```bash
 npm test                     # Full suite (~263 scripts + React unit tests + Playwright UI tests on both frontends; ~20 min in CI), printing failures at the end
 npm test -- skill            # Run legacy script tests whose filenames match "skill"
-node scripts/<name>-test.js  # Run one script test
+node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versions use npm test -- <name>)
 ```
 
 - Tests spin up an isolated server in a temporary directory and never touch your `./data`.
@@ -34,6 +34,31 @@ node scripts/<name>-test.js  # Run one script test
 4. Write comments that explain behavior and design rationale; do not mention real person names, internal ticket IDs, or chat message IDs. Describe the feature or fix clearly in commit messages.
 5. Changes to downloadable scripts in `public/` (`watcher.mjs`, `aigile-setup.mjs`, etc.) have their hashes verified automatically.
 6. Any new or updated UI Chinese strings (`web/src`, `web/index.html`, server error messages) must have English translations in `public/i18n/en.js` (and React strings use `L()` / `t()`). Run `node scripts/i18n-scan.js` / `i18n-test` to verify. Message bodies and protocol tags (`[接單]`, `[完成]`, etc.) stay as-is.
+
+## Backend code
+
+The backend is moving from JavaScript to TypeScript and Hono one feature at a time. The design, the reasons and what is left are in [Backend architecture](docs/backend-architecture.md) (in Chinese).
+
+- Write new APIs in TypeScript, following `src/audit-log.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. Editing an existing JavaScript API does not mean you have to migrate it.
+- Sign-in, workspaces, project isolation and the restore lock are handled by `guard` in `core.js` for both styles. A module only checks its own permission (for example `requireAdmin`) and never parses tokens. TypeScript modules always require sign-in; for now an API without sign-in must use `route(…, { open: true })`.
+- Always return data with `c.json()`. `guard` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
+- To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `guard` checked the permissions of a different API, and answers 404 when no other path matches.
+- Read query parameters with `queryOf(c)` from `api.ts`, not `c.req.query()`. The two treat broken percent encoding differently.
+- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first.
+- The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
+- `src/*.ts` runs on both Node and Workers: use Web standard APIs only, use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
+- `/api/response-items` calls the handlers of 9 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use.
+- `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
+
+## Dependencies
+
+The rule is **minimal and justified**, not zero.
+
+- Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:sqlite`.
+- Use a well-maintained library when it clearly improves maintainability, correctness, security or developer productivity. Do not write your own copy instead.
+- Say in the PR why the package is needed and why built-in features are not enough.
+- Packages the server needs to run go in `dependencies` with an exact version, and must work on both Node and Workers. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
+- Exception: `public/*.mjs` and `packages/aigile-launcher` are downloaded to members' computers and run without `npm install`, so they use Node built-ins only.
 
 ## Database schema changes
 

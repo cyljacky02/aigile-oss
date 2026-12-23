@@ -100,8 +100,8 @@ export function scanWeb(root = ROOT) {
 }
 export function scanServer(root = ROOT) {
   const keys = new Set();
-  const re = /(?:ApiError\(\s*\d+\s*,\s*'[A-Z_]+'\s*,\s*|invalid\(\s*|fieldErr\(\s*'[a-zA-Z]+'\s*,\s*|reject\(\s*\d+\s*,\s*'[A-Z_]+'\s*,\s*)(['`])/g;
-  for (const f of fs.readdirSync(path.join(root, 'src')).filter(f => f.endsWith('.js'))) {
+  const re = /(?:ApiError\(\s*\d+\s*,\s*['"][A-Z_]+['"]\s*,\s*|addIssue\(\{\s*code:\s*"custom",\s*message:\s*|invalid\(\s*|fieldErr\(\s*'[a-zA-Z]+'\s*,\s*|reject\(\s*\d+\s*,\s*'[A-Z_]+'\s*,\s*)(['"`])/g; // .ts 用雙引號；addIssue 是 zod 的自訂錯誤
+  for (const f of fs.readdirSync(path.join(root, 'src')).filter(f => /\.[jt]s$/.test(f))) {
     const s = fs.readFileSync(path.join(root, 'src', f), 'utf8');
     for (const m of s.matchAll(re)) {
       const q = m[1]; let i = m.index + m[0].length, t = '', holes = 0;

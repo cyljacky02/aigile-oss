@@ -1,6 +1,6 @@
 // 驗收測試：Docker 與 docker compose 一行啟動、發佈映像、CI 三平台（檔案內容檢查；測試不跑 Docker、不連 GitHub）
 // 實際 build 與啟動在開發時驗過：docker compose up 後 admin 登入、非 root、資料在 volume、重啟資料還在、ADMIN_PASSWORD、健康檢查
-// 1. Dockerfile：Node 22 官方映像、非 root 執行、資料在 /data volume、啟動 server.js、有健康檢查；只裝選用的 pg（npm ci 照 package-lock）
+// 1. Dockerfile：Node 22 官方映像、非 root 執行、資料在 /data volume、啟動 server.js、有健康檢查；只裝執行要用的套件（npm ci 照 package-lock）
 // 2. docker-compose.yml：3000 埠、volume、ADMIN_PASSWORD 等環境變數有設才帶；docker-compose.postgres.yml 連 Postgres 一起起來
 // 3. .dockerignore 排除 data、.aigile、node_modules、密鑰檔
 // 4. README 的快速開始是 Docker，本機第二、Cloudflare 放後面
@@ -21,7 +21,7 @@ try {
   assert.match(df, /EXPOSE 3000/);
   assert.match(df, /HEALTHCHECK[\s\S]*\/api\/health/, '健康檢查');
   assert.match(df, /CMD \["node", "server\.js"\]/);
-  // 唯一的套件是 Postgres 連線（pg，選用）：照 package-lock 固定版本裝，不裝開發用的；先複製 package*.json 再 npm ci（改程式不用重裝）
+  // 照 package-lock 固定版本裝，不裝開發用的；先複製 package*.json 再 npm ci（改程式不用重裝）
   // 兩段式：第一段裝開發套件建置網頁，執行映像（最後一段）只裝執行要用的
   const stages = df.split(/^(?=FROM )/m).filter(s => s.startsWith('FROM '));
   assert.equal(stages.length, 2, '兩段式建置');
@@ -33,7 +33,12 @@ try {
   assert.match(installs[0], /npm ci --omit=dev/, '用 npm ci 照 package-lock 裝，不裝開發用的');
   assert.ok(stages[1].indexOf('COPY package.json package-lock.json') < stages[1].indexOf('npm ci'), '先複製 package*.json 再安裝');
   const pkg = JSON.parse(read('package.json'));
-  assert.deepEqual(Object.keys(pkg.dependencies || {}), [], '免裝套件也能啟動');
+  // 執行一定要的套件要少而且有理由（CONTRIBUTING「相依套件」），版本固定；要加就連這裡一起改。npm start 會自動安裝（runtime-deps-test 驗）
+  assert.deepEqual(Object.keys(pkg.dependencies), ['hono', 'zod'], '必要套件只有 hono、zod');
+  for (const [name, version] of Object.entries(pkg.dependencies)) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} 版本固定`);
+    assert.equal(JSON.parse(read('package-lock.json')).packages[`node_modules/${name}`].version, version, `${name} 與鎖檔版本相同`);
+  }
   assert.equal(pkg.optionalDependencies.unpdf, '1.9.1', 'PDF 抽字套件版本固定');
   assert.deepEqual(Object.keys(pkg.optionalDependencies || {}).sort(), ['ldapts', 'pg', 'unpdf'], '選用套件涵蓋公司目錄、PostgreSQL 與 PDF');
   assert.equal(JSON.parse(read('package-lock.json')).packages['node_modules/ldapts'].version, pkg.optionalDependencies.ldapts, '目錄套件與鎖檔版本相同');

@@ -28,7 +28,7 @@ export async function tableNames(db) {
 // Postgres 開同一個 schema。介面跟 openTestDb 一樣（get／all／run 都是非同步），用完 await close()
 export async function peekTestDb(file) {
   if (TEST_PG_URL) return openTestDb(file, { legacyProjects: false });
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file, { timeout: 2000 }); // 伺服器同時在寫：等一下，不要馬上失敗（跟 src/db-node.js 一樣）
   return {
     async get(sql, ...args) { return db.prepare(sql).get(...args) ?? null; },
     async all(sql, ...args) { return db.prepare(sql).all(...args); },

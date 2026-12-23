@@ -1,7 +1,8 @@
 # CI: run the full test suite (including the real-browser UI tests) on Linux, Windows and macOS,
 # and build the Docker image, on every push and pull request.
 # SQLite uses unpdf for PDF extraction and does not need the optional Postgres driver.
-# The Postgres job installs the one optional dependency (pg) and runs the same full suite against a Postgres service.
+# Two small jobs cover runtimes the full suite does not: the oldest supported Node, and the Worker in local workerd.
+# The Postgres job runs the same full suite against a Postgres service.
 # Publishing the image to ghcr.io on a version tag is in release.yml.
 name: CI
 
@@ -50,7 +51,9 @@ jobs:
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const b = findBrowser(); console.log('browser:', b); if (!b) process.exit(1);"
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const { execFileSync } = await import('node:child_process'); try { console.log(execFileSync(findBrowser(), ['--version'], { encoding: 'utf8', timeout: 20000 }).trim()); } catch (e) { console.log('browser version: ' + e.message); }"
       - name: Verify SQLite without optional packages
-        run: node scripts/kb-no-curate-test.js --without-unpdf
+        run: |
+          npm ci --omit=dev --omit=optional
+          node scripts/kb-no-curate-test.js --without-unpdf
       - run: npm ci --include=optional
       - name: Run tests
         run: npm test
@@ -63,6 +66,10 @@ jobs:
       - name: Check the React frontend
         if: success() || failure()
         run: npm run web:check
+      # Backend TypeScript (src/**/*.ts): strict types, lint, format
+      - name: Check the backend TypeScript
+        if: success() || failure()
+        run: npm run server:check
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -107,6 +114,31 @@ jobs:
         with:
           name: playwright-postgres
           path: web/test-results
+
+  # package.json allows Node 22.13, which cannot run .ts files by itself (src/ts-loader.js fills in).
+  oldest-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - run: npm ci --omit=dev
+      - name: Start the server and call the API
+        run: node scripts/run-all.js runtime-deps http-contract audit-log-test
+
+  # Bundle worker.js and run it in workerd with a local D1. Needs no Cloudflare account and deploys nothing.
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/worker-smoke.mjs
 
   # Exercise the release build under QEMU without registry credentials or publishing.
   docker-multiarch:

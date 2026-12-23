@@ -1,4 +1,4 @@
-// npm start 之前自動把 React 網頁建好；建置失敗必須停止，不能啟動過期或缺少的畫面。
+// npm start 之前自動裝好伺服器要用的套件、把 React 網頁建好；失敗必須停止，不能啟動過期或缺少的畫面。
 // 不建置：設 AIGILE_SKIP_BUILD=1。Docker 的 CMD 直接跑 node server.js，不經過這裡。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,15 +32,22 @@ function run(args) {
   return r.status === 0;
 }
 
-if (process.env.AIGILE_SKIP_BUILD || !fs.existsSync(path.join(root, 'web'))) process.exit(0);
-const why = stale();
-if (!why) process.exit(0);
-console.log(`${why}，先建置 React 網頁（只有第一次或程式更新後會花約一分鐘；不想建置請設 AIGILE_SKIP_BUILD=1）`);
-if (!fs.existsSync(path.join(root, 'node_modules', 'vite')) && !run(['ci', '--no-audit', '--no-fund'])) {
-  console.error('npm ci 失敗，無法建置網頁；請檢查網路後再執行 npm start');
-  process.exit(1);
+const why = process.env.AIGILE_SKIP_BUILD || !fs.existsSync(path.join(root, 'web')) ? '' : stale();
+if (why) console.log(`${why}，先建置 React 網頁（只有第一次或程式更新後會花約一分鐘；不想建置請設 AIGILE_SKIP_BUILD=1）`);
+
+// 伺服器執行要用的套件：沒裝，或更新程式後版本不一樣，就照 package-lock.json 重裝
+const modules = path.join(root, 'node_modules');
+const installed = name => { try { return JSON.parse(fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8')).version; } catch { return null; } };
+const { dependencies } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const outdated = Object.entries(dependencies).filter(([name, version]) => installed(name) !== version).map(([name]) => name);
+if (outdated.length || (why && !installed('vite'))) {
+  if (outdated.length) console.log(`安裝伺服器套件：${outdated.join('、')}`);
+  if (!run(['ci', ...(why || installed('vite') ? [] : ['--omit=dev']), '--no-audit', '--no-fund'])) {
+    console.error('npm ci 失敗，無法啟動；請檢查網路後再執行 npm start');
+    process.exit(1);
+  }
 }
-if (!run(['run', 'web:build'])) {
+if (why && !run(['run', 'web:build'])) {
   console.error('網頁建置失敗，無法啟動。請看上面的錯誤訊息');
   process.exit(1);
 }

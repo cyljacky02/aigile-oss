@@ -16,7 +16,7 @@ RUN npm run web:build
 FROM node:22-alpine
 
 WORKDIR /app
-# 照 package-lock 安裝 PDF 抽字套件與選用的 Postgres 驅動程式
+# 照 package-lock 安裝執行要用的套件（hono、zod）與選用的 PDF 抽字、Postgres 驅動程式、公司目錄
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY . .

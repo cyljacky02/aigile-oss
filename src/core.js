@@ -1,3 +1,7 @@
+import { Hono } from 'hono';
+import { matchedRoutes } from 'hono/route';
+import { ApiError, invalid } from './api.ts';
+import { auditLog } from './audit-log.ts';
 import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
@@ -89,13 +93,7 @@ async function sha256(data) {
 
 const encodeCursor = seq => 'cur_' + b64url(new TextEncoder().encode(JSON.stringify({ s: seq })));
 
-export class ApiError extends Error {
-  constructor(status, code, message, extra = {}) {
-    super(message || code);
-    this.status = status; this.code = code; this.extra = extra;
-  }
-}
-const invalid = msg => new ApiError(400, 'INVALID_REQUEST', msg);
+export { ApiError };
 // 不認得的查詢參數回 400，不再默默忽略（例 cursor= 打錯成 after 以外的名字，會從頭回舊訊息）
 // 兩種句子分開寫：英文字典照整句比對，提示不接在變數後面
 const onlyParams = (url, allowed, ep) => {
@@ -114,9 +112,8 @@ function decodeCursor(c) {
   throw new ApiError(400, 'INVALID_CURSOR', '游標無效，請重新呼叫 GET /api/messages?limit=1 取得基準');
 }
 
-const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...API_HEADERS, ...headers },
-});
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...API_HEADERS };
+const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 
 // 頭像整列換掉（SQLite、D1、Postgres 都能跑的寫法；原本是 INSERT OR REPLACE）
 const AVATAR_UPSERT = 'INSERT INTO avatars (participant_id, mime, data, updated_at) VALUES (?,?,?,?) ON CONFLICT(participant_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at';
@@ -1803,11 +1800,23 @@ ${ending}`;
     try { return JSON.parse(text); } catch { throw invalid('JSON 格式錯誤'); }
   }
 
-  const routes = [];
+  // 路由用 Hono，每支 API 都先過 guard（在 handleInner 旁邊）。先註冊的優先。
+  // JS 模組用 route()：handler 回傳資料或 Response。TypeScript 模組是一個 Hono，用 api.route('/', …) 掛上來
+  const api = new Hono({ getPath: (_, { env }) => env.url.pathname }); // 照原始路徑比對；Hono 預設會先解碼
+  api.onError(error => { throw error; }); // 往外丟給 handleInner 統一回應。在這裡轉成 Response 的話，guard 會把失敗的寫入當成功
+  api.notFound(() => { throw new ApiError(404, 'NOT_FOUND', '找不到此 API'); });
+  api.use(guard);
+  const jsRoutes = new Map(); // 'GET /api/…' → { handler, open }。open＝不用登入；handler 給 /api/response-items 直接呼叫
   const route = (method, pattern, handler, { open = false } = {}) => {
-    const keys = [];
-    const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, handler, open, pattern });
+    jsRoutes.set(`${method} ${pattern}`, { handler, open });
+    api.on(method, pattern, async c => {
+      const { url, base } = c.env;
+      const out = await handler({ req: c.req.raw, url, params: c.get('params'), me: c.get('me'), ctx: c.get('ctx'), base });
+      if (out instanceof Response) return out;
+      const status = out.__status || 200;
+      delete out.__status;
+      return c.json(out, status);
+    });
   };
 
   // 只有未啟用預設管理員的空群組才會顯示「建立群組」。
@@ -5306,6 +5315,7 @@ ${ending}`;
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
     event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
+  api.route('/', auditLog({ db, requireAdmin, workspaceOf }));
   const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
     adminRecoveryNotice, expireRecoveryFiles,
@@ -5526,8 +5536,7 @@ ${ending}`;
     if (project && !projectsOf(me).includes(project)) throw new ApiError(403, 'FORBIDDEN', '無法檢視這個專案');
     const source = (path, params = '') => {
       if (workspaceOf(me) !== 'default' && !scopedWorkspaceRoute(path)) return { items: [] };
-      const endpoint = routes.find(r => r.method === 'GET' && r.pattern === path);
-      return endpoint.handler({ ...args, url: new URL(path + params, url) });
+      return jsRoutes.get(`GET ${path}`).handler({ ...args, url: new URL(path + params, url) });
     };
     const human = me.kind === 'human';
     const { sql: notificationJoin, args: notificationArgs } = await notificationScope(me);
@@ -5843,92 +5852,7 @@ ${ending}`;
     // 開頁計時：每支 API 回 Server-Timing（瀏覽器 F12 的 Timing 看得到，前端計時表也讀它）。只放階段名稱與毫秒，不放個資或 Token
     const timing = serverTiming();
     try {
-      for (const r of routes) {
-        if (r.method !== req.method) continue;
-        const m = url.pathname.match(r.re);
-        if (!m) continue;
-        let params; try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); } catch { throw invalid('網址參數編碼不對'); } // 壞的 % 編碼回 400，不是 500
-        const ctx = { mark: timing.mark }; // 慢的 API 可以自己分段：ctx.mark('people')＝從上一段到現在
-        const restoreGeneration = req.method !== 'GET' ? await restoreWrites.snapshot() : null;
-        await loadProjects();
-        timing.mark('proj');
-        if (!tokensHashed) await hashOldTokens();
-        if (DEFAULT_ADMIN) await (adminReady ??= ensureDefaultAdmin().catch(error => {
-          adminReady = undefined;
-          console.error('預設管理員初始化失敗', error);
-          throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
-        }));
-        const me = r.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
-          r.method === 'GET' && r.pattern === '/api/workspaces');
-        if (me) Object.assign(me, { isViewer: true, also: alsoOf(req) });
-        ctx.viewer = me;
-        if (me && accessShadow) await shadowCheck(me, r.pattern);
-        if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
-          throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
-        }
-        const restoring = await backup.restoring();
-        if (restoring && me && req.method !== 'GET' && !r.pattern.startsWith('/api/admin/restore/') && r.pattern !== '/api/auth/logout') {
-          throw new ApiError(503, 'RESTORE_IN_PROGRESS', '資料還原中，請稍後再試');
-        }
-        if (restoring && !r.pattern.startsWith('/api/admin/restore/') && !['/api/admin/backup/status', '/api/auth/logout', '/api/auth/:method'].includes(r.pattern)
-          && ((me && me.id !== restoring.by) || (!me && req.method !== 'GET'))) {
-          throw new ApiError(503, 'RESTORE_IN_PROGRESS', '資料還原中，請稍後再試');
-        }
-        if (me && workspaceOf(me) !== 'default' && !scopedWorkspaceRoute(r.pattern)) {
-          throw new ApiError(404, 'NOT_FOUND', '這項功能目前僅在預設工作區提供');
-        }
-        if (me && params.id && r.pattern.startsWith('/api/projects/:id')) {
-          await loadProjects('fresh');
-          const project = projectRows.find(row => row.id === params.id);
-          if (project && !projectDiscoverable(project, me)) requireDiscoverable(project, me);
-          if (project && workspaceOf(me) !== 'default' && !workspaceAdmin(me) && !listOf(me).includes(project.id)
-            && !['/api/projects/:id/join', '/api/projects/:id/join-requests'].includes(r.pattern)) {
-            throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
-          }
-        }
-        if (me && params.id && workspaceOf(me) !== 'default' && r.pattern.startsWith('/api/cards/:id')) {
-          const seq = await seqOfCardId(params.id);
-          const row = seq && await db.get('SELECT project FROM cards WHERE seq = ?', seq);
-          if (!row || !projectsOf(me).includes(row.project)) throw new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
-        }
-        await viewOnlyGuard(me, req.method, r.pattern);
-        timing.mark('auth');
-        const routeKey = `${r.method} ${r.pattern}`;
-        if (me?.kind === 'human' && DEFAULT_ADMIN && !credOk.has(me.id)) {
-          if (!(await db.get('SELECT 1 AS x FROM app_settings WHERE key = ?', MUST_KEY(me.id)))) credOk.add(me.id);
-          else {
-            me.mustChangeCredentials = true;
-            if (!CRED_ALLOW.has(routeKey)) throw new ApiError(403, 'MUST_CHANGE_CREDENTIALS', '還在用預設帳號密碼：請先改帳號（不能是 admin）和密碼，才能用其他功能。');
-            if (routeKey === 'PUT /api/me/password') {
-              const b = await req.clone().json().catch(() => ({}));
-              const nu = normUsername(b.username); // 沒帶 username＝沿用 admin，也要擋
-              if (!nu || nu === 'admin' || !b.newPassword) throw invalid('第一次登入要同時改帳號（不能是 admin）和密碼');
-            }
-          }
-        }
-        let out;
-        const invoke = () => r.handler({ req, url, params, me, ctx, base });
-        const registryWrite = routeKey === 'POST /api/workspaces';
-        const workspaceMutation = me && req.method !== 'GET'
-          && !['/api/auth/logout', '/api/auth/reauth', '/api/devices/:id/logout', '/api/me/password'].includes(r.pattern);
-        try {
-          const work = () => registryWrite || workspaceMutation ? withWorkspaceWrite(registryWrite ? 'registry' : workspaceOf(me), invoke) : invoke();
-          out = req.method !== 'GET' && !r.pattern.startsWith('/api/admin/restore/')
-            ? await restoreWrites.run(restoreGeneration, work, restoring?.record) : await work();
-        } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
-        if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
-        if (live && r.method !== 'GET' && out && typeof out === 'object' && !(out instanceof Response) && typeof out.cardId === 'string' && out.project) await liveCard(ctx, out.cardId, out.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
-        timing.mark('route');
-        if (out instanceof Response) { try { out.headers.set('Server-Timing', timing.header()); } catch {} return out; } // 有些 Response 的標頭不能改（例如轉送的），就不加
-        const status = out.__status || 200;
-        delete out.__status;
-        if (me && isolatedFrom(me)) out = scrubProjects(out, me);
-        if (me?.kind === 'ai' && req.method === 'GET' && !TRUSTED_GET.has(r.pattern) && !Array.isArray(out)) out = markUntrusted(out);
-        const body = JSON.stringify(out);
-        timing.mark('json');
-        return new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...API_HEADERS, 'Server-Timing': timing.header() } });
-      }
-      throw new ApiError(404, 'NOT_FOUND', '找不到此 API');
+      return await api.fetch(req, { url, base, timing });
     } catch (e) {
       if (e.code === 'CLAIMS_REACTIVATION_REQUIRED') e = new ApiError(503, e.code, '次工作區寫入需重新啟用');
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');
@@ -5941,6 +5865,101 @@ ${ending}`;
       const headers = { 'Server-Timing': timing.header(), ...(e.extra.retryAfter ? { 'Retry-After': String(e.extra.retryAfter) } : {}) };
       return json(e.status, { error: { code: e.code, message: e.message, ...(e.extra.captchaRequired ? { captchaRequired: true } : {}), ...(e.extra.suggestion ? { suggestion: e.extra.suggestion } : {}), ...(e.extra.field ? { field: e.extra.field } : {}), ...(e.extra.candidates ? { candidates: e.extra.candidates } : {}), ...(e.extra.problems ? { problems: e.extra.problems } : {}), ...(e.extra.job ? { job: e.extra.job } : {}) } }, headers);
     }
+  }
+  // 所有 API 共用的一關：身分、工作區、資料還原、專案隔離、唯讀、預設帳密，然後才執行 handler
+  async function guard(c, next) {
+    const { url, timing } = c.env, req = c.req.raw, method = req.method;
+    const pattern = matchedRoutes(c).find(r => r.method === method)?.path; // 會執行的那一支。Hono 會把 HEAD 當成 GET，這裡用原本的方法比對，所以照舊 404
+    if (!pattern) return c.notFound();
+    const routeKey = `${method} ${pattern}`;
+    let params; // 壞的 % 編碼回 400，不是 500
+    try {
+      const parts = url.pathname.split('/');
+      params = Object.fromEntries(pattern.split('/').flatMap((name, i) => name.startsWith(':') ? [[name.slice(1), decodeURIComponent(parts[i])]] : []));
+    } catch { throw invalid('網址參數編碼不對'); }
+    const ctx = { mark: timing.mark }; // 慢的 API 可以自己分段：ctx.mark('people')＝從上一段到現在
+    const restoreGeneration = method !== 'GET' ? await restoreWrites.snapshot() : null;
+    await loadProjects();
+    timing.mark('proj');
+    if (!tokensHashed) await hashOldTokens();
+    if (DEFAULT_ADMIN) await (adminReady ??= ensureDefaultAdmin().catch(error => {
+      adminReady = undefined;
+      console.error('預設管理員初始化失敗', error);
+      throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
+    }));
+    const me = jsRoutes.get(routeKey)?.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
+      method === 'GET' && pattern === '/api/workspaces');
+    if (me) Object.assign(me, { isViewer: true, also: alsoOf(req) });
+    ctx.viewer = me;
+    if (me && accessShadow) await shadowCheck(me, pattern);
+    if (me && workspaceOf(me) !== 'default' && workspaceDeployment && !workspaceDeployment.selection) {
+      throw new ApiError(404, 'NOT_FOUND', '找不到工作區');
+    }
+    const restoring = await backup.restoring();
+    if (restoring && me && method !== 'GET' && !pattern.startsWith('/api/admin/restore/') && pattern !== '/api/auth/logout') {
+      throw new ApiError(503, 'RESTORE_IN_PROGRESS', '資料還原中，請稍後再試');
+    }
+    if (restoring && !pattern.startsWith('/api/admin/restore/') && !['/api/admin/backup/status', '/api/auth/logout', '/api/auth/:method'].includes(pattern)
+      && ((me && me.id !== restoring.by) || (!me && method !== 'GET'))) {
+      throw new ApiError(503, 'RESTORE_IN_PROGRESS', '資料還原中，請稍後再試');
+    }
+    if (me && workspaceOf(me) !== 'default' && !scopedWorkspaceRoute(pattern)) {
+      throw new ApiError(404, 'NOT_FOUND', '這項功能目前僅在預設工作區提供');
+    }
+    if (me && params.id && pattern.startsWith('/api/projects/:id')) {
+      await loadProjects('fresh');
+      const project = projectRows.find(row => row.id === params.id);
+      if (project && !projectDiscoverable(project, me)) requireDiscoverable(project, me);
+      if (project && workspaceOf(me) !== 'default' && !workspaceAdmin(me) && !listOf(me).includes(project.id)
+        && !['/api/projects/:id/join', '/api/projects/:id/join-requests'].includes(pattern)) {
+        throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案');
+      }
+    }
+    if (me && params.id && workspaceOf(me) !== 'default' && pattern.startsWith('/api/cards/:id')) {
+      const seq = await seqOfCardId(params.id);
+      const row = seq && await db.get('SELECT project FROM cards WHERE seq = ?', seq);
+      if (!row || !projectsOf(me).includes(row.project)) throw new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
+    }
+    await viewOnlyGuard(me, method, pattern);
+    timing.mark('auth');
+    if (me?.kind === 'human' && DEFAULT_ADMIN && !credOk.has(me.id)) {
+      if (!(await db.get('SELECT 1 AS x FROM app_settings WHERE key = ?', MUST_KEY(me.id)))) credOk.add(me.id);
+      else {
+        me.mustChangeCredentials = true;
+        if (!CRED_ALLOW.has(routeKey)) throw new ApiError(403, 'MUST_CHANGE_CREDENTIALS', '還在用預設帳號密碼：請先改帳號（不能是 admin）和密碼，才能用其他功能。');
+        if (routeKey === 'PUT /api/me/password') {
+          const b = await req.clone().json().catch(() => ({}));
+          const nu = normUsername(b.username); // 沒帶 username＝沿用 admin，也要擋
+          if (!nu || nu === 'admin' || !b.newPassword) throw invalid('第一次登入要同時改帳號（不能是 admin）和密碼');
+        }
+      }
+    }
+    c.set('params', params); c.set('me', me); c.set('ctx', ctx);
+    let changedCard = null, isJson = false;
+    // c.json 換成平台的 JSON 回應，每支 API 都套用：拿掉別人所屬、但看的人不在的專案（scrubProjects），AI 讀取時標示人寫的內容（markUntrusted）
+    const toJson = c.json;
+    Object.defineProperty(c, 'json', { value: (out, init, headers) => {
+      timing.mark('route');
+      isJson = true;
+      if (typeof out?.cardId === 'string' && out.project) changedCard = { id: out.cardId, project: out.project };
+      if (me && isolatedFrom(me)) out = scrubProjects(out, me);
+      if (me?.kind === 'ai' && method === 'GET' && !TRUSTED_GET.has(pattern) && !Array.isArray(out)) out = markUntrusted(out);
+      const response = toJson(out, init, { ...headers, ...JSON_HEADERS });
+      timing.mark('json');
+      return response;
+    } });
+    const registryWrite = routeKey === 'POST /api/workspaces';
+    const workspaceMutation = me && method !== 'GET'
+      && !['/api/auth/logout', '/api/auth/reauth', '/api/devices/:id/logout', '/api/me/password'].includes(pattern);
+    try {
+      const work = () => registryWrite || workspaceMutation ? withWorkspaceWrite(registryWrite ? 'registry' : workspaceOf(me), next) : next();
+      await (method !== 'GET' && !pattern.startsWith('/api/admin/restore/')
+        ? restoreWrites.run(restoreGeneration, work, restoring?.record) : work());
+    } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
+    if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
+    if (live && method !== 'GET' && changedCard) await liveCard(ctx, changedCard.id, changedCard.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
+    if (!isJson) timing.mark('route');
+    try { c.res.headers.set('Server-Timing', timing.header()); } catch {} // 有些 Response 的標頭不能改（例如轉送的），就不加
   }
   function scopedWorkspaceRoute(pattern) {
     if (pattern === '/api/members/matrix') return true;

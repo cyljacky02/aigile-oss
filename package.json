@@ -12,6 +12,7 @@
     "start": "node server.js",
     "smoke": "node scripts/smoke.js",
     "test": "node scripts/test-all.js",
+    "server:check": "tsc -p src && eslint src && prettier --check \"src/**/*.ts\"",
     "web:build": "vite build --config web/vite.config.ts",
     "web:check": "tsc -p web && eslint web && prettier --check web",
     "web:test": "node --experimental-strip-types --test \"web/src/**/*.test.ts\"",
@@ -40,6 +41,10 @@
         "description": "選填：設了之後，自己註冊要輸入這個代碼。留空＝不用代碼。"
       }
     }
+  },
+  "dependencies": {
+    "hono": "5.0.5",
+    "zod": "4.6.7"
   },
   "optionalDependencies": {
     "ldapts": "9.3.6",

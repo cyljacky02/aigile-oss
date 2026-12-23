@@ -4,7 +4,7 @@
 
 ## 本機開發
 
-需要 Node.js 22.13 以上（建議 24）。SQLite 可直接啟動。要使用 PostgreSQL 或擷取 PDF 的文字，先跑 `npm install` 安裝選用套件。
+需要 Node.js 22.13 以上（建議 24）。`npm start` 會自動安裝需要的套件，用 SQLite 可直接啟動。要跑測試、使用 PostgreSQL 或擷取 PDF 的文字，先跑 `npm install`。
 
 ```bash
 npm start      # http://localhost:3000，資料存在 ./data
@@ -17,7 +17,7 @@ npm start      # http://localhost:3000，資料存在 ./data
 ```bash
 npm test                 # 跑完整測試（scripts 內約 263 支＋單元測試＋Playwright 兩版畫面測試；CI 跑完一輪約 20 分鐘），最後列出失敗項目
 npm test -- skill        # 只跑檔名含 skill 的測試
-node scripts/<名稱>-test.js   # 單獨跑一支
+node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊的用 npm test -- <名稱>）
 ```
 
 - 測試會在暫存資料夾開獨立的本機伺服器，不會碰你的 `./data`。
@@ -34,6 +34,31 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 4. 註解說明程式行為和設計理由。提交訊息用功能或修正的名稱描述改動。
 5. 改了 `public/` 底下給 AI 下載的腳本（`watcher.mjs`、`aigile-setup.mjs` 等），雜湊會自動重算，不用手改。
 6. 新增或修改網頁上的中文（`web/src`、`web/index.html`、伺服器回的錯誤訊息），要在 `public/i18n/en.js` 補英文，React 文案使用 `L()` 或 `t()`（中文原文當 key，用詞照開頭的用詞表）；`node scripts/i18n-scan.js` 列出還沒翻的，`i18n-test` 會擋。訊息內文、協定標籤（`[接單]`、`[完成]`…）不翻。
+
+## 後端程式
+
+後端正在從 JavaScript 逐步換成 TypeScript＋Hono。做法、原因和還沒搬的部分見[後端架構](docs/backend-architecture.md)。
+
+- 新的 API 用 TypeScript 寫，照 `src/audit-log.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。改既有的 JavaScript API 不必順便搬。
+- 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。TypeScript 模組一律要登入；不用登入的 API 目前只能用 `route(…, { open: true })`。
+- 回傳資料一律用 `c.json()`。`guard` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
+- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `guard` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
+- 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
+- 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬。
+- 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
+- `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
+- `/api/response-items` 會直接呼叫另外 9 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用。
+- `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
+
+## 相依套件
+
+原則是**少而且有理由**，不是零相依。
+
+- 平台內建的功能夠用就用內建的，例如 `fetch`、Web Crypto、`node:sqlite`。
+- 維護良好的套件能明顯改善可維護性、正確性、安全性或開發效率時，就用套件，不要自己重寫一份。
+- PR 要寫清楚為什麼需要這個套件、為什麼內建功能不夠。
+- 伺服器執行要用的放 `dependencies`，版本寫死，而且要能在 Node 和 Workers 上跑。只有某個功能才用到的放 `optionalDependencies`，沒裝時要說清楚怎麼裝。其餘放 `devDependencies`。
+- 例外：`public/*.mjs` 和 `packages/aigile-launcher` 會下載到成員的電腦直接執行，那裡沒有 `npm install`，所以只能用 Node 內建功能。
 
 ## 資料表變更
 
