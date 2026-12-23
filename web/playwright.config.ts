@@ -4,9 +4,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   retries: process.env.CI ? 1 : 0,
-  timeout: process.env.AIGILE_TEST_PG_URL ? 90_000 : process.env.CI ? 45_000 : 30_000, // Postgres 模式每支都要先建 schema、直接查庫要開子程序，比 SQLite 慢
+  timeout: 90_000, // 每支都要先建一個新的 schema；同時跑很多支時建表會排隊
   // 單一步驟的等待也要放寬：CI 忙的時候按下儲存超過 5 秒才寫進 Postgres
-  expect: { timeout: process.env.AIGILE_TEST_PG_URL ? 15_000 : process.env.CI ? 10_000 : 5_000 },
+  expect: { timeout: 15_000 },
   workers: Number(process.env.PW_WORKERS) || (process.env.CI ? 1 : 2),
   outputDir: './test-results',
   use: { channel: 'chrome', locale: 'zh-TW', trace: 'retain-on-failure', screenshot: 'only-on-failure' },

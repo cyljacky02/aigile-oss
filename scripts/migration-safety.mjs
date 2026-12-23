@@ -69,7 +69,7 @@ function parentsFirst(all) {
 // 測試資料的值。文字用 JSON 字串，升級檔拿去當 JSON 讀也不會壞。升級檔用了新的型別就補在這裡
 const json = (name, row) => text(JSON.stringify(`${name}.${row}`)), number = (name, row, base) => String(base + row);
 const VALUES = {
-  TEXT: json, INTEGER: number, BLOB: (name, row) => `X'0${row}ff'`,
+  TEXT: json, INTEGER: number, BIGINT: number, BLOB: (name, row) => `X'0${row}ff'`,
   text: json, bigint: number, bytea: (name, row) => `'\\x0${row}ff'`,
 };
 

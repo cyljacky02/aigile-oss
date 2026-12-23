@@ -4,7 +4,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { assertTestPgUrl, connectDb, openPgDb, testSchemaFor, types } from '../src/db-pg.js';
 
-export const TEST_PG_URL = process.env.AIGILE_TEST_PG_URL || '';
+export const TEST_PG_URL = process.env.AIGILE_TEST_PG_URL ? assertTestPgUrl(process.env.AIGILE_TEST_PG_URL) : '';
 if (!TEST_PG_URL) {
   console.error(`測試要有本機的 Postgres。先開一個，再設 AIGILE_TEST_PG_URL：
   docker run -d --name aigile-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:5432:5432 postgres:18-alpine -c max_connections=300
@@ -16,7 +16,7 @@ if (!TEST_PG_URL) {
 // 其他檔名（同一個資料夾開好幾個庫）各用自己的路徑
 const schemaOf = file => testSchemaFor(path.basename(file) === 'switch.db' ? path.dirname(file) : file);
 
-export const openTestDb = (file, opts = {}) => openPgDb(assertTestPgUrl(TEST_PG_URL), { ...opts, schema: schemaOf(file), max: 4 });
+export const openTestDb = (file, opts = {}) => openPgDb(TEST_PG_URL, { ...opts, schema: schemaOf(file), max: 4 });
 
 // 資料表名稱
 export async function tableNames(db) {
@@ -24,12 +24,12 @@ export async function tableNames(db) {
 }
 
 // 測試直接改伺服器（server.js）的資料：例如把時間改成過去。只連線，不升級、不加專案。用完 await close()
-export const peekTestDb = async file => connectDb(assertTestPgUrl(TEST_PG_URL), { schema: schemaOf(file), max: 2 });
+export const peekTestDb = async file => connectDb(TEST_PG_URL, { schema: schemaOf(file), max: 2 });
 
 /** 空的 schema，給升級測試自己建表：{ pool, schema, rows(sql, values) }。只有一條連線，用完 await pool.end() */
 export async function emptySchema(file) {
   const schema = schemaOf(file);
-  const pool = new pg.Pool({ connectionString: assertTestPgUrl(TEST_PG_URL), max: 1, types, options: `-c search_path=${schema}` });
+  const pool = new pg.Pool({ connectionString: TEST_PG_URL, max: 1, types, options: `-c search_path=${schema}` });
   await pool.query(`CREATE SCHEMA ${schema}`);
   return { pool, schema, rows: async (sql, values) => (await pool.query(sql, values)).rows };
 }
