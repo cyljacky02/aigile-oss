@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-r2.js';
 import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.js';
@@ -33,7 +33,7 @@ async function gitFetch(url, opts = {}) {
 }
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-repo-read-key-'));
-const db = openNodeDb(path.join(dataDir, 'switch.db'));
+const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const app = createApp({ db, storage: dbStorage(db), docStorage: memStorage(), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', gitFetch } });
 const req = (token, p, method = 'GET', body) => app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost')
   .then(async r => { const text = await r.text(); let json = {}; try { json = JSON.parse(text); } catch {} return { status: r.status, body: json, text }; });
@@ -166,6 +166,6 @@ try {
   console.error('repo-read-key-test 失敗：', e.message, (e.stack.split('\n').find(l => l.includes('repo-read-key-test.js')) || '').trim());
   process.exitCode = 1;
 } finally {
-  db.close();
+  await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

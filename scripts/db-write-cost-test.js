@@ -1,26 +1,25 @@
-// 驗收測試：D1 讀取／寫入量
-//   - app_settings 前綴查詢改鍵範圍（走主鍵）、卡片計數改 status IN（走 idx_cards_status）→ 量測 /api/projects 讀取列數
+// 驗收測試：讀取／寫入量
+//   - app_settings 前綴查詢用鍵範圍（走主鍵）、卡片計數用未結案狀態（走 idx_cards_status）：/api/projects 不把整張表讀出來
 //   - 人類在線時間：前景 60 秒、背景分頁 5 分鐘才寫一次
-// 量測方式：照報告的規模塞資料（app_settings 300 列、cards 600 張），看查詢計畫；
-//   SCAN（全表）＝讀整張表，SEARCH（走索引）＝讀符合的列。D1 的 rows_read 也是這樣算。
+// 照報告的規模塞資料（app_settings 300 列、cards 600 張），把 /api/projects 真的送出的查詢拿去看計畫
 // 用法：node scripts/db-write-cost-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openTestDb, TEST_PG_URL } from './test-db.js';
+import { explain, fullReads, openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
-const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
+const sent = []; // 這一段送出的查詢
+const spy = { ...db, all: (sql, ...args) => { sent.push([sql, args]); return db.all(sql, ...args); }, get: (sql, ...args) => { sent.push([sql, args]); return db.get(sql, ...args); } };
+const app = createApp({ db: spy, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
 const call = async (token, p, method = 'GET', body, headers = {}) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
-// 查詢計畫是量 SQLite／D1 讀取成本用的；Postgres 模式（AIGILE_TEST_PG_URL）不比計畫，其他照驗
-const plan = async sql => (TEST_PG_URL ? null : (await db.all('EXPLAIN QUERY PLAN ' + sql)).map(r => r.detail).join(' | '));
 const count = async (sql, ...a) => (await db.get(sql, ...a)).n;
 
 try {
@@ -30,7 +29,7 @@ try {
 
   // ---- 塞資料：app_settings 300 列（大多是會一直長的 sq:、rprop:、prefs:、grants:、olink:）----
   const prefixes = ['sq', 'rprop', 'prefs', 'grants', 'olink'];
-  for (let i = 0; i < 300; i++) await db.run('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)', `${prefixes[i % 5]}:x${i}`, '{}');
+  for (let i = 0; i < 300; i++) await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING', `${prefixes[i % 5]}:x${i}`, '{}');
   for (const pj of ['預設專案', '第二專案']) {
     await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', `repo:${pj}`, JSON.stringify({ url: 'https://github.com/a/b', branch: 'main' }));
     await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', `dm:${pj}`, JSON.stringify({ on: true, by: L, at: '2026-10-20T00:00:00Z' }));
@@ -38,7 +37,7 @@ try {
   // ---- cards 600 張：100 張未結案、500 張已完成／已封存 ----
   const tpl = (await call(boss.token, '/api/cards', 'POST', { requestId: 'tpl', title: '樣板', project: '預設專案' })).body;
   assert.ok(tpl.cardId, JSON.stringify(tpl));
-  const cols = (await db.all('PRAGMA table_info(cards)')).map(c => c.name).filter(c => !['seq', 'uid', 'status', 'request_id', 'proj_no', 'project'].includes(c));
+  const cols = (await db.all("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'cards'")).map(c => c.name).filter(c => !['rowid', 'seq', 'uid', 'status', 'request_id', 'proj_no', 'project'].includes(c));
   for (let i = 0; i < 599; i++) {
     const st = i < 99 ? ['待處理', '進行中', '受阻'][i % 3] : i % 2 ? '已完成' : '已封存';
     await db.run(`INSERT INTO cards (uid, status, request_id, project, ${cols.join(',')}) SELECT ?, ?, ?, ?, ${cols.join(',')} FROM cards WHERE seq = ?`,
@@ -48,36 +47,22 @@ try {
   const cardRows = await count('SELECT COUNT(*) AS n FROM cards');
   assert.ok(settingsRows >= 300 && cardRows === 600, `資料規模：app_settings ${settingsRows}、cards ${cardRows}`);
 
-  // ---- R3：/api/projects 的查詢都要走索引 ----
-  const OPEN = "('待整理','待處理','進行中','待確認','受阻')";
-  const queries = [
-    ['pcode:+slug:', "SELECT key, value FROM app_settings WHERE (key >= 'pcode:' AND key < 'pcode;') OR (key >= 'slug:' AND key < 'slug;')", "SELECT key, value FROM app_settings WHERE key LIKE 'pcode:%' OR key LIKE 'slug:%'"],
-    ['repo:', "SELECT key, value FROM app_settings WHERE (key >= 'repo:' AND key < 'repo;')", "SELECT key, value FROM app_settings WHERE key LIKE 'repo:%'"],
-    ['dm:', "SELECT key, value FROM app_settings WHERE (key >= 'dm:' AND key < 'dm;')", "SELECT key, value FROM app_settings WHERE key LIKE 'dm:%'"],
-    ['roles:', "SELECT key, value FROM app_settings WHERE (key >= 'roles:' AND key < 'roles;')", "SELECT key, value FROM app_settings WHERE key LIKE 'roles:%'"],
-    ['slug:', "SELECT key, value FROM app_settings WHERE (key >= 'slug:' AND key < 'slug;')", "SELECT key, value FROM app_settings WHERE key LIKE 'slug:%'"],
-    ['cards 計數', `SELECT project, COUNT(*) AS n FROM cards WHERE status IN ${OPEN} GROUP BY project`, "SELECT project, COUNT(*) AS n FROM cards WHERE status NOT IN ('已完成','已封存') GROUP BY project"],
-  ];
-  let before = 0, after = 0;
-  for (const [name, now, old] of queries) {
-    const pNew = await plan(now), pOld = await plan(old);
-    if (pNew !== null) {
-      assert.ok(!/SCAN (app_settings|cards)\b/.test(pNew), `${name} 新查詢不能全表掃描：${pNew}`);
-      assert.ok(/SCAN (app_settings|cards)\b/.test(pOld), `${name} 舊查詢是全表掃描（量測基準）：${pOld}`);
-    }
-    const table = name === 'cards 計數' ? cardRows : settingsRows;
-    const matched = name === 'cards 計數' ? await count(`SELECT COUNT(*) AS n FROM cards WHERE status IN ${OPEN}`) : (await db.all(now)).length;
-    // 舊查詢的結果要跟新的一樣
-    const sorted = rows => JSON.stringify(rows.map(r => JSON.stringify(r)).sort()); // 沒有 ORDER BY，比內容不比順序
-    assert.deepEqual(sorted(await db.all(old)), sorted(await db.all(now)), `${name} 新舊結果一致`);
-    before += table; after += matched;
-    console.log(`  ${name.padEnd(12)} 舊：全表 ${table} 列 → 新：${matched} 列（${pNew}）`);
-  }
-  const cut = Math.round((1 - after / before) * 100);
-  console.log(`  /api/projects 估計讀取：${before} 列 → ${after} 列，降 ${cut}%`);
-  assert.ok(cut >= 80, `R3：讀取列數要降 80% 以上（實際 ${cut}%）`);
+  // ---- R3：/api/projects 的查詢都要走索引，讀到的列數比整張表少 80% 以上 ----
+  await db.run('ANALYZE');
+  await call(boss.token, '/api/projects'); // 暖身：啟動後第一個請求會載入設定
+  sent.length = 0;
   const pv = await call(boss.token, '/api/projects');
   assert.equal(pv.status, 200);
+  const reads = sent.filter(([sql]) => /^\s*SELECT\b[\s\S]*\bFROM (app_settings|cards)\b/.test(sql));
+  assert.ok(reads.some(([sql]) => /FROM app_settings/.test(sql)) && reads.some(([sql]) => /FROM cards/.test(sql)), '有讀設定和卡片：\n' + sent.map(([sql]) => sql).join('\n'));
+  let rows = 0;
+  for (const [sql, args] of reads) {
+    const plan = await explain(db, sql, ...args);
+    assert.deepEqual(fullReads(plan, ['app_settings', 'cards']), [], `不能把整張表讀完：${sql}\n${plan}`);
+    rows += (await db.all(sql, ...args)).length;
+  }
+  console.log(`  /api/projects：設定和卡片 ${reads.length} 句，回傳 ${rows} 列（兩張表共 ${settingsRows + cardRows} 列）`);
+  assert.ok(rows <= (settingsRows + cardRows) * 0.2, `R3：回傳 ${rows} 列，太多`);
   assert.equal(pv.body.items.find(p => p.id === '預設專案').repo?.url, 'https://github.com/a/b', '畫面行為不變：程式庫照讀得到');
   assert.equal(pv.body.items.find(p => p.id === '預設專案').dm?.on, true, '畫面行為不變：私訊設定照讀得到');
   assert.equal(pv.body.items.reduce((n, p) => n + p.openCards, 0), 100, '畫面行為不變：未結案卡片數');
@@ -85,7 +70,6 @@ try {
   const lst = (await call(boss.token, '/api/cards?limit=200&counts=1')).body.items;
   assert.ok(lst.every(c => c.status !== '已封存'), '預設列表不含已封存');
   assert.ok((await call(boss.token, '/api/cards?status=open&limit=200')).body.items.every(c => !['已完成', '已封存'].includes(c.status)), 'status=open 只含未結案');
-  if (!TEST_PG_URL) assert.ok(!/SCAN cards\b/.test(await plan(`SELECT seq FROM cards WHERE status IN ${OPEN}`)), 'R9：未結案條件走狀態索引');
 
   // ---- R5：人類在線時間寫入間隔 ----
   const seenAt = async () => (await db.get('SELECT last_seen_at FROM participants WHERE id = ?', L)).last_seen_at;

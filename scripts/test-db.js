@@ -39,3 +39,9 @@ export async function explain(db, sql, ...args) {
   const [, plan] = await db.batch([['SET LOCAL enable_seqscan = off', []], ['EXPLAIN ' + sql, args]], { rows: true });
   return plan.map(row => row['QUERY PLAN']).join('\n');
 }
+
+// 計畫裡把整張表讀完的步驟：沒有索引條件（用索引從頭讀到尾也算）。照索引順序拿第一筆就停的不算
+export function fullReads(plan, tables) {
+  const steps = plan.split('->');
+  return steps.filter((step, i) => new RegExp(`Scan.* on (${tables.join('|')})\\b`).test(step) && !/(Index|Recheck) Cond:/.test(step) && !(/Limit/.test(steps[i - 1]) && !/Filter:/.test(step)));
+}

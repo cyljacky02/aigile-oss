@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-r2.js';
 import { testToken } from './test-token.js'; // 資料庫只存雜湊：換一組已知的 Token
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-projdel-'));
-const db = openNodeDb(path.join(dataDir, 'switch.db'));
+const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const docs = memStorage();
 const app = createApp({ db, storage: dbStorage(db), docStorage: docs, docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
 const call = async (token, p, method = 'GET', body) => {
@@ -50,7 +50,7 @@ try {
   const cardSeq = (await db.get('SELECT seq FROM cards WHERE uid = ? OR proj_no IS NOT NULL AND project = ?', card.uid || '', pid)).seq;
   const at = new Date().toISOString();
   await db.run("INSERT INTO files (id, uploader_id, name, ext, mime, size, sha256, declared, message_id, created_at, expires_at) VALUES ('fil_del', ?, 'a.txt', 'txt', 'text/plain', 3, 'x', 1, ?, ?, ?)", id(liu), m1.messageId, at, Date.now() + 864e5);
-  await db.run("INSERT INTO file_chunks (file_id, idx, data) VALUES ('fil_del', 0, X'616263')");
+  await db.run("INSERT INTO file_chunks (file_id, idx, data) VALUES ('fil_del', 0, ?)", new Uint8Array([97, 98, 99]));
   await db.run("INSERT INTO files (id, uploader_id, name, ext, mime, size, sha256, declared, message_id, created_at, expires_at) VALUES ('fil_keep', ?, 'b.txt', 'txt', 'text/plain', 3, 'x', 1, ?, ?, ?)", id(liu), keepPlat.messageId, at, Date.now() + 864e5);
   await db.run("INSERT INTO docs (id, project, name, ext, mime, size, sha256, uploader_id, created_at, updated_at) VALUES ('doc_del', ?, '規格', 'md', 'text/markdown', 3, 'x', ?, ?, ?)", pid, id(liu), at, at);
   await db.run("INSERT INTO card_attachments (doc_id, card_seq, human_only) VALUES ('doc_del', ?, 1)", cardSeq);
@@ -61,7 +61,7 @@ try {
   await db.run("INSERT INTO dms (id, human_id, ai_id, from_id, text, project, request_id, created_at) VALUES ('dm_del', ?, ?, ?, '私訊', ?, 'd1', ?)", id(liu), aiBoth.participantId, id(liu), pid, at);
   await db.run("INSERT INTO join_requests (id, project, participant_id, created_at) VALUES ('jr_del', ?, ?, ?)", pid, id(liu), at);
   await db.run("INSERT INTO app_settings (key, value) VALUES (?, '{\"url\":\"https://example.com/repo\"}')", 'repo:' + pid);
-  await db.run("UPDATE app_settings SET value = json_set(COALESCE(value, '{}'), '$.' || ?, json('[\"' || ? || '\"]')) WHERE key = 'read_only'", pid, id(wang)).catch(() => {});
+  await db.run("INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", JSON.stringify({ [pid]: [id(wang)] }));
   assert.ok(await n('SELECT COUNT(*) AS n FROM notifications WHERE message_id = ?', m1.messageId), '有通知');
   const flagWin = () => call(liu.token, `/api/projects/${enc}/delete-preview`);
 

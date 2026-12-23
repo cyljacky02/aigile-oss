@@ -5,11 +5,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { ROLES } from '../src/roles.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-race-'));
-const rawDb = openNodeDb(path.join(dir, 'switch.db'));
+const rawDb = await openTestDb(path.join(dir, 'switch.db'));
 
 // 攔截 db.all：對 recentMessages 的增量查詢（AND seq > ?）人工延遲 30ms，讓兩個併發請求同時進入快取路徑
 const db = {

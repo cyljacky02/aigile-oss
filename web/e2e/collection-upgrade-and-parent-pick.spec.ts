@@ -74,7 +74,7 @@ test('collection upgrade & manual parent picking workflow', async ({ page, serve
   const savedDeploy = saved.flows.find(f => f.id === 'deploy_flow');
   expect(savedDeploy?.collection).toBeUndefined();
 
-  // Seed a legacy "collecting" parent card + attached child card directly in SQLite.
+  // Seed a legacy "collecting" parent card + attached child card directly in the database.
   const legacyParent = (await call('/api/cards', 'POST', {
     project: project.id,
     title: 'v1.0.10 版本部署',

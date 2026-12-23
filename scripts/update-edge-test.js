@@ -85,7 +85,7 @@ try {
     }
   }
 
-  // 3. 完整 createApp 整合測試（SQLite 建於 os.tmpdir()）
+  // 3. 完整 createApp 整合測試
   let calls = 0;
   let nextReply = null;
   const fakeFetch = async (url, opts) => {

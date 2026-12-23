@@ -4,7 +4,7 @@
 // 3. 新增雲端 AI：只能建在自己負責的專案，只能選那個專案的設定；一般成員不能建
 // 4. 雲端 AI 只屬於一個專案：不能改所屬專案
 // 5. 系統設定總覽：各專案設定數、雲端 AI 數；只能刪沒搬的舊全站設定
-// 用法：node scripts/project-models-test.js（設 AIGILE_TEST_PG_URL 就改用本機 Postgres）
+// 用法：node scripts/project-models-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

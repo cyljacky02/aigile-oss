@@ -7,7 +7,6 @@
 // E. 不敏感的操作（恢復帳號、看已停用清單）不用再驗證
 // F. 再驗證輸錯密碼 400 WRONG_PASSWORD，計入既有的登入失敗次數：連錯 5 次鎖 15 分鐘，鎖住時密碼對也不行、帳號密碼登入也被擋
 // G. AI 不能再驗證
-// SQLite；設 AIGILE_TEST_PG_URL 時是 Postgres
 // 本機暫存資料庫，不連任何站。用法：node scripts/reauth-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';

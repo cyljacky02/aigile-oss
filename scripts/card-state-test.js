@@ -4,93 +4,100 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
+import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { appRoots, BYPASS, writesCardState } from './card-state-guard.mjs';
 import { edit, insert, moveColumn, transition } from '../src/card-state.js';
 import { CARD_STATUSES } from '../src/cards.js';
-import { openNodeDb } from '../src/db-node.js';
+import { pgAdapter } from '../src/db-pg.js';
+import { emptySchema, openTestDb } from './test-db.js';
 
 delete process.env.AIGILE_CARD_STATE_REPORT; // 這支會故意繞過，不記進全套的報告
 
-function table() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE cards (seq INTEGER PRIMARY KEY, uid TEXT UNIQUE, project TEXT, owner_id TEXT, wait_for_id TEXT, status TEXT, status_id INTEGER, done_by TEXT, updated_at TEXT, version INTEGER DEFAULT 0);
-    CREATE TABLE card_log (card_seq INTEGER, at TEXT, by_id TEXT, via TEXT, text TEXT);`);
-  const run = ([sql, args]) => Number(db.prepare(sql).run(...args).changes);
-  const card = seq => ({ ...db.prepare('SELECT * FROM cards WHERE seq = ?').get(seq) });
-  return { db, run, card };
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-card-state-'))), pools = [];
+after(async () => {
+  for (const pool of pools) await pool.end();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+async function table() {
+  const { pool, rows } = await emptySchema(path.join(dir, `table-${pools.length}`));
+  pools.push(pool);
+  await pool.query(`CREATE TABLE cards (seq BIGINT PRIMARY KEY, uid TEXT UNIQUE, project TEXT, owner_id TEXT, wait_for_id TEXT, status TEXT, status_id BIGINT, done_by TEXT, updated_at TEXT, version BIGINT DEFAULT 0);
+    CREATE TABLE card_log (card_seq BIGINT, at TEXT, by_id TEXT, via TEXT, text TEXT);`);
+  const db = pgAdapter(pool);
+  const run = async ([sql, args]) => (await db.run(sql, ...args)).changes;
+  const card = seq => db.get('SELECT * FROM cards WHERE seq = ?', seq);
+  return { rows, run, card };
 }
 const reason = { by: 'p_1', via: '系統', text: '原因' };
 
-test('任何狀態都能換到任何狀態，看板欄位清掉、版本加一', () => {
-  const t = table();
+test('任何狀態都能換到任何狀態，看板欄位清掉、版本加一', async () => {
+  const t = await table();
   for (const [i, from] of CARD_STATUSES.entries()) {
     for (const [j, to] of CARD_STATUSES.entries()) {
       const seq = i * 10 + j + 1;
-      t.run(insert({ seq, status: from }));
-      t.db.prepare('UPDATE cards SET status_id = 5 WHERE seq = ?').run(seq);
-      assert.equal(t.run(transition({ seq }, to, null, { at: 'now' }).update), 1);
-      const c = t.card(seq);
+      await t.run(insert({ seq, status: from }));
+      await t.run(['UPDATE cards SET status_id = 5 WHERE seq = ?', [seq]]);
+      assert.equal(await t.run(transition({ seq }, to, null, { at: 'now' }).update), 1);
+      const c = await t.card(seq);
       assert.deepEqual([c.status, c.status_id, c.updated_at, c.version], [to, null, 'now', 1]);
     }
   }
 });
 
-test('transition 只回傳語句，不自己寫', () => {
-  const t = table();
-  t.run(insert({ seq: 1, status: '待處理' }));
+test('transition 只回傳語句，不自己寫', async () => {
+  const t = await table();
+  await t.run(insert({ seq: 1, status: '待處理' }));
   const { update, log } = transition({ seq: 1 }, '進行中', reason, { at: 'now' });
-  assert.equal(t.card(1).status, '待處理');
-  t.run(update);
-  t.run(log);
-  assert.deepEqual({ ...t.db.prepare('SELECT * FROM card_log').get() }, { card_seq: 1, at: 'now', by_id: 'p_1', via: '系統', text: '原因' });
+  assert.equal((await t.card(1)).status, '待處理');
+  await t.run(update);
+  await t.run(log);
+  assert.deepEqual(await t.rows('SELECT * FROM card_log'), [{ card_seq: 1, at: 'now', by_id: 'p_1', via: '系統', text: '原因' }]);
   assert.equal(transition({ seq: 1 }, '受阻', null, { at: 'now' }).log, null);
 });
 
-test('一起改的欄位、算式、條件', () => {
-  const t = table();
-  t.run(insert({ seq: 1, status: '進行中', owner_id: 'ai', wait_for_id: 'ai' }));
+test('一起改的欄位、算式、條件', async () => {
+  const t = await table();
+  await t.run(insert({ seq: 1, status: '進行中', owner_id: 'ai', wait_for_id: 'ai' }));
   const options = { at: 'now', set: { owner_id: null }, setSql: [['wait_for_id = CASE WHEN wait_for_id = ? THEN NULL ELSE wait_for_id END', ['ai']]] };
-  assert.equal(t.run(transition({ seq: 1 }, '待處理', null, { ...options, where: ['seq = ? AND status = ?', [1, '受阻']] }).update), 0);
-  assert.equal(t.run(transition({ seq: 1 }, '待處理', null, options).update), 1);
-  const c = t.card(1);
+  assert.equal(await t.run(transition({ seq: 1 }, '待處理', null, { ...options, where: ['seq = ? AND status = ?', [1, '受阻']] }).update), 0);
+  assert.equal(await t.run(transition({ seq: 1 }, '待處理', null, options).update), 1);
+  const c = await t.card(1);
   assert.deepEqual([c.status, c.owner_id, c.wait_for_id], ['待處理', null, null]);
 });
 
-test('一次改多張（前面接 CTE）', () => {
-  const t = table();
-  for (const seq of [1, 2, 3]) t.run(insert({ seq, status: '進行中' }));
+test('一次改多張（前面接 CTE）', async () => {
+  const t = await table();
+  for (const seq of [1, 2, 3]) await t.run(insert({ seq, status: '進行中' }));
   const { update } = transition(null, '已完成', null, { at: 'now', set: { done_by: 'p_1' },
-    prefix: ['WITH family(seq) AS (SELECT ? UNION SELECT ?) ', [1, 3]], where: ['seq IN (SELECT seq FROM family)', []] });
-  assert.equal(t.run(update), 2);
-  assert.deepEqual([1, 2, 3].map(s => t.card(s).status), ['已完成', '進行中', '已完成']);
+    prefix: ['WITH family(seq) AS (SELECT CAST(? AS BIGINT) UNION SELECT CAST(? AS BIGINT)) ', [1, 3]], where: ['seq IN (SELECT seq FROM family)', []] });
+  assert.equal(await t.run(update), 2);
+  assert.deepEqual((await Promise.all([1, 2, 3].map(t.card))).map(c => c.status), ['已完成', '進行中', '已完成']);
 });
 
-test('edit：版本相符才寫；狀態或專案換了才清看板欄位', () => {
-  const t = table();
-  t.run(insert({ seq: 1, status: '進行中', project: 'a' }));
-  const reset = () => t.db.prepare('UPDATE cards SET status_id = 5 WHERE seq = 1').run();
-  reset();
-  assert.equal(t.run(edit(t.card(1), { status: '進行中', owner_id: 'x' }, 'now')), 1);
-  assert.equal(t.card(1).status_id, 5);
-  assert.equal(t.run(edit(t.card(1), { status: '受阻' }, 'now')), 1);
-  assert.equal(t.card(1).status_id, null);
-  reset();
-  t.run(edit(t.card(1), { project: 'b' }, 'now'));
-  assert.equal(t.card(1).status_id, null);
-  assert.equal(t.run(edit({ ...t.card(1), version: 0 }, { status: '已完成' }, 'now')), 0);
-  assert.equal(t.run(edit(t.card(1), {}, 'later')), 1);
+test('edit：版本相符才寫；狀態或專案換了才清看板欄位', async () => {
+  const t = await table();
+  await t.run(insert({ seq: 1, status: '進行中', project: 'a' }));
+  const reset = () => t.run(['UPDATE cards SET status_id = 5 WHERE seq = 1', []]);
+  await reset();
+  assert.equal(await t.run(edit(await t.card(1), { status: '進行中', owner_id: 'x' }, 'now')), 1);
+  assert.equal((await t.card(1)).status_id, 5);
+  assert.equal(await t.run(edit(await t.card(1), { status: '受阻' }, 'now')), 1);
+  assert.equal((await t.card(1)).status_id, null);
+  await reset();
+  await t.run(edit(await t.card(1), { project: 'b' }, 'now'));
+  assert.equal((await t.card(1)).status_id, null);
+  assert.equal(await t.run(edit({ ...await t.card(1), version: 0 }, { status: '已完成' }, 'now')), 0);
+  assert.equal(await t.run(edit(await t.card(1), {}, 'later')), 1);
 });
 
-test('moveColumn、insert 的條件與衝突', () => {
-  const t = table();
-  t.run(insert({ seq: 1, uid: 'u', status: '進行中' }));
-  t.run(moveColumn(7, 'now', ['seq = ?', [1]]));
-  assert.deepEqual([t.card(1).status, t.card(1).status_id], ['進行中', 7]);
-  assert.equal(t.run(insert({ seq: 2, status: '待處理' }, { when: [' WHERE 1 = ?', [0]] })), 0);
-  assert.equal(t.run(insert({ seq: 3, uid: 'u', status: '待處理' }, { tail: ' ON CONFLICT DO NOTHING' })), 0);
+test('moveColumn、insert 的條件與衝突', async () => {
+  const t = await table();
+  await t.run(insert({ seq: 1, uid: 'u', status: '進行中' }));
+  await t.run(moveColumn(7, 'now', ['seq = ?', [1]]));
+  assert.deepEqual([(await t.card(1)).status, (await t.card(1)).status_id], ['進行中', 7]);
+  assert.equal(await t.run(insert({ seq: 2, status: '待處理' }, { when: [' WHERE 1 = ?', [0]] })), 0);
+  assert.equal(await t.run(insert({ seq: 3, uid: 'u', status: '待處理' }, { tail: ' ON CONFLICT DO NOTHING' })), 0);
 });
 
 test('認得出哪些 SQL 寫到卡片狀態', () => {
@@ -114,8 +121,7 @@ test('認得出哪些 SQL 寫到卡片狀態', () => {
 });
 
 test('程式繞過 card-state.js 寫狀態會被擋下，經過它就放行', async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-card-state-')));
-  const db = openNodeDb(path.join(dir, 'db.sqlite'));
+  const db = await openTestDb(path.join(dir, 'switch.db'));
   try {
     // 假裝是伺服器程式的檔案
     const app = path.join(dir, 'app');
@@ -129,8 +135,5 @@ test('程式繞過 card-state.js 寫狀態會被擋下，經過它就放行', as
     const [good, args] = transition({ seq: -1 }, '已完成', null, { at: 'now' }).update;
     await db.run(good, ...args);
     await db.run(sql); // 測試自己準備資料不受限
-  } finally {
-    db.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  } finally { await db.close(); }
 });
