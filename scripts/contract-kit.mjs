@@ -24,7 +24,8 @@ export async function contractKit(name, config = {}) {
 
   // 隨機代號、時間 → 固定的字；同一個代號每次都換成同一個字
   const known = new Map();
-  const plain = value => JSON.parse(JSON.stringify(value ?? null).replace(/\b[a-z]{1,8}_[A-Za-z0-9_-]{8,}|\d{4}-\d\d-\d\dT[\d:.]+Z|\b1[6-9]\d{11}\b/g, found => {
+  const plain = value => JSON.parse(JSON.stringify(value ?? null, (key, inner) => (['token', 'shortCode'].includes(key) ? '<random>' : inner)).replace(/\b[a-z]{1,8}_[A-Za-z0-9_-]{8,}|\d{4}-\d\d-\d\dT[\d:.]+Z|\b1[6-9]\d{11}\b|\bPG_[A-Z0-9]{4}\b/g, found => {
+    if (found.startsWith('PG_')) return 'PG_<code>';
     if (/^\d/.test(found)) return found.includes('T') ? '<time>' : '0';
     if (!known.has(found)) known.set(found, `<${found.split('_')[0]}-${known.size + 1}>`);
     return known.get(found);

@@ -33,7 +33,7 @@ import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from 
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
 import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
-import { registerJoin, joinOpen } from './join.js'; // 申請加入專案
+import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
 import { defaultColumns, insertColumns, readColumns, registerProjectBoard } from './project-board.js';
 import { projectTemplates, readVisibility } from './project-templates.ts';
 import { registerRecovery } from './recovery.js';
@@ -5365,7 +5365,10 @@ ${ending}`;
       if (p && roIn(p, pj)) throw new ApiError(400, 'READ_ONLY_MEMBER', `${p.name} 在「${nameOf(pj)}」是唯讀，不能當負責人、交接對象或決策者。`);
     }
   }
-  const joinApi = registerJoin({ requireDiscoverable, workspaceAdmin, platformAdmin, liveTo: (ids, type, data) => live?.toPeople(ids, type, data), route, db, ApiError, invalid, readJson, randId, nowIso, requireHuman, peopleMap, projectsOf, PROJECTS, nameOf, loadProjects, projectRows: () => projectRows, loadLeaders, adminOf, applyMembership, loadProjectRoles, saveProjectRoles, projRoles: () => projRoles, readRole, loadReadOnly, invalidatePeople, projEvent });
+  const joinApi = joinRequests({ db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
+    projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
+    liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
+  api.route('/', joinApi.routes);
   // 知識庫管理（補建索引、整理 AI 設定）：群組管理員或這個專案的 leader（人類）
   const kbHooks = {}; // 文件區抽字、上傳、刪除時通知知識頁模組（卡片模組建好後才填）
   const kbManager = async (ctx, me, pj) => {
@@ -5533,8 +5536,9 @@ ${ending}`;
     onlyParams(url, ['project'], 'GET /api/response-items');
     const project = url.searchParams.get('project');
     if (project && !projectsOf(me).includes(project)) throw new ApiError(403, 'FORBIDDEN', '無法檢視這個專案');
+    const inScope = path => workspaceOf(me) === 'default' || scopedWorkspaceRoute(path);
     const source = (path, params = '') => {
-      if (workspaceOf(me) !== 'default' && !scopedWorkspaceRoute(path)) return { items: [] };
+      if (!inScope(path)) return { items: [] };
       return jsRoutes.get(`GET ${path}`).handler({ ...args, url: new URL(path + params, url) });
     };
     const human = me.kind === 'human';
@@ -5548,7 +5552,7 @@ ${ending}`;
       human ? source('/api/flow-qa') : { items: [] },
       human ? source('/api/flow-v2/overdue') : { items: [] },
       human ? source('/api/flow-v2/delegated') : { items: [] },
-      human ? source('/api/join-requests') : { items: [] },
+      human && inScope('/api/join-requests') ? joinApi.pendingRequests(ctx, me) : [],
       human ? source('/api/skills') : { items: [] },
       human ? source('/api/reviews/mine') : { items: [] },
       human ? source('/api/suggestions', '?limit=200') : { items: [] },
@@ -5576,7 +5580,7 @@ ${ending}`;
       recipientId: me.id, human, notices,
       decisions: team.decisions,
       cards: cards.items, steps, flow: [...qa.items, ...late.items, ...delegated.items],
-      joins: joins.items.filter(row => due(row.project, row.createdAt)),
+      joins: joins.filter(row => due(row.project, row.createdAt)),
       skills: skills.items.filter(row => row.canReview && due(row.project, row.uploadedAt)),
       reviews: reviews.items, suggestions: suggestions.items, projectRequests: projectRequests.items,
     });
