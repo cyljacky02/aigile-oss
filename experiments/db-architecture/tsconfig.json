@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "lib": ["ES2022", "WebWorker"], "types": ["node"],
+    "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "noEmit": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true,
+    "allowJs": true, "checkJs": false, "skipLibCheck": true
+  },
+  "include": ["shared/*.ts", "a-drizzle/*.ts", "b-kysely/*.ts", "c-drizzle-one-schema/*.ts", "d-control/*.ts"]
+}

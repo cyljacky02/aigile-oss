@@ -1,0 +1,1322 @@
+[
+ {
+  "group": "D sqlite",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D sqlite",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B sqlite",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C sqlite",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A sqlite",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "production sqlite",
+  "name": "5 restore lock stops: INSERT … RETURNING through db.get (src/cards.js:1418 and 8 others)",
+  "status": "FAIL",
+  "note": "the row was written during a restore + actual - expected + [Object: null prototype] { +   id: 1 + } - null"
+ },
+ {
+  "group": "D d1",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D d1",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B d1",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C d1",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A d1",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "production d1",
+  "name": "5 restore lock stops: INSERT … RETURNING through db.get (src/cards.js:1418 and 8 others)",
+  "status": "FAIL",
+  "note": "the row was written during a restore + actual - expected + { +   id: 1 + } - null"
+ },
+ {
+  "group": "D pg16",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg16",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg16",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg16",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "FAIL",
+  "note": "null value in column \"id\" of relation \"card_log\" violates not-null constraint"
+ },
+ {
+  "group": "C pg16",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg16",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg16",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "production pg16",
+  "name": "5 restore lock stops: INSERT … RETURNING through db.get (src/cards.js:1418 and 8 others)",
+  "status": "FAIL",
+  "note": "the row was written during a restore + actual - expected + { +   id: 1 + } - null"
+ },
+ {
+  "group": "D pg17",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "D pg17",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B pg17",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B2 pg17",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "FAIL",
+  "note": "null value in column \"id\" of relation \"card_log\" violates not-null constraint"
+ },
+ {
+  "group": "C pg17",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "C pg17",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "1 audit log: 300 random filters",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "2 card timing: 120 random filters, logs and steps",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "3 templates: byte order of names, retired and other workspaces hidden",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "3+4 write script: same results and same final tables as the reference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "4 delivery queue: production deliveryStore reads and finishes rows written by this alternative",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "4 atomic: a failing delivery also undoes the message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "4 two workers claim the same delivery: one wins",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "4 Drizzle insert that leaves out the automatic number",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "5 restore lock stops: single write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "5 restore lock stops: multi-statement write",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "5 writes work again after the restore",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A pg17",
+  "name": "5 a write that waits for a running restore is refused when the restore commits",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "production pg17",
+  "name": "5 restore lock stops: INSERT … RETURNING through db.get (src/cards.js:1418 and 8 others)",
+  "status": "FAIL",
+  "note": "the row was written during a restore + actual - expected + { +   id: 1 + } - null"
+ }
+]

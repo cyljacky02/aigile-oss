@@ -1,0 +1,23 @@
+{
+  "name": "aigile-db-architecture-evaluation",
+  "private": true,
+  "type": "module",
+  "description": "Phase 2.0 evaluation only. Nothing in the product imports this folder.",
+  "dependencies": {
+    "drizzle-kit": "1.0.0-rc.6",
+    "drizzle-orm": "1.0.0-rc.6",
+    "kysely": "0.29.10",
+    "kysely-codegen": "0.20.0",
+    "kysely-d1": "0.4.0",
+    "kysely-node-sqlite": "1.1.0",
+    "kysely-sqlite": "0.2.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/pg": "8.15.6",
+    "esbuild": "0.27.0",
+    "typescript": "6.0.3",
+    "wrangler": "4.177.0"
+  }
+}

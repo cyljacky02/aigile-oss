@@ -1,0 +1,74 @@
+[
+ {
+  "group": "drizzle pull sqlite",
+  "name": "the baseline SQL written by pull is valid SQL",
+  "status": "FAIL",
+  "note": "near \"AUTOINCREMENT\": syntax error"
+ },
+ {
+  "group": "drizzle pull sqlite",
+  "name": "triggers survive",
+  "status": "FAIL",
+  "note": "trigger flow_deliver_card_created, trigger flow_deliver_card_updated, trigger flow_deliver_review"
+ },
+ {
+  "group": "drizzle pull sqlite",
+  "name": "name lookup stays case-insensitive ('Amy' = 'AMY')",
+  "status": "FAIL",
+  "note": "production finds 1, rebuilt finds 0"
+ },
+ {
+  "group": "drizzle pull sqlite",
+  "name": "everything else identical",
+  "status": "FAIL",
+  "note": "7: unique messages(author_id,request_id) ; unique dms(from_id,request_id) ; unique notifications(recipient_id,message_id) ; unique project_statuses(project,name)"
+ },
+ {
+  "group": "drizzle pull pg16",
+  "name": "generated SQL runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "drizzle pull pg16",
+  "name": "triggers and functions survive",
+  "status": "FAIL",
+  "note": "trigger flow_deliver_card_created, trigger flow_deliver_card_updated, trigger flow_deliver_review, function aigile_enqueue_flow_delivery, function aigile_flow_delivery_from_card, function aigile_flow_delivery_from_review"
+ },
+ {
+  "group": "drizzle pull pg16",
+  "name": "column collation (\"C\", nocase) survives",
+  "status": "FAIL",
+  "note": "542 columns lose their collation, e.g. column cloud_agents.state_note: text|NOT NULL|''||C -> text|NOT NULL|''||"
+ },
+ {
+  "group": "drizzle pull pg16",
+  "name": "everything else identical",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "drizzle pull pg17",
+  "name": "generated SQL runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "drizzle pull pg17",
+  "name": "triggers and functions survive",
+  "status": "FAIL",
+  "note": "trigger flow_deliver_card_created, trigger flow_deliver_card_updated, trigger flow_deliver_review, function aigile_enqueue_flow_delivery, function aigile_flow_delivery_from_card, function aigile_flow_delivery_from_review"
+ },
+ {
+  "group": "drizzle pull pg17",
+  "name": "column collation (\"C\", nocase) survives",
+  "status": "FAIL",
+  "note": "542 columns lose their collation, e.g. column cloud_agents.state_note: text|NOT NULL|''||C -> text|NOT NULL|''||"
+ },
+ {
+  "group": "drizzle pull pg17",
+  "name": "everything else identical",
+  "status": "PASS",
+  "note": ""
+ }
+]

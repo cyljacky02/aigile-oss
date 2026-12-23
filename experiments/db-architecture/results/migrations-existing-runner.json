@@ -1,0 +1,386 @@
+[
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "fresh install",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "fresh install and upgraded site end with the same structure",
+  "status": "PASS",
+  "note": "838 facts compared"
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "existing site: migrate works without extra code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "rebuild messages: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "rebuild cards: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner sqlite",
+  "name": "careless rebuild of messages is stopped before it loses cascading rows",
+  "status": "FAIL",
+  "note": "committed, human_intro_notices 1 -> 0"
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "fresh install",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "fresh install and upgraded site end with the same structure",
+  "status": "PASS",
+  "note": "838 facts compared"
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "existing site: migrate works without extra code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "rebuild messages: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "rebuild cards: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner d1",
+  "name": "careless rebuild of messages is stopped before it loses cascading rows",
+  "status": "FAIL",
+  "note": "committed, human_intro_notices 1 -> 0"
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "fresh install",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "fresh install and upgraded site end with the same structure",
+  "status": "PASS",
+  "note": "1078 facts compared"
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "existing site: migrate works without extra code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "rebuild messages: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "rebuild cards: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg16",
+  "name": "two programs migrating at the same moment",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "fresh install",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "fresh install and upgraded site end with the same structure",
+  "status": "PASS",
+  "note": "1078 facts compared"
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "existing site: migrate works without extra code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "rebuild messages: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "rebuild cards: hand-written migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD existing runner pg17",
+  "name": "two programs migrating at the same moment",
+  "status": "PASS",
+  "note": ""
+ }
+]

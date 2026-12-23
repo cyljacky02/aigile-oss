@@ -1,0 +1,32 @@
+{
+ "production": {
+  "uploadKiB": 5259.5,
+  "gzipKiB": 1312.19,
+  "minifiedGzipKiB": 1097.8
+ },
+ "D": {
+  "uploadKiB": 5263.47,
+  "gzipKiB": 1313.56,
+  "minifiedGzipKiB": 1099.2
+ },
+ "B": {
+  "uploadKiB": 5726.41,
+  "gzipKiB": 1384.29,
+  "minifiedGzipKiB": 1132.4
+ },
+ "B2": {
+  "uploadKiB": 5726.54,
+  "gzipKiB": 1384.32,
+  "minifiedGzipKiB": 1132.4
+ },
+ "C": {
+  "uploadKiB": 5543.33,
+  "gzipKiB": 1365.63,
+  "minifiedGzipKiB": 1135.5
+ },
+ "A": {
+  "uploadKiB": 5816.78,
+  "gzipKiB": 1411.95,
+  "minifiedGzipKiB": 1168.1
+ }
+}

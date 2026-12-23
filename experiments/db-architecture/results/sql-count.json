@@ -1,0 +1,12 @@
+{
+ "statements": 1612,
+ "inFiles": 55,
+ "builtFromParts": 191,
+ "returning": 9,
+ "schema": {
+  "tables": 80,
+  "indexes": 87,
+  "triggers": 3,
+  "views": 1
+ }
+}

@@ -1,0 +1,158 @@
+[
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "duplicate column name: is_admin"
+ },
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "existing site: history copied into kysely_migration by custom code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "add column, then repeat",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migration, so 2.1.0 starts"
+ },
+ {
+  "group": "B' kysely Migrator sqlite",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "FAIL",
+  "note": "Missing expected rejection: half-applied table is still there"
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "duplicate column name: is_admin: SQLITE_ERROR <- D1_ERROR: duplicate column name: is_admin: SQLITE_ERROR"
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "existing site: history copied into kysely_migration by custom code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "add column, then repeat",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migration, so 2.1.0 starts"
+ },
+ {
+  "group": "B' kysely Migrator d1",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "FAIL",
+  "note": "Missing expected rejection: half-applied table is still there"
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "column \"is_admin\" of relation \"participants\" already exists"
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "existing site: history copied into kysely_migration by custom code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "add column, then repeat",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migration, so 2.1.0 starts"
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg16",
+  "name": "two programs migrating at the same moment",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "column \"is_admin\" of relation \"participants\" already exists"
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "existing site: history copied into kysely_migration by custom code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "add column, then repeat",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "downgrade protection: the released 2.1.0 program refuses an upgraded database",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migration, so 2.1.0 starts"
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "B' kysely Migrator pg17",
+  "name": "two programs migrating at the same moment",
+  "status": "PASS",
+  "note": ""
+ }
+]

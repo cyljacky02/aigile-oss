@@ -28,6 +28,8 @@ docs/*
 !docs/api-reference.md
 !docs/flows.md
 !docs/releases-notes.json
+# 評估用的原型，產品不會用到
+experiments/
 # React 建置產物由映像自己建，測試輸出不放
 dist/
 web/test-results/

@@ -1,0 +1,160 @@
+{
+ "sqlite": {
+  "compared": 834,
+  "summary": {
+   "missing": {
+    "unique": 6,
+    "trigger": 3
+   },
+   "extra": {},
+   "changed": {
+    "column": 2,
+    "index": 1
+   }
+  },
+  "missing": [
+   "unique messages(author_id,request_id)",
+   "unique dms(from_id,request_id)",
+   "unique notifications(recipient_id,message_id)",
+   "unique project_statuses(project,name)",
+   "unique project_creation_requests(workspace_id,requester_id,request_id)",
+   "unique launcher_folder_removals(launcher_id,folder,generation)",
+   "trigger flow_deliver_card_created",
+   "trigger flow_deliver_card_updated",
+   "trigger flow_deliver_review"
+  ],
+  "changed": [
+   "column participants.name: TEXT|NOT NULL|||NOCASE -> TEXT|NOT NULL|||",
+   "index idx_participants_name: name NOCASE -> name BINARY",
+   "column launcher_pair_workspaces.expires_at: BIGINT|NOT NULL||| -> INTEGER|NOT NULL|||"
+  ]
+ },
+ "pg16": {
+  "compared": 1076,
+  "summary": {
+   "missing": {
+    "trigger": 3,
+    "function": 3
+   },
+   "extra": {},
+   "changed": {
+    "column": 542
+   }
+  },
+  "firstError": null,
+  "missing": [
+   "trigger flow_deliver_card_created",
+   "trigger flow_deliver_card_updated",
+   "trigger flow_deliver_review",
+   "function aigile_enqueue_flow_delivery",
+   "function aigile_flow_delivery_from_card",
+   "function aigile_flow_delivery_from_review"
+  ],
+  "changed": [
+   "column cloud_agents.state_note: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column launcher_jobs.launcher_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cloud_runs.ai_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column skill_uses.name: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column project_identity_claims.project_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column devices.label: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column approvals.repo: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column human_intro_suggestions.project: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column batch_versions.by_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column launcher_regs.agent: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column ai_state.state: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column access_grants.resource_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column credentials.participant_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column review_change_sets.round_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cards.done_at: text||||C -> text||||",
+   "column skill_installs.place: text||||C -> text||||",
+   "column audit_log.workspace_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column file_audit.file_id: text||||C -> text||||",
+   "column skills.roles: text|NOT NULL|'[]'||C -> text|NOT NULL|'[]'||",
+   "column model_connections.last_test: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column avatar_proposals.human_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column review_change_parts.lines: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column invites.token_hash: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column join_requests.project: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column launcher_pair_codes.browser_hash: text||||C -> text||||",
+   "column cards.options: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column messages.deleted_at: text||||C -> text||||",
+   "column projects.deleted_by: text||||C -> text||||",
+   "column invites.workspace_id: text|NOT NULL|'default'||C -> text|NOT NULL|'default'||",
+   "column kb_pages.stale_note: text||||C -> text||||",
+   "column card_attachments.doc_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cards.type: text|NOT NULL|'工作'||C -> text|NOT NULL|'工作'||",
+   "column push_subscriptions.endpoint: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column card_links.kind: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column skills.review_note: text||||C -> text||||",
+   "column batches.status: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column notifications.acked_at: text||||C -> text||||",
+   "column cards.recommendation: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column dms.from_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column join_requests.reason: text|NOT NULL|''||C -> text|NOT NULL|''||"
+  ]
+ },
+ "pg17": {
+  "compared": 1076,
+  "summary": {
+   "missing": {
+    "trigger": 3,
+    "function": 3
+   },
+   "extra": {},
+   "changed": {
+    "column": 542
+   }
+  },
+  "firstError": null,
+  "missing": [
+   "trigger flow_deliver_card_created",
+   "trigger flow_deliver_card_updated",
+   "trigger flow_deliver_review",
+   "function aigile_enqueue_flow_delivery",
+   "function aigile_flow_delivery_from_card",
+   "function aigile_flow_delivery_from_review"
+  ],
+  "changed": [
+   "column cloud_agents.state_note: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column launcher_jobs.launcher_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cloud_runs.ai_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column skill_uses.name: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column project_identity_claims.project_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column devices.label: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column approvals.repo: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column human_intro_suggestions.project: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column batch_versions.by_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column launcher_regs.agent: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column ai_state.state: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column access_grants.resource_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column credentials.participant_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column review_change_sets.round_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cards.done_at: text||||C -> text||||",
+   "column skill_installs.place: text||||C -> text||||",
+   "column audit_log.workspace_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column file_audit.file_id: text||||C -> text||||",
+   "column skills.roles: text|NOT NULL|'[]'||C -> text|NOT NULL|'[]'||",
+   "column model_connections.last_test: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column avatar_proposals.human_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column review_change_parts.lines: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column invites.token_hash: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column join_requests.project: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column launcher_pair_codes.browser_hash: text||||C -> text||||",
+   "column cards.options: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column messages.deleted_at: text||||C -> text||||",
+   "column projects.deleted_by: text||||C -> text||||",
+   "column invites.workspace_id: text|NOT NULL|'default'||C -> text|NOT NULL|'default'||",
+   "column kb_pages.stale_note: text||||C -> text||||",
+   "column card_attachments.doc_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column cards.type: text|NOT NULL|'工作'||C -> text|NOT NULL|'工作'||",
+   "column push_subscriptions.endpoint: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column card_links.kind: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column skills.review_note: text||||C -> text||||",
+   "column batches.status: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column notifications.acked_at: text||||C -> text||||",
+   "column cards.recommendation: text|NOT NULL|''||C -> text|NOT NULL|''||",
+   "column dms.from_id: text|NOT NULL|||C -> text|NOT NULL|||",
+   "column join_requests.reason: text|NOT NULL|''||C -> text|NOT NULL|''||"
+  ]
+ }
+}

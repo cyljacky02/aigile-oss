@@ -1,0 +1,200 @@
+[
+ {
+  "group": "types D",
+  "name": "misspelled column in SELECT",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "misspelled column in SELECT",
+  "status": "PASS",
+  "note": "No overload matches this call.   Overload 1 of 3, '(selections: readonly (DynamicReferenceBuilder<any> | \"audi"
+ },
+ {
+  "group": "types A and C",
+  "name": "misspelled column in SELECT",
+  "status": "PASS",
+  "note": "Property 'seqq' does not exist on type 'SQLiteTableWithColumns<{ name: \"audit_log\"; schema: undefined; columns"
+ },
+ {
+  "group": "types D",
+  "name": "misspelled column in WHERE",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "misspelled column in WHERE",
+  "status": "PASS",
+  "note": "Argument of type '\"actr\"' is not assignable to parameter of type 'ReferenceExpression<Database, \"audit_log\">'."
+ },
+ {
+  "group": "types A and C",
+  "name": "misspelled column in WHERE",
+  "status": "PASS",
+  "note": "Property 'actr' does not exist on type 'SQLiteTableWithColumns<{ name: \"audit_log\"; schema: undefined; columns"
+ },
+ {
+  "group": "types D",
+  "name": "misspelled table",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "misspelled table",
+  "status": "PASS",
+  "note": "Argument of type '\"audit_logs\"' is not assignable to parameter of type 'TableExpressionOrList<Database, never>"
+ },
+ {
+  "group": "types A and C",
+  "name": "misspelled table",
+  "status": "PASS",
+  "note": "Cannot find name 'audit_logs'. Did you mean 'audit_log'?"
+ },
+ {
+  "group": "types D",
+  "name": "wrong type compared with a column",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "wrong type compared with a column",
+  "status": "PASS",
+  "note": "Argument of type 'Date' is not assignable to parameter of type 'OperandValueExpressionOrList<Database, \"audit_"
+ },
+ {
+  "group": "types A and C",
+  "name": "wrong type compared with a column",
+  "status": "PASS",
+  "note": "No overload matches this call.   Overload 1 of 3, '(left: SQLiteColumn<{ name: string; tableName: \"audit_log\";"
+ },
+ {
+  "group": "types D",
+  "name": "INSERT without a required column",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "INSERT without a required column",
+  "status": "PASS",
+  "note": "Argument of type '{ action: string; }' is not assignable to parameter of type 'InsertExpression<Database, \"aud"
+ },
+ {
+  "group": "types A and C",
+  "name": "INSERT without a required column",
+  "status": "PASS",
+  "note": "No overload matches this call.   Overload 1 of 2, '(value: { action: string | SQL<unknown> | Placeholder<strin"
+ },
+ {
+  "group": "types D",
+  "name": "NULL into a NOT NULL column",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "NULL into a NOT NULL column",
+  "status": "PASS",
+  "note": "Type 'null' is not assignable to type 'ValueExpression<Database, \"cards\", string> | undefined'."
+ },
+ {
+  "group": "types A and C",
+  "name": "NULL into a NOT NULL column",
+  "status": "PASS",
+  "note": "Type 'null' is not assignable to type 'string | SQL<unknown> | SQLiteColumn<ColumnBaseConfig<ColumnType>, {}> "
+ },
+ {
+  "group": "types D",
+  "name": "unknown column in UPDATE",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "unknown column in UPDATE",
+  "status": "PASS",
+  "note": "Object literal may only specify known properties, and 'titel' does not exist in type 'UpdateObjectExpression<D"
+ },
+ {
+  "group": "types A and C",
+  "name": "unknown column in UPDATE",
+  "status": "PASS",
+  "note": "Object literal may only specify known properties, but 'titel' does not exist in type '{ seq?: number | SQL<unk"
+ },
+ {
+  "group": "types D",
+  "name": "nullable column used as text",
+  "status": "PASS",
+  "note": "'r.actor_id' is possibly 'null'."
+ },
+ {
+  "group": "types B",
+  "name": "nullable column used as text",
+  "status": "PASS",
+  "note": "'r.actor_id' is possibly 'null'."
+ },
+ {
+  "group": "types A and C",
+  "name": "nullable column used as text",
+  "status": "PASS",
+  "note": "'r.actor_id' is possibly 'null'."
+ },
+ {
+  "group": "types D",
+  "name": "reading a column that was not selected",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "reading a column that was not selected",
+  "status": "PASS",
+  "note": "Property 'action' does not exist on type '{ seq: number; }'."
+ },
+ {
+  "group": "types A and C",
+  "name": "reading a column that was not selected",
+  "status": "PASS",
+  "note": "Property 'action' does not exist on type '{ seq: number; }'."
+ },
+ {
+  "group": "types D",
+  "name": "LEFT JOIN column used without a null check",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "LEFT JOIN column used without a null check",
+  "status": "PASS",
+  "note": "'r.flow_id' is possibly 'null'."
+ },
+ {
+  "group": "types A and C",
+  "name": "LEFT JOIN column used without a null check",
+  "status": "PASS",
+  "note": "'r.flow_id' is possibly 'null'."
+ },
+ {
+  "group": "types D",
+  "name": "misspelled column inside a raw sql fragment",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types B",
+  "name": "misspelled column inside a raw sql fragment",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "types A and C",
+  "name": "misspelled column inside a raw sql fragment",
+  "status": "FAIL",
+  "note": "compiles"
+ }
+]

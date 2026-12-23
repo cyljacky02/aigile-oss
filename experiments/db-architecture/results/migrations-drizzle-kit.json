@@ -1,0 +1,410 @@
+[
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "fresh install equals the production schema (corrected schema + hand-written trigger migration)",
+  "status": "PASS",
+  "note": "836 facts compared"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "table `access_grants` already exists <- Failed query: CREATE TABLE `access_grants` ( \t`subject_id` text NOT NULL, \t`resource_type` text NOT NULL, \t`resource_id` text NOT NULL, \t`source` text NOT NULL, \t`role` text NOT NULL,"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "existing site: official init marks the base as applied when later migrations ship too",
+  "status": "FAIL",
+  "note": "{\"exitCode\":\"localMigrations\"} + actual - expected + { +   exitCode: 'localMigrations' + } - undefined"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "existing site: base marked as applied by custom baseline code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "FAIL",
+  "note": "older migration folder was accepted without an error"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "downgrade protection: the released 2.1.0 program refuses a database Drizzle has upgraded",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migrations, so 2.1.0 starts"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild messages: generated migration runs",
+  "status": "FAIL",
+  "note": "error in view pending_response_messages: no such table: main.messages <- Failed query:  ALTER TABLE `__new_messages` RENAME TO `messages`;"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": "rolled back"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild cards: generated migration runs",
+  "status": "FAIL",
+  "note": "FOREIGN KEY constraint failed <- Failed query:  DROP TABLE `cards`;"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": "rolled back"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "FAIL",
+  "note": "migration did not run"
+ },
+ {
+  "group": "A drizzle-kit sqlite",
+  "name": "rebuild messages, view dropped by hand: cascading rows survive",
+  "status": "FAIL",
+  "note": "committed, human_intro_notices 1 -> 0"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "fresh install equals the production schema (corrected schema + hand-written trigger migration)",
+  "status": "PASS",
+  "note": "836 facts compared"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "table `access_grants` already exists at offset 13: SQLITE_ERROR <- D1_ERROR: table `access_grants` already exists at offset 13: SQLITE_ERROR"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "existing site: official init marks the base as applied when later migrations ship too",
+  "status": "FAIL",
+  "note": "{\"exitCode\":\"localMigrations\"} + actual - expected + { +   exitCode: 'localMigrations' + } - undefined"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "existing site: base marked as applied by custom baseline code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "FAIL",
+  "note": "older migration folder was accepted without an error"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "downgrade protection: the released 2.1.0 program refuses a database Drizzle has upgraded",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migrations, so 2.1.0 starts"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild messages: generated migration runs",
+  "status": "FAIL",
+  "note": "error in view pending_response_messages: no such table: main.messages: SQLITE_ERROR <- D1_ERROR: error in view pending_response_messages: no such table: main.messages: SQLITE_ERROR"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": "rolled back"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild cards: generated migration runs",
+  "status": "FAIL",
+  "note": "FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY) <- D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": "rolled back"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "FAIL",
+  "note": "migration did not run"
+ },
+ {
+  "group": "A drizzle-kit d1",
+  "name": "rebuild messages, view dropped by hand: cascading rows survive",
+  "status": "FAIL",
+  "note": "committed, human_intro_notices 1 -> 0"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "fresh install equals the production schema (corrected schema + hand-written trigger migration)",
+  "status": "PASS",
+  "note": "1076 facts compared"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "relation \"access_grants_rowid_seq\" already exists <- Failed query: CREATE TABLE \"access_grants\" ( \t\"rowid\" bigint CONSTRAINT \"access_grants_rowid_key\" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name \"access_grants_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"subject_id\" text COLLATE \"C\", \t\"resource_type"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "existing site: official init marks the base as applied when later migrations ship too",
+  "status": "FAIL",
+  "note": "{\"exitCode\":\"localMigrations\"} + actual - expected + { +   exitCode: 'localMigrations' + } - undefined"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "existing site: base marked as applied by custom baseline code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "FAIL",
+  "note": "older migration folder was accepted without an error"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "downgrade protection: the released 2.1.0 program refuses a database Drizzle has upgraded",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migrations, so 2.1.0 starts"
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "rebuild messages: generated migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "rebuild cards: generated migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg16",
+  "name": "two programs migrating at the same moment",
+  "status": "FAIL",
+  "note": "1 of 2 failed: duplicate key value violates unique constraint \"pg_class_relname_nsp_index\""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "fresh install equals the production schema (corrected schema + hand-written trigger migration)",
+  "status": "PASS",
+  "note": "1076 facts compared"
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "existing site: migrate works without extra code",
+  "status": "FAIL",
+  "note": "relation \"access_grants_rowid_seq\" already exists <- Failed query: CREATE TABLE \"access_grants\" ( \t\"rowid\" bigint CONSTRAINT \"access_grants_rowid_key\" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name \"access_grants_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"subject_id\" text COLLATE \"C\", \t\"resource_type"
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "existing site: official init marks the base as applied when later migrations ship too",
+  "status": "FAIL",
+  "note": "{\"exitCode\":\"localMigrations\"} + actual - expected + { +   exitCode: 'localMigrations' + } - undefined"
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "existing site: base marked as applied by custom baseline code",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "add index",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "FAIL",
+  "note": "older migration folder was accepted without an error"
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "downgrade protection: the released 2.1.0 program refuses a database Drizzle has upgraded",
+  "status": "FAIL",
+  "note": "schema_migrations does not show the new migrations, so 2.1.0 starts"
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "data migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "rebuild messages: generated migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "rebuild messages: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "rebuild cards: generated migration runs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "rebuild cards: no data lost",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "rebuild cards: triggers still work afterwards",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "A drizzle-kit pg17",
+  "name": "two programs migrating at the same moment",
+  "status": "FAIL",
+  "note": "1 of 2 failed: relation \"__drizzle_migrations\" already exists"
+ }
+]

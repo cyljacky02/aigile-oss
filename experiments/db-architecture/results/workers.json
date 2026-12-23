@@ -1,0 +1,104 @@
+[
+ {
+  "group": "production workerd",
+  "name": "D1",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "production workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "production workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "D workerd",
+  "name": "D1",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "D workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "D workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "B workerd",
+  "name": "D1",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "B workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "B workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "B2 workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "B2 workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "C workerd",
+  "name": "D1",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "C workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "C workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "A workerd",
+  "name": "D1",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "A workerd",
+  "name": "Hyperdrive binding → pg16",
+  "status": "PASS",
+  "note": "local emulation"
+ },
+ {
+  "group": "A workerd",
+  "name": "Hyperdrive binding → pg17",
+  "status": "PASS",
+  "note": "local emulation"
+ }
+]

@@ -1,0 +1,44 @@
+# Database architecture evaluation (Phase 2.0)
+
+Isolated prototypes that compare Drizzle, Kysely and the existing database code. Nothing in the product imports this folder, and nothing here touches a real database. The conclusions are in [docs/research/database-architecture-evaluation.md](../../docs/research/database-architecture-evaluation.md).
+
+| Key | Alternative | Code |
+| --- | --- | --- |
+| A | Drizzle ORM + Drizzle Kit: official drivers, one schema for SQLite/D1 and one for PostgreSQL | `a-drizzle/` |
+| B | Kysely writes the SQL, the existing adapters run it, existing migrations | `b-kysely/` |
+| B2 | The same as B, but Kysely writes PostgreSQL itself, so those queries skip `sql-pg.js` | `b-kysely/` |
+| C | Drizzle ORM with the SQLite schema only, existing adapters and migrations | `c-drizzle-one-schema/` |
+| D | The existing SQL with row types generated from `schema.sql` (control) | `d-control/` |
+
+## Run it
+
+Needs Node 24 or later, Docker, and `npm ci` in the repository root and in this folder. Versions are pinned in `package.json` and `package-lock.json`.
+
+```bash
+docker run -d --rm --name aigile-eval-pg16 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:55416:5432 --shm-size=256m postgres:16-alpine
+docker run -d --rm --name aigile-eval-pg17 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:55417:5432 --shm-size=256m postgres:17-alpine
+```
+
+| Command | What it answers |
+| --- | --- |
+| `node schema/drizzle-limits.mjs` | What `drizzle-kit pull` keeps and loses from the real schema |
+| `node a-drizzle/build-schema.mjs` | Writes both Drizzle schemas: pull plus the corrections it needs |
+| `node migrations/drizzle-kit.mjs` | The migration scenarios with Drizzle Kit (A) |
+| `node migrations/existing-runner.mjs` | The same scenarios with the production runner (B, C, D) |
+| `node migrations/kysely-migrator.mjs` | Kysely's own Migrator, judged separately |
+| `node tests/contract.mjs` | The five slices: same reads, same writes, atomicity, restore lock |
+| `node tests/product-suite.mjs` | The product's own tests with each alternative swapped in (run `npm run web:build` in the root first; about 10 minutes) |
+| `node drivers/node-sqlite.mjs` | What each library needs from `node:sqlite`; run it in `node:22.13.0-alpine` too |
+| `node drivers/workers.mjs` | Bundle size, and the real Worker in local workerd on D1 and Hyperdrive |
+| `node types/negative.mjs` | Which mistakes the compiler catches |
+| `node measure/performance.mjs` | Statements, D1 rows read and written, query plans, latency |
+| `node measure/compile-cost.mjs` | CPU time to build one query |
+| `node measure/infrastructure.mjs` | Lines of code now, added and generated |
+| `node measure/count-sql.mjs` | SQL statements in `src/`, tables, indexes, triggers |
+| `node migrations/d1-script.mjs` | The real `scripts/migrate.js --local` through the wrangler command line |
+
+`EVAL_PLATFORMS=sqlite,d1,pg16,pg17` limits the databases. Results are written to `results/`. A `FAIL` in the output is a finding about an alternative, not a broken script; the report explains each one.
+
+## How the product suite uses an alternative
+
+`swap/register.mjs` is a Node loader hook. It reads `audit-log.ts`, `card-timing.ts`, `project-templates.ts` and `flow-deliveries.js`, replaces their SQL calls with calls to the chosen prototype, and leaves sign-in, permissions, validation and responses as they are. Each replacement must match exactly once, so the hook stops with an error when the production code changes. `src/` itself is not modified.

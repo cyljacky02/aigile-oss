@@ -1,0 +1,938 @@
+[
+ {
+  "platform": "sqlite",
+  "operation": "audit page",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.113,
+  "p95": 0.126,
+  "plan": "SEARCH audit_log USING INDEX idx_audit_workspace (workspace_id=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; CREATE BLOOM FILTER"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "audit page",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.124,
+  "p95": 0.141,
+  "plan": "SEARCH audit_log USING INDEX idx_audit_workspace (workspace_id=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; CREATE BLOOM FILTER"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "audit page",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.115,
+  "p95": 0.13,
+  "plan": "SEARCH audit_log USING INDEX idx_audit_workspace (workspace_id=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; CREATE BLOOM FILTER"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "audit page",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.116,
+  "p95": 0.13,
+  "plan": "SEARCH audit_log USING INDEX idx_audit_workspace (workspace_id=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; CREATE BLOOM FILTER"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "card timing (3 queries)",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 0.291,
+  "p95": 0.314,
+  "plan": "SEARCH cards USING INDEX idx_cards_proj_no (project=?); SEARCH card_flows USING INTEGER PRIMARY KEY (rowid=?); USE TEMP B-TREE FOR ORDER BY || SEARCH card_log USING INDEX idx_card_log_card (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1: || SEARCH card_steps USING INDEX sqlite_autoindex_card_steps_1 (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "card timing (3 queries)",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 0.317,
+  "p95": 0.35,
+  "plan": "SEARCH cards USING INDEX idx_cards_proj_no (project=?); SEARCH card_flows USING INTEGER PRIMARY KEY (rowid=?); USE TEMP B-TREE FOR ORDER BY || SEARCH card_log USING INDEX idx_card_log_card (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1: || SEARCH card_steps USING INDEX sqlite_autoindex_card_steps_1 (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "card timing (3 queries)",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 0.285,
+  "p95": 0.306,
+  "plan": "SEARCH cards USING INDEX idx_cards_proj_no (project=?); SEARCH card_flows USING INTEGER PRIMARY KEY (rowid=?); USE TEMP B-TREE FOR ORDER BY || SEARCH card_log USING INDEX idx_card_log_card (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1: || SEARCH card_steps USING INDEX sqlite_autoindex_card_steps_1 (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "card timing (3 queries)",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 0.286,
+  "p95": 0.307,
+  "plan": "SEARCH cards USING INDEX idx_cards_proj_no (project=?); SEARCH card_flows USING INTEGER PRIMARY KEY (rowid=?); USE TEMP B-TREE FOR ORDER BY || SEARCH card_log USING INDEX idx_card_log_card (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1: || SEARCH card_steps USING INDEX sqlite_autoindex_card_steps_1 (card_seq=?); LIST SUBQUERY 1; SCAN json_each VIRTUAL TABLE INDEX 1:; USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "template insert",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.038,
+  "p95": 0.051,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "template insert",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.042,
+  "p95": 0.06,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "template insert",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.04,
+  "p95": 0.055,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "template insert",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 0.044,
+  "p95": 0.057,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "message + 2 deliveries",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 0.104,
+  "p95": 0.142,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "message + 2 deliveries",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 0.118,
+  "p95": 0.159,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "message + 2 deliveries",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 0.117,
+  "p95": 0.157,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "message + 2 deliveries",
+  "alternative": "A",
+  "statements": 5,
+  "p50": 0.127,
+  "p95": 0.158,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "claim delivery",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.007,
+  "p95": 0.009,
+  "plan": "SEARCH flow_deliveries USING INDEX sqlite_autoindex_flow_deliveries_1 (id=?)"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "claim delivery",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.015,
+  "p95": 0.019,
+  "plan": "SEARCH flow_deliveries USING INDEX sqlite_autoindex_flow_deliveries_1 (id=?)"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "claim delivery",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.012,
+  "p95": 0.016,
+  "plan": "SEARCH flow_deliveries USING INDEX sqlite_autoindex_flow_deliveries_1 (id=?)"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "claim delivery",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 0.016,
+  "p95": 0.02,
+  "plan": "SEARCH flow_deliveries USING INDEX sqlite_autoindex_flow_deliveries_1 (id=?)"
+ },
+ {
+  "platform": "sqlite",
+  "operation": "note RETURNING",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.043,
+  "p95": 0.055,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "note RETURNING",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.047,
+  "p95": 0.062,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "note RETURNING",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.044,
+  "p95": 0.057,
+  "plan": ""
+ },
+ {
+  "platform": "sqlite",
+  "operation": "note RETURNING",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 0.047,
+  "p95": 0.06,
+  "plan": ""
+ },
+ {
+  "platform": "d1",
+  "operation": "audit page",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 1.983,
+  "p95": 3.139,
+  "rowsRead": 426,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "audit page",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 2.044,
+  "p95": 3.455,
+  "rowsRead": 426,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "audit page",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 1.964,
+  "p95": 2.797,
+  "rowsRead": 426,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "audit page",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 1.941,
+  "p95": 2.886,
+  "rowsRead": 426,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "card timing (3 queries)",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 6.282,
+  "p95": 11.53,
+  "rowsRead": 1632,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "card timing (3 queries)",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 6.408,
+  "p95": 9.215,
+  "rowsRead": 1632,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "card timing (3 queries)",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 6.093,
+  "p95": 11.114,
+  "rowsRead": 1632,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "card timing (3 queries)",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 6.125,
+  "p95": 8.496,
+  "rowsRead": 1632,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "template insert",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 1.195,
+  "p95": 1.507,
+  "rowsRead": 0,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "template insert",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 1.21,
+  "p95": 1.563,
+  "rowsRead": 0,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "template insert",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 1.212,
+  "p95": 1.559,
+  "rowsRead": 0,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "template insert",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 1.216,
+  "p95": 1.554,
+  "rowsRead": 0,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "message + 2 deliveries",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 2.743,
+  "p95": 4.461,
+  "rowsRead": 4,
+  "rowsWritten": 20
+ },
+ {
+  "platform": "d1",
+  "operation": "message + 2 deliveries",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 2.768,
+  "p95": 3.496,
+  "rowsRead": 4,
+  "rowsWritten": 20
+ },
+ {
+  "platform": "d1",
+  "operation": "message + 2 deliveries",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 2.798,
+  "p95": 3.833,
+  "rowsRead": 4,
+  "rowsWritten": 20
+ },
+ {
+  "platform": "d1",
+  "operation": "message + 2 deliveries",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 2.781,
+  "p95": 3.889,
+  "rowsRead": 4,
+  "rowsWritten": 20
+ },
+ {
+  "platform": "d1",
+  "operation": "claim delivery",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 1.187,
+  "p95": 1.867,
+  "rowsRead": 0,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "claim delivery",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 1.236,
+  "p95": 1.77,
+  "rowsRead": 0,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "claim delivery",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 1.217,
+  "p95": 2.214,
+  "rowsRead": 0,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "claim delivery",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 1.216,
+  "p95": 1.744,
+  "rowsRead": 0,
+  "rowsWritten": 0
+ },
+ {
+  "platform": "d1",
+  "operation": "note RETURNING",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 1.168,
+  "p95": 1.407,
+  "rowsRead": 4,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "note RETURNING",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 1.188,
+  "p95": 1.53,
+  "rowsRead": 4,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "note RETURNING",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 1.182,
+  "p95": 1.544,
+  "rowsRead": 4,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "d1",
+  "operation": "note RETURNING",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 1.175,
+  "p95": 1.526,
+  "rowsRead": 4,
+  "rowsWritten": 3
+ },
+ {
+  "platform": "pg16",
+  "operation": "audit page",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.717,
+  "p95": 0.879
+ },
+ {
+  "platform": "pg16",
+  "operation": "audit page",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.791,
+  "p95": 1.028
+ },
+ {
+  "platform": "pg16",
+  "operation": "audit page",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.731,
+  "p95": 0.923
+ },
+ {
+  "platform": "pg16",
+  "operation": "audit page",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.793,
+  "p95": 1.031
+ },
+ {
+  "platform": "pg16",
+  "operation": "audit page",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.741,
+  "p95": 0.916
+ },
+ {
+  "platform": "pg16",
+  "operation": "card timing (3 queries)",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 1.662,
+  "p95": 5.135
+ },
+ {
+  "platform": "pg16",
+  "operation": "card timing (3 queries)",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 1.927,
+  "p95": 5.464
+ },
+ {
+  "platform": "pg16",
+  "operation": "card timing (3 queries)",
+  "alternative": "B2",
+  "statements": 3,
+  "p50": 1.774,
+  "p95": 5.062
+ },
+ {
+  "platform": "pg16",
+  "operation": "card timing (3 queries)",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 1.896,
+  "p95": 5.693
+ },
+ {
+  "platform": "pg16",
+  "operation": "card timing (3 queries)",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 1.744,
+  "p95": 5.565
+ },
+ {
+  "platform": "pg16",
+  "operation": "template insert",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.535,
+  "p95": 0.627
+ },
+ {
+  "platform": "pg16",
+  "operation": "template insert",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.551,
+  "p95": 0.659
+ },
+ {
+  "platform": "pg16",
+  "operation": "template insert",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.54,
+  "p95": 0.628
+ },
+ {
+  "platform": "pg16",
+  "operation": "template insert",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.549,
+  "p95": 0.679
+ },
+ {
+  "platform": "pg16",
+  "operation": "template insert",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.556,
+  "p95": 0.678
+ },
+ {
+  "platform": "pg16",
+  "operation": "message + 2 deliveries",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 1.023,
+  "p95": 1.265
+ },
+ {
+  "platform": "pg16",
+  "operation": "message + 2 deliveries",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 1.055,
+  "p95": 1.307
+ },
+ {
+  "platform": "pg16",
+  "operation": "message + 2 deliveries",
+  "alternative": "B2",
+  "statements": 3,
+  "p50": 1.025,
+  "p95": 1.262
+ },
+ {
+  "platform": "pg16",
+  "operation": "message + 2 deliveries",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 1.09,
+  "p95": 1.347
+ },
+ {
+  "platform": "pg16",
+  "operation": "message + 2 deliveries",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 1.053,
+  "p95": 1.297
+ },
+ {
+  "platform": "pg16",
+  "operation": "claim delivery",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.639,
+  "p95": 0.702
+ },
+ {
+  "platform": "pg16",
+  "operation": "claim delivery",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.661,
+  "p95": 0.731
+ },
+ {
+  "platform": "pg16",
+  "operation": "claim delivery",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.648,
+  "p95": 0.707
+ },
+ {
+  "platform": "pg16",
+  "operation": "claim delivery",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.665,
+  "p95": 0.738
+ },
+ {
+  "platform": "pg16",
+  "operation": "claim delivery",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.664,
+  "p95": 0.734
+ },
+ {
+  "platform": "pg16",
+  "operation": "note RETURNING",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.519,
+  "p95": 0.629
+ },
+ {
+  "platform": "pg16",
+  "operation": "note RETURNING",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.532,
+  "p95": 0.669
+ },
+ {
+  "platform": "pg16",
+  "operation": "note RETURNING",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.527,
+  "p95": 0.629
+ },
+ {
+  "platform": "pg16",
+  "operation": "note RETURNING",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.529,
+  "p95": 0.643
+ },
+ {
+  "platform": "pg16",
+  "operation": "note RETURNING",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.532,
+  "p95": 0.614
+ },
+ {
+  "platform": "pg17",
+  "operation": "audit page",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.923,
+  "p95": 2.742
+ },
+ {
+  "platform": "pg17",
+  "operation": "audit page",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 1.022,
+  "p95": 2.871
+ },
+ {
+  "platform": "pg17",
+  "operation": "audit page",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.953,
+  "p95": 2.806
+ },
+ {
+  "platform": "pg17",
+  "operation": "audit page",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 1.019,
+  "p95": 2.928
+ },
+ {
+  "platform": "pg17",
+  "operation": "audit page",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.944,
+  "p95": 2.882
+ },
+ {
+  "platform": "pg17",
+  "operation": "card timing (3 queries)",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 2.199,
+  "p95": 6.242
+ },
+ {
+  "platform": "pg17",
+  "operation": "card timing (3 queries)",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 2.425,
+  "p95": 7.274
+ },
+ {
+  "platform": "pg17",
+  "operation": "card timing (3 queries)",
+  "alternative": "B2",
+  "statements": 3,
+  "p50": 2.299,
+  "p95": 6.926
+ },
+ {
+  "platform": "pg17",
+  "operation": "card timing (3 queries)",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 2.37,
+  "p95": 7.117
+ },
+ {
+  "platform": "pg17",
+  "operation": "card timing (3 queries)",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 2.208,
+  "p95": 6.813
+ },
+ {
+  "platform": "pg17",
+  "operation": "template insert",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.543,
+  "p95": 0.61
+ },
+ {
+  "platform": "pg17",
+  "operation": "template insert",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.556,
+  "p95": 0.646
+ },
+ {
+  "platform": "pg17",
+  "operation": "template insert",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.547,
+  "p95": 0.64
+ },
+ {
+  "platform": "pg17",
+  "operation": "template insert",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.559,
+  "p95": 0.638
+ },
+ {
+  "platform": "pg17",
+  "operation": "template insert",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.57,
+  "p95": 0.651
+ },
+ {
+  "platform": "pg17",
+  "operation": "message + 2 deliveries",
+  "alternative": "D",
+  "statements": 3,
+  "p50": 1.031,
+  "p95": 1.236
+ },
+ {
+  "platform": "pg17",
+  "operation": "message + 2 deliveries",
+  "alternative": "B",
+  "statements": 3,
+  "p50": 1.06,
+  "p95": 1.256
+ },
+ {
+  "platform": "pg17",
+  "operation": "message + 2 deliveries",
+  "alternative": "B2",
+  "statements": 3,
+  "p50": 1.027,
+  "p95": 1.195
+ },
+ {
+  "platform": "pg17",
+  "operation": "message + 2 deliveries",
+  "alternative": "C",
+  "statements": 3,
+  "p50": 1.086,
+  "p95": 1.264
+ },
+ {
+  "platform": "pg17",
+  "operation": "message + 2 deliveries",
+  "alternative": "A",
+  "statements": 3,
+  "p50": 1.07,
+  "p95": 1.262
+ },
+ {
+  "platform": "pg17",
+  "operation": "claim delivery",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.671,
+  "p95": 0.749
+ },
+ {
+  "platform": "pg17",
+  "operation": "claim delivery",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.69,
+  "p95": 0.764
+ },
+ {
+  "platform": "pg17",
+  "operation": "claim delivery",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.678,
+  "p95": 0.754
+ },
+ {
+  "platform": "pg17",
+  "operation": "claim delivery",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.694,
+  "p95": 0.771
+ },
+ {
+  "platform": "pg17",
+  "operation": "claim delivery",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.699,
+  "p95": 0.781
+ },
+ {
+  "platform": "pg17",
+  "operation": "note RETURNING",
+  "alternative": "D",
+  "statements": 1,
+  "p50": 0.55,
+  "p95": 0.662
+ },
+ {
+  "platform": "pg17",
+  "operation": "note RETURNING",
+  "alternative": "B",
+  "statements": 1,
+  "p50": 0.566,
+  "p95": 0.681
+ },
+ {
+  "platform": "pg17",
+  "operation": "note RETURNING",
+  "alternative": "B2",
+  "statements": 1,
+  "p50": 0.556,
+  "p95": 0.669
+ },
+ {
+  "platform": "pg17",
+  "operation": "note RETURNING",
+  "alternative": "C",
+  "statements": 1,
+  "p50": 0.558,
+  "p95": 0.675
+ },
+ {
+  "platform": "pg17",
+  "operation": "note RETURNING",
+  "alternative": "A",
+  "statements": 1,
+  "p50": 0.572,
+  "p95": 0.691
+ }
+]

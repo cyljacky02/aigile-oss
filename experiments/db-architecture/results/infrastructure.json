@@ -1,0 +1,102 @@
+{
+ "linesOfCode": {
+  "now": {
+   "adapters": {
+    "src/db-node.js": 47,
+    "src/db-d1.js": 10,
+    "src/db-pg.js": 102,
+    "src/db-pg-core.js": 62,
+    "src/db-pg-hyperdrive.js": 16
+   },
+   "translation": {
+    "src/sql-pg.js": 99
+   },
+   "migrations": {
+    "src/migrations.js": 54,
+    "scripts/migrate.js": 38,
+    "scripts/migrate-pg.js": 11
+   },
+   "restoreLock": {
+    "src/restore-write-guard.js": 42,
+    "src/workspace-write-node.js": 23
+   },
+   "pgTriggers": {
+    "src/flow-delivery-pg.sql": 65
+   }
+  },
+  "total": 569
+ },
+ "removableOnlyWhenNoSqliteSqlIsLeft": {
+  "sql-pg.js queries": 34,
+  "db-pg-core.js translate and cache": 19
+ },
+ "added": {
+  "D": {
+   "shared/generate-types.mjs": 18
+  },
+  "B": {
+   "shared/generate-types.mjs": 18
+  },
+  "C": {
+   "c-drizzle-one-schema/wiring.ts": 23,
+   "a-drizzle/build-schema.mjs": 46
+  },
+  "A": {
+   "a-drizzle/native.ts": 29,
+   "a-drizzle/shared.ts": 7,
+   "a-drizzle/native-node.ts": 16,
+   "a-drizzle/native-d1.ts": 11,
+   "a-drizzle/native-pg.ts": 20,
+   "a-drizzle/build-schema.mjs": 46
+  }
+ },
+ "generated": {
+  "D": {
+   "shared/tables.ts": 953
+  },
+  "B": {
+   "shared/tables.ts": 953
+  },
+  "C": {
+   "a-drizzle/schema.sqlite.ts": 1089
+  },
+  "A": {
+   "a-drizzle/schema.sqlite.ts": 1089,
+   "a-drizzle/schema.pg.ts": 1194
+  }
+ },
+ "slices": {
+  "D": {
+   "d-control/queries.ts": 105
+  },
+  "B": {
+   "b-kysely/queries.ts": 120
+  },
+  "A and C": {
+   "a-drizzle/queries.ts": 131
+  }
+ },
+ "sqlKeywordsInSourceIncludingSubqueries": {
+  "files": 55,
+  "statements": 2168
+ },
+ "runtimeSql": {
+  "distinct": 1713,
+  "onlyPlaceholders": 1407,
+  "needTranslation": 306,
+  "perRule": {
+   "json_each": 188,
+   "json_extract": 4,
+   "LIKE (case-insensitive)": 120,
+   "INSERT OR IGNORE": 7,
+   "instr": 5,
+   "json_valid": 1,
+   "index hint +column": 5,
+   "CAST AS INTEGER": 8,
+   "PRAGMA": 23
+  },
+  "returning": 4,
+  "writes": 728,
+  "translatorThrows": 0
+ }
+}

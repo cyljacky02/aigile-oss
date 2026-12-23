@@ -1,0 +1,92 @@
+[
+ {
+  "node": "v22.24.0",
+  "name": "production adapter calls (prepare, run, all, exec)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "drizzle-orm/node-sqlite: select",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "drizzle-orm/node-sqlite: insert returning",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "drizzle-orm/node-sqlite: raw run",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "drizzle-orm/node-sqlite: awaited writes in transaction(async …) roll back together",
+  "status": "FAIL",
+  "note": "the first row stayed"
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely compile + production adapter calls",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely official SqliteDialect + 8-line shim: insert returning, select",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely official SqliteDialect + 8-line shim: transaction rolls back",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely official SqliteDialect + 8-line shim: a write by code that still uses the raw connection survives another request's rollback",
+  "status": "FAIL",
+  "note": "the other request lost its committed row"
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-node-sqlite 1.1.0 (third party): insert returning, select",
+  "status": "FAIL",
+  "note": "Expected values to be strictly deep-equal:"
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-node-sqlite 1.1.0 (third party): transaction rolls back",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-node-sqlite 1.1.0 (third party): a write by code that still uses the raw connection survives another request's rollback",
+  "status": "FAIL",
+  "note": "the other request lost its committed row"
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-sqlite 0.2.0 (third party): insert returning, select",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-sqlite 0.2.0 (third party): transaction rolls back",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "node": "v22.24.0",
+  "name": "kysely kysely-sqlite 0.2.0 (third party): a write by code that still uses the raw connection survives another request's rollback",
+  "status": "FAIL",
+  "note": "the other request lost its committed row"
+ }
+]

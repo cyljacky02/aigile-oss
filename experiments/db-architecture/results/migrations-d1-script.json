@@ -1,0 +1,32 @@
+[
+ {
+  "group": "BCD scripts/migrate.js --local (wrangler CLI)",
+  "name": "fresh install",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD scripts/migrate.js --local (wrangler CLI)",
+  "name": "repeated execution is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD scripts/migrate.js --local (wrangler CLI)",
+  "name": "add column",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD scripts/migrate.js --local (wrangler CLI)",
+  "name": "failed migration leaves nothing behind and can be repeated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "BCD scripts/migrate.js --local (wrangler CLI)",
+  "name": "downgrade protection: older program refuses a newer database",
+  "status": "PASS",
+  "note": ""
+ }
+]
