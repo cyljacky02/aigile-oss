@@ -1,6 +1,6 @@
 // 冒煙測試：用暫存資料庫啟動 server，走過接入協定的主要行為。
 // 用法：npm run smoke
-//       SMOKE_BASE=http://localhost:8787 npm run smoke   （對已啟動的服務測試，例如 wrangler dev）
+//       SMOKE_BASE=http://localhost:3000 npm run smoke   （對已啟動的服務測試）
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

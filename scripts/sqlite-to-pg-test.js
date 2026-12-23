@@ -112,7 +112,7 @@ try {
   } finally { await db2.close(); }
 }
 
-// 正式環境接 Postgres 的管理員救援：寫得進救援連結與通知
+// 用 Postgres 時的管理員救援：寫得進救援連結與通知
 {
   const { spawnSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');

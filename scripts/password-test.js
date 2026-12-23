@@ -226,7 +226,7 @@ const PW2 = 'battery staple 2';
     assert.equal(r.status, 400, '用一次就失效'); assert.equal(r.body.error.code, 'RESCUE_INVALID');
     // 過期
     spawnSync(process.execPath, [path.join(__dirname, 'admin-rescue.js'), '--local', dataDir, '--base', BASE], { encoding: 'utf8' });
-    const out2 = spawnSync(process.execPath, [path.join(__dirname, 'admin-rescue.js'), '--local', dataDir, '--base', BASE], { encoding: 'utf8' });
+    const out2 = spawnSync(process.execPath, [path.join(__dirname, 'admin-rescue.js')], { encoding: 'utf8', env: { ...process.env, APP_URL: BASE, DATA_DIR: dataDir } }); // 不帶參數：網址用 APP_URL、資料庫跟伺服器同一組設定
     const rtok2 = out2.stdout.match(/\/rescue\/(\S+)/)[1];
     await sdb.run('UPDATE rescue_links SET expires_at = ? WHERE used_at IS NULL', Date.now() - 60_000);
     assert.equal((await call(null, '/api/auth/rescue', 'POST', { token: rtok2 })).status, 400, '15 分鐘後失效');

@@ -5,7 +5,8 @@
 // 做的事：匯出檔先載進暫存的 SQLite，再交給 sqlite-to-pg.js（目標要是空的、一個交易搬完、逐表比筆數、接流水號），
 //   最後逐表逐欄比對內容。登入碼（Token 雜湊）、卡號、訊息序號原樣搬。
 // 這版程式沒有的表或欄位預設停下來；確定不用搬的用 --skip 列出（d1_migrations 是 wrangler 自己的紀錄，一律略過）。
-// 專案文件區的檔案在 R2，不在資料庫裡：同一個 bucket 繼續綁著即可。
+// 專案文件區的檔案和自動產生的主密鑰在 R2，不在匯出檔裡，要另外下載：物件的 key 就是 DATA_DIR/docs 底下的路徑
+//   （docs/doc_x → DATA_DIR/docs/docs/doc_x、_secrets/model-master-key → DATA_DIR/docs/_secrets/model-master-key）。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
