@@ -7,7 +7,7 @@
 // 6. 每輪上限：工具次數到上限停下，代發 [受阻] 給主人（要你處理）；主人「再跑一輪」
 // 7. 金鑰錯誤：叫不醒、管理員只通知一次、找它的人收到說明；測試連線成功後自動恢復並處理留著的訊息
 // 8. 連不到：排定 10 分鐘後重試；Anthropic 格式也能跑工具
-// 用法：node scripts/cloud-ai-test.js（設 AIGILE_TEST_PG_URL 就改用本機 Postgres）
+// 用法：node scripts/cloud-ai-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

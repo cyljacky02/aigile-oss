@@ -1,5 +1,5 @@
 // 叫醒次數：等待腳本、watcher 回報 POST /api/me/wake，團隊狀態顯示「今天叫醒 N 次」
-// 1. 舊資料庫升級：用 1.0.0／1.0.2 的結構（migrations 只套到 001）建好資料，新版程式啟動時自動套 002_wake_counts.sql，資料保留、功能正常
+// 1. 1.0.x 的站搬家：用 1.0.0／1.0.2 的 SQLite 結構（只套到 001）建好資料，sqlite-to-pg.js 搬到 Postgres 時補上叫醒欄位，新版程式打開後資料保留、功能正常
 // 2. API：從沒回報＝null、人類 403、沒登入 401、AI 每呼叫一次加一、換日（台灣時間）從 1 重算
 // 3. 等待腳本：PENDING、TIMEOUT 各算一次；UNAUTHORIZED、CONFIG_ERROR 不算；平台連不上照常結束
 // 4. watcher：WAKE_CMD 是 echo（只寫門鈴）不算；真的執行喚醒指令才算
@@ -14,16 +14,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { migrateNode, listMigrations, TRACK_SQL } from '../src/migrations.js';
+import { testSchemaFor } from '../src/db-pg.js';
+import { listMigrations } from '../src/migrations.js';
 import { startServer, sleep } from './browser-kit.js';
+import { LEGACY_MIGRATIONS, migrateSqlite } from './legacy-sqlite/upgrade.mjs';
 import { scriptHashes } from './script-hashes.mjs';
+import { migrate } from './sqlite-to-pg.js';
+import { peekTestDb, TEST_PG_URL } from './test-db.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const MIG_DIR = path.join(ROOT, 'migrations');
-const SCHEMA = fs.readFileSync(path.join(ROOT, 'src/schema.sql'), 'utf8');
 // 保留發布時的結構，讓舊站升級測試也能在沒有 Git 標籤的 checkout 執行。
 const OLD = fs.readFileSync(new URL('./fixtures/schema-v1.0.0.sql', import.meta.url), 'utf8');
-assert.notEqual(OLD, SCHEMA, '測試用的舊結構真的少了叫醒欄位');
 for (const tag of ['v1.0.0', 'v1.0.2']) {
   const g = spawnSync('git', ['show', `${tag}:src/schema.sql`], { cwd: ROOT, encoding: 'utf8' });
   if (g.status === 0) assert.equal(g.stdout.replace(/\r\n/g, '\n'), OLD.replace(/\r\n/g, '\n'), `舊結構跟 ${tag} 的 schema.sql 一樣`);
@@ -33,20 +34,19 @@ const OLD_MIGS = ['001_admin_flag.sql']; // 1.0.0～1.0.2 附的升級檔
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-wake-'));
 const hash = t => 'h:' + createHash('sha256').update(t).digest('hex');
 const tok = () => 'tt_' + randomBytes(24).toString('base64url');
-const cols = (db, t) => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 const kids = [];
 
 try {
-  // ---------- 1. 1.0.x 的資料庫：跟 1.0.x 啟動時一樣，用舊結構建表、標記 001 已套 ----------
+  // ---------- 1. 1.0.x 的 SQLite 站：跟 1.0.x 啟動時一樣，用舊結構建表、標記 001 已套 ----------
   const oldMigDir = path.join(tmp, 'mig-1.0'); fs.mkdirSync(oldMigDir);
-  for (const n of OLD_MIGS) fs.copyFileSync(path.join(MIG_DIR, n), path.join(oldMigDir, n));
-  const dataDir = path.join(tmp, 'data'); fs.mkdirSync(dataDir);
-  const file = path.join(dataDir, 'switch.db');
+  for (const n of OLD_MIGS) fs.copyFileSync(path.join(LEGACY_MIGRATIONS, n), path.join(oldMigDir, n));
+  const dataDir = path.join(tmp, 'data'), file = path.join(tmp, 'old', 'switch.db');
+  fs.mkdirSync(dataDir); fs.mkdirSync(path.dirname(file));
   const HUMAN = tok(), AI = tok(), ts = new Date().toISOString(), exp = Date.now() + 7 * 86400_000;
   {
     const db = new DatabaseSync(file);
-    assert.deepEqual(migrateNode(db, { schema: OLD, dir: oldMigDir }), { fresh: true, applied: [], version: 1 }, '1.0.x 全新站');
-    assert.ok(!cols(db, 'participants').includes('wake_count'), '1.0.x 沒有叫醒欄位');
+    assert.deepEqual(migrateSqlite(db, { schema: OLD, dir: oldMigDir }), [], '1.0.x 全新站');
+    assert.ok(!db.prepare("SELECT 1 AS x FROM pragma_table_info('participants') WHERE name = 'wake_count'").get(), '1.0.x 沒有叫醒欄位');
     db.exec("INSERT OR IGNORE INTO projects (id, name, archived, created_at) VALUES ('預設專案', '預設專案', 0, '2026-01-01T00:00:00.000Z')");
     db.prepare(`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects, is_admin)
       VALUES ('p_old_h', 'human', '林志明', 'PO', 'AAAA', ?, ?, ?, ?, 0, '預設專案', 1)`).run(hash(HUMAN), exp, ts, ts);
@@ -55,16 +55,14 @@ try {
     db.close();
   }
 
-  // ---------- 2. 新版程式開舊資料庫：自動升級 ----------
-  const BASE = await startServer(kids, dataDir, { TEAM_CACHE_MS: '0', AIGILE_TEST_PG_URL: '' }); // 這裡驗的是舊 SQLite 檔升級：Postgres 模式也開 SQLite
-  const ALL_MIGS = listMigrations(MIG_DIR).map(f => f.name); // 002 之後還有別的升級時一起套
-  assert.ok(kids[0].tail.includes(`資料庫升級：套用 ${ALL_MIGS.filter(n => !OLD_MIGS.includes(n)).join('、')}（目前版本 ${Math.max(...ALL_MIGS.map(n => parseInt(n, 10)))}）`) && /套用 002_wake_counts\.sql/.test(kids[0].tail), '啟動時自動套 002：' + kids[0].tail);
-  {
-    const db = new DatabaseSync(file);
-    assert.ok(['wake_day', 'wake_count', 'wake_at'].every(c => cols(db, 'participants').includes(c)), 'Node：升級後有三欄');
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ALL_MIGS);
-    db.close();
-  }
+  // ---------- 2. 搬到 Postgres，用新版程式打開 ----------
+  const moved = [];
+  await migrate({ from: file, to: TEST_PG_URL, schema: testSchemaFor(dataDir), log: line => moved.push(line) });
+  assert.match(moved[0], new RegExp(`已升級到 2\\.1\\.0（${listMigrations(LEGACY_MIGRATIONS).length - 1} 個升級檔）`), '002 和之後的升級都套在複本上：' + moved[0]);
+  const BASE = await startServer(kids, dataDir, { TEAM_CACHE_MS: '0' });
+  const db = await peekTestDb(path.join(dataDir, 'switch.db'));
+  assert.deepEqual(await db.get("SELECT wake_day, wake_count, wake_at FROM participants WHERE id = 'p_old_ai'"), { wake_day: '', wake_count: 0, wake_at: 0 }, '搬過來有三欄');
+  assert.deepEqual((await db.all('SELECT name FROM schema_migrations ORDER BY name')).map(r => r.name), listMigrations(path.join(ROOT, 'migrations')).map(f => f.name));
   const call = async (t, p, method = 'GET', body) => { const r = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
   const me = await call(HUMAN, '/api/me');
   assert.equal(me.status, 200, '舊資料庫的人類照樣登得進來');
@@ -136,7 +134,8 @@ try {
   x.w.kill();
 
   // ---------- 6. 換日（台灣時間）：資料庫裡是昨天 → 團隊狀態 0、下一次從 1 重算 ----------
-  { const db = new DatabaseSync(file); db.prepare("UPDATE participants SET wake_day = '2000-01-01', last_seen_at = ? WHERE id = 'p_old_ai'").run(Date.now() + 60_000); db.close(); }
+  await db.run("UPDATE participants SET wake_day = '2000-01-01', last_seen_at = ? WHERE id = 'p_old_ai'", Date.now() + 60_000);
+  await db.close();
   assert.equal((await call(HUMAN, '/api/my-ais/p_old_ai', 'PATCH', { duties: 'y' })).status, 200, '讓平台重讀成員表（直接改資料庫有快取）');
   m = await mine();
   assert.equal(m.wakesToday, 0, '回報過但今天還沒＝0（畫面寫「今天還沒叫醒」）');

@@ -4,7 +4,6 @@
 //    /api/me 的 fileTtlHours、/api/files 的 ttlHours 跟著設定
 // C. 改了只影響之後上傳的檔：新檔 expires_at 照新設定，舊檔的到期時間不變；訊息內文照每個檔自己的保存時間寫
 // D. 只收 1、6、24、72、168、720（小時），其他值 400；沒變不存、不記紀錄；紀錄最多 20 筆
-// SQLite；設 AIGILE_TEST_PG_URL 時是 Postgres（app_settings 的 upsert 兩邊都要能跑）
 // 本機暫存資料庫，不連任何站。用法：node scripts/file-ttl-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';

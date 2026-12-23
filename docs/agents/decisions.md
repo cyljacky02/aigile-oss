@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — No macOS in CI
+
+The owner dropped every macOS job from CI: the server is never deployed there, and the owner's Mac is enough. CI runs on Linux and Windows. Members do run the watcher, launcher and setup scripts on Macs, so run the server suite on a Mac before a release that changes `public/*.mjs` or `packages/aigile-launcher`. Reopen if the server is to be supported on macOS.
+
 ## 2026-12-23 — PostgreSQL only, Node.js only
 
 The owner decided that PostgreSQL is the only supported runtime database and Node.js the only backend runtime. SQLite as a runtime database, Cloudflare Workers, D1, Hyperdrive and their deployment tooling are discontinued. This is approved, not up for evaluation. It replaces "SQLite on a single host is the primary deployment" (2026-12-22) and "Generated types now, Kysely decided in 2.5, no Drizzle" (2026-12-23, below).

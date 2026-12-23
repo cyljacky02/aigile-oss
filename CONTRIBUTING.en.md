@@ -4,10 +4,14 @@ Thank you for contributing! This guide covers local development, testing, and wh
 
 ## Local development
 
-Requires Node.js 22.13+ (24 recommended). `npm start` installs the packages it needs, so SQLite works out of the box. To run tests, use PostgreSQL or extract text from PDFs, run `npm install` first.
+Requires Node.js 22.13+ (24 recommended) and a local PostgreSQL (18 recommended, [installation](docs/postgresql.en.md)). To start one with Docker for development and tests:
 
 ```bash
-npm start      # http://localhost:3000, data stored in ./data
+docker run -d --name aigile-dev-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:5432:5432 postgres:18-alpine -c max_connections=300
+docker exec aigile-dev-pg createdb -U postgres aigile
+npm install
+echo 'DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/aigile' >> .env
+npm start      # http://localhost:3000, project docs stored in ./data
 ```
 
 Opening the app for the first time creates the "Default project" and an initial admin account (`admin`/`admin`; you must change the username and password on first login). In test mode (`AIGILE_TEST_PROJECTS=1`, or calling `createApp` directly), no default admin is created and the first registered user becomes admin.
@@ -15,6 +19,7 @@ Opening the app for the first time creates the "Default project" and an initial 
 ## Testing
 
 ```bash
+export AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test   # PowerShell: $env:AIGILE_TEST_PG_URL = '…'
 npm test                     # Full suite (~263 scripts + React unit tests + Playwright UI tests on both frontends; ~20 min in CI), printing failures at the end
 npm test -- skill            # Run legacy script tests whose filenames match "skill"
 node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versions use npm test -- <name>)
@@ -23,7 +28,8 @@ node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versio
 - Tests spin up an isolated server in a temporary directory and never touch your `./data`.
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
-- SQLite is the default test database. To verify PostgreSQL, point `AIGILE_TEST_PG_URL` to a local test database and run `npm test`; each test uses an isolated schema.
+- All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own schema, which is dropped afterwards.
+- `node scripts/release-upgrade-check.mjs` creates a site with every released version and upgrades or imports it (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. Run them when you change upgrades, the import or deployment.
 - Tests must only call local test code and local test databases.
 
 ## Before submitting a PR
@@ -55,7 +61,7 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 
 The rule is **minimal and justified**, not zero.
 
-- Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:sqlite`.
+- Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:test`.
 - Use a well-maintained library when it clearly improves maintainability, correctness, security or developer productivity. Do not write your own copy instead.
 - Say in the PR why the package is needed and why built-in features are not enough.
 - Packages the server needs to run go in `dependencies` with an exact version. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
@@ -63,21 +69,20 @@ The rule is **minimal and justified**, not zero.
 
 ## Database schema changes
 
-Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
+`src/schema.sql` is the only source of the database structure, written in PostgreSQL. Schema changes must always do all three together:
 
 1. Add `migrations/NNN_description.sql` with the next three-digit number (starting at `001`) and lowercase English description (e.g., `001_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
-2. Update `src/schema.sql` to reflect the full current schema using `IF NOT EXISTS` everywhere (fresh installs run `schema.sql` directly and mark existing migrations as applied).
-3. Run `node scripts/db-tables.mjs` to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
+2. Update `src/schema.sql` to reflect the full current schema with statements that can run again (`IF NOT EXISTS`, `CREATE OR REPLACE`) (fresh installs run `schema.sql` directly and mark existing migrations as applied).
+3. Run `node scripts/db-tables.mjs` (needs `AIGILE_TEST_PG_URL`) to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
-- Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
-- **Do not rebuild a table with a plain `DROP TABLE`.** Foreign keys are on during a migration, so rows that reference the table may be deleted or cleared, and not always with an error. Use `ALTER TABLE` when it can do the job. When SQLite really needs a rebuild, follow `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`:
-  1. Drop the views and triggers that use the table. `schema.sql` recreates them after the upgrade.
-  2. Move the rows that reference the table into `keep_…` tables and delete the originals, and save the autoincrement counter (`sqlite_sequence`). `PRAGMA defer_foreign_keys` is not enough.
-  3. Create `…_new`, copy, `DROP`, rename. List the columns in both `INSERT` and `SELECT`; **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
-  4. Put the rows and the counter back and drop the `keep_…` tables.
-  5. Write a separate `migrations/pg/NNN_description.sql` for PostgreSQL. One `ALTER TABLE` is usually enough.
+- The server applies pending migrations at startup, all in one transaction; on failure it rolls back, prints the filename and error, and exits. When two servers start together, the second waits for the first. An old program refuses a database that is newer than itself. Applied migrations are recorded in `schema_migrations`.
+- Write columns like the existing ones: `TEXT COLLATE "C"` for text, `BIGINT` for numbers and millisecond timestamps, and `rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` first.
+- Use `ALTER TABLE` instead of rebuilding with `DROP TABLE`. If you really have to copy rows, list the columns in both `INSERT` and `SELECT` and **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
+- A new `NOT NULL` column on a table with data needs a default, or a step that fills it first.
+- Commands that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY` or `VACUUM`, do not work in a migration.
+- `scripts/legacy-sqlite/` exists for moving SQLite sites up to 2.1.0. Its contents are frozen.
 - `migration-safety-test` runs every new migration on sites that contain data, compares the data, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, copy the lines the test reports into `INTENDED` with the reason. The rows are generated, so a migration with a specific `WHERE` condition needs its own test.
-- Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
+- Tests: `migrations-test` covers fresh installs, upgrades from old versions, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
 
 ## Manual checks after release
 

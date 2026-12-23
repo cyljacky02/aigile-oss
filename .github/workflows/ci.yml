@@ -1,14 +1,13 @@
-# CI: run the full test suite (including the real-browser UI tests) on Linux, Windows and macOS,
-# and build the Docker image, on every push and pull request.
-# SQLite uses unpdf for PDF extraction and does not need the optional Postgres driver.
-# A small job covers a runtime the full suite does not: the oldest supported Node.
-# The Postgres job runs the same full suite against a Postgres service.
+# CI: the full test suite (including the real-browser UI tests) on Linux and Windows, where the server is deployed, always on
+# a real PostgreSQL of that platform, plus the oldest supported PostgreSQL and Node, upgrades from every release, a native
+# Windows installation that follows the documentation, and Docker. macOS is tested on the owner's Mac, not here.
+# Tests only ever connect to a database on the runner itself.
 # Publishing the image to ghcr.io on a version tag is in release.yml.
 name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main, 'integrate/**']
   pull_request:
   workflow_call:
   workflow_dispatch:
@@ -16,15 +15,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AIGILE_TEST_PG_URL: postgres://postgres:test@127.0.0.1:5432/aigile_test
+
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}, PostgreSQL ${{ matrix.postgres }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        postgres: [18]
+        include:
+          - os: ubuntu-latest
+            postgres: 16 # oldest supported
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -43,14 +53,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - uses: ./.github/actions/postgres
+        with:
+          version: ${{ matrix.postgres }}
       # UI tests drive a real headless Chrome (scripts/browser-kit.js looks in the usual install path of each OS;
-      # GitHub's Ubuntu, Windows and macOS images all ship Google Chrome). Fail here instead of silently skipping UI tests.
+      # GitHub's Ubuntu and Windows images ship Google Chrome). Fail here instead of silently skipping UI tests.
       - name: Show tool versions
         run: |
           node --version
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const b = findBrowser(); console.log('browser:', b); if (!b) process.exit(1);"
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const { execFileSync } = await import('node:child_process'); try { console.log(execFileSync(findBrowser(), ['--version'], { encoding: 'utf8', timeout: 20000 }).trim()); } catch (e) { console.log('browser version: ' + e.message); }"
-      - name: Verify SQLite without optional packages
+      - name: Verify the server without optional packages
         run: |
           npm ci --omit=dev --omit=optional
           node scripts/kb-no-curate-test.js --without-unpdf
@@ -73,47 +86,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-${{ matrix.os }}
+          name: playwright-${{ matrix.os }}-pg${{ matrix.postgres }}
           path: web/test-results
 
-  # Same full suite on Postgres (DATABASE_URL mode). Tests only ever connect to this local service container.
-  test-postgres:
+  # Every release since 1.0.0 creates and fills its own database, then this version upgrades it (PostgreSQL) or imports it (SQLite).
+  upgrades:
+    name: upgrades (PostgreSQL ${{ matrix.postgres }})
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 17, 18]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: aigile_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-          --shm-size=512m
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Install the Postgres driver (pg, pinned in package-lock.json)
-        run: npm ci
-      - name: Run tests on Postgres
-        run: npm test
-        env:
-          CI: 'true'
-          TEST_TIMEOUT_SEC: '300'
-          TEST_JOBS: '3' # 舊全套同時跑 3 支（寫死埠的測試自己排隊）
-          PW_WORKERS: '2' # 畫面測試 2 個 worker
-          AIGILE_TEST_PG_URL: postgres://postgres:test@localhost:5432/aigile_test
-      - uses: actions/upload-artifact@v4
-        if: failure()
+      - uses: ./.github/actions/postgres
         with:
-          name: playwright-postgres
-          path: web/test-results
+          version: ${{ matrix.postgres }}
+      - run: npm ci
+      - run: npm run web:build
+      - run: node scripts/release-upgrade-check.mjs
+      - name: Database tests
+        run: node scripts/run-all.js migrat schema- sqlite concurrent- server-lock write- backup
 
   # package.json allows Node 22.13, which cannot run .ts files by itself (src/ts-loader.js fills in).
   oldest-node:
@@ -124,9 +123,23 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22.13.0
+      - uses: ./.github/actions/postgres
+        with:
+          version: 18
       - run: npm ci --omit=dev
-      - name: Start the server and call the API
-        run: node scripts/run-all.js runtime-deps http-contract audit-log-test
+      - name: Start the server, call the API and import a SQLite site
+        run: node scripts/run-all.js runtime-deps http-contract audit-log-test sqlite-to-pg
+
+  # The commands of docs/postgresql.md on a clean Windows: standalone binaries, a service, a role that is not a superuser.
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: pwsh -File scripts/ci/native-windows.ps1
 
   # Exercise the release build under QEMU without registry credentials or publishing.
   docker-multiarch:
@@ -150,38 +163,13 @@ jobs:
             [.manifests[].platform | select(.os == "linux") | .architecture]
             | sort == ["amd64", "arm64"]'
 
+  # New installation, backup and restore, sites that come from SQLite or PostgreSQL 17, an own database, database restarts.
   docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - name: Build image
-        run: docker build -t aigile-switch:ci .
-      - name: Start and check health
-        run: |
-          docker run -d --name aigile -p 3000:3000 -e ADMIN_PASSWORD=ci-check-pass aigile-switch:ci
-          for i in $(seq 1 30); do curl -fs http://localhost:3000/api/health && break; sleep 1; done
-          curl -fs http://localhost:3000/api/health
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-check-pass"}' http://localhost:3000/api/auth/password)
-          echo "admin login: $code"; test "$code" = 200
-          # the image serves the React build, and its hashed script loads
-          page=$(curl -fs http://localhost:3000/)
-          echo "$page" | grep -q 'data-react'
-          asset=$(echo "$page" | grep -o '/assets/[^"]*\.js' | head -1)
-          curl -fsI "http://localhost:3000$asset" | grep -qi 'immutable'
-      - name: Container logs
-        if: always()
-        run: docker logs aigile || true
-      # docker compose with Postgres included (docker-compose.postgres.yml): one command, data in Postgres
-      - name: Start with Postgres (compose) and check health
-        run: |
-          docker rm -f aigile
-          ADMIN_PASSWORD=ci-check-pass docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
-          for i in $(seq 1 60); do curl -fs http://localhost:3000/api/health && break; sleep 1; done
-          curl -fs http://localhost:3000/api/health
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-check-pass"}' http://localhost:3000/api/auth/password)
-          echo "admin login: $code"; test "$code" = 200
-          docker compose -f docker-compose.yml -f docker-compose.postgres.yml exec -T postgres psql -U aigile -d aigile -tAc "SELECT COUNT(*) FROM participants" | grep -qx 1
-      - name: Compose logs
-        if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.postgres.yml logs || true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/ci/docker.mjs

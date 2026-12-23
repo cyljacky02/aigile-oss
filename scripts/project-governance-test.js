@@ -148,7 +148,7 @@ try {
   assert.ok(!afterRace.items.some(item => item.id === raceColumn.id));
   const settled = await call(owner, cardPath);
   assert.deepEqual([settled.status, settled.statusId], ['待處理', defaultTodo.id]);
-  if (TEST_PG_URL) {
+  { // 別的連線同時在改同一個專案的看板
     const { items } = await call(owner, boardPath, 'POST', { name: '跨連線欄位', category: '待處理' }, 201);
     const candidate = items.find(item => item.name === '跨連線欄位');
     const { seq } = await db.get('SELECT seq FROM cards WHERE project = ? AND request_id = ?', project, 'work-card');

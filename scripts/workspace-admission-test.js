@@ -195,12 +195,12 @@ try {
   await call(betaAdmin, '/api/workspace/settings', 'PUT', { createProjects: 'approval' });
   const repeat = await call(company, requests, 'POST', { requestId: 'repeat-approval', name: 'OneProject' }, 201);
   const approve = server => call(betaAdmin, requests + '/' + repeat.id + '/approve', 'POST', undefined, 200, server);
-  const results = await (TEST_PG_URL ? queueApprovals(workspace.id, [() => approve(app), () => approve(twin)]) : Promise.all([approve(app), approve(twin)]));
+  const results = await queueApprovals(workspace.id, [() => approve(app), () => approve(twin)]);
   assert.ok(results.every(item => item.status === 'approved' && item.projectId === results[0].projectId));
   assert.equal(results.filter(item => item.duplicate).length, 1);
   const recorded = await db.all("SELECT target_id FROM audit_log WHERE action = 'project.creation_approve' AND target_id = ?", repeat.id);
   assert.deepEqual(recorded.map(row => row.target_id), [repeat.id]);
-  if (TEST_PG_URL) {
+  { // 核准的同時，別的連線改了政策或成員
     const policyRace = await call(company, requests, 'POST', { requestId: 'policy-race', name: 'PolicyRace' }, 201);
     const [refused] = await queueApprovals(workspace.id,
       [() => call(betaAdmin, requests + '/' + policyRace.id + '/approve', 'POST', undefined, 409)],

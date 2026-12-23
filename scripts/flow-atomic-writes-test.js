@@ -1,6 +1,6 @@
 // 流程操作一次要寫好幾筆（選答案、建議、同意、退回、升級、跳轉）：寫到一半中斷要整個沒寫，再按一次能成功
 // 做法：讓卡片紀錄那一筆寫入直接失敗（紀錄寫在事件後面），事件和步驟狀態不能留下來
-// 用法：node scripts/flow-atomic-writes-test.js（用資料庫觸發器模擬中斷，SQLite 與 PostgreSQL 都跑）
+// 用法：node scripts/flow-atomic-writes-test.js（用資料庫觸發器模擬中斷）
 import assert from 'node:assert/strict';
 import { startKit } from './browser-kit.js';
 

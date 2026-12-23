@@ -1,13 +1,18 @@
-// 資料庫升級：以 1.0 的 src/schema.sql 為基準，之後改資料表就在 migrations/ 新增一個「NNN_說明.sql」（001 起編號，只增不改），
-// 同時把 src/schema.sql 改成最新的完整結構。已經套過的升級記在 schema_migrations 表。
-// - 全新的站：直接用最新的 schema.sql 建表，現有升級全部標成「已套過」（schema.sql 已經包含它們）
-// - 舊站：照編號套還沒套過的，每個一個交易；失敗就回復、丟出 MigrationError（說哪個檔、什麼錯），不帶著壞資料啟動
-// SQLite 用 migrateNode，Postgres 用 db-pg.js 的 migratePg（同一份 planMigrations）
+// 資料庫升級：src/schema.sql 是最新的完整結構，改資料表就在 migrations/ 新增一個「NNN_說明.sql」（只增不改），同時改 schema.sql。
+// 已經套過的記在 schema_migrations 表。
+// - 全新的站：直接用 schema.sql 建表，現有升級全部標成「已套過」（schema.sql 已經包含它們）
+// - 舊站：照編號套還沒套過的，最後再跑一次 schema.sql 補上觸發器、view 和索引
+// 整個在一個交易裡：失敗就全部回復並丟出 MigrationError，不帶著壞資料啟動。同時啟動兩個程式時，第二個等第一個做完
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const MIGRATION_RE = /^(\d{3,})_[a-z0-9_-]+\.sql$/;
-export const TRACK_SQL = 'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)';
+const TRACK_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+  rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  name TEXT COLLATE "C" PRIMARY KEY,
+  applied_at TEXT COLLATE "C" NOT NULL
+)`;
+const LOCK_ID = 4_236_900;
 export class MigrationError extends Error { name = 'MigrationError'; }
 
 // 讀 migrations/ 底下的升級檔（照編號排）；檔名不合規則或編號重複就停
@@ -34,36 +39,35 @@ export function planMigrations({ fresh, applied = [], files = [] }) {
   return { fresh: false, apply: files.filter(f => !done.has(f.name)), mark: [], unknown: applied.filter(n => !have.has(n)) };
 }
 
-const unknownMsg = list => `資料庫已經套過這版程式沒有的升級（${list.join('、')}）：可能是用比較舊的程式開了新版的資料庫。請換回新版程式再啟動，或從備份還原。`;
-const failMsg = (name, e) => `資料庫升級失敗：migrations/${name}：${e.message}。這個升級已經整個回復，資料庫停在上一版；修好之前不要啟動（請把這段訊息附在問題回報）。`;
-
-// node:sqlite（Docker、本機）：啟動時呼叫。回傳 { fresh, applied, version }
-export function migrateNode(db, { schema, dir }) {
-  const fresh = !db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'participants'").get();
-  const files = listMigrations(dir);
-  db.exec(TRACK_SQL);
-  const applied = db.prepare('SELECT name FROM schema_migrations').all().map(r => r.name);
-  const plan = planMigrations({ fresh, applied, files });
-  if (plan.unknown.length) throw new MigrationError(unknownMsg(plan.unknown));
+/** schema：schema.sql 的內容；dir：升級檔資料夾。回傳 { fresh, applied, version } */
+export async function migratePg(pool, { schema, dir }) {
   const now = new Date().toISOString();
-  if (plan.fresh) {
-    db.exec('BEGIN');
-    try {
-      db.exec(schema);
-      const ins = db.prepare('INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)');
-      for (const n of plan.mark) ins.run(n, now);
-      db.exec('COMMIT');
-    } catch (e) { db.exec('ROLLBACK'); throw new MigrationError(`建立資料表失敗：${e.message}`); }
-    return { fresh: true, applied: [], version: versionOf(plan.mark) };
-  }
-  for (const f of plan.apply) {
-    db.exec('BEGIN');
-    try {
-      db.exec(f.sql);
-      db.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(f.name, now);
-      db.exec('COMMIT');
-    } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw new MigrationError(failMsg(f.name, e)); }
-  }
-  db.exec(schema); // 補新的表與索引（全部 IF NOT EXISTS，不動既有的表）
-  return { fresh: false, applied: plan.apply.map(f => f.name), version: versionOf([...applied, ...plan.apply.map(f => f.name)]) };
+  let c = null, current = null;
+  try {
+    c = await pool.connect();
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock($1)', [LOCK_ID]);
+    const fresh = !(await c.query("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'participants'")).rowCount;
+    await c.query(TRACK_SQL);
+    const applied = (await c.query('SELECT name FROM schema_migrations')).rows.map(r => r.name);
+    const plan = planMigrations({ fresh, applied, files: listMigrations(dir) });
+    if (plan.unknown.length) throw new MigrationError(`資料庫已經套過這版程式沒有的升級（${plan.unknown.join('、')}）：可能是用比較舊的程式開了新版的資料庫。請換回新版程式再啟動，或從備份還原。`);
+    const done = name => c.query('INSERT INTO schema_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [name, now]);
+    for (const f of plan.apply) {
+      current = `migrations/${f.name}`;
+      await c.query(f.sql);
+      await done(f.name);
+    }
+    current = '建立資料表';
+    await c.query(schema);
+    for (const name of plan.mark) await done(name);
+    await c.query('COMMIT');
+    const names = plan.apply.map(f => f.name);
+    return { fresh, applied: names, version: versionOf([...applied, ...plan.mark, ...names]) };
+  } catch (e) {
+    await c?.query('ROLLBACK').catch(() => {});
+    if (e instanceof MigrationError) throw e;
+    throw new MigrationError(current === null ? `連不上 Postgres 或沒有權限建表：${e.message}`
+      : `資料庫升級失敗：${current}：${e.message}。已經整個回復，資料庫停在上一版；修好之前不要啟動（請把這段訊息附在問題回報）。`);
+  } finally { c?.release(); }
 }

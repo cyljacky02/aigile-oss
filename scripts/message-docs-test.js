@@ -4,7 +4,7 @@
 // 3. 擋：超過 4 個、重複、格式錯、別專案的文件、已刪除、卡片「只給人看」的附件、project=all、不在那個專案的人
 // 4. 冪等：同一 requestId、同內容回同一則；換 docIds 回 409
 // 5. MCP：aigile_post 帶 docIds；aigile_read 精簡格式列出 docs；工具說明有寫 docIds
-// 本機暫存資料庫（設 AIGILE_TEST_PG_URL 時是 Postgres），不連任何站。用法：node scripts/message-docs-test.js
+// 本機暫存資料庫，不連任何站。用法：node scripts/message-docs-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
 import os from 'node:os';

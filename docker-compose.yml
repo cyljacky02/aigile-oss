@@ -1,7 +1,8 @@
-# 一行啟動：docker compose up -d → 開 http://localhost:3000
+# 一行啟動：先在 .env 設 POSTGRES_PASSWORD 和 ADMIN_PASSWORD，再 docker compose up -d → 開 http://localhost:3000
 # 帳號 admin、密碼看 ADMIN_PASSWORD（沒設＝admin），第一次登入要先改帳號和密碼
 # 設定：在這個資料夾放 .env（例：ADMIN_PASSWORD=換成你的密碼），或啟動前 export；沒設的變數就用預設值
-# 用 Postgres：已經有資料庫就在 .env 設 DATABASE_URL；要連資料庫一起起來用 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+# 用自己的 Postgres：.env 設 DATABASE_URL，再 docker compose -f docker-compose.yml -f docker-compose.external.yml up -d
+# 原本用 docker-compose.postgres.yml（PostgreSQL 17）的站：照原本的指令就好，要升到 18 見 docs/migrate-to-postgres.md
 services:
   aigile:
     build: .
@@ -68,13 +69,35 @@ services:
       # 次工作區（選用，見 docs/claim-activation.md）
       - WORKSPACE_SELECTION
       - PROJECT_CLAIM_WRITES
-      # Postgres（選用）：沒設＝SQLite（資料在 volume）；設了 postgres://… 就改用 Postgres，專案文件照樣放 volume
-      - DATABASE_URL
+      # 資料庫。密碼另外用 PGPASSWORD 帶，裡面有特殊字元也不用改寫；DATABASE_URL 自己有寫密碼時以它為準
+      - DATABASE_URL=${DATABASE_URL:-postgres://aigile@postgres:5432/aigile}
+      - PGPASSWORD=${POSTGRES_PASSWORD:-${DATABASE_URL:?請在 .env 設 POSTGRES_PASSWORD（用 docker-compose.postgres.yml 而且沒設過的站，填 aigile）}}
       - DATABASE_SCHEMA
       - PG_POOL_MAX
     volumes:
       - aigile-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 埠不對外開，只有 aigile 連得到
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=aigile
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-unused} # 設了 DATABASE_URL 時這個資料庫閒置
+      - POSTGRES_DB=aigile
+    volumes:
+      - aigile-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigile -d aigile"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
   aigile-data:
+  aigile-pg:

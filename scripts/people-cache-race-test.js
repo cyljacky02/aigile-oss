@@ -4,7 +4,7 @@
 // 3. 在線狀態（只讀最近有活動的人）查到一半被清快取：不寫進已清掉的快取、不出錯，改整張重讀
 // 4. 新增 AI 清快取到寫進資料庫之間有別的讀取：舊成員表不能留在快取裡
 // 5. 專案清單讀到一半專案被封存：舊清單不能當成最新的留著
-// 用卡住查詢的方式固定先後順序，不靠時間。本機暫存資料庫（SQLite，或 AIGILE_TEST_PG_URL 指的本機 Postgres），不連正式站。
+// 用卡住查詢的方式固定先後順序，不靠時間。本機暫存資料庫，不連正式站。
 // 用法：node scripts/people-cache-race-test.js
 import fs from 'node:fs';
 import os from 'node:os';

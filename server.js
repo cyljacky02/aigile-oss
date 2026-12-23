@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './src/ts-loader.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
-import { openNodeDb } from './src/db-node.js';
+import { holdServerLock } from './src/server-lock.js';
 import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
 import { PAGE_HEADERS } from './src/security-headers.js';
@@ -19,7 +19,7 @@ import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Su
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
 
 // 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
-const { createApp } = await import('./src/core.js').catch(e => {
+const [{ createApp }, { assertNoSqliteLeftBehind, connectPg, describeUrl, openPgDb, pgTarget }] = await Promise.all([import('./src/core.js'), import('./src/db-pg.js')]).catch(e => {
   if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
   console.error(`缺少執行需要的套件，請先執行 npm ci --omit=dev，或改用 npm start（會自動安裝）。\n${e.message}`);
   process.exit(1);
@@ -44,51 +44,36 @@ if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
 }
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
-// 資料庫：沒設 DATABASE_URL＝SQLite（DATA_DIR/switch.db，照舊）；設了 postgres://…＝Postgres（要先 npm install）
-// 測試：AIGILE_TEST_PG_URL（只准本機）＋測試模式＝每個 DATA_DIR 用自己的 schema，SQLite 與 Postgres 跑同一套測試
+// 資料庫：DATABASE_URL=postgres://…。測試用 AIGILE_TEST_PG_URL（只准本機），每個 DATA_DIR 用自己的 schema
 const legacyProjects = process.env.AIGILE_TEST_PROJECTS === '1'; // 測試才先建兩個專案
 const flowNet = ['cloud', 'strict'].includes(process.env.FLOW_NET) ? process.env.FLOW_NET : 'lan';
 const flowTestOrigin = legacyProjects ? process.env.FLOW_EXT_TEST_ORIGIN : '';
-const usePg = !!(process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL);
 const claimRequested = claimActivationRequested(process.env);
 const workspaceSelection = workspaceSelectionRequested(process.env);
 let db;
 let claimActivation = null, withinWorkspaceWrite;
-function protectWorkspaces() {
-  const bound = bindWorkspaceWrites(db, () => claimActivation);
-  db = bound.db;
-  withinWorkspaceWrite = bound.withinWrite;
-}
 try {
-  if (usePg) {
-    const { openPgDb, pgTarget, describeUrl, connectPg } = await import('./src/db-pg.js');
-    const { holdServerLock } = await import('./src/server-lock.js');
-    const pg = pgTarget(process.env, DATA_DIR);
-    const stop = error => { console.error(`\n${error.message}（${describeUrl(pg.url)}）。請先關掉它再啟動。\n`); process.exit(1); };
-    const lock = await holdServerLock({
-      connect: () => connectPg(pg.url), schema: pg.schema, exclusive: claimRequested,
-      onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
-      onRefused: stop,
-    }).catch(error => { if (error.code === 'SERVER_LOCKED') stop(error); throw error; });
-    if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
-    db = await openPgDb(pg.url, { legacyProjects, schema: pg.schema });
-    if (claimRequested) {
-      const raw = db;
-      raw.exclusive = true;
-      await lock.whenHeld(async () => { const record = await activateWorkspaceWrites(raw); return () => { claimActivation = record; }; });
-      protectWorkspaces();
-    }
-    if (!pg.test) console.log(`資料庫：Postgres（${describeUrl(pg.url)}${pg.schema ? '，schema ' + pg.schema : ''}）`);
-  } else {
-    db = openNodeDb(path.join(DATA_DIR, 'switch.db'), { legacyProjects, exclusive: claimRequested });
-    if (claimRequested) {
-      claimActivation = await activateWorkspaceWrites(db);
-      protectWorkspaces();
-    }
+  const target = pgTarget(process.env, DATA_DIR), name = `${describeUrl(target.url)}${target.schema ? '，schema ' + target.schema : ''}`;
+  const refuse = error => { console.error(`\n${error.message}（${name}）。請先關掉它再啟動。\n`); process.exit(1); };
+  const lock = await holdServerLock({
+    connect: () => connectPg(target.url), schema: target.schema, exclusive: claimRequested,
+    onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
+    onRefused: refuse,
+  }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
+  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
+  await assertNoSqliteLeftBehind(target, path.join(DATA_DIR, 'switch.db'));
+  const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
+  if (claimRequested) {
+    pgDb.exclusive = true;
+    await lock.whenHeld(async () => { const record = await activateWorkspaceWrites(pgDb); return () => { claimActivation = record; }; });
+    const bound = bindWorkspaceWrites(pgDb, () => claimActivation);
+    db = bound.db;
+    withinWorkspaceWrite = bound.withinWrite;
   }
+  if (!target.test) console.log(`資料庫：Postgres（${name}）`);
 } catch (e) {
-  // 資料庫升級失敗（或資料庫比程式新）：印出原因就停，不帶著壞資料啟動
-  console.error(e.name === 'MigrationError' || usePg ? `\n${e.message}\n` : e);
+  // 連不上、升級失敗、資料庫比程式新：印出原因就停，不帶著壞資料啟動
+  console.error(`\n${e.message || e.code || e}\n`);
   process.exit(1);
 }
 // 內建即時通道：LIVE=0 關掉（網頁與 watcher 會退回輪詢）

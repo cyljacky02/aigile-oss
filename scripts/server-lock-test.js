@@ -10,16 +10,12 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { adminSession } from './test-admin.js';
+import { connectPg, testSchemaFor } from '../src/db-pg.js';
+import { holdServerLock } from '../src/server-lock.js';
 import { TEST_PG_URL } from './test-db.js';
 import { freePort, until } from './browser-kit.js';
 import { stopChild } from './test-process.js';
 
-if (!TEST_PG_URL) {
-  console.log('server-lock-test：只在 Postgres 跑（設 AIGILE_TEST_PG_URL）');
-  process.exit(0);
-}
-const { connectPg, testSchemaFor } = await import('../src/db-pg.js');
-const { holdServerLock } = await import('../src/server-lock.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-server-lock-')), kids = [];
 const pg = await connectPg(TEST_PG_URL);
 const holders = async () => (await pg.query(`SELECT pid, mode FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139

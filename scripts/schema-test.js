@@ -1,47 +1,43 @@
-// 重現測試：只跑 schema.sql 建出的新資料庫，要有 migrations 加過的每個欄位與索引
-// 修正前：schema.sql 的 messages 沒有 project 欄位（只靠 migration 0012 與本機 db-node 補），
-// POC 站用 schema.sql 建表 → 專案清單 API 出錯，畫面「0 個專案」（在 POC 站）
+// 只跑 schema.sql 建出的新資料庫，要有 migrations 加過的每個表、欄位與索引
+// 曾發生：schema.sql 的 messages 沒有 project 欄位（只靠升級檔補），新站的專案清單 API 出錯，畫面「0 個專案」
 // 用法：node scripts/schema-test.js
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert';
-import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { listMigrations } from '../src/migrations.js';
+import { emptySchema } from './test-db.js';
 
-const root = new URL('../', import.meta.url);
-const db = new DatabaseSync(':memory:');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-schema-'));
+const { pool, rows } = await emptySchema(dir);
 try {
-  db.exec(fs.readFileSync(new URL('src/schema.sql', root), 'utf8'));
-  const cols = t => new Set(db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name));
-  const idx = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map(r => r.name));
+  await pool.query(fs.readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8'));
+  const columns = new Set((await rows("SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_schema = current_schema()")).map(r => r.name));
+  const tables = new Set([...columns].map(name => name.split('.')[0]));
+  const indexes = new Set((await rows('SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema()')).map(r => r.name));
+  const files = listMigrations(fileURLToPath(new URL('../migrations/', import.meta.url))).map(f => ({ name: f.name, sql: f.sql.replace(/--.*$/gm, '') }));
+  const all = files.map(f => f.sql).join('\n');
+  const names = (sql, re) => [...sql.matchAll(re)].map(m => m[1]);
+  const dropped = new Set(names(all, /DROP INDEX\s+(?:IF EXISTS\s+)?(\w+)/gi)); // 後來拿掉或改名的不算
+  const droppedTables = new Set([...names(all, /DROP TABLE\s+(?:IF EXISTS\s+)?(\w+)/gi), ...names(all, /ALTER TABLE\s+(\w+)\s+RENAME TO/gi)]);
   const miss = [];
-  const dropped = new Set(), droppedTables = new Set();
-  for (const f of fs.readdirSync(new URL('migrations/', root)).filter(f => f.endsWith('.sql'))) {
-    const msql = fs.readFileSync(new URL('migrations/' + f, root), 'utf8').replace(/--.*$/gm, '');
-    for (const [, n] of msql.matchAll(/DROP INDEX\s+(?:IF EXISTS\s+)?(\w+)/gi)) dropped.add(n);
-    for (const [, t] of msql.matchAll(/DROP TABLE\s+(?:IF EXISTS\s+)?(\w+)/gi)) droppedTables.add(t);
-    for (const [, t] of msql.matchAll(/ALTER TABLE\s+(\w+)\s+RENAME TO/gi)) droppedTables.add(t);
-  }
-  for (const f of fs.readdirSync(new URL('migrations/', root)).filter(f => f.endsWith('.sql')).sort()) {
-    const sql = fs.readFileSync(new URL('migrations/' + f, root), 'utf8').replace(/--.*$/gm, '');
-    for (const [, t, c] of sql.matchAll(/ALTER TABLE\s+(\w+)\s+ADD COLUMN\s+(\w+)/gi)) {
-      if (!cols(t).has(c)) miss.push(`${f}: ${t}.${c}`);
+  let seen = 0;
+  const need = (ok, what) => { seen++; if (!ok) miss.push(what); };
+  for (const { name, sql } of files) {
+    for (const [, table, changes] of sql.matchAll(/ALTER TABLE\s+(\w+)([^;]*)/gi)) {
+      for (const column of names(changes, /ADD COLUMN\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) need(columns.has(`${table}.${column}`), `${name}: ${table}.${column}`);
     }
-    for (const [, t] of sql.matchAll(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) {
-      if (!cols(t).size && !droppedTables.has(t)) miss.push(`${f}: 表 ${t}`);
-    }
-    for (const [, name] of sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) {
-      if (!idx.has(name) && !dropped.has(name)) miss.push(`${f}: 索引 ${name}`);
-    }
+    for (const table of names(sql, /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) need(tables.has(table) || droppedTables.has(table), `${name}: 表 ${table}`);
+    for (const index of names(sql, /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) need(indexes.has(index) || dropped.has(index), `${name}: 索引 ${index}`);
   }
   assert.deepEqual(miss, [], 'schema.sql 少了 migrations 加的欄位／索引：' + miss.join('、'));
-  // 每次啟動都會重跑 schema.sql 補新的表與索引：含觸發器也要能重跑，物件不變
-  const objects = () => db.prepare('SELECT type, name FROM sqlite_schema ORDER BY type, name').all();
-  const first = objects();
-  assert.doesNotThrow(() => db.exec(fs.readFileSync(new URL('src/schema.sql', root), 'utf8')), 'schema.sql 含觸發器可重跑');
-  assert.deepEqual(objects(), first, '重跑後保留同一批資料庫物件');
+  assert.ok(seen > 100, `升級檔裡找得到要檢查的東西（${seen} 個）`);
   console.log('schema-test：全部通過');
 } catch (e) {
   console.error('schema-test 失敗：', e.message);
   process.exitCode = 1;
 } finally {
-  db.close();
+  await pool.end();
+  fs.rmSync(dir, { recursive: true, force: true });
 }

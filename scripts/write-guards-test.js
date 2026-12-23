@@ -74,8 +74,8 @@ async function restoreLock(name, extra) {
 }
 
 async function workspaceFence() {
-  const raw = await openTestDb(path.join(dir, 'fence.db'), { exclusive: true });
-  if (raw.kind === 'postgres') raw.exclusive = true; // 伺服器拿到獨占鎖後才會設（server-lock-test）
+  const raw = await openTestDb(path.join(dir, 'fence.db'));
+  raw.exclusive = true; // 伺服器拿到獨占鎖後才會設（server-lock-test）
   open.push(raw);
   const record = await activateWorkspaceWrites(raw);
   const { db, before, waiting } = interruptible(raw);

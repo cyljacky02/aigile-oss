@@ -1,7 +1,7 @@
 # Release: when a version tag (v*) is pushed, build the Docker image for linux/amd64 and linux/arm64
 # and push it to the stable fork package after the full CI suite passes,
 # then create the GitHub Release from docs/release-notes/<tag>.md (the job fails before building if that file is missing).
-# The image runs `npm ci --omit=dev` for the required packages (hono, zod) and the optional ones (unpdf, pg, ldapts),
+# The image runs `npm ci --omit=dev` for the required packages (hono, pg, zod) and the optional ones (unpdf, ldapts),
 # all pure JavaScript with no native build step, so the arm64 build under QEMU stays fast.
 # Tests, docs images and dev tools are left out of the image by .dockerignore.
 name: Release image
@@ -67,17 +67,9 @@ jobs:
           context: .
           platforms: linux/amd64
           load: true
-          tags: aigile-switch:smoke
+          tags: aigile-switch:local
       - name: Start and check health
-        run: |
-          docker run -d --name aigile -p 3000:3000 -e ADMIN_PASSWORD=ci-check-pass aigile-switch:smoke
-          for i in $(seq 1 30); do curl -fs http://localhost:3000/api/health && break; sleep 1; done
-          curl -fs http://localhost:3000/api/health
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-check-pass"}' http://localhost:3000/api/auth/password)
-          echo "admin login: $code"; test "$code" = 200
-      - name: Container logs
-        if: always()
-        run: docker logs aigile || true
+        run: node scripts/ci/docker.mjs --no-build new
 
       - uses: docker/login-action@v3
         with:

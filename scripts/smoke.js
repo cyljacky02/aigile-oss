@@ -165,7 +165,7 @@ async function stopServer(server) {
       const sqlDb = await peekTestDb(path.join(dataDir, 'switch.db'));
       const twoDays = new Date(Date.now() - 48 * 3600_000).toISOString();
       // 前 8 則改成兩天前；之前的其他訊息也一起改成三天前
-      await sqlDb.run("UPDATE messages SET created_at = ? WHERE id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 72 * 3600_000).toISOString(), JSON.stringify(ids));
+      await sqlDb.run("UPDATE messages SET created_at = ? WHERE id <> ALL(?)", new Date(Date.now() - 72 * 3600_000).toISOString(), ids);
       for (const id of ids.slice(0, 8)) await sqlDb.run('UPDATE messages SET created_at = ? WHERE id = ?', twoDays, id);
       await sqlDb.close();
       const w = (await call(boss.token, '/api/messages?limit=100&span=12&min=2')).body;
