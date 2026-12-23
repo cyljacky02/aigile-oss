@@ -48,6 +48,7 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
 - `src/*.ts` runs on both Node and Workers: use Web standard APIs only, use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
 - `/api/response-items` calls the handlers of 9 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use.
+- Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
 - `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
 
 ## Dependencies
@@ -62,10 +63,11 @@ The rule is **minimal and justified**, not zero.
 
 ## Database schema changes
 
-Based on 1.0 `src/schema.sql`, schema changes must always update both places together:
+Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
 
 1. Add `migrations/NNN_description.sql` with the next three-digit number (starting at `001`) and lowercase English description (e.g., `001_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
 2. Update `src/schema.sql` to reflect the full current schema using `IF NOT EXISTS` everywhere (fresh installs run `schema.sql` directly and mark existing migrations as applied).
+3. Run `node scripts/db-tables.mjs` to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
 - Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
 - Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.

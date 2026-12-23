@@ -8,18 +8,9 @@ import {
   type ApiEnv,
   type Db,
   type RequestScope,
+  type Row,
   type Viewer,
 } from "./api.ts";
-
-interface AuditRow {
-  seq: number;
-  action: string;
-  actor_id: string | null;
-  project: string | null;
-  target_id: string | null;
-  at: string;
-  detail: string;
-}
 
 interface Deps {
   db: Db;
@@ -58,7 +49,7 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
     await requireAdmin(c.get("ctx"), me, "查看管理稽核");
 
     const workspace = workspaceOf(me);
-    const projects = await db.all<{ id: string }>(
+    const projects = await db.all<Row<"projects", "id">>(
       "SELECT id FROM projects WHERE workspace_id = ?",
       workspace,
     );
@@ -89,7 +80,7 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
     filter("at < ?", until);
     filter("seq < ?", before);
 
-    const rows = await db.all<AuditRow>(
+    const rows = await db.all<Row<"audit_log">>(
       `SELECT * FROM audit_log WHERE ${where.join(" AND ")} ORDER BY seq DESC LIMIT ?`,
       ...args,
       limit + 1,

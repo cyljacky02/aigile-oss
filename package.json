@@ -12,7 +12,7 @@
     "start": "node server.js",
     "smoke": "node scripts/smoke.js",
     "test": "node scripts/test-all.js",
-    "server:check": "tsc -p src && eslint src && prettier --check \"src/**/*.ts\"",
+    "server:check": "node scripts/db-tables.mjs --check && tsc -p src && eslint src && prettier --check \"src/**/*.ts\"",
     "web:build": "vite build --config web/vite.config.ts",
     "web:check": "tsc -p web && eslint web && prettier --check web",
     "web:test": "node --experimental-strip-types --test \"web/src/**/*.test.ts\"",

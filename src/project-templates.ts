@@ -7,6 +7,7 @@ import {
   type Db,
   type ReadJson,
   type RequestScope,
+  type Row,
   type Viewer,
 } from "./api.ts";
 import { readColumns } from "./project-board.js";
@@ -19,12 +20,10 @@ export function readVisibility(value: unknown): Visibility {
   return visibility;
 }
 
-interface TemplateRow {
-  id: string;
-  name: string;
-  visibility: Visibility;
-  statuses_json: string;
-}
+type TemplateRow = Row<
+  "project_templates",
+  "id" | "name" | "visibility" | "statuses_json"
+>;
 
 interface Deps {
   db: Db;

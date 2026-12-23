@@ -6,6 +6,7 @@ import {
   type ApiEnv,
   type Db,
   type ReadJson,
+  type Row,
   type Viewer,
 } from "./api.ts";
 import {
@@ -60,19 +61,14 @@ export function pushContent(message: {
   };
 }
 
-interface Subscription {
-  id: string;
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-}
-interface DeviceRow {
-  id: string;
-  device_id: string;
-  label: string;
-  created_at: string;
-  endpoint: string;
-}
+type Subscription = Row<
+  "push_subscriptions",
+  "id" | "endpoint" | "p256dh" | "auth"
+>;
+type DeviceRow = Row<
+  "push_subscriptions",
+  "id" | "device_id" | "label" | "created_at" | "endpoint"
+>;
 interface VapidKeys {
   publicKey: string;
   key: CryptoKey;
@@ -222,7 +218,7 @@ export function push({
           ],
         ],
       ]);
-      const all = await db.all<{ id: string }>(
+      const all = await db.all<Row<"push_subscriptions", "id">>(
         "SELECT id FROM push_subscriptions WHERE participant_id = ? ORDER BY created_at DESC, id",
         me.id,
       );
