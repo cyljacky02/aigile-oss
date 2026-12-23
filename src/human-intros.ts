@@ -472,9 +472,9 @@ export function memberIntros({
       Row<"human_intro_fields", "participant_id" | "value">
     >(
       `SELECT participant_id, value FROM human_intro_fields
-      WHERE participant_id IN (SELECT value FROM json_each(?)) AND (project = '' OR project = ?) AND value <> ''
+      WHERE participant_id = ANY(?) AND (project = '' OR project = ?) AND value <> ''
       ORDER BY project DESC, CASE field WHEN 'business' THEN 1 WHEN 'skills' THEN 2 WHEN 'decisions' THEN 3 ELSE 4 END`,
-      JSON.stringify([...visible.keys()]),
+      [...visible.keys()],
       project || "",
     );
     for (const { participant_id: id, value } of rows) {

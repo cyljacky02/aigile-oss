@@ -89,9 +89,9 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     const to = [...new Set(ids.filter(Boolean))];
     if (!to.length) return;
     const pre = [`flowv2_ask_${c.seq}_${stepId}_`, `flowv2_aichoose_ask_${c.seq}_${stepId}_`];
-    await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id IN (SELECT value FROM json_each(?))
-      AND message_id IN (SELECT id FROM messages WHERE id IN (SELECT message_id FROM notifications WHERE status = 'pending' AND recipient_id IN (SELECT value FROM json_each(?))) AND (substr(request_id, 1, ?) = ? OR substr(request_id, 1, ?) = ?))`,
-    nowIso(), JSON.stringify(to), JSON.stringify(to), pre[0].length, pre[0], pre[1].length, pre[1]);
+    await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id = ANY(?)
+      AND message_id IN (SELECT id FROM messages WHERE id IN (SELECT message_id FROM notifications WHERE status = 'pending' AND recipient_id = ANY(?)) AND (substr(request_id, 1, ?) = ? OR substr(request_id, 1, ?) = ?))`,
+    nowIso(), to, to, pre[0].length, pre[0], pre[1].length, pre[1]);
   }
 
   // 退回：寫一筆 back（range＝要作廢重來的步驟），叫醒卡片負責人
@@ -129,7 +129,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
       `flowv2_ask_${c.seq}_${stepId}_${cond.id}_${reset}_${call.participantId}`.slice(0, 120));
     if (!requests.length) return;
     await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending'
-      AND message_id IN (SELECT id FROM messages WHERE request_id IN (SELECT value FROM json_each(?)))`, nowIso(), JSON.stringify(requests));
+      AND message_id IN (SELECT id FROM messages WHERE request_id = ANY(?))`, nowIso(), requests);
   }
 
   async function dispatchJudge(c, loaded, s, cond, reset, me, ctx) {
@@ -250,25 +250,24 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
   }
   // 自己動手之後，已經走過的步驟那幾則「輪到你做／輪到你選／請你點頭」從「要你處理」拿掉（只查自己待處理的通知）
   const likeEsc = t => String(t).replace(/[!%_]/g, m => '!' + m); // LIKE 用 ! 當跳脫字元
-  const listValues = alias => db.kind === 'postgres' ? `json_array_elements_text(?::json) AS ${alias}(value)` : `json_each(?) AS ${alias}`;
   async function clearApprovalAsks(c, stepId, conditionId, ids) {
     if (!ids.length) return;
     const pattern = `flowv2!_ask!_${c.seq}!_${likeEsc(stepId)}!_${likeEsc(conditionId)}!_%`;
     await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending'
-      AND recipient_id IN (SELECT value FROM json_each(?))
-      AND message_id IN (SELECT id FROM messages WHERE request_id LIKE ? ESCAPE '!')`, nowIso(), JSON.stringify(ids), pattern);
+      AND recipient_id = ANY(?)
+      AND message_id IN (SELECT id FROM messages WHERE request_id ILIKE ? ESCAPE '!')`, nowIso(), ids, pattern);
   }
 
   async function recordApproval(ctx, c, me, loaded, step, cond, choice, reason, sha = null) {
     const reset = resetsOf(loaded.v2.events).seq.get(step.id) || 0;
     const last = loaded.v2.events.at(-1)?.seq || 0;
     const principal = choice.ownerId, proxyMatch = `%"onBehalf":"${likeEsc(principal)}"%`;
-    const shaMatch = sha ? `AND (v.value = ? OR v.value LIKE ?) AND NOT EXISTS
+    const shaMatch = sha ? `AND (v.value = ? OR v.value ILIKE ?) AND NOT EXISTS
       (SELECT 1 FROM card_step_events w WHERE w.card_seq = v.card_seq AND w.step_id = v.step_id AND w.condition_id = v.condition_id AND w.by_id = v.by_id AND w.ev = 'withdraw' AND w.seq > v.seq)` : '';
     const note = await attribution(ctx, me, choice), at = nowIso();
     const [saved] = await db.batch([[`${EVENT_COLS} SELECT ?,?,?,?,?,?,?,?,?
       WHERE NOT EXISTS (SELECT 1 FROM card_step_events v WHERE v.card_seq = ? AND v.step_id = ? AND v.condition_id = ? AND v.ev = 'approve' AND v.seq > ?
-        AND ((v.by_id = ? AND COALESCE(v.value, '') NOT LIKE '%"onBehalf":%') OR v.value LIKE ? ESCAPE '!') ${shaMatch})
+        AND ((v.by_id = ? AND COALESCE(v.value, '') NOT ILIKE '%"onBehalf":%') OR v.value ILIKE ? ESCAPE '!') ${shaMatch})
       AND NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND seq > ?
         AND (ev IN ('back', 'version', 'jump', 'pause') OR (step_id = ? AND condition_id = ? AND ev = 'transfer')))`,
     [c.seq, step.id, cond.id, 'approve', null, approvalValue(choice, sha), reason, me.id, at, c.seq, step.id, cond.id, reset, principal, proxyMatch,
@@ -286,7 +285,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     if (!over.length) return;
     const pats = over.flatMap(id => [`flowdoer!_${c.seq}!_${likeEsc(id)}!_%`, `flowv2!_%!_${c.seq}!_${likeEsc(id)}!_%`]);
     await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE id IN (SELECT n.id FROM notifications n JOIN messages m ON m.id = n.message_id
-      WHERE n.status = 'pending' AND m.request_id LIKE 'flow%' AND EXISTS (SELECT 1 FROM ${listValues('p')} WHERE m.request_id LIKE p.value ESCAPE '!'))`, new Date().toISOString(), JSON.stringify(pats)).catch(e => console.error('clear flow asks failed:', e.message));
+      WHERE n.status = 'pending' AND m.request_id ILIKE 'flow%' AND EXISTS (SELECT 1 FROM json_array_elements_text(?::json) AS p(value) WHERE m.request_id ILIKE p.value ESCAPE '!'))`, new Date().toISOString(), JSON.stringify(pats)).catch(e => console.error('clear flow asks failed:', e.message));
   }
 
   approvals.setV2Hooks({
@@ -527,7 +526,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
       ['UPDATE card_flows SET revision = revision WHERE card_seq = ?', [c.seq]],
       [`INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,?
         WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'judge' AND seq > ?
-          AND json_extract(value, '$.stage') IN (${sameTurn.map(() => '?').join(',')}))`,
+          AND (value::json ->> 'stage') IN (${sameTurn.map(() => '?').join(',')}))`,
       [c.seq, step.id, cond.id, 'judge', null, JSON.stringify({ stage: v.stage, result: body.result, ...(v.overrode ? { overrode: true } : {}) }), reason || null, me.id, nowIso(),
         c.seq, step.id, cond.id, reset, ...sameTurn]]
     ]);
@@ -940,7 +939,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     const pats = (loaded.flow?.steps || []).flatMap(s => [`flowdoer!_${c.seq}!_${likeEsc(s.id)}!_%`, `flowv2!_%!_${c.seq}!_${likeEsc(s.id)}!_%`]);
     if (pats.length) {
       await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE id IN (SELECT n.id FROM notifications n JOIN messages m ON m.id = n.message_id
-        WHERE n.status = 'pending' AND m.request_id LIKE 'flow%' AND EXISTS (SELECT 1 FROM ${listValues('p')} WHERE m.request_id LIKE p.value ESCAPE '!'))`, at, JSON.stringify(pats));
+        WHERE n.status = 'pending' AND m.request_id ILIKE 'flow%' AND EXISTS (SELECT 1 FROM json_array_elements_text(?::json) AS p(value) WHERE m.request_id ILIKE p.value ESCAPE '!'))`, at, JSON.stringify(pats));
     }
     const w = await after(c, ctx, me);
     // 只告訴負責的人（不要求回覆）；負責人是 AI 就不發，不叫醒任何 AI
@@ -1080,14 +1079,14 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     const on = await v2Projects();
     if (!on.length) return 0;
     await ready(); // 排程沒有經過登入：專案清單要自己載入
-    const cards = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot LIKE '%"timeout":%' ORDER BY c.seq DESC LIMIT 200`, ...on);
+    const cards = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot ILIKE '%"timeout":%' ORDER BY c.seq DESC LIMIT 200`, ...on);
     let n = 0;
     const judgeDue = new Date(Date.parse(nowIso()) - JUDGE_WAIT_MS).toISOString();
     const judging = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq
-      WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot LIKE '%"type":"judge"%'
+      WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot ILIKE '%"type":"judge"%'
       AND EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = c.seq AND e.at <= ?
-        AND CASE WHEN json_valid(e.value) THEN json_extract(e.value, '$.to') END IS NOT NULL
-        AND (e.ev = 'judgeDispatch' OR (e.ev = 'ask' AND (json_extract(f.state, '$.kind') = 'aiJudging' OR json_extract(f.state, '$.act') = 'noJudge')))
+        AND CASE WHEN pg_input_is_valid(e.value, 'json') THEN (e.value::json ->> 'to') END IS NOT NULL
+        AND (e.ev = 'judgeDispatch' OR (e.ev = 'ask' AND ((f.state::json ->> 'kind') = 'aiJudging' OR (f.state::json ->> 'act') = 'noJudge')))
         AND NOT EXISTS (SELECT 1 FROM card_step_events newer WHERE newer.card_seq = e.card_seq AND newer.step_id = e.step_id
           AND newer.condition_id = e.condition_id AND newer.seq > e.seq AND newer.ev IN ('judgeDispatch','judge')))
       ORDER BY c.seq LIMIT 200`, ...on, judgeDue);
@@ -1102,7 +1101,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
       } catch (e) { console.error('flow judge timeout failed:', c.seq, e.message); }
     }
     // AI 直接選等太久就改請人（通知借卡片負責人的名義，不能是收件人自己）
-    for (const c of await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot LIKE '%"ai":{%' ORDER BY c.seq DESC LIMIT 200`, ...on)) {
+    for (const c of await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot ILIKE '%"ai":{%' ORDER BY c.seq DESC LIMIT 200`, ...on)) {
       try {
         const loaded = await approvals.loadFlow(c, {});
         if (!loaded.v2 || manualStatus(loaded.v2.events)) continue;
@@ -1162,7 +1161,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     const participants = [...new Set([me.id, ...principals])];
     const cards = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq
       WHERE c.project IN (${projects.map(() => '?').join(',')}) AND c.status IN ${OPEN}
-        AND EXISTS (SELECT 1 FROM ${listValues('ids')} WHERE f.state LIKE ids.value ESCAPE '!')
+        AND EXISTS (SELECT 1 FROM json_array_elements_text(?::json) AS ids(value) WHERE f.state ILIKE ids.value ESCAPE '!')
       ORDER BY c.seq DESC LIMIT 40`, ...projects, JSON.stringify(participants.map(id => `%"${likeEsc(id)}"%`)));
     const people = await peopleMap(ctx), items = [];
     for (const card of cards) for (const s of (await approvals.cardWorkflow(card, ctx, null, me))?.steps || []) {

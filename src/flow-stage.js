@@ -15,8 +15,8 @@ export function registerFlowStage({ route, db, approvals, cardSeqByKey, cardKey,
   const ev = (seq, kind, value, by, at, reason = null) => db.run('INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) VALUES (?,?,?,?,?,?,?,?,?)', seq, STAGE, null, kind, null, JSON.stringify(value), reason, by, at);
   const log = (seq, by, at, line) => db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', seq, at, by, '系統', line);
   // 一張卡可以同時是別人的下一階段（{from}）又開了自己的下一階段（{to}），兩種分開查
-  const toEv = seq => db.get("SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND json_extract(value, '$.from') IS NULL ORDER BY seq LIMIT 1", seq, STAGE);
-  const fromEv = seq => db.get("SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND json_extract(value, '$.from') IS NOT NULL ORDER BY seq LIMIT 1", seq, STAGE);
+  const toEv = seq => db.get("SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND (value::json ->> 'from') IS NULL ORDER BY seq LIMIT 1", seq, STAGE);
+  const fromEv = seq => db.get("SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND (value::json ->> 'from') IS NOT NULL ORDER BY seq LIMIT 1", seq, STAGE);
   const EVENT = 'INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) VALUES (?,?,?,?,?,?,?,?,?)';
   const card = seq => db.get('SELECT * FROM cards WHERE seq = ?', seq);
   const flowOf = async seq => { const l = await db.get('SELECT snapshot FROM card_flows WHERE card_seq = ?', seq); return l ? parse(l.snapshot) : null; };

@@ -94,7 +94,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
       if (!(await db.get('SELECT id FROM docs WHERE id = ? AND deleted_at IS NULL AND in_kb = 1', d.id))) return; // 抽字期間被刪掉或移出知識庫了
       const at = nowIso(), rows = r.chunks.map((c, i) => ({ id: randId('kbc'), idx: i, s: c.section, c: c.content }));
       const stmts = [];
-      for (let i = 0; i < rows.length; i += 50) stmts.push(["INSERT INTO kb_chunks (id, project, doc_id, idx, section, content, doc_sha256, created_at) SELECT json_extract(value, '$.id'), ?, ?, CAST(json_extract(value, '$.idx') AS INTEGER), json_extract(value, '$.s'), json_extract(value, '$.c'), ?, ? FROM json_each(?)",
+      for (let i = 0; i < rows.length; i += 50) stmts.push(["INSERT INTO kb_chunks (id, project, doc_id, idx, section, content, doc_sha256, created_at) SELECT (value::json ->> 'id'), ?, ?, CAST((value::json ->> 'idx') AS BIGINT), (value::json ->> 's'), (value::json ->> 'c'), ?, ? FROM json_array_elements(?::json) AS j(value)",
         [d.project, d.id, d.sha256, at, JSON.stringify(rows.slice(i, i + 50))]]);
       stmts.push(['UPDATE docs SET kb_status = ?, kb_chunks = ?, kb_chars = ?, kb_truncated = ?, kb_at = ? WHERE id = ?', ['indexed', rows.length, r.chars, r.truncated ? 1 : 0, at, d.id]]);
       await db.batch(stmts);
@@ -140,7 +140,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const args = [];
     const q = (query.get('q') || '').trim();
     if (q.length > 100) throw invalid('q 最多 100 字');
-    if (q) { where += " AND LOWER(name) LIKE ? ESCAPE '\\'"; args.push(likeArg(q.toLowerCase())); }
+    if (q) { where += " AND LOWER(name) ILIKE ? ESCAPE '\\'"; args.push(likeArg(q.toLowerCase())); }
     else if (query.has('folderId')) {
       const folderId = query.get('folderId');
       if (folderId) { where += ' AND folder_id = ?'; args.push(folderId); }
@@ -427,7 +427,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const total = docs.reduce((n, d) => n + d.kb_chunks, 0);
     if (total > kbMaxProjectChunks) throw new ApiError(409, 'KB_TOO_MANY', `這個專案的文件太多（${total} 段，上限 ${kbMaxProjectChunks} 段），請縮小範圍：刪掉不用的文件，或請管理員評估改用全文索引`);
     const terms = kbTerms(q);
-    const cond = terms.map(() => "(content LIKE ? ESCAPE '\\' OR section LIKE ? ESCAPE '\\')").join(' AND ');
+    const cond = terms.map(() => "(content ILIKE ? ESCAPE '\\' OR section ILIKE ? ESCAPE '\\')").join(' AND ');
     const rows = total ? await db.all(`SELECT id, doc_id, idx, section, content FROM kb_chunks WHERE project = ? AND ${cond} LIMIT 1000`, pj, ...terms.flatMap(t => [likeArg(t), likeArg(t)])) : [];
     const names = new Map(docs.map(d => [d.id, d.name]));
     const ranked = rankChunks(rows.filter(r => names.has(r.doc_id)), terms, names);
@@ -494,14 +494,14 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const ids = [...new Set(Array.isArray(body.docIds) ? body.docIds.map(String) : [])];
     if (!ids.length || ids.length > 20) throw invalid('docIds 要 1～20 份文件');
     const add = body.action === 'add', stop = body.action === 'stop';
-    const docs = (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT a.doc_id FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.human_only = 1 OR c.type = \'人類紀錄\') ORDER BY created_at', pj, JSON.stringify(ids)))
+    const docs = (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id = ANY(?) AND id NOT IN (SELECT a.doc_id FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.human_only = 1 OR c.type = \'人類紀錄\') ORDER BY created_at', pj, ids))
       .filter(d => (stop ? d.in_kb && d.kb_org !== 'off' : !!d.in_kb !== add)); // 照上傳順序排整理卡
     const done = docs.map(d => d.id), skipped = ids.filter(id => !done.includes(id));
     if (!docs.length) return { action: body.action, done, skipped };
     if (stop) {
-      await db.run("UPDATE docs SET kb_org = 'off', kb_card = NULL WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(done));
+      await db.run("UPDATE docs SET kb_org = 'off', kb_card = NULL WHERE id = ANY(?)", done);
     } else if (add) {
-      await db.run('UPDATE docs SET in_kb = 1, kb_org = ? WHERE id IN (SELECT value FROM json_each(?))', body.curate === false ? 'off' : null, JSON.stringify(done));
+      await db.run('UPDATE docs SET in_kb = 1, kb_org = ? WHERE id = ANY(?)', body.curate === false ? 'off' : null, done);
       for (const d of docs) await setKb(d.id, KB_TEXT_EXTS.includes(d.ext) ? 'pending' : 'original');
       background(async () => {
         for (const d of docs) {
@@ -512,8 +512,8 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
       });
     } else {
       await db.batch([
-        ['DELETE FROM kb_chunks WHERE doc_id IN (SELECT value FROM json_each(?))', [JSON.stringify(done)]],
-        ['UPDATE docs SET in_kb = 0, kb_status = NULL, kb_chunks = 0, kb_chars = 0, kb_truncated = 0, kb_at = NULL, kb_org = NULL, kb_card = NULL WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(done)]],
+        ['DELETE FROM kb_chunks WHERE doc_id = ANY(?)', [done]],
+        ['UPDATE docs SET in_kb = 0, kb_status = NULL, kb_chunks = 0, kb_chars = 0, kb_truncated = 0, kb_at = NULL, kb_org = NULL, kb_card = NULL WHERE id = ANY(?)', [done]],
       ]);
       for (const d of docs) await kbHooks.afterRemove?.(d, me);
     }

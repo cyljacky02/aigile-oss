@@ -39,7 +39,7 @@ export async function claimsOf(db, seqs) {
   const m = new Map();
   if (!seqs.length) return m;
   // 讀取成本：WHERE 的 via 條件要跟 idx_card_log_claims（021）的部分索引條件一字不差，才走得到那個小索引；不在 SQL 排序（排序也算讀取列數）
-  const rows = await db.all(`SELECT id, card_seq, at, by_id, via FROM card_log WHERE ${CLAIM_VIA_SQL} AND card_seq IN (SELECT value FROM json_each(?))`, JSON.stringify(seqs));
+  const rows = await db.all(`SELECT id, card_seq, at, by_id, via FROM card_log WHERE ${CLAIM_VIA_SQL} AND card_seq = ANY(?)`, seqs);
   for (const l of rows.sort((a, b) => a.id - b.id))
     m.set(l.card_seq, l.via === CLAIM_LOG ? { by: l.by_id, at: l.at } : null);
   return m;
@@ -54,7 +54,7 @@ export async function autoArchive(db, now = Date.now()) {
   const rows = await db.all("SELECT seq FROM cards WHERE status = '已完成' AND verified_by IS NOT NULL AND COALESCE(verified_at, done_at) <= ?", cutoff);
   // 流程走完的卡不另外驗收，照一樣的天數封存（只看開了新版流程的專案，沒有就只多讀一次設定）
   const on = (await db.all("SELECT key, value FROM app_settings WHERE key >= 'flowV2:' AND key < 'flowV2;'")).filter(r => { try { return JSON.parse(r.value).on; } catch { return false; } }).map(r => r.key.slice(7));
-  if (on.length) rows.push(...await db.all(`SELECT c.seq FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE f.state LIKE '{"column":"已完成"%' AND c.status = '已完成' AND c.verified_by IS NULL AND c.done_at <= ? AND c.project IN (SELECT value FROM json_each(?))`, cutoff, JSON.stringify(on)));
+  if (on.length) rows.push(...await db.all(`SELECT c.seq FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE f.state ILIKE '{"column":"已完成"%' AND c.status = '已完成' AND c.verified_by IS NULL AND c.done_at <= ? AND c.project = ANY(?)`, cutoff, on));
   if (!rows.length) return 0;
   const at = new Date(now).toISOString(), stmts = [];
   for (const r of rows) {
@@ -146,10 +146,10 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   async function attachMerged(rows) {
     const notes = rows.filter(c => c.type === NOTE);
     if (!notes.length) return rows;
-    const logs = await db.all("SELECT card_seq, text FROM card_log WHERE card_seq IN (SELECT value FROM json_each(?)) AND text LIKE '已整理到 %' ORDER BY id", JSON.stringify(notes.map(c => c.seq)));
+    const logs = await db.all("SELECT card_seq, text FROM card_log WHERE card_seq = ANY(?) AND text ILIKE '已整理到 %' ORDER BY id", notes.map(c => c.seq));
     const m = new Map(logs.map(l => [l.card_seq, MERGED.exec(l.text)?.[1]]).filter(([, v]) => v));
     const old = [...new Set([...m.values()].filter(v => /^C-/.test(v)).map(v => Number(v.slice(2)) - CARD_NO_BASE))];
-    const keys = new Map(old.length ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(old))).map(c => [cardNo(c.seq), pub(c)]) : []);
+    const keys = new Map(old.length ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq = ANY(?)', old)).map(c => [cardNo(c.seq), pub(c)]) : []);
     return rows.map(c => (m.get(c.seq) ? { ...c, merged_into: keys.get(m.get(c.seq)) || m.get(c.seq) } : c));
   }
   const notesOf = async seq => (await db.all('SELECT id, at, by_id, text FROM card_log WHERE card_seq = ? AND via = ? ORDER BY id', seq, NOTE_LOG));
@@ -215,13 +215,12 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   // me 有給時套用 C-xxx 隔離：不屬於卡片專案的成員視為找不到
   // 新卡在所屬專案拿下一個號（先寫 NULL 再補，唯一索引不會撞）
   // 移出去的卡用過的號不回收（pnomax:<專案> 記原專案用過的最大號）
-  const ASSIGN_PROJ_NO_SQL = "UPDATE cards SET proj_no = COALESCE((SELECT MAX(n) FROM (SELECT c2.proj_no AS n FROM cards c2 WHERE c2.project = cards.project UNION ALL SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'pnomax:' || cards.project) AS used), 0) + 1 WHERE uid = ? AND proj_no IS NULL";
+  const ASSIGN_PROJ_NO_SQL = "UPDATE cards SET proj_no = COALESCE((SELECT MAX(n) FROM (SELECT c2.proj_no AS n FROM cards c2 WHERE c2.project = cards.project UNION ALL SELECT CAST(value AS BIGINT) FROM app_settings WHERE key = 'pnomax:' || cards.project) AS used), 0) + 1 WHERE uid = ? AND proj_no IS NULL";
   const assignProjNo = uid => db.run(ASSIGN_PROJ_NO_SQL, uid);
   async function load(no, me = null) {
-    const memberIds = me ? JSON.stringify(accessList(me)) : null;
-    const args = me ? [workspaceOf(me), memberIds] : [];
+    const args = me ? [workspaceOf(me), accessList(me)] : [];
     const c = await db.get(`SELECT * FROM cards WHERE seq = ? AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project
-      AND (p.deleted_at IS NOT NULL${me ? " OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))" : ''}))`,
+      AND (p.deleted_at IS NOT NULL${me ? " OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id <> ALL(?))" : ''}))`,
     await seqOf(no), ...args);
     if (!c) throw notFound();
     if (me && isolatedFrom(me) && !projectsOf(me).includes(c.project)) throw new ApiError(403, 'CARD_FORBIDDEN', '這張卡屬於其他專案，你沒有權限查看。'); // 不寫專案名
@@ -290,7 +289,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   // 一天還有約 30 萬列。找舊卡改用狀態索引只讀未結案的（原本把已完成、已封存的舊卡也讀進來再丟）；
   // 關聯訊息第一次讀完記在記憶體，之後只補讀新加的關聯（card_msgs 只會新增、訊息不會改）；快取 1 → 5 分鐘
   const STALE_CACHE_MS = Math.min(300_000, STALE_CARD_MS / 60);
-  const OPEN_LIST = JSON.stringify(CARD_STATUSES.filter(status => !['已完成', '已封存'].includes(status)));
+  const OPEN_LIST = CARD_STATUSES.filter(status => !['已完成', '已封存'].includes(status));
   let staleCache = { at: 0, map: null };
   // 讀取成本：過時提示與看板動靜都要「每張卡最新一則非 [通知] 的關聯訊息」，共用這份記憶體。
   // 程式重開（或雲端換新的一份）記憶體一空就要整批補讀；補讀原本把每張卡的關聯訊息全部讀出來，
@@ -302,7 +301,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   async function latestLinks(seqs) {
     if (linkRowid === null) linkRowid = (await db.get('SELECT COALESCE(MAX(rowid), 0) AS r FROM card_msgs')).r;
     else {
-      const fresh = await db.all(`SELECT cm.rowid AS rid, cm.card_seq AS seq, m.id AS id, m.created_at AS at, m.text LIKE '[通知]%' AS sys
+      const fresh = await db.all(`SELECT cm.rowid AS rid, cm.card_seq AS seq, m.id AS id, m.created_at AS at, m.text ILIKE '[通知]%' AS sys
         FROM card_msgs cm JOIN messages m ON m.id = cm.message_id WHERE cm.rowid > ?`, linkRowid);
       for (const r of fresh) { linkRowid = Math.max(linkRowid, r.rid); if (!r.sys && linkLatest.has(r.seq)) bump(r.seq, r); }
     }
@@ -311,7 +310,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       if (linkLatest.size > 3000) linkLatest.clear();
       for (const seq of need) linkLatest.set(seq, null);
       const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND m.text NOT LIKE '[通知]%' ORDER BY cm.rowid DESC LIMIT 1) AS l FROM cards c WHERE c.seq IN (SELECT value FROM json_each(?))`, JSON.stringify(need));
+        WHERE cm.card_seq = c.seq AND m.text NOT ILIKE '[通知]%' ORDER BY cm.rowid DESC LIMIT 1) AS l FROM cards c WHERE c.seq = ANY(?)`, need);
       for (const r of rows) if (r.l) { const sp = r.l.indexOf(' '); bump(r.seq, { at: r.l.slice(0, sp), id: r.l.slice(sp + 1) }); }
     }
     return linkLatest;
@@ -319,7 +318,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   async function staleHints() {
     if (staleCache.map && Date.now() - staleCache.at < STALE_CACHE_MS) return staleCache.map;
     const now = Date.now(), out = new Map();
-    const old = await db.all('SELECT seq, updated_at FROM cards WHERE status IN (SELECT value FROM json_each(?)) AND updated_at < ?', OPEN_LIST, new Date(now - STALE_CARD_MS).toISOString());
+    const old = await db.all('SELECT seq, updated_at FROM cards WHERE status = ANY(?) AND updated_at < ?', OPEN_LIST, new Date(now - STALE_CARD_MS).toISOString());
     if (old.length) {
       const latest = await latestLinks(old.map(c => c.seq));
       for (const c of old) {
@@ -346,8 +345,8 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const q = url.searchParams, limit = parseLimit(url, 100, 200); // 關鍵字搜尋不另設筆數上限：用 limit／offset 分頁往下抓
     const offset = Math.max(0, Math.min(Number.parseInt(q.get('offset') || '0', 10) || 0, 100_000)); // 已封存分頁
     const canReadProject = `NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project AND (p.deleted_at IS NOT NULL
-      OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id NOT IN (SELECT value FROM json_each(?)))))`;
-    const scope = [workspaceOf(me), JSON.stringify(accessList(me))];
+      OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id <> ALL(?))))`;
+    const scope = [workspaceOf(me), accessList(me)];
     const where = [canReadProject], args = [...scope];
     const status = q.get('status'), column = q.get('column'); // column=待確認 只回看板「等確認」那一欄（待確認＋做完還沒驗收），跟 counts.byColumn 同一個算法
     if (column && (column !== '待確認' || status || q.get('since'))) throw invalid('column 只能是「待確認」，而且不能跟 status、since 一起用');
@@ -391,7 +390,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const exactMatch = kwSeq !== null ? 'seq = ?' : numberArgs.length ? 'project = ? AND proj_no = ?' : '';
     const exactArgs = kwSeq !== null ? [kwSeq] : numberArgs;
     if (kw) {
-      where.push(`(title LIKE ? ESCAPE '\\' OR next LIKE ? ESCAPE '\\'${exactMatch ? ` OR (${exactMatch})` : ''})`);
+      where.push(`(title ILIKE ? ESCAPE '\\' OR next ILIKE ? ESCAPE '\\'${exactMatch ? ` OR (${exactMatch})` : ''})`);
       const like = `%${kw.replace(/[%_\\]/g, m => '\\' + m)}%`;
       args.push(like, like, ...exactArgs);
     }
@@ -415,9 +414,9 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (q.get('since')) { // 增量同步：過時狀態會隨時間改變、卡片本身沒更新，所以把目前過時的卡也一併帶回
       const have = new Set(items.map(c => c.seq));
       const extra = [...stale.keys()].filter(seq => !have.has(seq));
-      if (extra.length) out = [...items, ...(await db.all(`SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?))
+      if (extra.length) out = [...items, ...(await db.all(`SELECT * FROM cards WHERE seq = ANY(?)
         AND ${canReadProject}${pf ? ' AND ' + pf.sql : ''}`,
-      JSON.stringify(extra), ...scope, ...(pf ? pf.args : [])))].filter(c => me.kind === 'human' || c.type !== NOTE || q.get('type') === NOTE)
+      extra, ...scope, ...(pf ? pf.args : [])))].filter(c => me.kind === 'human' || c.type !== NOTE || q.get('type') === NOTE)
         .filter(c => !isolatedFrom(me) || projectsOf(me).includes(c.project)); // 過時提示的卡也只能是看得到的專案（曾經會帶出別專案的卡）
     }
     let counts;
@@ -438,7 +437,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     out = await attachMerged(out);
     const withNotes = q.get('type') === NOTE; // 主動查人類紀錄：一次拿全部，含紀錄
     const noteMap = withNotes && out.length ? new Map() : null;
-    if (noteMap) for (const l of await db.all('SELECT card_seq, at, by_id, text FROM card_log WHERE via = ? AND card_seq IN (SELECT value FROM json_each(?)) ORDER BY id', NOTE_LOG, JSON.stringify(out.map(c => c.seq)))) { if (!noteMap.has(l.card_seq)) noteMap.set(l.card_seq, []); noteMap.get(l.card_seq).push(noteView(people, l)); }
+    if (noteMap) for (const l of await db.all('SELECT card_seq, at, by_id, text FROM card_log WHERE via = ? AND card_seq = ANY(?) ORDER BY id', NOTE_LOG, out.map(c => c.seq))) { if (!noteMap.has(l.card_seq)) noteMap.set(l.card_seq, []); noteMap.get(l.card_seq).push(noteView(people, l)); }
     const [claims, reports, sums, msgTimes, flows, fields] = await Promise.all([
       claimsOf(db, out.filter(c => !CLOSED_ST.includes(c.status) && c.type !== '決策' && c.type !== NOTE).map(c => c.seq)), // 誰正在做（只看未結案的）
       reportsOf(out),
@@ -474,11 +473,11 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const parents = new Set(rows.filter(row => ids.has(row.parent_seq)).map(row => row.parent_seq));
     const inRange = row => row.is_release || (Date.parse(row.created_at) < to &&
       (!row.done_at || Date.parse(row.done_at) >= from || parents.has(row.seq) || ids.has(row.parent_seq)));
-    const drawn = JSON.stringify(rows.filter(inRange).map(row => row.seq));
+    const drawn = rows.filter(inRange).map(row => row.seq);
     const [logs, marks, flows, people] = await Promise.all([
-      db.all("SELECT card_seq, at, text FROM card_log WHERE card_seq IN (SELECT value FROM json_each(?)) AND via IN ('系統', '網頁', 'API') AND text LIKE '狀態 % → %' ORDER BY id", drawn),
-      db.all("SELECT card_seq, flow_id, step_id, by_id, at FROM card_steps WHERE card_seq IN (SELECT value FROM json_each(?)) AND status = 'done' ORDER BY at", drawn),
-      db.all('SELECT card_seq, flow_id, snapshot, state FROM card_flows WHERE card_seq IN (SELECT value FROM json_each(?))', drawn),
+      db.all("SELECT card_seq, at, text FROM card_log WHERE card_seq = ANY(?) AND via IN ('系統', '網頁', 'API') AND text ILIKE '狀態 % → %' ORDER BY id", drawn),
+      db.all("SELECT card_seq, flow_id, step_id, by_id, at FROM card_steps WHERE card_seq = ANY(?) AND status = 'done' ORDER BY at", drawn),
+      db.all('SELECT card_seq, flow_id, snapshot, state FROM card_flows WHERE card_seq = ANY(?)', drawn),
       peopleMap(ctx),
     ]);
     const byCard = list => {
@@ -557,8 +556,8 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     // 讀取成本：每張卡從最後關聯的訊息往回找（idx_card_msgs_card），找到第一則就停，不把全部關聯訊息連內文讀出來
     // 回傳「時間 空格 訊息 id」（兩者都不含空格；SQLite 與 PG 同一句）
     const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND (m.text LIKE '[交接]%' OR (m.text LIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid DESC LIMIT 1) AS r
-      FROM cards c WHERE c.seq IN (SELECT value FROM json_each(?))`, JSON.stringify(want.map(c => c.seq)));
+        WHERE cm.card_seq = c.seq AND (m.text ILIKE '[交接]%' OR (m.text ILIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid DESC LIMIT 1) AS r
+      FROM cards c WHERE c.seq = ANY(?)`, want.map(c => c.seq));
     for (const r of rows) if (r.r) { const sp = r.r.indexOf(' '); out.set(r.seq, { messageId: r.r.slice(sp + 1), at: r.r.slice(0, sp) }); }
     return out;
   }
@@ -603,7 +602,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     // 流程可能更新卡片狀態；只有與狀態無關的資料可在同步流程時先讀。
     const [wf, mergedFrom, attachments, notes, uploads] = await Promise.all([
       workflowOf(c, ctx, me),
-      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text LIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
+      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text ILIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
       !projectMember || (c.type === NOTE && me.kind !== 'human') ? [] : db.all(
         'SELECT d.id, d.name, d.ext, d.size, d.created_at, d.uploader_id, a.note_id FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND (a.human_only = 0 OR ? = 1) ORDER BY d.created_at, d.id',
         c.seq, c.project, me.kind === 'human' ? 1 : 0
@@ -732,7 +731,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     }
     const messageIds = Array.isArray(body.messageIds) ? [...new Set(body.messageIds.map(String))].slice(0, 10) : [];
     if (messageIds.length) {
-      const found = await db.all('SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(messageIds));
+      const found = await db.all('SELECT id FROM messages WHERE id = ANY(?)', messageIds);
       if (found.length !== messageIds.length) throw invalid('messageIds 有不存在的訊息');
     }
     const at = nowIso(), uid = randId('card');
@@ -755,7 +754,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       ...(flowLock ? [flowLock.statement] : []),
       ...[createLogText, ...(type === '決策' ? [`等 ${people.get(dec.decider_id)?.name} 決定`] : [])]
         .map(t => ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq,?,?,?,? FROM cards WHERE uid = ?', [at, me.id, me.kind === 'human' ? '網頁' : 'API', t, uid]]),
-      ...messageIds.map(m => ['INSERT OR IGNORE INTO card_msgs (card_seq, message_id) SELECT seq,? FROM cards WHERE uid = ?', [m, uid]]),
+      ...messageIds.map(m => ['INSERT INTO card_msgs (card_seq, message_id) SELECT seq,? FROM cards WHERE uid = ? ON CONFLICT DO NOTHING', [m, uid]]),
       ...family.after,
     ]);
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
@@ -965,7 +964,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       await save(c, sets, logs, me, nowIso(), dropNotes);
       if (moved) await db.batch([ // 移走的號記成別名（舊訊息照樣查得到），並記下原專案用過的最大號（不回收）
         ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [`cardmoved:${moved.project}:${moved.proj_no}`, String(moved.seq)]],
-        ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(app_settings.value AS INTEGER) THEN excluded.value ELSE app_settings.value END", [`pnomax:${moved.project}`, String(moved.proj_no)]],
+        ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS BIGINT) > CAST(app_settings.value AS BIGINT) THEN excluded.value ELSE app_settings.value END", [`pnomax:${moved.project}`, String(moved.proj_no)]],
       ]);
       if (sets.project !== undefined) await assignProjNo(c.uid);
 
@@ -1067,7 +1066,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (!reason) throw invalid('退回原因（reason）為必填');
     const people = await peopleMap(ctx);
     // 交過來的 AI：這張卡最近一則由 AI 發的 [交接] 訊息的作者
-    const hos = await db.all("SELECT m.id, m.author_id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id WHERE cm.card_seq = ? AND m.text LIKE '[交接]%' ORDER BY m.seq DESC LIMIT 20", c.seq);
+    const hos = await db.all("SELECT m.id, m.author_id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id WHERE cm.card_seq = ? AND m.text ILIKE '[交接]%' ORDER BY m.seq DESC LIMIT 20", c.seq);
     const ho = hos.find(m => people.get(m.author_id)?.kind === 'ai' && people.get(m.author_id)?.status === 'active');
     if (!ho) throw new ApiError(400, 'NO_HANDOVER_SOURCE', '找不到把這張卡交過來的 AI，請改用「交接」交給要處理的人。');
     if (body.file && body.fileIds != null) throw invalid('附件請擇一：multipart 的 file，或 JSON 的 fileIds');
@@ -1083,7 +1082,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       const base = `[退回] ${c.project ? `【${projectName(c.project)}】` : ''}${pub(c)} ${plainTitle(c.title)} → @${ai.name}：${reason}`;
       const r = await createMessage(ctx, me, { text: list ? filesText(base, list) : base, requestId: `reject_${c.uid}_${c.version}`, replyToMessageId: ho.id, recipientIds: [ai.id], project: c.project }, { fileIds: list ? list.map(f => f.id) : null });
       messageId = r.message.messageId;
-      await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, messageId);
+      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
     } catch (err) { notifyError = err.message; }
     return { ...view(await load(params.id), people), rejectMessageId: messageId, ...(notifyError ? { notifyError } : {}) };
   });
@@ -1109,7 +1108,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const msg = `[通知] ${tag}${pub(cur)} ${plain}：${summary}`.slice(0, 1900);
     try {
       const r = await createMessage(ctx, me, { text: files?.length ? filesText(msg, files) : msg, requestId: `cardev_${c.uid}_${key}_${cur.version}`.slice(0, 128), recipientIds: ids, project: cur.project }, { fileIds: files?.length ? files.map(f => f.id) : null });
-      await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, r.message.messageId);
+      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, r.message.messageId);
     } catch (err) { console.error('card notify failed:', err.message); }
   }
 
@@ -1156,10 +1155,10 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     // 讀取列數：前置關聯只有幾十筆，整張讀再挑（原本每張未結案卡查兩次，200 張卡就 600 列）；真的很多才照卡片查
     const links = await db.all("SELECT from_seq, to_seq FROM card_links WHERE kind = 'blocked_by' LIMIT 400");
     if (!links.some(l => want.has(l.from_seq) || want.has(l.to_seq)) && links.length < 400) return out;
-    const ids = JSON.stringify(open.map(c => c.seq));
+    const ids = open.map(c => c.seq);
     const rows = await db.all(`SELECT l.from_seq, l.to_seq, f.project AS f_project, f.proj_no AS f_proj_no, f.status AS f_status, f.type AS f_type, t.project AS t_project, t.proj_no AS t_proj_no, t.status AS t_status, t.type AS t_type
       FROM card_links l JOIN cards f ON f.seq = l.from_seq JOIN cards t ON t.seq = l.to_seq
-      WHERE l.kind = 'blocked_by' AND (l.from_seq IN (SELECT value FROM json_each(?)) OR l.to_seq IN (SELECT value FROM json_each(?)))`, ids, ids);
+      WHERE l.kind = 'blocked_by' AND (l.from_seq = ANY(?) OR l.to_seq = ANY(?))`, ids, ids);
     const sum = seq => { if (!out.has(seq)) out.set(seq, { waiting: [], blocks: 0 }); return out.get(seq); };
     for (const r of rows) {
       const f = { seq: r.from_seq, project: r.f_project, proj_no: r.f_proj_no, status: r.f_status, type: r.f_type };
@@ -1176,20 +1175,20 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const seen = new Set();
     let front = [seq];
     while (front.length && seen.size < 2000) {
-      const rows = await db.all(`SELECT ${b} AS s FROM card_links WHERE kind = 'blocked_by' AND ${a} IN (SELECT value FROM json_each(?))`, JSON.stringify(front));
+      const rows = await db.all(`SELECT ${b} AS s FROM card_links WHERE kind = 'blocked_by' AND ${a} = ANY(?)`, front);
       front = [];
       for (const r of rows) if (r.s !== seq && !seen.has(r.s)) { seen.add(r.s); front.push(r.s); }
     }
     return seen;
   }
-  const keysOf = async seqs => (seqs.size ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify([...seqs]))).map(pub) : []);
+  const keysOf = async seqs => (seqs.size ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq = ANY(?)', [...seqs])).map(pub) : []);
   const linkWord = (kind, side, other) => (kind === 'related' ? `關聯卡 ${other}` : side === 'from' ? `前置卡 ${other}` : `這張擋住的 ${other}`);
   const canLink = (me, c, o) => {
     if (me.kind === 'human' || canEdit(me, c) || canEdit(me, o)) return;
     throw new ApiError(403, 'NOT_CARD_OWNER', 'AI 只能替自己負責（或自己建立、還沒指派）的卡加關聯；兩張都不是你的，請負責人或 PO 加。');
   };
   async function touchLinked(seqs, at) { // 看板標記跟著變：只動 updated_at，不動 version（別人編輯中不會撞版本）
-    if (seqs.length) await db.run('UPDATE cards SET updated_at = ? WHERE seq IN (SELECT value FROM json_each(?))', at, JSON.stringify(seqs));
+    if (seqs.length) await db.run('UPDATE cards SET updated_at = ? WHERE seq = ANY(?)', at, seqs);
   }
   async function linkResult(c, me, ctx) {
     const links = await linksOf(c, me, await peopleMap(ctx));
@@ -1219,9 +1218,9 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const [, added] = await db.batch([
       [LINK_LOCK_SQL, [at]],
       [`INSERT INTO card_links (from_seq, to_seq, kind, created_by, created_at)
-        SELECT CAST(? AS INTEGER), CAST(? AS INTEGER), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT)
+        SELECT CAST(? AS BIGINT), CAST(? AS BIGINT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT)
         WHERE NOT EXISTS (SELECT 1 FROM card_links WHERE (from_seq = ? AND to_seq = ?) OR (from_seq = ? AND to_seq = ?))${kind === 'related' ? '' : `
-          AND NOT EXISTS (WITH RECURSIVE up(s) AS (SELECT CAST(? AS INTEGER) UNION SELECT l.to_seq FROM card_links l JOIN up ON l.from_seq = up.s WHERE l.kind = 'blocked_by') SELECT 1 FROM up WHERE s = ?)`}`,
+          AND NOT EXISTS (WITH RECURSIVE up(s) AS (SELECT CAST(? AS BIGINT) UNION SELECT l.to_seq FROM card_links l JOIN up ON l.from_seq = up.s WHERE l.kind = 'blocked_by') SELECT 1 FROM up WHERE s = ?)`}`,
         [from.seq, to.seq, kind === 'related' ? 'related' : 'blocked_by', me.id, at, c.seq, o.seq, o.seq, c.seq, ...(kind === 'related' ? [] : [to.seq, from.seq])]],
     ]);
     if (!Number(added)) { // 檢查完到寫入之間被別人搶先：重新判斷是哪一種
@@ -1263,7 +1262,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
         const msg = `[通知] ${w.project ? `【${projectName(w.project)}】` : ''}${pub(w)} ${plainTitle(w.title)}：${summary}`.slice(0, 1900);
         try {
           const r = await createMessage(ctx, by, { text: msg, requestId: `cardev_${w.uid}_unblock${String(j.ev).replace(/\D/g, '')}`.slice(0, 128), recipientIds: [w.owner_id], project: w.project });
-          await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', w.seq, r.message.messageId);
+          await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', w.seq, r.message.messageId);
         } catch (err) {
           if (err?.code !== 'IDEMPOTENCY_CONFLICT') { console.error('unblock notify failed:', err.message); return false; } // 已用同代號送過（卡片標題後來改了）
         }
@@ -1305,7 +1304,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       const [, , logged] = await db.batch([
         [LINK_LOCK_SQL, [at]],
         [`INSERT INTO app_settings (key, value) SELECT CAST(? AS TEXT), CAST(? AS TEXT) WHERE ${eligible} AND ${fresh} ON CONFLICT(key) DO NOTHING`, [key, job, w.seq, w.seq, w.seq, UNBLOCK_LOG, ev]],
-        [`INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT CAST(? AS INTEGER), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT) WHERE EXISTS (SELECT 1 FROM app_settings WHERE key = ? AND value = ?) AND ${fresh}`, [w.seq, logAt, me.id, UNBLOCK_LOG, text, key, job, w.seq, UNBLOCK_LOG, ev]],
+        [`INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT CAST(? AS BIGINT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT) WHERE EXISTS (SELECT 1 FROM app_settings WHERE key = ? AND value = ?) AND ${fresh}`, [w.seq, logAt, me.id, UNBLOCK_LOG, text, key, job, w.seq, UNBLOCK_LOG, ev]],
       ]);
       if (Number(logged)) await deliverUnblock(ctx, key, job);
     }
@@ -1366,7 +1365,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     try {
       const r = await createMessage(ctx, me, { text: files ? filesText(msgText, files) : msgText, requestId: `handover_${c.uid}_${c.version}`, recipientIds: [to], project: c.project }, { fileIds: files ? files.map(f => f.id) : null });
       messageId = r.message.messageId;
-      await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, messageId);
+      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
     } catch (err) { notifyError = err.message; }
     return { ...view(await load(params.id), people), handoverMessageId: messageId, ...(notifyError ? { notifyError } : {}) };
   });
@@ -1395,7 +1394,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       try {
         const r = await createMessage(ctx, me, { text: `[通知] ${c.project ? `【${projectName(c.project)}】` : ''}${pub(c)} ${plainTitle(c.title)}：${me.name} 接手，@${prev.name} 請先停手、把做到哪交代一下。原因：${reason}`, requestId: `takeover_${c.uid}_${at}`.slice(0, 128), recipientIds: [prev.id], replyFrom: [], project: c.project });
         messageId = r.message.messageId;
-        await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, messageId);
+        await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
       } catch (err) { notifyError = err.message; }
     }
     return { ...view({ ...c, updated_at: at }, people), claim: mark(people, me.id, at), ...(prev ? { previousClaim: mark(people, cl.by, cl.at), takeoverMessageId: messageId } : {}), ...(notifyError ? { notifyError } : {}) };
@@ -1430,7 +1429,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (m.project && c.project && m.project !== c.project) throw invalid('這則訊息屬於另一個專案，不能掛到這張卡'); // 退回：訊息不跨專案掛卡
     const n = (await db.get('SELECT COUNT(*) AS n FROM card_msgs WHERE card_seq = ?', c.seq)).n;
     if (n >= 50) throw invalid('一張卡片最多關聯 50 則訊息');
-    await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, mid);
+    await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, mid);
     return { cardId: pub(c), messageId: mid };
   });
 
@@ -1443,7 +1442,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     return Number(m[1]);
   };
   // 建議所屬專案＝卡片專案，沒有卡（新建建議）用建議內容的專案
-  const SUG_PROJECT_SQL = "COALESCE((SELECT c.project FROM cards c WHERE c.seq = s.card_seq), json_extract(s.payload, '$.project'))";
+  const SUG_PROJECT_SQL = "COALESCE((SELECT c.project FROM cards c WHERE c.seq = s.card_seq), (s.payload::json ->> 'project'))";
   async function loadSug(id, me = null) {
     const r = await db.get(`SELECT s.*, ${SUG_PROJECT_SQL} AS sug_project FROM suggestions s WHERE s.id = ?`, parseSug(id));
     if (!r || (me && isolatedFrom(me) && !projectsOf(me).includes(r.sug_project))) throw new ApiError(404, 'NOT_FOUND', '找不到這則建議');
@@ -1531,7 +1530,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
           : [];
     const people = await peopleMap(ctx);
     const seqs = [...new Set(rows.flatMap(r => [r.card_seq, r.result_card_seq]).filter(Boolean))];
-    const cardMap = new Map(seqs.length ? (await db.all('SELECT seq, title, status, updated_at, project, proj_no FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(seqs))).map(c => [c.seq, c]) : []);
+    const cardMap = new Map(seqs.length ? (await db.all('SELECT seq, title, status, updated_at, project, proj_no FROM cards WHERE seq = ANY(?)', seqs)).map(c => [c.seq, c]) : []);
     return { items: await Promise.all(rows.map(r => sugView(r, people, cardMap))) };
   });
 
@@ -1591,7 +1590,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
     await db.batch([
       ...logStmt(c.seq, me, [`採用 ${aiName} 的建議建立卡片（類型：${f.type}）`], at),
-      ...(r.basis_message_id ? [['INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', [c.seq, r.basis_message_id]]] : []),
+      ...(r.basis_message_id ? [['INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', [c.seq, r.basis_message_id]]] : []),
     ]);
     await claim(r, me, at, c.seq);
     invalidatePeople();

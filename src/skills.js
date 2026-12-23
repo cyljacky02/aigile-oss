@@ -57,7 +57,7 @@ export const packMeta = r => { const s = r?.files ?? r?.pack_meta; if (typeof s 
 export function registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf,
   loadLeaders, adminOf, workspaceOf, workspaceAdmin, canDiscover, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly = async () => ({}), roIn = () => false, readOnlyError = null, setupSha = '', roleDefsMap = async () => ({}), storage = null }) {
   const bytes = s => new TextEncoder().encode(s).length;
-  const TPL_HINT = `CASE WHEN substr(files, 1, 1) = '[' AND instr(files, '\\n  ${TEMPLATE_MARK}:') > 0 THEN substr(files, instr(files, '\\n  ${TEMPLATE_MARK}:'), 100) END AS tpl`; // 範本標記那一小段（JSON 裡 frontmatter 縮排那一行，其他檔隨口提到不算）
+  const TPL_HINT = `CASE WHEN substr(files, 1, 1) = '[' AND strpos(files, '\\n  ${TEMPLATE_MARK}:') > 0 THEN substr(files, strpos(files, '\\n  ${TEMPLATE_MARK}:'), 100) END AS tpl`; // 範本標記那一小段（JSON 裡 frontmatter 縮排那一行，其他檔隨口提到不算）
   // 這個技能發不發給這隻 AI——安裝、私訊主人、同名檢查、待允許數、安裝統計都用這一個判斷
   // 一定要：啟用中的 AI、在技能的專案裡；指定 AI 看名單，指定角色看 role_key（平台角色與專案自訂角色都是 role_key）
   const targets = (r, ai) => {
@@ -71,7 +71,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
   async function usedRows(pjs, name = null) {
     if (!pjs.length) return [];
     const rows = await db.all(`SELECT ${USED_COLS} FROM skill_uses u JOIN skills s ON s.project = ? AND s.name = u.name AND s.status = 'published'
-      WHERE u.project IN (SELECT value FROM json_each(?))${name ? ' AND u.name = ?' : ''}`, ...[SHARED, JSON.stringify(pjs), ...(name ? [name] : [])]);
+      WHERE u.project = ANY(?)${name ? ' AND u.name = ?' : ''}`, SHARED, pjs, ...(name ? [name] : []));
     return rows.map(({ use_project, use_roles, ...r }) => ({ ...r, project: use_project, roles: use_roles, shared: 1 }));
   }
   // 可選的角色：平台角色＋這個專案啟用中的自訂角色（label 是畫面上的字）
@@ -237,9 +237,9 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     if (!rows.length) return new Map();
     const people = await peopleMap({});
     const allAis = [...people.values()].filter(p => p.kind === 'ai' && p.status === 'active');
-    const ids = JSON.stringify(rows.map(r => r.id));
-    const inst = await db.all('SELECT ai_id, skill_id FROM skill_installs WHERE skill_id IN (SELECT value FROM json_each(?))', ids);
-    const allow = await db.all('SELECT ai_id, skill_id FROM skill_allows WHERE skill_id IN (SELECT value FROM json_each(?))', ids);
+    const ids = rows.map(r => r.id);
+    const inst = await db.all('SELECT ai_id, skill_id FROM skill_installs WHERE skill_id = ANY(?)', ids);
+    const allow = await db.all('SELECT ai_id, skill_id FROM skill_allows WHERE skill_id = ANY(?)', ids);
     const has = (list, a, s) => list.some(x => x.ai_id === a && x.skill_id === s);
     return new Map(rows.map(r => {
       const target = allAis.filter(a => targets(r, a));
@@ -273,7 +273,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     if (!pjs.length) return { items: [], projects: [], roles: ROLES.map(r => r.key), shared: await sharedView(me, people, admin) };
     const ro = await loadReadOnly();
     const manageOf = pj => me.kind === 'human' && !roIn(me, pj, ro) && (admin || (leaders[pj] || []).includes(me.id));
-    const rows = (await db.all(`SELECT id, project, name, version, description, sha256, size, has_scripts, roles, CASE WHEN substr(files, 1, 1) = '{' THEN files END AS pack_meta, ${TPL_HINT}, status, uploaded_by, uploaded_at, reviewed_by, reviewed_at, review_note FROM skills WHERE status != 'superseded' AND project IN (SELECT value FROM json_each(?)) ORDER BY uploaded_at DESC`, JSON.stringify(pjs)))
+    const rows = (await db.all(`SELECT id, project, name, version, description, sha256, size, has_scripts, roles, CASE WHEN substr(files, 1, 1) = '{' THEN files END AS pack_meta, ${TPL_HINT}, status, uploaded_by, uploaded_at, reviewed_by, reviewed_at, review_note FROM skills WHERE status != 'superseded' AND project = ANY(?) ORDER BY uploaded_at DESC`, pjs))
       .filter(r => manageOf(r.project) || r.status === 'published' || r.uploaded_by === me.id);
     rows.push(...await usedRows(pjs)); // 各專案選用的共用技能（引用）
     const stats = await installStats(null, rows.filter(r => r.status === 'published'));
@@ -468,9 +468,9 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     let installs = [];
     if (r.status === 'published') {
       const target = targetAis(r, people);
-      const ids = JSON.stringify(target.map(a => a.id));
-      const inst = new Set((await db.all('SELECT ai_id FROM skill_installs WHERE skill_id = ? AND ai_id IN (SELECT value FROM json_each(?))', r.id, ids)).map(x => x.ai_id));
-      const allow = new Set((await db.all('SELECT ai_id FROM skill_allows WHERE skill_id = ? AND ai_id IN (SELECT value FROM json_each(?))', r.id, ids)).map(x => x.ai_id));
+      const ids = target.map(a => a.id);
+      const inst = new Set((await db.all('SELECT ai_id FROM skill_installs WHERE skill_id = ? AND ai_id = ANY(?)', r.id, ids)).map(x => x.ai_id));
+      const allow = new Set((await db.all('SELECT ai_id FROM skill_allows WHERE skill_id = ? AND ai_id = ANY(?)', r.id, ids)).map(x => x.ai_id));
       installs = target.map(a => ({ aiId: a.id, name: a.name, owner: people.get(a.owner_id)?.name || '?', mine: a.owner_id === me.id,
         state: inst.has(a.id) ? 'installed' : r.has_scripts && !allow.has(a.id) ? 'waiting' : 'not_synced' }));
     }
@@ -541,8 +541,8 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     if (!pjs.length) return [];
     const key = (project, name) => JSON.stringify([project, name]);
     const turns = await db.all(`SELECT c.project, cf.state FROM card_flows cf JOIN cards c ON c.seq = cf.card_seq
-      WHERE c.project IN (SELECT value FROM json_each(?)) AND c.status NOT IN ('已完成', '已封存')
-      AND cf.state LIKE ? ORDER BY c.seq`, JSON.stringify(pjs.filter(project => !roIn(ai, project))), `%"ai":"${ai.id}"%`);
+      WHERE c.project = ANY(?) AND c.status NOT IN ('已完成', '已封存')
+      AND cf.state ILIKE ? ORDER BY c.seq`, pjs.filter(project => !roIn(ai, project)), `%"ai":"${ai.id}"%`);
     const required = new Map();
     for (const turn of turns) for (const entry of JSON.parse(turn.state).skillTurns || []) {
       if (entry.ai !== ai.id) continue;
@@ -553,7 +553,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     }
     const candidates = await db.all(`SELECT id, project, name, version, status, description, sha256, size, has_scripts, roles,
       CASE WHEN substr(files, 1, 1) = '{' THEN files END AS pack_meta FROM skills
-      WHERE (status = 'published' OR (status = 'superseded' AND ? = 1)) AND project IN (SELECT value FROM json_each(?)) ORDER BY name, version DESC`, required.size > 0 ? 1 : 0, JSON.stringify(pjs));
+      WHERE (status = 'published' OR (status = 'superseded' AND ? = 1)) AND project = ANY(?) ORDER BY name, version DESC`, required.size > 0 ? 1 : 0, pjs);
     candidates.push(...await usedRows(pjs));
     const published = new Set(candidates.filter(r => r.status === 'published').map(r => key(r.project, r.name)));
     const seen = new Set();
@@ -609,13 +609,13 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
   const nextAt = (raw, s) => new Date(Math.max(Date.now(), ...[claimedAt(raw), ms(s?.requested_at), ms(s?.started_at), ms(s?.finished_at)].map(t => t + 1))).toISOString();
   const syncRow = aiId => db.get('SELECT * FROM skill_syncs WHERE ai_id = ?', aiId);
   const claimRaw = async aiId => (await db.get('SELECT value FROM app_settings WHERE key = ?', 'syncscope:' + aiId))?.value;
-  const scopeRows = ids => db.all('SELECT key, value FROM app_settings WHERE key IN (SELECT value FROM json_each(?))', JSON.stringify(ids.map(id => 'syncscope:' + id))); // 鍵先組好：SQL 裡接字串在 Postgres 會接到帶引號的 JSON 值，永遠對不上
+  const scopeRows = ids => db.all('SELECT key, value FROM app_settings WHERE key = ANY(?)', ids.map(id => 'syncscope:' + id)); // 鍵先組好：SQL 裡接字串在 Postgres 會接到帶引號的 JSON 值，永遠對不上
   // 每隻 AI × 每個技能：latest ✓ 最新／new ● 有新版（已裝舊版或沒裝）／fix ⚠ 要處理（角色技能在共用區、同步工具太舊）
   async function syncView(ais) {
     if (!ais.length) return [];
-    const ids = JSON.stringify(ais.map(a => a.id)), now = Date.now();
-    const inst = await db.all('SELECT i.ai_id, i.skill_id, i.place, s.project, s.name, s.version FROM skill_installs i JOIN skills s ON s.id = i.skill_id WHERE i.ai_id IN (SELECT value FROM json_each(?))', ids);
-    const syncs = new Map((await db.all('SELECT * FROM skill_syncs WHERE ai_id IN (SELECT value FROM json_each(?))', ids)).map(r => [r.ai_id, r]));
+    const ids = ais.map(a => a.id), now = Date.now();
+    const inst = await db.all('SELECT i.ai_id, i.skill_id, i.place, s.project, s.name, s.version FROM skill_installs i JOIN skills s ON s.id = i.skill_id WHERE i.ai_id = ANY(?)', ids);
+    const syncs = new Map((await db.all('SELECT * FROM skill_syncs WHERE ai_id = ANY(?)', ids)).map(r => [r.ai_id, r]));
     const raws = new Map((await scopeRows(ais.map(a => a.id))).map(r => [r.key.slice(10), r.value]));
     const out = [];
     for (const ai of ais) {
@@ -707,7 +707,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
       ok.push([ai.id, it.skillId]);
     }
     await startSync(ctx, me, ais, base, scope, async () => {
-      for (const [aiId, skillId] of ok) await db.run('INSERT OR IGNORE INTO skill_allows (ai_id, skill_id, by_id, at) VALUES (?,?,?,?)', aiId, skillId, me.id, nowIso());
+      for (const [aiId, skillId] of ok) await db.run('INSERT INTO skill_allows (ai_id, skill_id, by_id, at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', aiId, skillId, me.id, nowIso());
     });
     return { items: await syncView(ais) };
   });
@@ -748,7 +748,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     const others = Array.isArray(b.sharedOthers) ? [...new Set(b.sharedOthers.filter(x => typeof x === 'string' && x.length <= 64 && NAME_RE.test(x)))].slice(0, 20) : [];
     const warn = others.length ? SHARED_WARN(others) : null, stale = isStale(raw, b);
     await db.batch([scope ? [`DELETE FROM skill_installs WHERE ai_id = ? AND skill_id IN (SELECT id FROM skills WHERE project = ? OR (project = '${SHARED}' AND name IN (SELECT name FROM skill_uses WHERE project = ?)))`, [me.id, scope, scope]] : ['DELETE FROM skill_installs WHERE ai_id = ?', [me.id]],
-      ...ids.filter(x => ok.has(x)).map(x => ['INSERT OR IGNORE INTO skill_installs (ai_id, skill_id, at, place) VALUES (?,?,?,?)', [me.id, x, at, ['own', 'shared'].includes(places[x]) ? places[x] : null]]),
+      ...ids.filter(x => ok.has(x)).map(x => ['INSERT INTO skill_installs (ai_id, skill_id, at, place) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', [me.id, x, at, ['own', 'shared'].includes(places[x]) ? places[x] : null]]),
       // 舊腳本不帶 setupSha → 記成 NULL（狀態顯示「同步工具太舊」）；晚到的別範圍回報不改進度
       ...(stale ? [] : [['INSERT INTO skill_syncs (ai_id, finished_at, ok, last_line, tool, setup_sha) VALUES (?,?,1,?,?,?) ON CONFLICT(ai_id) DO UPDATE SET finished_at = excluded.finished_at, ok = 1, last_line = excluded.last_line, tool = COALESCE(excluded.tool, skill_syncs.tool), setup_sha = excluded.setup_sha', [me.id, at, warn, toolOf(b), shaOf(b)]]])]);
     return { ok: true, ...(stale ? { stale: true } : {}) };
@@ -767,7 +767,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     const it = (await skillsFor(ai)).find(x => x.skillId === params.skillId);
     if (!it) throw new ApiError(404, 'NOT_FOUND', '找不到這個技能');
     const allow = (await readJson(req)).allow === true;
-    if (allow) await db.run('INSERT OR IGNORE INTO skill_allows (ai_id, skill_id, by_id, at) VALUES (?,?,?,?)', ai.id, it.skillId, me.id, nowIso());
+    if (allow) await db.run('INSERT INTO skill_allows (ai_id, skill_id, by_id, at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', ai.id, it.skillId, me.id, nowIso());
     else await db.run('DELETE FROM skill_allows WHERE ai_id = ? AND skill_id = ?', ai.id, it.skillId);
     return (await skillsFor(ai)).find(x => x.skillId === params.skillId);
   });
@@ -786,7 +786,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     const rows = [...await db.all("SELECT id, project, roles FROM skills WHERE status = 'published' AND has_scripts > 0 AND project != ?", SHARED),
       ...(await usedRows([...new Set(ais.flatMap(a => projectsOf(a)))])).filter(r => r.has_scripts > 0)];
     if (!rows.length) return out;
-    const allow = new Set((await db.all('SELECT ai_id, skill_id FROM skill_allows WHERE ai_id IN (SELECT value FROM json_each(?))', JSON.stringify(ais.map(a => a.id)))).map(x => x.ai_id + '|' + x.skill_id));
+    const allow = new Set((await db.all('SELECT ai_id, skill_id FROM skill_allows WHERE ai_id = ANY(?)', ais.map(a => a.id))).map(x => x.ai_id + '|' + x.skill_id));
     for (const a of ais) out.set(a.id, new Set(rows.filter(r => targets(r, a) && !allow.has(a.id + '|' + r.id)).map(r => r.id)).size);
     return out;
   }
@@ -796,7 +796,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     if (!ais.length) return out;
     const rows = (await db.all(`SELECT id, project, roles, ${TPL_HINT} FROM skills WHERE project = ? AND status = 'published'`, pj)).filter(r => templateMarkOf(r.tpl)?.name === name);
     if (!rows.length) return out;
-    const inst = new Set((await db.all('SELECT ai_id, skill_id FROM skill_installs WHERE skill_id IN (SELECT value FROM json_each(?))', JSON.stringify(rows.map(r => r.id)))).map(x => x.ai_id + '|' + x.skill_id));
+    const inst = new Set((await db.all('SELECT ai_id, skill_id FROM skill_installs WHERE skill_id = ANY(?)', rows.map(r => r.id))).map(x => x.ai_id + '|' + x.skill_id));
     for (const a of ais) {
       const got = rows.filter(r => targets(r, a));
       if (got.some(r => inst.has(a.id + '|' + r.id))) out.set(a.id, 'installed');

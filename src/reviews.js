@@ -166,7 +166,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
   // 每隻 AI 現在的工具（接入檢查回報的）與最近一次回報的模型
   // only：只要這幾隻（顯示一張卡的審查紀錄時）；不帶＝全部（挑審查者、團隊狀態）
   async function aiInfo(only = null) {
-    const where = only ? ' WHERE ai_id IN (SELECT value FROM json_each(?))' : '', args = only ? [JSON.stringify([...only])] : [];
+    const where = only ? ' WHERE ai_id = ANY(?)' : '', args = only ? [[...only]] : [];
     const [tools, rows] = only && !only.size ? [[], []] : await Promise.all([db.all('SELECT ai_id, tool FROM skill_syncs' + where, ...args).catch(() => []), db.all('SELECT ai_id, model, via, at FROM ai_models' + where, ...args).catch(() => [])]);
     return { tools: new Map(tools.map(r => [r.ai_id, r.tool !== 'other' && toolDef(r.tool) ? r.tool : null])), models: new Map(rows.map(r => [r.ai_id, r.model])), reported: new Map(rows.map(r => [r.ai_id, r])) };
   }
@@ -352,7 +352,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
       let rows = [], rowBytes = 2;
       function flush() {
         if (!rows.length) return;
-        stmts.push(["INSERT INTO review_change_parts (card_seq,round_id,file_index,part,lines,expires_at) SELECT ?,?,CAST(json_extract(value,'$.fileIndex') AS INTEGER),CAST(json_extract(value,'$.part') AS INTEGER),json_extract(value,'$.lines'),? FROM json_each(?)",
+        stmts.push(["INSERT INTO review_change_parts (card_seq,round_id,file_index,part,lines,expires_at) SELECT ?,?,CAST((value::json ->> 'fileIndex') AS BIGINT),CAST((value::json ->> 'part') AS BIGINT),(value::json ->> 'lines'),? FROM json_array_elements(?::json) AS j(value)",
           [c.seq,mid,expires,JSON.stringify(rows)]]);
         rows = [];
         rowBytes = 2;
@@ -588,7 +588,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
         [randId('rv'), c.seq, c.project, 'request', version, me.id, id, kindOf(p), myTool, myModel, requestComment, diffDocId, isCode ? 1 : 0, mid, at]]);
     }
     stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [c.seq, at, me.id, REVIEW_LOG, `${me.name} ${round.req ? '重新送審' : '送審'} ${short(version)}，審查者 ${names.join('、')}：${note}`.slice(0, 1000)]]);
-    stmts.push(['INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', [c.seq, mid]]);
+    stmts.push(['INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', [c.seq, mid]]);
     const mark = await markDbFromFiles(db, c, key, fetched?.manifest.files || [], me.id, at);
     await db.batch([...stmts, ...mark.stmts]);
     for (const seq of [c.seq, ...mark.seqs]) await syncFlow(seq, ctx);
@@ -664,7 +664,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
       if (reqMsg) { text = `[回覆] 同意 commit（針對第 ${reqMsg.seq} 則），請附完整 40 碼 SHA。審查通過${comment ? '：' + comment : ''}`; replyTo = reqMsg.id; }
     }
     const msg = await createMessage(ctx, me, { project: c.project, text: text.slice(0, 4000), ...(replyTo ? { replyToMessageId: replyTo } : {}), recipientIds: author ? [author.id] : [], ...(author?.kind === 'ai' && !replyTo ? { replyFrom: [author.id] } : {}), requestId: `reviewed:${c.seq}:${me.id}:${at}` });
-    await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, msg.message.messageId);
+    await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, msg.message.messageId);
     return { cardId: key, result: body.result, state: after, messageId: msg.message.messageId, ...(combined && replyTo ? { approvedCommit: true } : {}) };
   });
 

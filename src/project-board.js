@@ -153,7 +153,7 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
   async function cardFields(cards) {
     const ids = [...new Set(cards.map(card => card.project))];
     if (!ids.length) return new Map();
-    const rows = await db.all(`${query} WHERE project IN (SELECT value FROM json_each(?)) ORDER BY position, id`, JSON.stringify(ids));
+    const rows = await db.all(`${query} WHERE project = ANY(?) ORDER BY position, id`, ids);
     const byProject = new Map(ids.map(id => [id, []]));
     for (const row of rows) byProject.get(row.project).push(row);
     return new Map(cards.map(card => {

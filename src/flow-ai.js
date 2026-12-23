@@ -163,7 +163,7 @@ const sesKey = (pj, me) => `flowAi:${pj}:${me.id}`, useKey = pj => 'flowAiUse:' 
 const historyPrefix = pj => `flowAiPast:${encodeURIComponent(pj)}:`;
 const historyKey = (pj, id) => historyPrefix(pj) + id;
 const inHistory = 'substr(key, 1, ?) = ?';
-const inProject = `(${inHistory} OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT LIKE '%:%'))`;
+const inProject = `(${inHistory} OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT ILIKE '%:%'))`;
 const historyArgs = pj => [historyPrefix(pj).length, historyPrefix(pj)];
 const projectArgs = pj => {
   const prefix = sesKey(pj, { id: '' });
@@ -196,7 +196,7 @@ export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isMana
     const others = flows.filter(f => f !== selected);
     const target = others.find(f => f.id === selected?.after?.flowId);
     const version = `流程設定 v${revision}`;
-    const saved = revision && await db.get('SELECT at, actor_id FROM project_events WHERE project_id = ? AND (text = ? OR text LIKE ?) ORDER BY at DESC LIMIT 1', pj, version, version + '（%');
+    const saved = revision && await db.get('SELECT at, actor_id FROM project_events WHERE project_id = ? AND (text = ? OR text ILIKE ?) ORDER BY at DESC LIMIT 1', pj, version, version + '（%');
     const info = { revision, name: selected?.name || null, others: others.map(f => f.name), ...(saved ? { at: saved.at, by: (await peopleMap(ctx)).get(saved.actor_id)?.name || null } : {}) };
     return { info, original: selected?.steps || [], stage: { flows: others.map(({ id, name }) => ({ id, name })), next: target ? { flow: target.name, how: 'pick', ...(selected.after.title ? { title: selected.after.title } : {}) } : null } };
   }

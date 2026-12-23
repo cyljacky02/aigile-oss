@@ -65,9 +65,9 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
 
     const where = [
       "workspace_id = ?",
-      "(project IS NULL OR project IN (SELECT value FROM json_each(?)))",
+      "(project IS NULL OR project = ANY(?))",
     ];
-    const args: unknown[] = [workspace, JSON.stringify(allowed)];
+    const args: unknown[] = [workspace, allowed];
     const filter = (clause: string, value: unknown) => {
       if (value === undefined) return;
       where.push(clause);

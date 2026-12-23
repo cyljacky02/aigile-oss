@@ -676,7 +676,7 @@ export function registerCloudAi(d) {
   }
   async function decorate(items) {
     if (!items.length) return items;
-    const ags = await db.all('SELECT * FROM cloud_agents WHERE ai_id IN (SELECT value FROM json_each(?))', JSON.stringify(items.map(x => x.participantId))); // 一次查完，不要每隻各問一次
+    const ags = await db.all('SELECT * FROM cloud_agents WHERE ai_id = ANY(?)', items.map(x => x.participantId)); // 一次查完，不要每隻各問一次
     await Promise.all(ags.map(async ag => { const it = items.find(x => x.participantId === ag.ai_id); it.cloud = await cloudInfo(ag.ai_id, ag); }));
     return items;
   }

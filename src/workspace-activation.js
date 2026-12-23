@@ -36,7 +36,7 @@ export async function activateWorkspaceWrites(db) {
   }
   const projects = await db.all('SELECT id, deleted_at FROM projects WHERE purged_at IS NULL ORDER BY created_at, id');
   const explicit = Object.create(null), slugs = Object.create(null), old = Object.create(null);
-  for (const row of await db.all("SELECT key, value FROM app_settings WHERE key LIKE 'pcode:%' OR key LIKE 'pcodeold:%' OR key LIKE 'slug:%'")) {
+  for (const row of await db.all("SELECT key, value FROM app_settings WHERE key ILIKE 'pcode:%' OR key ILIKE 'pcodeold:%' OR key ILIKE 'slug:%'")) {
     const [prefix, id] = [row.key.slice(0, row.key.indexOf(':')), row.key.slice(row.key.indexOf(':') + 1)];
     (prefix === 'slug' ? slugs : prefix === 'pcode' ? explicit : old)[id] = row.value;
   }
@@ -54,7 +54,7 @@ export async function activateWorkspaceWrites(db) {
     claim('slug', id.toLowerCase(), id);
     claim('code', codes[id], id);
   }
-  const record = JSON.stringify({ id: crypto.randomUUID(), at: new Date().toISOString(), mode: db.kind === 'postgres' ? 'postgres-lock' : 'node-sqlite-exclusive' });
+  const record = JSON.stringify({ id: crypto.randomUUID(), at: new Date().toISOString(), mode: 'postgres-lock' });
   const statements = [
     ['UPDATE workspaces SET revision = revision + 1 WHERE id = ?', ['default']],
     ['DELETE FROM project_identity_claims', []],

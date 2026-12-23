@@ -163,8 +163,8 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
       }));
       stmts.push([`INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq, ?, ?, 'API', ? FROM cards WHERE uid = ?`, [c.at, po.id, T.created(c.type), c.uid]]);
     }
-    stmts.push(['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(app_settings.value AS INTEGER) THEN excluded.value ELSE app_settings.value END', [`pnomax:${pj}`, String(no)]]);
-    stmts.push(['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS INTEGER) > CAST(app_settings.value AS INTEGER) THEN excluded.value ELSE app_settings.value END', [`pnomax:${pj2}`, String(no2)]]);
+    stmts.push(['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS BIGINT) > CAST(app_settings.value AS BIGINT) THEN excluded.value ELSE app_settings.value END', [`pnomax:${pj}`, String(no)]]);
+    stmts.push(['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE WHEN CAST(excluded.value AS BIGINT) > CAST(app_settings.value AS BIGINT) THEN excluded.value ELSE app_settings.value END', [`pnomax:${pj2}`, String(no2)]]);
 
     // 對話、通知與送審／審查紀錄（掛在卡片上）
     const code = codeUsed ? null : 'DEMO';
@@ -234,12 +234,12 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
     const m = await loadMark();
     if (!m) throw new ApiError(404, 'NOT_FOUND', '沒有載入示範資料');
     const projs = [m.project, ...(m.extraProjects || [])];
-    const ids = JSON.stringify(m.people || []), like = TAG + '%';
+    const ids = m.people || [], like = TAG + '%';
     for (const d of m.docs || []) if (docStorage) await docStorage.delete(`docs/${d}`).catch(() => {});
     const stmts = [];
     for (const p of projs) {
-      const demoMsgs = `SELECT id FROM messages WHERE request_id LIKE '${TAG}%' AND project = ?`;
-      const demoCards = `SELECT seq FROM cards WHERE request_id LIKE '${TAG}%' AND project = ?`;
+      const demoMsgs = `SELECT id FROM messages WHERE request_id ILIKE '${TAG}%' AND project = ?`;
+      const demoCards = `SELECT seq FROM cards WHERE request_id ILIKE '${TAG}%' AND project = ?`;
       stmts.push(
         [`DELETE FROM notifications WHERE message_id IN (${demoMsgs})`, [p]],
         [`DELETE FROM message_recipients WHERE message_id IN (${demoMsgs})`, [p]],
@@ -251,21 +251,20 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
         [`DELETE FROM review_change_sets WHERE card_seq IN (${demoCards})`, [p]],
         [`DELETE FROM card_reviews WHERE card_seq IN (${demoCards})`, [p]],
         [`DELETE FROM card_attachments WHERE card_seq IN (${demoCards})`, [p]],
-        ['DELETE FROM messages WHERE request_id LIKE ? AND project = ?', [like, p]],
-        ['DELETE FROM cards WHERE request_id LIKE ? AND project = ?', [like, p]],
+        ['DELETE FROM messages WHERE request_id ILIKE ? AND project = ?', [like, p]],
+        ['DELETE FROM cards WHERE request_id ILIKE ? AND project = ?', [like, p]],
       );
     }
     if ((m.docs || []).length) {
-      const docIds = JSON.stringify(m.docs);
-      stmts.push(['DELETE FROM card_attachments WHERE doc_id IN (SELECT value FROM json_each(?))', [docIds]]);
-      stmts.push(['DELETE FROM docs WHERE id IN (SELECT value FROM json_each(?))', [docIds]]);
+      stmts.push(['DELETE FROM card_attachments WHERE doc_id = ANY(?)', [m.docs]]);
+      stmts.push(['DELETE FROM docs WHERE id = ANY(?)', [m.docs]]);
     }
     stmts.push(
-      ['DELETE FROM notifications WHERE recipient_id IN (SELECT value FROM json_each(?))', [ids]],
-      ['DELETE FROM message_recipients WHERE participant_id IN (SELECT value FROM json_each(?))', [ids]],
-      ['DELETE FROM ai_state WHERE participant_id IN (SELECT value FROM json_each(?))', [ids]],
-      ['DELETE FROM dms WHERE human_id IN (SELECT value FROM json_each(?)) OR ai_id IN (SELECT value FROM json_each(?))', [ids, ids]],
-      ['DELETE FROM participants WHERE id IN (SELECT value FROM json_each(?))', [ids]],
+      ['DELETE FROM notifications WHERE recipient_id = ANY(?)', [ids]],
+      ['DELETE FROM message_recipients WHERE participant_id = ANY(?)', [ids]],
+      ['DELETE FROM ai_state WHERE participant_id = ANY(?)', [ids]],
+      ['DELETE FROM dms WHERE human_id = ANY(?) OR ai_id = ANY(?)', [ids, ids]],
+      ['DELETE FROM participants WHERE id = ANY(?)', [ids]],
       ['DELETE FROM app_settings WHERE key = ?', [DEMO_KEY]],
     );
     await db.batch(stmts);
