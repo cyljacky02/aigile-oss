@@ -1,6 +1,7 @@
 // 升級檔不能弄丟或弄亂資料。2.1.0 之後的每個升級檔，都在「2.1.0 全新安裝」和「從 1.0 一路升上來」兩種站上跑：
-// 每張表先放兩列彼此關聯的資料，升級後逐欄比對，再確認結構（欄位、索引、外鍵、觸發器、view）跟全新安裝一樣。
-// 會抓到的事：DROP TABLE 連帶刪掉或清空關聯資料、SELECT * 搬資料時欄位錯位、重建後觸發器或外鍵不見。
+// 每張表先放四列資料（填滿的、只填必填的），升級後比對，再確認結構（欄位、索引、外鍵、觸發器、view、表的寫法）跟全新安裝一樣。
+// 會抓到：DROP TABLE 連帶刪掉或清空關聯資料、SELECT * 搬資料時欄位錯位、流水號倒退、重建後少了觸發器或 COLLATE、
+// 加 NOT NULL 或唯一索引時既有資料過不了。抓不到：只影響特定內容的刪改（WHERE 條件剛好沒有測試資料），那要另外寫測試。
 // SQLite 用正式的升級程式；D1 用 scripts/migrate.js 產生的 SQL，但在 node:sqlite 上跑（本機 workerd 的 D1 見 worker-smoke）；
 // 設了 AIGILE_TEST_PG_URL 再加跑 Postgres。
 // 用法：node scripts/migration-safety-test.js
@@ -13,20 +14,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { listMigrations, migrateNode } from '../src/migrations.js';
 import { d1Steps } from './migrate.js';
-import { damage, describe, seed, snapshot } from './migration-safety.mjs';
+import { damage, describe, RELEASED, seed, snapshot } from './migration-safety.mjs';
 
-// 本來就要刪除或改寫既有資料的升級檔：列出它會動到的表，並寫原因
+// 本來就要刪改既有資料的升級檔：把這支測試回報的每一行照抄進來，並寫原因。多一行、少一行都會失敗
 const INTENDED = {
-  // '052_example.sql': ['table_name'], // 原因
+  // '052_example.sql': ['cards.title：值變了'], // 原因
 };
 
 const file = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const V1 = file('./fixtures/schema-v1.0.0.sql'), V2 = file('./fixtures/schema-v2.1.0.sql'), NOW = file('../src/schema.sql');
 const DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
-const RELEASED = 51; // 2.1.0 的最後一個升級
-const files = listMigrations(DIR), numberOf = name => Number(name.slice(0, 3));
-const released = files.filter(({ name }) => numberOf(name) <= RELEASED).map(({ name }) => name);
-const newer = files.filter(({ name }) => numberOf(name) > RELEASED).map(({ name }) => name);
+const names = listMigrations(DIR).map(({ name }) => name);
+const released = names.filter(name => name <= RELEASED), newer = names.filter(name => name > RELEASED);
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-migsafe-'));
 let copies = 0;
@@ -39,12 +38,15 @@ function folder(names, extra = {}) {
   return dir;
 }
 
+// 表的寫法拆成一欄一欄，不管順序（升級來的站順序不同），才看得到 COLLATE、CHECK、AUTOINCREMENT 不見
+const parts = sql => words(sql.slice(sql.indexOf('(') + 1, sql.lastIndexOf(')')).replace(/--[^\n]*/g, '')).split(/,(?![^(]*\))/).map(part => part.trim());
 const words = sql => String(sql ?? '').replace(/--[^\n]*/g, '').replace(/["\s]+/g, ' ').trim();
 function sqliteStructure(db) {
   const found = [];
   for (const { type, name, sql } of db.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all()) {
     found.push(`${type} ${name}${type === 'table' ? '' : ` ${words(sql)}`}`);
     if (type !== 'table') continue;
+    for (const part of parts(sql)) found.push(`table ${name}: ${part}`);
     for (const column of db.prepare('SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)').all(name)) found.push(`column ${name}.${Object.values(column).join('|')}`);
     for (const key of db.prepare('SELECT "from", "table", "to", on_delete FROM pragma_foreign_key_list(?)').all(name)) found.push(`foreign key ${name}.${Object.values(key).join('|')}`);
     for (const index of db.prepare("SELECT name FROM pragma_index_list(?) WHERE origin = 'u'").all(name)) found.push(`unique ${name} ${db.prepare('SELECT name FROM pragma_index_info(?)').all(index.name).map(column => column.name).join()}`);
@@ -60,6 +62,10 @@ const sqliteSite = migrate => ({
       all: async sql => db.prepare(sql).all(),
       migrate: async (dir, schema) => migrate(db, dir, schema),
       structure: async () => sqliteStructure(db),
+      async sequences(raise = true) {
+        if (raise) db.exec('UPDATE sqlite_sequence SET seq = seq + 1000');
+        return Object.fromEntries(db.prepare('SELECT name, seq FROM sqlite_sequence').all().map(row => [row.name, row.seq]));
+      },
       orphans: async () => db.prepare('PRAGMA foreign_key_check').all(),
       close: async () => db.close(),
     };
@@ -119,11 +125,14 @@ const sites = {
 };
 
 /** 放資料 → 套用一個升級檔 → 回報少了或變了什麼 */
-async function apply(site, seeded, name, dir, schema) {
+async function apply(site, seeded, dir, schema) {
   for (const sql of seed(describe(site.twin), seeded)) await site.all(sql);
+  const highest = await site.sequences?.(); // 模擬最後幾筆已經刪掉：流水號比現有的資料大
   const before = await snapshot(describe(site.twin), site.all);
   await site.migrate(dir, schema);
-  return damage(before, await snapshot(describe(site.twin), site.all), INTENDED[name]);
+  const problems = damage(before, await snapshot(describe(site.twin), site.all));
+  for (const [table, seq] of Object.entries(await site.sequences?.(false) ?? {})) if (seq < highest[table]) problems.push(`${table}：流水號倒退，會重複使用已刪掉的編號`);
+  return problems;
 }
 
 try {
@@ -136,14 +145,14 @@ try {
     for (const [kind, prepare] of Object.entries(sites)) {
       const at = `${platform}，${kind}`;
       const run = async work => { const site = await open(); try { await prepare(site); return await work(site); } finally { await site.close(); } };
-      const single = (name, extra) => run(site => apply(site, new Map(), name, folder(released, extra), V2));
+      const single = extra => run(site => apply(site, new Map(), folder(released, extra), V2));
 
       // 正式的升級檔
       await run(async site => {
         const seeded = new Map();
         for (const [index, name] of newer.entries()) {
           // 中間的步驟不補 schema.sql：它是最新的結構，會用到還沒加的欄位
-          assert.deepEqual(await apply(site, seeded, name, folder([...released, ...newer.slice(0, index + 1)]), ''), [], `${at}：migrations/${name} 動到了既有資料。確定要這樣就寫進 INTENDED，不然照 CONTRIBUTING.md「重建資料表」改`);
+          assert.deepEqual(await apply(site, seeded, folder([...released, ...newer.slice(0, index + 1)]), ''), INTENDED[name] ?? [], `${at}：migrations/${name} 動到了既有資料。確定要這樣就寫進 INTENDED，不然照 CONTRIBUTING.md「資料表變更」改`);
         }
         await site.migrate(DIR, NOW);
         assert.deepEqual(await site.orphans(), [], `${at}：外鍵指到不存在的資料`);
@@ -156,17 +165,17 @@ try {
       for (const table of ['messages', 'cards']) {
         const example = file(`./fixtures/rebuild-${table}.sql`), name = `052_rebuild_${table}.sql`;
         const alter = `ALTER TABLE ${table} ALTER COLUMN ${table === 'cards' ? 'title' : 'text'} SET DEFAULT '';`;
-        assert.deepEqual(await single(name, { [name]: example, [`pg/${name}`]: alter }), [], `${at}：照範例重建 ${table}`);
+        assert.deepEqual(await single({ [name]: example, [`pg/${name}`]: alter }), [], `${at}：照範例重建 ${table}`);
         const careless = example.replace(/^(CREATE TABLE keep|DELETE|INSERT INTO (?!\w+_new)|DROP TABLE keep|UPDATE)[^;]*;$/gm, '');
         if (platform === 'PostgreSQL') {
-          await assert.rejects(single(name, { [name]: careless }), /升級失敗/, `${at}：Postgres 會擋下直接重建`);
+          await assert.rejects(single({ [name]: careless }), /升級失敗/, `${at}：Postgres 會擋下直接重建`);
           continue;
         }
-        if (table === 'messages') assert.deepEqual(await single(name, { [name]: careless }), ['human_intro_notices：2 列變成 0 列'], `${at}：沒先移開關聯資料`);
-        else await assert.rejects(single(name, { [name]: careless }), /FOREIGN KEY/, `${at}：沒先移開關聯資料`);
+        if (table === 'messages') assert.deepEqual(await single({ [name]: careless }), ['human_intro_notices：4 列變成 0 列', 'messages：流水號倒退，會重複使用已刪掉的編號'], `${at}：沒先移開關聯資料`);
+        else await assert.rejects(single({ [name]: careless }), /FOREIGN KEY/, `${at}：沒先移開關聯資料`);
         const star = example.replace(new RegExp(`INSERT INTO ${table}_new \\([^)]*\\) SELECT[^;]*;`), `INSERT INTO ${table}_new SELECT * FROM ${table};`);
         assert.notEqual(star, example);
-        const mixed = await single(name, { [name]: star }).catch(error => [error.message]); // cards 剛好會撞到 NOT NULL 而停下，messages 不會
+        const mixed = await single({ [name]: star }).catch(error => [error.message]); // cards 剛好會撞到 NOT NULL 而停下，messages 不會
         if (kind === '從 1.0 升級') assert.notDeepEqual(mixed, [], `${at}：SELECT * 會讓 ${table} 的欄位錯位`);
         else assert.deepEqual(mixed, [], '全新安裝的欄位順序相同，看不出問題，所以兩種站都要測');
         if (kind === '從 1.0 升級' && table === 'messages') assert.ok(mixed.includes('messages.workspace_id：值變了'), mixed.join('\n'));
