@@ -278,14 +278,15 @@ export function memberIntros({
       const people = await peopleMap(c.get("ctx"));
       const target = people.get(targetId);
       const self = targetId === me.id;
-      const leads = (await loadLeaders(true))[project]?.includes(me.id);
+      const leaders = await loadLeaders(true);
       if (
         target?.kind !== "human" ||
         target.status !== "active" ||
         !projectsOf(target).includes(project) ||
         !(
           adminOf.is(people, me) ||
-          (projectsOf(me).includes(project) && (self || leads))
+          (projectsOf(me).includes(project) &&
+            (self || leaders[project]?.includes(me.id)))
         )
       )
         throw forbidden("Cannot edit this project");

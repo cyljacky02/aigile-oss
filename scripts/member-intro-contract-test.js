@@ -57,6 +57,7 @@ try {
   await fails(403, 'FORBIDDEN', ...assign(lead, B, amy, { role: 'PG' }));
   await fails(403, 'FORBIDDEN', ...assign(lead, A, { id: 'nope' }, { role: 'PG' }));
   await fails(403, 'FORBIDDEN', ...assign(lead, A, bot, { role: 'PG' }));
+  await fails(403, 'FORBIDDEN', ...assign(lead, '__proto__', amy, { role: 'PG' }));
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, {}));
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, { role: 'x'.repeat(11) }));
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, { role: 'PG', responsibility: 'x'.repeat(201) }));

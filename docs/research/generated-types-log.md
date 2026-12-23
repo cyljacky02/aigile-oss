@@ -12,8 +12,9 @@ Evidence for the 2.5 decision between D (the SQL we have, with generated row typ
 | Reads that name their row type | 6 | 7 | 4 | 7 | 24 |
 | … of which the type is written by hand (alias, `COUNT`, `MIN`, `COALESCE`) | 1 | 0 | 1 | 3 | 5 |
 | `as` casts | 0 | 0 | 0 | 0 | 0 |
-| Lines before → after (Prettier format) | 173 → 510 | 152 → 487 | 105 → 281 | 255 → 649 | 685 → 1,927 |
-| Contract test lines | 134 | 136 | 120 | 165 | 555, plus 69 shared |
+| `JSON.parse` results used as a typed value without a check | 1 | 1 | 1 | 0 | 3 |
+| Lines before → after (Prettier format) | 173 → 510 | 152 → 488 | 105 → 281 | 255 → 649 | 685 → 1,928 |
+| Contract test lines | 134 | 137 | 118 | 165 | 554, plus 69 shared |
 
 ## Mistakes and what caught them
 
@@ -21,13 +22,15 @@ Evidence for the 2.5 decision between D (the SQL we have, with generated row typ
 | --- | --- | --- | --- | --- | --- | --- |
 | `human-intros`: `responsibility: null` treated as "not sent" | Logic | Missed | **Caught** | Missed, case added | — | No |
 | `human-intros`: `canEdit: false` returned where the old API leaves the field out | Logic | Missed | Missed | Missed, case added | **Caught** | No |
+| `human-intros`: the leader lookup moved ahead of the membership check, so `__proto__` as a project gave 500 instead of 403 | Logic | Missed | **Caught** by a second agent | Missed, case added | Missed | No |
+| `recovery`: row types written by hand said `project`, `clear_id` and `purge_at` cannot be `NULL` | Type | Missed | **Caught** | — | — | Yes, and the SQL checker prototype too |
 | Contract test: two `INSERT`s with column names that do not exist (`by_id`) | SQL | Not checked, tests are JavaScript | **Caught** while reading `schema.sql` | — | — | Yes, in TypeScript |
 
 **No SQL mistake was made in the four modules.** Nothing failed only on PostgreSQL or D1.
 
 ## What the types did and did not do
 
-- **They pushed `NULL` handling into view.** `purge_at`, `decided_at`, `owner_id` and every `LEFT JOIN` column had to be handled before the code compiled.
+- **They pushed `NULL` handling into view.** For example, `purge_at` in `canRestore` had to be checked before the code compiled. This works only where the row type comes from the schema.
 - **They replaced guesses.** Rows of a single table are no longer declared by hand, and people (`Person`, `Viewer`) now carry every column of `participants`.
 - **Every read is a promise nobody checks.** `db.get<Row<"messages", "id">>("SELECT …")` compiles whatever the SQL selects. That is 24 places in four modules where the type and the SQL can drift apart. The 5 with hand-written parts have no link to the schema for those columns. The first version of `recovery` had 6, and two of them claimed that `project`, `clear_id` and `purge_at` cannot be `NULL`. The compiler accepted it; Kysely, the SQL checker prototype and a reviewer all noticed.
 - **Writes have no types.** 31 of the 57 statements are `INSERT`, `UPDATE` or `DELETE`. Column names, the number of `?` and the order of the arguments are checked only when a test runs them.
@@ -43,8 +46,8 @@ There was no query with many optional filters. The closest is the audit log from
 
 ## Testing that was needed
 
-- 276 requests in four contract tests, run on the old code first, then on the new code: identical on SQLite, PostgreSQL 16 and D1 (local workerd).
-- About 64,000 random requests on SQLite, 5,400 on PostgreSQL 16 and 4,000 on D1, the same against old and new code, comparing every response and 11 tables afterwards. It found the `canEdit` difference that the contract tests had missed. The only remaining difference is the order in which two messages with the same deadline are purged, which is random in the old code too.
-- With D, a contract test has to run every statement at least once, or a wrong column name stays hidden. These four tests do.
+- 277 requests in four contract tests, run on the old code first, then on the new code: identical on SQLite, PostgreSQL 16 and D1 (local workerd).
+- About 64,000 random requests on SQLite, 5,400 on PostgreSQL 16 and 4,000 on D1, the same against old and new code, comparing every response and 11 tables afterwards (`fuzz/` in `experiments/db-architecture` on the research branch). It found the `canEdit` difference that the contract tests had missed. The only remaining difference is the order in which two messages with the same deadline are purged, which is random in the old code too.
+- With D, a contract test has to run every statement at least once, or a wrong column name stays hidden. These four tests miss three statements: the platform default for recovery days, and the administrator checks for the platform and for a second workspace. `project-governance-test` covers those.
 
 Hosted D1 and Hyperdrive: NOT RUN.
