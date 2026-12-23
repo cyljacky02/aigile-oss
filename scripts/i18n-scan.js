@@ -115,7 +115,7 @@ export function scanServer(root = ROOT) {
     // 內建角色：名稱、下拉選項、六題設定的題目（畫面上會顯示）
     if (f === 'roles.js') for (const v of s.matchAll(/(?:role|option|label): '([^'\n]*)'/g)) if (HAN.test(v[1])) keys.add(v[1]);
     // 錯誤訊息表（例：const FAIL_MSG = { password: '帳號或密碼不對。' }）
-    for (const b of s.matchAll(/_MSG = \{([\s\S]*?)\};/g)) for (const v of b[1].matchAll(/'([^'\n]*)'/g)) if (HAN.test(v[1])) keys.add(v[1]);
+    for (const b of s.matchAll(/_MSG = \{([\s\S]*?)\};/g)) for (const v of b[1].matchAll(/['"]([^'"\n]*)['"]/g)) if (HAN.test(v[1])) keys.add(v[1]);
   }
   return [...keys];
 }

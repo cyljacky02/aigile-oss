@@ -35,7 +35,7 @@ import { resolveDocStorage } from './restore-doc-storage.js';
 import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
 import { registerJoin, joinOpen } from './join.js'; // 申請加入專案
 import { defaultColumns, insertColumns, readColumns, registerProjectBoard } from './project-board.js';
-import { readVisibility, registerProjectTemplates } from './project-templates.js';
+import { projectTemplates, readVisibility } from './project-templates.ts';
 import { registerRecovery } from './recovery.js';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { createDirectoryAccess } from './directory-auth.js';
@@ -44,8 +44,8 @@ import { registerKbPages } from './kb-pages.js'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
 import { registerFlowExt } from './flow-ext.js';
 import { registerHumanIntros } from './human-intros.js';
-import { pushContent, registerPush } from './push.js';
-import { registerCardTiming } from './card-timing.js';
+import { push, pushContent } from './push.ts';
+import { cardTimingReports } from './card-timing.ts';
 import { registerReviews } from './reviews.js'; // 審查者
 import { registerCardTemplates } from './card-templates.js'; // 專案級卡片範本
 import { registerBackup } from './backup.js'; // 備份匯出與匯入
@@ -3032,7 +3032,7 @@ ${ending}`;
   async function createProject(ctx, me, body, approval = null) {
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
-    const visibility = readVisibility(body.visibility ?? 'review', invalid);
+    const visibility = readVisibility(body.visibility ?? 'review');
     const columns = body.statuses === undefined ? defaultColumns : readColumns(body.statuses, invalid);
     await loadProjects(true);
     if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceOf(me) && r.name === name)) throw new ApiError(409, 'NAME_TAKEN', '已有同名的專案');
@@ -3100,7 +3100,7 @@ ${ending}`;
     const row = await projectAccess(ctx, me, params.id, true);
     if (row.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '專案已封存');
     const { visibility: value } = await readJson(req);
-    const visibility = readVisibility(value, invalid);
+    const visibility = readVisibility(value);
     if (visibility !== row.visibility) {
       await db.batch([
         ['UPDATE projects SET visibility = ? WHERE id = ?', [visibility, row.id]],
@@ -5334,8 +5334,7 @@ ${ending}`;
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
-  registerProjectTemplates({ route, db, ApiError, invalid, readJson, requireHuman, requireWorkspaceAdmin: requireAdmin,
-    canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso });
+  api.route('/', projectTemplates({ db, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
   // 卡片的寫入一律先擋唯讀（不用改 cards.js 每條路由）
   const cardRoute = (method, path, handler, opts) => route(method, path, async args => {
     if (args.params?.id && /^[A-Za-z]{2,5}-\d+$/.test(args.params.id) && !/^C-\d+$/i.test(args.params.id)) { // 專案代號號也收
@@ -5377,8 +5376,7 @@ ${ending}`;
     const people = await peopleMap(ctx), who = people.get(me.id);
     return workspaceAdmin(who) || platformAdmin(who) || adminOf.is(people, me) || ((await loadLeaders())[pj] || []).includes(me.id);
   };
-  registerCardTiming({ db, route, projectsOf, peopleMap, ApiError, invalid, cardKey,
-    isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) });
+  api.route('/', cardTimingReports({ db, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
   const docsApi = registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
     findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
@@ -5426,7 +5424,8 @@ ${ending}`;
   const cardsApi = registerCards({ projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
-  pushApi = registerPush({ route, db, config, readJson, invalid, requireHuman, ApiError, randId, nowIso, fetchImpl: config.pushFetch });
+  pushApi = push({ db, config, readJson, requireHuman, randId, nowIso });
+  api.route('/', pushApi.routes);
   const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
   const legacyStages = registerFlowStage({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
     cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn,

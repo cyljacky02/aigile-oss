@@ -8,7 +8,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/web-push.js';
-import { pushContent } from '../src/push.js';
+import { pushContent } from '../src/push.ts';
 
 const enc = new TextEncoder();
 const concat = (...p) => Uint8Array.from(p.flatMap(x => [...x]));
@@ -76,6 +76,16 @@ const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/wang', keys: { p256
 assert.equal((await call(wang.token, '/api/push', 'POST', sub)).status, 400, '登入碼不能開通知，要裝置登入');
 assert.equal((await call(device, '/api/push', 'POST', { ...sub, endpoint: 'https://127.0.0.1/x' })).status, 400);
 assert.equal((await call(device, '/api/push', 'POST', sub)).status, 200);
+const error = async (token, p, method, body) => { const r = await call(token, p, method, body); return [r.status, r.body.error?.code, r.body.error?.message]; };
+for (const [body, message] of [[{}, '這個瀏覽器的推播服務不支援'], [{ ...sub, endpoint: 5 }, '這個瀏覽器的推播服務不支援'], [{ ...sub, endpoint: sub.endpoint + 'x'.repeat(1000) }, '這個瀏覽器的推播服務不支援'],
+  [{ endpoint: sub.endpoint }, '推播訂閱資料不完整'], [{ ...sub, keys: { p256dh: 'x', auth: 'x' } }, '推播訂閱資料不完整']]) {
+  assert.deepEqual(await error(device, '/api/push', 'POST', body), [400, 'INVALID_REQUEST', message]);
+}
+assert.deepEqual(await error(wang.token, '/api/push/test', 'POST'), [400, 'PUSH_NEEDS_DEVICE', '請重新登入這台裝置後再開通知']);
+const other = (await call(null, '/api/auth/code', 'POST', { code: wang.token })).body.token;
+assert.deepEqual(await error(other, '/api/push/test', 'POST'), [404, 'NOT_FOUND', '這台裝置還沒開通知']);
+const elsewhere = (await call(other, '/api/push')).body.items;
+assert.deepEqual([elsewhere.length, elsewhere[0].current, 'endpoint' in elsewhere[0]], [1, false, false], '別台裝置看不到推播網址');
 let list = (await call(device, '/api/push')).body;
 assert.equal(list.publicKey, keys.publicKey);
 assert.equal(list.items.length, 1);
@@ -90,18 +100,30 @@ assert.equal(pushed.length, 1, '知會不推');
 
 assert.equal((await call(device, '/api/push/test', 'POST')).status, 200);
 assert.equal(pushed.length, 2);
+pushStatus = 500;
+assert.deepEqual(await error(device, '/api/push/test', 'POST'), [502, 'PUSH_FAILED', '推播服務沒有收下，請關掉通知再開一次']);
+pushStatus = 201;
+assert.equal(pushed.length, 3);
 
 assert.equal((await call(boss.token, `/api/push/${list.items[0].id}`, 'DELETE')).status, 404, '不能移掉別人的裝置');
 
 await call(device, '/api/auth/logout', 'POST');
 await post({ text: '[需確認] 還在嗎？', recipientIds: [W], replyFrom: [W] });
-assert.equal(pushed.length, 2, '登出的裝置不推');
+assert.equal(pushed.length, 3, '登出的裝置不推');
 
 const again = (await call(null, '/api/auth/code', 'POST', { code: wang.token })).body.token;
 await call(again, '/api/push', 'POST', sub);
 pushStatus = 410;
 await post({ text: '[需確認] 訂閱失效', recipientIds: [W], replyFrom: [W] });
 assert.equal((await call(again, '/api/push')).body.items.length, 0, '失效的訂閱清掉');
+
+// 每人最多 10 台：再開就移掉最舊的
+for (let i = 0; i < 11; i++) {
+  const extra = (await call(null, '/api/auth/code', 'POST', { code: wang.token })).body.token;
+  assert.equal((await call(extra, '/api/push', 'POST', { ...sub, endpoint: sub.endpoint + i, label: '  ' + '裝置'.repeat(40) })).status, 200);
+}
+const devices = (await call(again, '/api/push')).body.items;
+assert.deepEqual([devices.length, devices[0].label.length], [10, 60]);
 
 console.log('push-test ok');
 process.exit(0);

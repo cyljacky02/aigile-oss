@@ -1,6 +1,6 @@
 # 後端架構：TypeScript 與 Hono
 
-狀態：第一階段已實作（PR #45）。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
+狀態：第一階段已實作（PR #45），第 5 節的第 1 組也搬完了。都在 `integrate/backend-modernization`，全部做完才一次合進 main。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
 
 ## 1. 決定
 
@@ -11,8 +11,8 @@ server.js / worker.js          平台差異：代理標頭、請求大小、SSE�
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
           ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
-          ├ route(…)           既有的 JavaScript API，446 支。handler 只有收件匣改了一行
-          └ api.route('/', …)  TypeScript 模組，目前是 audit-log.ts
+          ├ route(…)           既有的 JavaScript API，剩 435 支
+          └ api.route('/', …)  TypeScript 模組：audit-log、card-timing、push、project-templates
 ```
 
 第一個搬過來的是 `GET /api/audit-log`（管理稽核查詢）。它唯讀、要登入、要管理員權限、受工作區與專案隔離，也有 7 個查詢參數，剛好用到架構的每一部分。網址、參數、錯誤和回應都沒變。
@@ -63,17 +63,17 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
 | MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
 | 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js`；Workers 的靜態檔另外用 `public/_headers` |
-| `route()` | 暫時 | 讓 446 支 JavaScript API 不用改。搬完就刪 |
+| `route()` | 暫時 | 讓還沒搬的 JavaScript API 不用改。搬完就刪 |
 | `src/ts-loader.js` | 暫時 | 見第 3 節 |
 | `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
 
 ## 5. 還沒搬的部分
 
-共 446 支 JavaScript API，在 36 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
+還有 435 支 JavaScript API，在 33 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
 
 | 順序 | 範圍 | API 數 | 說明 |
 | --- | --- | --- | --- |
-| 1 | `card-timing`、`push`、`project-templates` | 11 | 小、相依少，適合確認寫法。`push` 和 `project-templates` 有少量寫入 |
+| 1（完成） | `card-timing`、`push`、`project-templates` | 11 | 用 6,000 次隨機查詢比對過時間統計，新舊回應相同 |
 | 2 | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 寫入較多，會用到還原鎖和 `db.batch` |
 | 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
 | 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |

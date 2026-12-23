@@ -108,7 +108,15 @@ try {
   assert.deepEqual(ok(await kit.call(owner.token, projectUrl + '?days=7&flow=timing-demo')).flows, [{ id: 'timing-demo', name: '示範流程' }]);
   assert.equal(ok(await kit.call(owner.token, projectUrl + '?type=' + encodeURIComponent('決策'))).current.count, 0);
   assert.equal((await kit.call(outsider.token, projectUrl)).status, 404);
-  assert.equal((await kit.call(owner.token, projectUrl + '?days=14')).status, 400);
+  for (const [query, message] of [['days=14', '期間只能用最近 7、30 或 90 天'], ['days=x&type=x', '期間只能用最近 7、30 或 90 天'], ['type=x', '流程或卡片類型篩選無效'], ['flow=' + 'f'.repeat(121), '流程或卡片類型篩選無效']]) {
+    for (const url of [projectUrl + '?' + query, aiUrl + '&' + query]) {
+      const bad = await kit.call(owner.token, url);
+      assert.deepEqual([bad.status, bad.body.error], [400, { code: 'INVALID_REQUEST', message }], url);
+    }
+  }
+  assert.equal(ok(await kit.call(owner.token, projectUrl + '?days=&flow=&type=')).days, 30, '空字串等於沒帶');
+  assert.equal(ok(await kit.call(owner.token, projectUrl + '?days=7.0&days=x')).days, 7, '重複的取第一個');
+  assert.equal((await kit.call(owner.token, aiUrl.replace(/project=.*/, 'days=14'))).status, 404, '先檢查專案再檢查期間');
   assert.equal((await kit.call(member.token, aiUrl)).status, 403);
   assert.equal((await kit.call(aiToken, aiUrl)).status, 404);
   const aiReport = ok(await kit.call(owner.token, aiUrl + '&days=7'));

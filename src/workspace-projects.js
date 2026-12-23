@@ -192,7 +192,7 @@ export function registerWorkspaceProjects({ event, route, db, ApiError, invalid,
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (!requestId || requestId.length > 128 || reason.length > 500) throw invalid('請提供申請識別碼，理由最多 500 字');
-    const name = readProjectName(body.name), visibility = readVisibility(body.visibility ?? 'review', invalid);
+    const name = readProjectName(body.name), visibility = readVisibility(body.visibility ?? 'review');
     const spec = { visibility, ...(body.code ? { code: readCode(body.code, null) } : {}),
       ...(body.slug == null ? {} : { slug: String(body.slug).trim() }),
       ...(body.statuses === undefined ? {} : { statuses: readColumns(body.statuses, invalid) }) };
