@@ -57,6 +57,17 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`，不要自己寫 interface。它只保證欄位名稱和型別跟 `schema.sql` 一致，不檢查 SQL 有沒有選這些欄位，所以每句 SQL 都要有測試跑過。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
 
+## SQL
+
+- 直接寫 PostgreSQL，要能在 16 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/db-pg.js`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
+- 一串值用一個參數：`id = ANY(?)`、`id <> ALL(?)`，直接傳陣列。一次插入很多列用 `FROM json_array_elements(?::json)`，傳 JSON 文字。
+- 不分大小寫比對用 `ILIKE`。它用不到一般索引，資料多的表用 `LIKE` 或範圍條件（`key >= 'a:' AND key < 'a;'`）。
+- 已經有就不寫：`ON CONFLICT DO NOTHING`。寫入要拿回資料用 `RETURNING`。
+- 要一起成功或一起失敗的寫入放進同一個 `db.batch`。不要自己開連線或 `pool`，那樣會繞過還原鎖和次工作區保護。
+- 先讀再寫（讀出整份設定、改一格、寫回）是安全的，因為會寫入的請求在伺服器裡輪流跑（`src/write-turns.js`）。GET 裡要這樣做時，`route` 加 `{ queued: true }`。
+- 會寫入的請求要等外部服務（HTTP、目錄、模型、密碼雜湊）時，包在 `whileWaiting()` 裡，不然會擋住全站的寫入。等回來之後，要改的資料重新讀一次。
+- 型別不檢查 SQL 文字，所以每句 SQL 都要有測試跑過。
+
 ## 相依套件
 
 原則是**少而且有理由**，不是零相依。
