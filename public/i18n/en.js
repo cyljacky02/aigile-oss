@@ -1207,6 +1207,7 @@ window.AIGILE_EN = {
     "雲端 · 隨時可叫醒": "Cloud · ready to wake",
     "Token 已過期，連不上": "Token expired, cannot connect",
     "讀不到電腦狀態": "Can’t read computer status",
+    "讀不到專案角色設定": "Can’t read the project role settings",
     "重新讀取": "Reload",
     "正在啟動…": "Starting…",
     "等電腦收到": "waiting for the computer",
