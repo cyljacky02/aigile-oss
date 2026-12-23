@@ -2,6 +2,8 @@
 
 Phase 2.0 of the backend modernization. Evaluated 2026-12-23 at `b7d7141` on `integrate/backend-modernization`. Nothing in `src/` or `migrations/` was changed.
 
+**Superseded on 2026-12-23, kept as evidence:** PostgreSQL is now the only database and Node.js the only runtime ([decision](../agents/decisions.md)). Findings about SQLite, D1, Workers and `node:sqlite` no longer count for or against an option.
+
 **Reproduce it:** the prototypes, tests and raw results are not on this branch. They are at commit [`dd3415c`](https://github.com/cyljacky02/aigile-oss/tree/dd3415c937544489ef4eaf85c723ed0633890be6/experiments/db-architecture) (`dd3415c937544489ef4eaf85c723ed0633890be6`) on the branch `cyljacky02/refactor/backend-modernization-phase-2`; its [README](https://github.com/cyljacky02/aigile-oss/blob/dd3415c937544489ef4eaf85c723ed0633890be6/experiments/db-architecture/README.md) has the commands. **Do not delete that branch:** no other branch contains the commit. Paths such as `shared/exec.ts` or `migrations/released-image.mjs` in this report are relative to that folder.
 
 ## 1. Recommendation

@@ -1,6 +1,6 @@
 # D or B: how new database code should be written (Phase 2.5)
 
-**Status: waiting for the owner's decision.** Measured 2026-12-23 on the four modules moved in 2.4. Earlier work: [evaluation](database-architecture-evaluation.md), [log from 2.4](generated-types-log.md).
+**Status: superseded on 2026-12-23, kept as evidence.** The owner chose PostgreSQL as the only database, so the comparison is made again without SQLite and D1 ([decision](../agents/decisions.md)). The numbers below still hold for the setup they describe. Measured 2026-12-23 on the four modules moved in 2.4. Earlier work: [evaluation](database-architecture-evaluation.md), [log from 2.4](generated-types-log.md).
 
 The code and raw results are at commit [`de73e85`](https://github.com/cyljacky02/aigile-oss/tree/de73e85b8436215b8d5df53f34a81167be97678b/experiments/db-architecture) (`de73e85b8436215b8d5df53f34a81167be97678b`) on `cyljacky02/refactor/backend-modernization-phase-2`. Do not delete that branch.
 
