@@ -1,0 +1,11 @@
+{
+  "name": "aigile-pg-only-evaluation-drizzle-rc",
+  "private": true,
+  "type": "module",
+  "description": "The same experiments with the Drizzle 1.0 release candidate, in its own node_modules.",
+  "dependencies": {
+    "drizzle-kit": "1.0.0-rc.6",
+    "drizzle-orm": "1.0.0-rc.6",
+    "pg": "8.23.1"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "id": "9cb9b6a4-8546-46e0-8e46-836cdbb3b8a5",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.t": {
+      "name": "t",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "a": {
+          "name": "a",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "b": {
+          "name": "b",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'"
+        },
+        "c": {
+          "name": "c",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'pending'"
+        },
+        "d": {
+          "name": "d",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "''"
+        },
+        "e": {
+          "name": "e",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'x'"
+        },
+        "f": {
+          "name": "f",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "t_f_t_id_fk": {
+          "name": "t_f_t_id_fk",
+          "tableFrom": "t",
+          "tableTo": "t",
+          "columnsFrom": [
+            "f"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

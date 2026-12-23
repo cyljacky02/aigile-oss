@@ -1,0 +1,214 @@
+{
+ "results": [
+  {
+   "group": "stable",
+   "name": "pull output without corrections: generate and create it",
+   "status": "FAIL",
+   "note": "exit code 0, no migration: Error: Transform failed with 1 error: /Users/bread/orca/workspaces/aigile-oss-alansid/phase-2-research/experiments/pg-only/.tmp/fid-raw/schema.ts:132:37: ERROR: Unterminated string literal   name: 'TransformError' }"
+  },
+  {
+   "group": "stable",
+   "name": "corrected schema: drizzle-kit generate",
+   "status": "PASS",
+   "note": "1247 lines, \"public\". written 11 times"
+  },
+  {
+   "group": "stable",
+   "name": "generated SQL runs unchanged in a schema other than public (DATABASE_SCHEMA)",
+   "status": "FAIL",
+   "note": "relation \"public.docs\" does not exist"
+  },
+  {
+   "group": "stable pg16",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "stable pg16",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "stable pg16",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "stable pg17",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "stable pg17",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "stable pg17",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "stable pg18",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "stable pg18",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "stable pg18",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "rc",
+   "name": "pull output without corrections: generate and create it",
+   "status": "FAIL",
+   "note": "{\"missing\":{\"trigger\":3,\"function\":3},\"extra\":{},\"changed\":{\"column\":548}}"
+  },
+  {
+   "group": "rc",
+   "name": "corrected schema: drizzle-kit generate",
+   "status": "PASS",
+   "note": "1152 lines, \"public\". written 0 times"
+  },
+  {
+   "group": "rc",
+   "name": "generated SQL runs unchanged in a schema other than public (DATABASE_SCHEMA)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "rc pg16",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "rc pg16",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "rc pg16",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "rc pg17",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "rc pg17",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "rc pg17",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "rc pg18",
+   "name": "catalog equals production",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "rc pg18",
+   "name": "pg_dump --schema-only equals production",
+   "status": "PASS",
+   "note": "1075 distinct lines"
+  },
+  {
+   "group": "rc pg18",
+   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "status": "PASS",
+   "note": ""
+  }
+ ],
+ "detail": {
+  "stable pg16": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "stable pg16 pg_dump": {
+   "production": [],
+   "drizzle": []
+  },
+  "stable pg17": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "stable pg17 pg_dump": {
+   "production": [],
+   "drizzle": []
+  },
+  "stable pg18": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "stable pg18 pg_dump": {
+   "production": [],
+   "drizzle": []
+  },
+  "rc raw": {
+   "missing": {
+    "trigger": 3,
+    "function": 3
+   },
+   "extra": {},
+   "changed": {
+    "column": 548
+   }
+  },
+  "rc pg16": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "rc pg16 pg_dump": {
+   "production": [],
+   "drizzle": []
+  },
+  "rc pg17": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "rc pg17 pg_dump": {
+   "production": [],
+   "drizzle": []
+  },
+  "rc pg18": {
+   "missing": [],
+   "extra": [],
+   "changed": []
+  },
+  "rc pg18 pg_dump": {
+   "production": [],
+   "drizzle": []
+  }
+ }
+}

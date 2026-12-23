@@ -1,0 +1,105 @@
+{
+ "stable": {
+  "nativeSchemaLines": 1124,
+  "rawPullLines": 1295,
+  "correctedLines": 1298,
+  "corrections": [
+   {
+    "what": "default '' is written as default(')",
+    "kind": "broken",
+    "places": 56
+   },
+   {
+    "what": "bytea is not known: customType",
+    "kind": "broken",
+    "places": 3
+   },
+   {
+    "what": "operator class of the wrong type (40 of 158)",
+    "kind": "broken",
+    "places": 40
+   },
+   {
+    "what": "COLLATE nocase (participants.name)",
+    "kind": "lost",
+    "places": 1
+   },
+   {
+    "what": "COLLATE \"C\": every text() becomes a customType",
+    "kind": "lost",
+    "places": 547,
+    "edits": 1
+   },
+   {
+    "what": "comments about bigint",
+    "kind": "style",
+    "places": 238
+   },
+   {
+    "what": "identity options",
+    "kind": "style",
+    "places": 92
+   },
+   {
+    "what": ".using(\"btree\", ...)",
+    "kind": "style",
+    "places": 87
+   },
+   {
+    "what": ".asc().nullsLast() is the default",
+    "kind": "style",
+    "places": 153
+   }
+  ],
+  "notWrittenByPull": [
+   "nocase collation",
+   "3 functions",
+   "3 triggers",
+   "first rows ('default' workspace, isolation_since)"
+  ]
+ },
+ "rc": {
+  "nativeSchemaLines": 1124,
+  "rawPullLines": 1192,
+  "correctedLines": 1278,
+  "corrections": [
+   {
+    "what": "bytea customType without a TypeScript type",
+    "kind": "types",
+    "places": 3
+   },
+   {
+    "what": "COLLATE nocase (participants.name)",
+    "kind": "lost",
+    "places": 1
+   },
+   {
+    "what": "COLLATE \"C\": every text() becomes a customType",
+    "kind": "lost",
+    "places": 547,
+    "edits": 1
+   },
+   {
+    "what": "text defaults on a customType: default('') is dropped and default('x') is written without quotes, so raw SQL",
+    "kind": "broken",
+    "places": 86
+   },
+   {
+    "what": ".using(\"btree\", ...)",
+    "kind": "style",
+    "places": 87
+   },
+   {
+    "what": ".asc().nullsLast() is the default",
+    "kind": "style",
+    "places": 153
+   }
+  ],
+  "notWrittenByPull": [
+   "nocase collation",
+   "3 functions",
+   "3 triggers",
+   "first rows ('default' workspace, isolation_since)"
+  ]
+ }
+}
