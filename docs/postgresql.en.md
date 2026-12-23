@@ -9,6 +9,7 @@ Aigile stores its data in PostgreSQL: members, messages, cards, settings and mes
 - `DATABASE_URL` is the only connection setting. It works the same for Docker, a Windows service and a cloud database.
 - The first start creates the tables, and later starts apply upgrades. A failed upgrade is rolled back completely, prints the reason and stops.
 - Run one Aigile server per database. With two, changes to members or settings made at the same moment can overwrite each other. The second server prints a warning.
+- Keep the database on the same machine or in the same data centre. Writes run one after another: with 5 ms added to every round trip, 20 people posting at once each wait almost 2 seconds.
 
 Sites that use SQLite or Cloudflare: see [Move to PostgreSQL](migrate-to-postgres.en.md).
 
