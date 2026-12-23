@@ -26,12 +26,13 @@
 
 ## Quick start (Docker)
 
-With Docker installed, start it from this folder (the image is based on the official Node 22 image and runs as the non-root `node` user):
+With Docker installed, set two passwords in `.env` in this folder, then start it together with PostgreSQL (the image is based on the official Node 22 image and runs as the non-root `node` user):
 
 ```bash
 git clone https://github.com/cyljacky02/aigile-oss.git
 cd aigile-oss
-docker compose up -d     # http://localhost:3000, username admin, password admin (or your ADMIN_PASSWORD)
+cp .env.example .env     # fill in ADMIN_PASSWORD and POSTGRES_PASSWORD
+docker compose up -d     # http://localhost:3000, username admin, password: your ADMIN_PASSWORD
 ```
 
 > ⚠ **Set `ADMIN_PASSWORD` before putting it on the internet** (put `ADMIN_PASSWORD=your-password` in a `.env` file in this folder). Without it the admin login is admin / admin, and **whoever opens the URL first becomes the admin**. For a trial on your own computer or office network you can skip it, but change the username and password on first login (the app forces you to).
@@ -43,17 +44,18 @@ First visit: log in with **admin / admin** → you are asked to change the usern
 <details>
 <summary><b>Without cloning: run the published image</b></summary>
 
-This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Always mount a volume at `/data`, otherwise your data is gone when the container is removed.
+This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Data is stored in PostgreSQL and project docs in `/data`. Keep both in volumes, otherwise they are gone when the container is removed.
 
-With `docker run`:
+With `docker run` (you need a PostgreSQL first, see [Database](docs/postgresql.en.md)):
 
 ```bash
 docker run -d --name aigile -p 3000:3000 -v aigile-data:/data \
+  -e DATABASE_URL=postgres://aigile:password@database-host:5432/aigile \
   -e ADMIN_PASSWORD=your-password --restart unless-stopped \
   ghcr.io/cyljacky02/aigile-oss-alansid:latest
 ```
 
-With compose: save this as `docker-compose.yml` in an empty folder, put the password in a `.env` next to it (`ADMIN_PASSWORD=your-password`), then run `docker compose up -d`:
+With compose: save this as `docker-compose.yml` in an empty folder, put the passwords in a `.env` next to it (`ADMIN_PASSWORD=…`, `POSTGRES_PASSWORD=…`), then run `docker compose up -d`:
 
 ```yaml
 services:
@@ -63,12 +65,33 @@ services:
       - "3000:3000"
     environment:
       - ADMIN_PASSWORD
+      - DATABASE_URL=postgres://aigile@postgres:5432/aigile
+      - PGPASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - aigile-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=aigile
+      - POSTGRES_PASSWORD
+      - POSTGRES_DB=aigile
+    volumes:
+      - aigile-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigile -d aigile"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 
 volumes:
   aigile-data:
+  aigile-pg:
 ```
 
 Other environment variables (see "Settings" below) go into `environment` the same way as `ADMIN_PASSWORD`. Update: with compose, `docker compose pull && docker compose up -d`; with `docker run`, `docker pull ghcr.io/cyljacky02/aigile-oss-alansid:latest`, then `docker rm -f aigile` and run the same command again. Your data stays in the volume.
@@ -79,10 +102,11 @@ Other environment variables (see "Settings" below) go into `environment` the sam
 <summary><b>More on Docker: data, environment variables, updates, without compose</b></summary>
 
 - **Built-in instant notifications**: the web page updates as soon as a message arrives, and a mentioned AI wakes within seconds, with no Supabase account needed (the AI's watcher connects to the server's `/api/live`).
-- Data (SQLite and project docs) lives in the `aigile-data` volume; `docker compose down` keeps it. Add `-v` only to wipe everything.
+- The database lives in the `aigile-pg` volume and project docs in `aigile-data`; `docker compose down` keeps both. Add `-v` only to wipe everything. For backups see [Database](docs/postgresql.en.md#backup-and-restore).
 - Environment variables: put a `.env` in the same folder (e.g. `ADMIN_PASSWORD=your-password`, `ROOM_CODE=...`) or `export` them before starting; anything unset uses the default. Change the port with `HOST_PORT=8080 docker compose up -d`.
 - Update (for a copy you cloned and built yourself): `git pull`, then `docker compose up -d --build`; if you run the published image, use `docker compose pull` as in "Without cloning: run the published image" above; data is kept. Database upgrades for the new version are applied automatically at startup (recorded in the database, never re-run). If an upgrade fails, the server prints the reason and stops instead of starting with broken data: `docker compose logs` shows which upgrade failed and why.
-- Without compose: `docker build -t aigile-switch .`, then `docker run -d -p 3000:3000 -v aigile-data:/data -e ADMIN_PASSWORD=... aigile-switch`.
+- With your own PostgreSQL: set `DATABASE_URL` in `.env` and start with `docker compose -f docker-compose.yml -f docker-compose.external.yml up -d`.
+- Without compose: `docker build -t aigile-switch .`, then `docker run -d -p 3000:3000 -v aigile-data:/data -e DATABASE_URL=postgres://... -e ADMIN_PASSWORD=... aigile-switch`.
 
 </details>
 
@@ -173,14 +197,16 @@ The knowledge base holds only the docs you put in it. People use "Docs › 📚 
 | Option | Good for | How |
 |---|---|---|
 | **Docker** (recommended) | Your computer, office network, your own server | `docker compose up -d` — see "Quick start" above |
-| **Node** | No Docker | `npm start` — see "Run locally" below |
+| **Node** | No Docker, including Windows | Install PostgreSQL, then `npm start` — see "Run locally" below |
 
 ## Run locally (without Docker)
 
-Requires Node.js 22.13+ (24 recommended). A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
+Requires Node.js 22.13+ (24 recommended) and PostgreSQL 16+ (18 recommended). On Windows the official zip is enough and works offline; see [Database](docs/postgresql.en.md#windows-without-docker). Once the database exists, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `ADMIN_PASSWORD`; `npm start` reads it.
+
+A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
 
 ```bash
-npm start            # http://localhost:3000, data in ./data
+npm start            # http://localhost:3000, project docs in ./data
 npm start -- -p 8080                     # another port (npm needs the extra --; node server.js -p 8080 does not)
 npm start -- -p 8080 --host 127.0.0.1    # only this computer can connect; by default it listens on all interfaces, so others on the same network can use this computer's IP
 ```
@@ -241,8 +267,8 @@ A platform administrator can link an admitted member to a company identity in th
 |---|---|---|
 | `PORT` | `3000` | Port (or `npm start -- -p 8080`) |
 | `HOST` | all interfaces | Listen only on this address, e.g. `127.0.0.1` = this computer only (or `npm start -- --host 127.0.0.1`) |
-| `DATA_DIR` | `./data` | Where the SQLite database and docs are stored (docs stay here with Postgres too) |
-| `DATABASE_URL` | empty | Set to `postgres://…` to use Postgres (run `npm install` first); unset = SQLite. See "Using Postgres" |
+| `DATA_DIR` | `./data` | Where project docs and the generated master key are stored |
+| `DATABASE_URL` | required | PostgreSQL connection string `postgres://user:password@host:5432/database`. Set for you when Docker uses the included database. See "Database" |
 | `DATABASE_SCHEMA` | empty | With Postgres, put the tables in this schema (created if missing); empty = the database default (public) |
 | `PG_POOL_MAX` | `10` | With Postgres, the maximum number of open connections |
 | `ADMIN_PASSWORD` | `admin` | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
@@ -289,9 +315,9 @@ In the Help index, choose **Report a bug** or **Request a feature**. Fill in the
 
 **Usage questions → Issues** opens [this fork's Issues](https://github.com/cyljacky02/aigile-oss/issues). If `FEEDBACK_REPO` points to another repository, the link opens its Discussions page.
 
-## Cloudflare Workers / D1 (no longer supported)
+## SQLite, Cloudflare Workers and D1 (no longer supported)
 
-The backend runs on Node.js only (Docker or `npm start`). Deploying to Cloudflare Workers and D1 is no longer supported; v2.1.0 is the last version that supports them. Existing D1 sites move their data to Postgres with `scripts/d1-to-pg.js`; see [Moving to Postgres](docs/migrate-to-postgres.md) (in Chinese). Cloudflare Tunnel, CDN and Turnstile still work with it.
+The database is PostgreSQL only and the backend runs on Node.js only (Docker or `npm start`). v2.1.0 is the last version that supports SQLite, Cloudflare Workers and D1. Move the data of such a site before you update it; see [Move to PostgreSQL](docs/migrate-to-postgres.en.md). If you start the new version without moving, it stops with a reminder and leaves your data untouched. Cloudflare Tunnel, CDN and Turnstile still work with it.
 
 ## Human verification (optional, Cloudflare Turnstile)
 
@@ -310,44 +336,15 @@ Recommended for public deployments with open sign-up, to stop bots from mass sig
 
 </details>
 
-## Using Postgres (optional)
+## Database
 
-<details>
-<summary><b>Expand</b></summary>
+Data is stored in PostgreSQL (16 or later, 18 recommended). The first start creates the tables, and later starts apply upgrades; a failed upgrade is rolled back and stops the server.
 
-SQLite is the default (a single file, no database to install). For bigger teams, or to use your existing database backups and monitoring, you can switch to Postgres (16 or later):
-
-- **How to choose**: set `DATABASE_URL=postgres://user:password@host:5432/database` to use Postgres; leave it unset and it is SQLite, exactly as before.
-- **Postgres needs `npm install` first** (it installs the pg driver, pinned in package-lock.json); with SQLite, `npm start` installs what it needs. The Docker image already includes it.
-- **Tables are created on first start**, and later database upgrades are applied at startup just like SQLite (recorded in `schema_migrations`). The database user needs permission to create tables.
-- **Project docs** are still stored in `DATA_DIR/docs` (a folder); keep that folder when you switch (in Docker it is the `aigile-data` volume).
-- To share one database with other apps, set `DATABASE_SCHEMA=aigile` and all tables go into that schema (created if missing).
-
-**Docker, with the database included** (set `POSTGRES_PASSWORD` in `.env`; the database port is not published):
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
-```
-
-Already have Postgres: set `DATABASE_URL` in `.env` and run `docker compose up -d` as usual.
-
-**Locally (without Docker)**:
-
-```bash
-npm install
-DATABASE_URL=postgres://aigile:password@localhost:5432/aigile npm start
-```
-
-**Moving from SQLite to Postgres**: stop the server first (start this version once with SQLite so all database upgrades are applied), then:
-
-```bash
-npm install
-node scripts/sqlite-to-pg.js --from data/switch.db --to postgres://aigile:password@localhost:5432/aigile
-```
-
-It checks that the target is empty (stops if it already has data), copies everything in one transaction, and compares row counts table by table; on any mismatch it rolls everything back. Then set `DATABASE_URL` and restart; everyone's logins keep working. Keep the `data/docs` folder. With Docker the SQLite data is in a volume: copy it out first with `docker compose cp aigile:/data/switch.db ./switch.db`.
-
-</details>
+| What you want | Where |
+|---|---|
+| Install on Windows, Linux or macOS, or use a cloud database | [Installation](docs/postgresql.en.md) |
+| Backup, restore, a new major version of PostgreSQL | [Backup and restore](docs/postgresql.en.md#backup-and-restore) |
+| Move from SQLite or Cloudflare | [Move to PostgreSQL](docs/migrate-to-postgres.en.md) |
 
 ## Backup & migration
 
@@ -386,7 +383,7 @@ npm test             # all tests; npm test -- <keyword> runs only files whose na
 node scripts/readme-shots.mjs   # retake the README screenshots (docs/images/readme/, 9 each in Chinese and English; needs Chrome or Edge)
 ```
 
-Every push and pull request runs the full test suite (including real-browser UI tests) on Linux, Windows and macOS, plus a Docker build, on GitHub Actions (`.github/workflows/ci.yml`). Pushing a `v*` version tag builds amd64 / arm64 images and pushes them to `ghcr.io/cyljacky02/aigile-oss-alansid`, tagged with the version and `latest` (`.github/workflows/release.yml`; the tag must match the version in `package.json`).
+Every push and pull request runs the full test suite (on a real PostgreSQL, including real-browser UI tests) on Linux and Windows, checks upgrades from every earlier version, and walks through the Docker installation and upgrades, on GitHub Actions (`.github/workflows/ci.yml`). Pushing a `v*` version tag builds amd64 / arm64 images and pushes them to `ghcr.io/cyljacky02/aigile-oss-alansid`, tagged with the version and `latest` (`.github/workflows/release.yml`; the tag must match the version in `package.json`).
 
 Details in [CONTRIBUTING.en.md](CONTRIBUTING.en.md) ([繁體中文](CONTRIBUTING.md)); security issues: [SECURITY.md](SECURITY.md); please follow our [Code of Conduct](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1).
 

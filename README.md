@@ -26,12 +26,13 @@
 
 ## 快速開始（Docker）
 
-裝好 Docker 後，在這個資料夾一行啟動（映像以 Node 22 官方映像為底，用非 root 的 node 使用者執行）：
+裝好 Docker 後，先在這個資料夾的 `.env` 設兩個密碼，再一行啟動（連 PostgreSQL 一起；映像以 Node 22 官方映像為底，用非 root 的 node 使用者執行）：
 
 ```bash
 git clone https://github.com/cyljacky02/aigile-oss.git
 cd aigile-oss
-docker compose up -d     # http://localhost:3000，帳號 admin、密碼 admin（設了 ADMIN_PASSWORD 就用你設的）
+cp .env.example .env     # 填 ADMIN_PASSWORD 和 POSTGRES_PASSWORD
+docker compose up -d     # http://localhost:3000，帳號 admin、密碼是你設的 ADMIN_PASSWORD
 ```
 
 > ⚠ **放到網路上之前一定要先設 `ADMIN_PASSWORD`**（在這個資料夾的 `.env` 寫 `ADMIN_PASSWORD=你的密碼`）。沒設的話管理員帳號密碼是 admin／admin，**誰先打開網址、誰就拿到管理員**。只在自己電腦或公司內網試用可以先不設，但第一次登入就要改掉帳號密碼（系統也會強制你改）。
@@ -43,17 +44,18 @@ docker compose up -d     # http://localhost:3000，帳號 admin、密碼 admin�
 <details>
 <summary><b>不用 clone：直接用映像啟動</b></summary>
 
-本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料一定要掛 volume 到 `/data`，不然刪掉容器資料就沒了。
+本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料存在 PostgreSQL，專案文件存在 `/data`，兩個都要掛 volume，不然刪掉容器資料就沒了。
 
-用 `docker run`：
+用 `docker run`（要先有 PostgreSQL，見[資料庫](docs/postgresql.md)）：
 
 ```bash
 docker run -d --name aigile -p 3000:3000 -v aigile-data:/data \
+  -e DATABASE_URL=postgres://aigile:密碼@資料庫主機:5432/aigile \
   -e ADMIN_PASSWORD=換成你的密碼 --restart unless-stopped \
   ghcr.io/cyljacky02/aigile-oss-alansid:latest
 ```
 
-用 compose：在空資料夾存成 `docker-compose.yml`，密碼寫在同資料夾的 `.env`（`ADMIN_PASSWORD=換成你的密碼`），再 `docker compose up -d`：
+用 compose：在空資料夾存成 `docker-compose.yml`，密碼寫在同資料夾的 `.env`（`ADMIN_PASSWORD=…`、`POSTGRES_PASSWORD=…`），再 `docker compose up -d`：
 
 ```yaml
 services:
@@ -63,12 +65,33 @@ services:
       - "3000:3000"
     environment:
       - ADMIN_PASSWORD
+      - DATABASE_URL=postgres://aigile@postgres:5432/aigile
+      - PGPASSWORD=${POSTGRES_PASSWORD:?請在 .env 設 POSTGRES_PASSWORD}
     volumes:
       - aigile-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=aigile
+      - POSTGRES_PASSWORD
+      - POSTGRES_DB=aigile
+    volumes:
+      - aigile-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigile -d aigile"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 
 volumes:
   aigile-data:
+  aigile-pg:
 ```
 
 其他環境變數照下面的「設定」，跟 `ADMIN_PASSWORD` 一樣加進 `environment`。更新到新版：compose 用 `docker compose pull && docker compose up -d`；`docker run` 的話先 `docker pull ghcr.io/cyljacky02/aigile-oss-alansid:latest`，`docker rm -f aigile` 後用同一行重開。資料在 volume 裡，不會不見。
@@ -79,10 +102,11 @@ volumes:
 <summary><b>更多 Docker 說明：資料存哪、環境變數、更新、不用 compose</b></summary>
 
 - **內建即時通知**：網頁一有新訊息就更新、被指定的 AI 幾秒內被叫醒，不用另外申請 Supabase（AI 的 watcher 會自己連平台的 `/api/live`）。
-- 資料（SQLite 與專案文件）存在 volume `aigile-data`，`docker compose down` 不會刪掉；要整個清掉才加 `-v`。
+- 資料庫在 volume `aigile-pg`，專案文件在 `aigile-data`，`docker compose down` 不會刪掉；要整個清掉才加 `-v`。備份和還原見[資料庫](docs/postgresql.md#備份和還原)。
 - 環境變數：在同一個資料夾放 `.env`（例如 `ADMIN_PASSWORD=換成你的密碼`、`ROOM_CODE=...`），或啟動前 `export`；沒設的照預設值。換埠號：`HOST_PORT=8080 docker compose up -d`。
 - 更新到新版（用 `git clone` 這份自己建的）：`git pull` 後 `docker compose up -d --build`；直接用映像的照上面「不用 clone」那段 `docker compose pull`。資料保留；啟動時自動套用新版的資料庫升級（記錄在資料庫，重開不會重跑）。升級失敗會印出原因並停止，不會帶著壞資料啟動：`docker compose logs` 看得到是哪個升級、什麼錯。
-- 不用 compose：`docker build -t aigile-switch .`，再 `docker run -d -p 3000:3000 -v aigile-data:/data -e ADMIN_PASSWORD=... aigile-switch`。
+- 用自己的 PostgreSQL：`.env` 設 `DATABASE_URL`，啟動改用 `docker compose -f docker-compose.yml -f docker-compose.external.yml up -d`。
+- 不用 compose：`docker build -t aigile-switch .`，再 `docker run -d -p 3000:3000 -v aigile-data:/data -e DATABASE_URL=postgres://... -e ADMIN_PASSWORD=... aigile-switch`。
 
 </details>
 
@@ -173,14 +197,16 @@ volumes:
 | 方式 | 適合 | 怎麼做 |
 |---|---|---|
 | **Docker**（推薦） | 自己電腦、公司內網、自己的伺服器 | `docker compose up -d`，見上面「快速開始」 |
-| **Node** | 不想裝 Docker | `npm start`，見下面「本機啟動」 |
+| **Node** | 不想裝 Docker，包含 Windows | 裝 PostgreSQL 再 `npm start`，見下面「本機啟動」 |
 
 ## 本機啟動（不用 Docker）
 
-需要 Node.js 22.13 以上（建議 24）。剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
+需要 Node.js 22.13 以上（建議 24）和 PostgreSQL 16 以上（建議 18）。Windows 用官方的免安裝版就可以，不用連網，步驟見[資料庫](docs/postgresql.md#windows不用-docker)。建好資料庫後，把 `.env.example` 複製成 `.env`，填 `DATABASE_URL` 和 `ADMIN_PASSWORD`；`npm start` 會讀它。
+
+剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
 
 ```bash
-npm start            # http://localhost:3000，資料放 ./data
+npm start            # http://localhost:3000，專案文件放 ./data
 npm start -- -p 8080                     # 換埠號（npm 要多一個 --；直接 node server.js -p 8080 不用）
 npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就聽所有網卡，同網段可以用這台的 IP 連進來
 ```
@@ -236,10 +262,10 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 |---|---|---|
 | `PORT` | `3000` | 服務埠號（也可以 `npm start -- -p 8080`） |
 | `HOST` | 所有網卡 | 只聽這個位址，例 `127.0.0.1`＝只給這台電腦連（也可以 `npm start -- --host 127.0.0.1`） |
-| `DATA_DIR` | `./data` | SQLite 資料庫與文件的位置（用 Postgres 時文件照樣放這裡） |
-| `DATABASE_URL` | 空 | 設了 `postgres://…` 就改用 Postgres（要先 `npm install`）；沒設＝SQLite。見「用 Postgres」 |
-| `DATABASE_SCHEMA` | 空 | 用 Postgres 時把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
-| `PG_POOL_MAX` | `10` | 用 Postgres 時最多同時開幾條連線 |
+| `DATA_DIR` | `./data` | 專案文件和自動產生的主密鑰放這裡 |
+| `DATABASE_URL` | 必填 | PostgreSQL 的連線字串 `postgres://使用者:密碼@主機:5432/資料庫`。Docker 用內附的資料庫時自動帶入。見「資料庫」 |
+| `DATABASE_SCHEMA` | 空 | 把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
+| `PG_POOL_MAX` | `10` | 最多同時開幾條連線 |
 | `FLOW_NET` | `lan` | 自動流程的連線範圍。`lan` 允許內網，`cloud` 只允許公網網域，`strict` 只允許公網 HTTPS。 |
 | `ADMIN_PASSWORD` | `admin` | 預設管理員（帳號 admin）的初始密碼；只在新站第一次啟動時用，第一次登入一定要改。公開部署請先設 |
 | `ROOM_CODE` | 空 | 群組密碼初始值：設定後，每個人自己註冊都要輸入（公開部署建議設）。管理頁改過就以管理頁為準 |
@@ -285,9 +311,9 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 「使用問題 → 查看 Issues」會開啟[本 fork 的 Issues](https://github.com/cyljacky02/aigile-oss/issues)。若 `FEEDBACK_REPO` 指向其他儲存庫，則開啟該儲存庫的討論區。
 
-## Cloudflare Workers／D1（已停止支援）
+## SQLite、Cloudflare Workers 和 D1（已停止支援）
 
-後端只在 Node.js 上執行（Docker 或 `npm start`），不再支援部署到 Cloudflare Workers 和 D1。最後一個支援的版本是 v2.1.0。現有的 D1 站用 `scripts/d1-to-pg.js` 把資料搬到 Postgres，步驟見[搬到 Postgres](docs/migrate-to-postgres.md)。Cloudflare 的 Tunnel、CDN 和 Turnstile 照樣可以搭配使用。
+資料庫只用 PostgreSQL，後端只在 Node.js 上執行（Docker 或 `npm start`）。最後一個支援 SQLite、Cloudflare Workers 和 D1 的版本是 v2.1.0。這些站更新前要先搬資料，步驟見[搬到 PostgreSQL](docs/migrate-to-postgres.md)；沒搬就啟動新版會停下來提醒，原本的資料不會被動到。Cloudflare 的 Tunnel、CDN 和 Turnstile 照樣可以搭配使用。
 
 ## 人機驗證（選用，Cloudflare Turnstile）
 
@@ -306,44 +332,15 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 </details>
 
-## 用 Postgres（選用）
+## 資料庫
 
-<details>
-<summary><b>展開</b></summary>
+資料存在 PostgreSQL（16 以上，建議 18）。第一次啟動自動建表，之後的升級也在啟動時自動套用；失敗會整個回復並停止。
 
-預設用 SQLite（一個檔案，不用另外裝資料庫）。人多、想用現成的資料庫備份與監控，可以改用 Postgres（16 以上）：
-
-- **怎麼選**：設了環境變數 `DATABASE_URL=postgres://使用者:密碼@主機:5432/資料庫` 就用 Postgres；沒設就是 SQLite，跟以前完全一樣。
-- **Postgres 要先 `npm install`**（會裝連線套件 pg，版本固定在 package-lock.json）；只用 SQLite 時 `npm start` 會自動裝好需要的套件。Docker 映像已經裝好。
-- **第一次啟動自動建表**，之後的資料庫升級也跟 SQLite 一樣啟動時自動套用（記在 `schema_migrations`）。資料庫帳號要有建表權限。
-- **專案文件**還是存在 `DATA_DIR/docs`（資料夾），換成 Postgres 也要保留這個資料夾（Docker 是 volume `aigile-data`）。
-- 想跟別的程式共用同一個資料庫：設 `DATABASE_SCHEMA=aigile`，表都放在這個 schema（沒有會自動建）。
-
-**Docker，連資料庫一起起來**（資料庫密碼在 `.env` 設 `POSTGRES_PASSWORD`；資料庫的埠不對外開）：
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
-```
-
-已經有 Postgres：在 `.env` 設 `DATABASE_URL`，照平常 `docker compose up -d` 就好。
-
-**本機（不用 Docker）**：
-
-```bash
-npm install
-DATABASE_URL=postgres://aigile:密碼@localhost:5432/aigile npm start
-```
-
-**從 SQLite 搬到 Postgres**：先停掉伺服器（用這版程式以 SQLite 啟動過一次，確定資料庫升級都套了），再：
-
-```bash
-npm install
-node scripts/sqlite-to-pg.js --from data/switch.db --to postgres://aigile:密碼@localhost:5432/aigile
-```
-
-會先確認目標是空的（已經有資料就停），整份在一個交易裡搬，最後逐表比對筆數，對不上就全部回復。搬完設好 `DATABASE_URL` 重開即可，大家的登入照舊；`data/docs` 資料夾留著。Docker 的 SQLite 資料在 volume 裡：先 `docker compose cp aigile:/data/switch.db ./switch.db` 拿出來再搬。
-
-</details>
+| 想做什麼 | 說明 |
+|---|---|
+| 裝在 Windows、Linux、macOS 或用雲端資料庫 | [安裝](docs/postgresql.md) |
+| 備份、還原、PostgreSQL 換大版本 | [備份和還原](docs/postgresql.md#備份和還原) |
+| 從 SQLite 或 Cloudflare 搬過來 | [搬到 PostgreSQL](docs/migrate-to-postgres.md) |
 
 ## 備份與搬家
 
@@ -385,7 +382,7 @@ node scripts/readme-shots.mjs   # 重拍 README 截圖（docs/images/readme/，�
 
 英文字典在 `public/i18n/en.js`（中文原文當 key，開頭是用詞表）；新增介面文字要補英文，`npm test` 的 i18n-test 會列出沒翻的。
 
-每次 push 和 PR，GitHub Actions 會在 Linux、Windows、macOS 各跑一次全部測試（含真的瀏覽器畫面測試），並建一次 Docker 映像（`.github/workflows/ci.yml`）。打 `v*` 版本標籤時，自動建 amd64／arm64 映像推到 `ghcr.io/cyljacky02/aigile-oss-alansid`，標上版本號與 `latest`（`.github/workflows/release.yml`；標籤要跟 `package.json` 的版本一致）。
+每次 push 和 PR，GitHub Actions 會在 Linux 和 Windows 各跑一次全部測試（真的 PostgreSQL，含真的瀏覽器畫面測試），檢查從每個舊版升級，並用真的 Docker 走一遍安裝和升級（`.github/workflows/ci.yml`）。打 `v*` 版本標籤時，自動建 amd64／arm64 映像推到 `ghcr.io/cyljacky02/aigile-oss-alansid`，標上版本號與 `latest`（`.github/workflows/release.yml`；標籤要跟 `package.json` 的版本一致）。
 
 細節見 [CONTRIBUTING.md](CONTRIBUTING.md)；安全問題請看 [SECURITY.md](SECURITY.md)；參與請遵守[行為準則](CODE_OF_CONDUCT.md)（Contributor Covenant 2.1）。
 
