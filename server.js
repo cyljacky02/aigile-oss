@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import './src/ts-loader.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
 import { openNodeDb } from './src/db-node.js';
-import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
+import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
 import { PAGE_HEADERS } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
@@ -52,26 +52,37 @@ const flowTestOrigin = legacyProjects ? process.env.FLOW_EXT_TEST_ORIGIN : '';
 const usePg = !!(process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL);
 const claimRequested = claimActivationRequested(process.env);
 const workspaceSelection = workspaceSelectionRequested(process.env);
-if (usePg && claimRequested) {
-  console.error('PROJECT_CLAIM_WRITES: drain-unprovable-engine');
-  process.exit(1);
-}
 let db;
 let claimActivation = null, withinWorkspaceWrite;
+async function activateClaims() {
+  claimActivation = await activateWorkspaceWrites(db);
+  const bound = bindWorkspaceWrites(db, () => claimActivation);
+  db = bound.db;
+  withinWorkspaceWrite = bound.withinWrite;
+}
 try {
   if (usePg) {
-    const { openPgDb, pgTarget, describeUrl } = await import('./src/db-pg.js');
+    const { openPgDb, pgTarget, describeUrl, connectPg } = await import('./src/db-pg.js');
+    const { holdServerLock } = await import('./src/server-lock.js');
     const pg = pgTarget(process.env, DATA_DIR);
+    const stop = error => { console.error(`\n${error.message}（${describeUrl(pg.url)}）。請先關掉它再啟動。\n`); process.exit(1); };
+    const lock = await holdServerLock({
+      connect: () => connectPg(pg.url), schema: pg.schema, exclusive: claimRequested,
+      onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
+      onBack: async () => { if (claimRequested) claimActivation = await activateWorkspaceWrites(rawDb); },
+      onRefused: stop,
+    }).catch(error => { if (error.code === 'SERVER_LOCKED') stop(error); throw error; });
+    if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
     db = await openPgDb(pg.url, { legacyProjects, schema: pg.schema });
+    const rawDb = db;
+    if (claimRequested) {
+      db.exclusive = true;
+      await activateClaims();
+    }
     if (!pg.test) console.log(`資料庫：Postgres（${describeUrl(pg.url)}${pg.schema ? '，schema ' + pg.schema : ''}）`);
   } else {
     db = openNodeDb(path.join(DATA_DIR, 'switch.db'), { legacyProjects, exclusive: claimRequested });
-    if (claimRequested) {
-      claimActivation = await activateWorkspaceWrites(db);
-      const bound = bindWorkspaceWrites(db, claimActivation);
-      db = bound.db;
-      withinWorkspaceWrite = bound.withinWrite;
-    }
+    if (claimRequested) await activateClaims();
   }
 } catch (e) {
   // 資料庫升級失敗（或資料庫比程式新）：印出原因就停，不帶著壞資料啟動
@@ -85,7 +96,7 @@ const directory = await createLdapsDirectory(process.env);
 const handle = createApp({
   db,
   workspaceDeployment: legacyProjects && !process.env.DATABASE_URL && !claimRequested && !workspaceSelection ? null : {
-    selection: workspaceSelection, claimActivation, withinWorkspaceWrite,
+    selection: workspaceSelection, get claimActivation() { return claimActivation; }, withinWorkspaceWrite,
   },
   live,
   storage: dbStorage(db),

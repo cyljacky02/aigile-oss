@@ -48,6 +48,14 @@ export function pgTarget(env, dataDir) {
   return null;
 }
 
+/** 一條不進連線池的專用連線 */
+export async function connectPg(url) {
+  const pg = await loadPg();
+  const client = new pg.Client({ connectionString: url, keepAlive: true });
+  await client.connect();
+  return client;
+}
+
 export async function openPgDb(url, { legacyProjects = true, max, schema } = {}) {
   const pg = await loadPg();
   if (schema) { // 指定 schema（DATABASE_SCHEMA）：沒有就建，之後所有表都放在裡面

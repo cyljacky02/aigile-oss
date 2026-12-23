@@ -1,5 +1,6 @@
-// A process may write secondary workspaces only while it holds the SQLite exclusive lock.
+// 伺服器確定沒有別的程序在用同一個資料庫時（db.exclusive），才能寫次工作區
 export const CLAIM_ACTIVATION_KEY = 'project_claims_activation';
+export const LOST_ACTIVATION = 'lost'; // 獨占鎖斷了：對不上任何啟用記錄，寫入一律擋下
 export const claimActivationRequested = env => String(env.PROJECT_CLAIM_WRITES ?? '').trim() === '1';
 export const workspaceSelectionRequested = env => String(env.WORKSPACE_SELECTION ?? '').trim() === '1';
 export const LEGACY_SLUGS = { '預設專案': 'main', '第二專案': 'second' };
@@ -53,7 +54,7 @@ export async function activateWorkspaceWrites(db) {
     claim('slug', id.toLowerCase(), id);
     claim('code', codes[id], id);
   }
-  const record = JSON.stringify({ id: crypto.randomUUID(), at: new Date().toISOString(), mode: 'node-sqlite-exclusive' });
+  const record = JSON.stringify({ id: crypto.randomUUID(), at: new Date().toISOString(), mode: db.kind === 'postgres' ? 'postgres-lock' : 'node-sqlite-exclusive' });
   const statements = [
     ['UPDATE workspaces SET revision = revision + 1 WHERE id = ?', ['default']],
     ['DELETE FROM project_identity_claims', []],
@@ -63,7 +64,7 @@ export async function activateWorkspaceWrites(db) {
     ]),
     ['INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [CLAIM_ACTIVATION_KEY, record]],
   ];
-  await db.batch(statements);
+  await db.batch(statements, { restoreLock: 'exclusive' }); // 等進行中的寫入結束；之後的寫入都會看到新的啟用記錄
   return record;
 }
 

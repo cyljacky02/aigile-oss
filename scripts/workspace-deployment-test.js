@@ -1,6 +1,5 @@
 import './test-home.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,11 +24,6 @@ async function call(app, token, url, method = 'GET', body, workspace) {
 }
 
 try {
-  const rejected = spawnSync(process.execPath, ['server.js'], { encoding: 'utf8', timeout: 5000,
-    env: { ...process.env, PROJECT_CLAIM_WRITES: '1', DATABASE_URL: 'postgres://127.0.0.1:1/aigile_fixture', DATA_DIR: temp } });
-  assert.equal(rejected.status, 1, rejected.stderr);
-  assert.match(rejected.stderr, /drain-unprovable-engine/);
-
   db = openNodeDb(file);
   await assert.rejects(activateWorkspaceWrites(db), /drain-unproven/);
   await db.get('SELECT COUNT(*) FROM projects');
@@ -43,7 +37,7 @@ try {
   }, /locked|busy/i);
   const record = await activateWorkspaceWrites(db);
   assert.equal((await db.get("SELECT project_id FROM project_identity_claims WHERE kind = 'code' AND value = 'MAIN'")).project_id, '預設專案');
-  const bound = bindWorkspaceWrites(db, record);
+  const bound = bindWorkspaceWrites(db, () => record);
   const app = createApp({ db: bound.db, docText: '', config,
     workspaceDeployment: { selection: true, claimActivation: record, withinWorkspaceWrite: bound.withinWrite } });
   const password = 'fixture-workspace-deployment';
@@ -79,7 +73,7 @@ try {
   assert.equal((await call(app, token, '/api/workspaces')).body.canCreate, false);
   db.batch = batch;
   assert.notEqual(await activateWorkspaceWrites(db), record);
-  console.log('workspace-deployment-test: drift, exclusive SQLite, PostgreSQL refusal and workspace write fence passed');
+  console.log('workspace-deployment-test: drift, exclusive SQLite and workspace write fence passed');
 } finally {
   db?.close();
   fs.rmSync(temp, { recursive: true, force: true });
