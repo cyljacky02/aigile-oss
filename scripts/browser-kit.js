@@ -1,4 +1,4 @@
-import { removeBrowserFixture, stopBrowsers, trackChild } from './test-process.js';
+import { removeFixture, stopBrowsers, trackChild } from './test-process.js';
 // 畫面測試共用：開本機伺服器（暫存資料夾）＋無頭 Chrome／Edge（DevTools 協定，不裝套件）
 // 用法見 inbox-verify-test.js、settings-tabs-test.js；找不到瀏覽器時 findBrowser 回 null，測試自行略過
 import fs from 'node:fs';
@@ -198,7 +198,7 @@ export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服�
   }
   async function stop() {
     await stopBrowsers(ws, kids);
-    await removeBrowserFixture(dir);
+    await removeFixture(dir);
   }
   // 敏感操作要瀏覽器裝置再驗證：用帳密加入、以密碼登入取得裝置、先驗證一次（10 分鐘內有效）。回傳同 /api/join，token 換成裝置的
   const deviceJoin = async (name, username, extra = {}, { verify = true } = {}) => {

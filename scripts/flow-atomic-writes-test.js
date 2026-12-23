@@ -12,6 +12,9 @@ try {
   const pj = ok(await kit.call(lead, '/api/projects')).items[0].id, P = encodeURIComponent(pj);
   const made = ok(await kit.call(lead, '/api/my-ais', 'POST', { name: '助手', projects: [pj], roleKey: 'PO', role: 'PO', duties: 'd', style: 's', autonomy: 'a', mustConfirm: 'm', handoff: 'h' }));
   const ai = await kit.aiToken(made.participantId);
+  const devs = [];
+  for (const name of ['開發一', '開發二']) devs.push(ok(await kit.call(lead, '/api/my-ais', 'POST', { name, projects: [pj], roleKey: 'PG', role: 'PG', duties: 'd', style: 's', autonomy: 'a', mustConfirm: 'm', handoff: 'h' })).participantId);
+  for (const id of devs) ok(await kit.call(kit.aiToken(id), '/api/me')); // 上線過才挑得到
   ok(await kit.call(lead, `/api/projects/${P}/flow-v2`, 'PUT', { on: true }));
 
   const me = [{ kind: 'person', id: leadId }];
@@ -23,7 +26,8 @@ try {
       step('d', '要不要設計', [], { kind: 'decision', decision: { options: [{ id: 'yes', label: '要' }, { id: 'no', label: '不要' }], who: me, suggest: { kind: 'person', id: made.participantId } } }),
       step('build', '做', ['d'], { via: { d: ['yes', 'no'] } }),
       step('check', '看過', ['build'], { conditions: { before: [], pass: [{ id: 'a1', type: 'approve', mode: 'any', who: me, back: { to: 'prev', max: 1, escalate: me[0] } }] } }),
-      step('end', '收尾', ['check']),
+      step('dev', '開發', ['d'], { via: { d: ['yes', 'no'] }, assignee: { kind: 'role', id: 'PG' } }),
+      step('end', '收尾', ['check', 'dev']),
     ] }] }), '存流程');
   let n = 0;
   const newCard = async () => ok(await kit.call(lead, '/api/cards', 'POST', { project: pj, title: '卡' + ++n, requestId: 'atomic-' + n, ownerId: made.participantId, status: '進行中' })).cardId;
@@ -34,16 +38,17 @@ try {
     kit.get('SELECT COUNT(*) AS n FROM card_log').n,
   ]);
   // 中斷一次：回 500、什麼都沒留下；拿掉故障後同一個操作要成功
-  const interrupted = async (label, token, path, body) => {
+  const interrupted = async (label, token, path, body, [table, when] = ['card_log']) => {
     ok(await kit.call(lead, `/api/cards/${path.split('/')[0]}`), '先讀卡');
     const before = snapshot();
-    kit.breakInsert('card_log');
+    kit.breakInsert(table, when);
     const r = await kit.call(token, `/api/cards/${path}`, 'POST', body);
-    kit.healInsert('card_log');
+    kit.healInsert(table);
     assert.equal(r.status, 500, `${label}：故障時要失敗 ${JSON.stringify(r.body)}`);
     assert.equal(snapshot(), before, `${label}：中斷不能只寫一半`);
-    ok(await kit.call(token, `/api/cards/${path}`, 'POST', body), `${label}：再按一次`);
+    const again = ok(await kit.call(token, `/api/cards/${path}`, 'POST', body), `${label}：再按一次`);
     console.log('  通過：' + label);
+    return again;
   };
 
   const card = await newCard();
@@ -61,6 +66,11 @@ try {
   await done();
   await interrupted('同意', lead, `${card}/steps/check/decide`, decide('approve'));
   await interrupted('跳回前面重走', lead, `${card}/flow-jump`, { stepId: 'check', reason: '重看' });
+  // 選答案同時指定下一步給誰：人選寫不進去，答案也不能算，不然平台會先挑別人
+  for (const to of devs) {
+    const view = await interrupted('選答案並指定下一步', lead, `${await newCard()}/steps/d/choose`, { optionId: 'yes', next: [{ stepId: 'dev', to }] }, ['card_step_events', "NEW.ev = 'assign'"]);
+    assert.equal((view.workflow?.steps || view.steps).find(s => s.stepId === 'dev').doer?.participantId, to, '照指定的人');
+  }
   const other = await newCard();
   await interrupted('往後跳（略過中間）', lead, `${other}/flow-jump`, { stepId: 'end', reason: '直接收尾' });
   console.log('flow-atomic-writes-test：全部通過');
