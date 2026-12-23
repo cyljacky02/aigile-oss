@@ -1,0 +1,7 @@
+{"versions":169,"failed":0,"first":["bed337d",544,33],"last":["6385492",1706,118]}
+2 versions, 1144474 2026-12-04 to 1144474 2026-12-04 | line 191 | flow-v2-cards.js unrecognized token: ":"
+60 versions, 16d3e0c 2026-12-06 to 3ab3fcb 2026-12-22 | line 4051 | core.js platform_role is string, the argument can be number
+60 versions, 16d3e0c 2026-12-06 to 3ab3fcb 2026-12-22 | line 4051 | core.js is_admin is number, the argument can be string
+37 versions, f3facd7 2026-12-11 to today | line 119 | card-releases.js no such table: eligible
+2 versions, 8515638 2026-12-23 to c01e78d 2026-12-23 | line 553 | recovery.ts "clear_id" can be NULL (messages.clear_id), the row type says it cannot
+4 versions, 8515638 2026-12-23 to c01e78d 2026-12-23 | line 553 | recovery.ts "project" can be NULL (messages.project), the row type says it cannot

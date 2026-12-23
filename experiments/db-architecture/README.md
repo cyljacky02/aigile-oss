@@ -19,7 +19,9 @@ Added after Phase 2.4 was merged into this branch. The Phase 2.0 results above w
 | `node --import ./experiments/db-architecture/group2/register.mjs scripts/<name>-contract-test.js` (repository root) | The four group 2 modules with every query in Kysely (`group2/`) pass the product's contract tests. `CONTRACT_LOG=file` writes every request and response |
 | `node fuzz/run.mjs <old checkout> <new checkout> [seed] [requests]` | The same random requests against two versions: every response and 11 tables compared |
 | `node sql-check/check-sql.mjs --list [--pg <url>]` | Prepares every SQL text in `src/`, JavaScript included, against `schema.sql`, compares it with its arguments and row type, and optionally prepares it on PostgreSQL |
-| `node types/mutations.mjs` | About 1,100 injected SQL mistakes in both versions: which are caught by the compiler, the SQL checker and the contract tests (3 minutes) |
+| `node sql-check/history.mjs`, `sh sql-check/history-pg.sh <url>` | The checker on every past version of `src/`, on SQLite and on PostgreSQL |
+| `node types/mutations.mjs` | About 1,500 injected SQL mistakes in both versions: which are caught by the compiler, the SQL checker and the contract tests (5 minutes) |
+| `council/` | The neutral brief, the two independent reports, the author's first answer, and the attempt to disprove the claims |
 | `node agents/grade.mjs` | Eight queries that eight agents wrote without running anything, four in each style (`agents/out/`), graded by tests written before the answers were read |
 
 ## Run it

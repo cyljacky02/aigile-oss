@@ -1,0 +1,285 @@
+c1840ff PostgreSQL src/core.js:2578 function json_valid(text) does not exist
+c1840ff PostgreSQL src/skills.js:245 function instr(text, unknown) does not exist
+c1840ff PostgreSQL src/skills.js:265 function instr(text, unknown) does not exist
+c1840ff {"preparedOnPostgres":432,"postgresProblems":3,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.9"}
+0d3713d {"preparedOnPostgres":432,"postgresProblems":0,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.8"}
+a6eb154 {"preparedOnPostgres":432,"postgresProblems":0,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.8"}
+ae541cc {"preparedOnPostgres":432,"postgresProblems":0,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.8"}
+cc3d382 {"preparedOnPostgres":433,"postgresProblems":0,"statements":609,"checked":575,"notChecked":34,"rowTypes":0,"arguments":383,"problems":0,"seconds":"0.7"}
+7e11d31 {"preparedOnPostgres":432,"postgresProblems":0,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.8"}
+760d8c9 {"preparedOnPostgres":434,"postgresProblems":0,"statements":613,"checked":579,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.7"}
+4ca825c {"preparedOnPostgres":432,"postgresProblems":0,"statements":608,"checked":574,"notChecked":34,"rowTypes":0,"arguments":384,"problems":0,"seconds":"0.8"}
+6905048 {"preparedOnPostgres":435,"postgresProblems":0,"statements":614,"checked":580,"notChecked":34,"rowTypes":0,"arguments":386,"problems":0,"seconds":"0.8"}
+cbf2d58 {"preparedOnPostgres":435,"postgresProblems":0,"statements":614,"checked":580,"notChecked":34,"rowTypes":0,"arguments":386,"problems":0,"seconds":"0.8"}
+9877b96 {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":386,"problems":0,"seconds":"0.8"}
+80c3105 {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+063e224 {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+8ea208e {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+bf0c9bb {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+4a0059e {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+af38665 {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+59dc31d {"preparedOnPostgres":437,"postgresProblems":0,"statements":617,"checked":583,"notChecked":34,"rowTypes":0,"arguments":387,"problems":0,"seconds":"0.8"}
+86633f7 {"preparedOnPostgres":479,"postgresProblems":0,"statements":676,"checked":641,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+74e2bf9 {"preparedOnPostgres":480,"postgresProblems":0,"statements":677,"checked":642,"notChecked":35,"rowTypes":0,"arguments":414,"problems":0,"seconds":"0.8"}
+e9444c5 {"preparedOnPostgres":480,"postgresProblems":0,"statements":676,"checked":641,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+78990a4 {"preparedOnPostgres":480,"postgresProblems":0,"statements":676,"checked":641,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+2bcd721 {"preparedOnPostgres":480,"postgresProblems":0,"statements":678,"checked":643,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+1fced4e {"preparedOnPostgres":480,"postgresProblems":0,"statements":678,"checked":643,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+d19e98e {"preparedOnPostgres":480,"postgresProblems":0,"statements":678,"checked":643,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+ecd1797 {"preparedOnPostgres":480,"postgresProblems":0,"statements":678,"checked":643,"notChecked":35,"rowTypes":0,"arguments":412,"problems":0,"seconds":"0.8"}
+0b85ff4 {"preparedOnPostgres":489,"postgresProblems":0,"statements":700,"checked":665,"notChecked":35,"rowTypes":0,"arguments":437,"problems":0,"seconds":"0.8"}
+9b40fce {"preparedOnPostgres":498,"postgresProblems":0,"statements":709,"checked":674,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.8"}
+405ed85 {"preparedOnPostgres":500,"postgresProblems":0,"statements":711,"checked":676,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.9"}
+4a781b2 {"preparedOnPostgres":500,"postgresProblems":0,"statements":711,"checked":676,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.9"}
+4cd29d9 {"preparedOnPostgres":505,"postgresProblems":0,"statements":712,"checked":677,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.9"}
+5017945 {"preparedOnPostgres":505,"postgresProblems":0,"statements":712,"checked":677,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.9"}
+29d8f34 {"preparedOnPostgres":505,"postgresProblems":0,"statements":713,"checked":678,"notChecked":35,"rowTypes":0,"arguments":438,"problems":0,"seconds":"0.9"}
+dd89f81 {"preparedOnPostgres":515,"postgresProblems":0,"statements":725,"checked":688,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+54212ae {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+70c49f8 {"preparedOnPostgres":535,"postgresProblems":0,"statements":748,"checked":713,"notChecked":35,"rowTypes":0,"arguments":483,"problems":0,"seconds":"0.9"}
+9dc2934     if (seen.has(m[1])) throw new MigrationError(`升級檔編號重複：migrations/${seen.get(m[1])} 和 migrations/${name}`);
+9dc2934 MigrationError: 升級檔編號重複：migrations/012_card_attachments.sql 和 migrations/012_launcher.sql
+fdead00 {"preparedOnPostgres":545,"postgresProblems":0,"statements":761,"checked":724,"notChecked":37,"rowTypes":0,"arguments":490,"problems":0,"seconds":"0.9"}
+4c8620e {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+6eae488 {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+a51b70d {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.8"}
+bccd566 {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+372ecda {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+c7f106e {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.8"}
+c5a03ba {"preparedOnPostgres":515,"postgresProblems":0,"statements":726,"checked":689,"notChecked":37,"rowTypes":0,"arguments":445,"problems":0,"seconds":"0.9"}
+18eeb49 {"preparedOnPostgres":516,"postgresProblems":0,"statements":728,"checked":691,"notChecked":37,"rowTypes":0,"arguments":449,"problems":0,"seconds":"0.8"}
+0b4d3fa {"preparedOnPostgres":516,"postgresProblems":0,"statements":728,"checked":691,"notChecked":37,"rowTypes":0,"arguments":449,"problems":0,"seconds":"0.9"}
+75e8203 {"preparedOnPostgres":516,"postgresProblems":0,"statements":728,"checked":691,"notChecked":37,"rowTypes":0,"arguments":449,"problems":0,"seconds":"0.9"}
+9a0eaea {"preparedOnPostgres":516,"postgresProblems":0,"statements":729,"checked":691,"notChecked":38,"rowTypes":0,"arguments":447,"problems":0,"seconds":"0.9"}
+344c0dd {"preparedOnPostgres":516,"postgresProblems":0,"statements":729,"checked":691,"notChecked":38,"rowTypes":0,"arguments":447,"problems":0,"seconds":"1.0"}
+2fdade8 {"preparedOnPostgres":562,"postgresProblems":0,"statements":776,"checked":737,"notChecked":39,"rowTypes":0,"arguments":487,"problems":0,"seconds":"0.9"}
+13f77ae {"preparedOnPostgres":562,"postgresProblems":0,"statements":776,"checked":737,"notChecked":39,"rowTypes":0,"arguments":487,"problems":0,"seconds":"0.9"}
+7cde2f6 {"preparedOnPostgres":562,"postgresProblems":0,"statements":776,"checked":737,"notChecked":39,"rowTypes":0,"arguments":487,"problems":0,"seconds":"0.9"}
+73bda3f {"preparedOnPostgres":562,"postgresProblems":0,"statements":776,"checked":737,"notChecked":39,"rowTypes":0,"arguments":487,"problems":0,"seconds":"0.9"}
+e86ca01 {"preparedOnPostgres":622,"postgresProblems":0,"statements":843,"checked":803,"notChecked":40,"rowTypes":0,"arguments":545,"problems":0,"seconds":"1.0"}
+e2fb525 {"preparedOnPostgres":640,"postgresProblems":0,"statements":870,"checked":828,"notChecked":42,"rowTypes":0,"arguments":551,"problems":0,"seconds":"1.0"}
+7cba247 {"preparedOnPostgres":663,"postgresProblems":0,"statements":896,"checked":851,"notChecked":45,"rowTypes":0,"arguments":556,"problems":0,"seconds":"1.0"}
+f44bca0 {"preparedOnPostgres":671,"postgresProblems":0,"statements":906,"checked":860,"notChecked":46,"rowTypes":0,"arguments":564,"problems":0,"seconds":"1.0"}
+faa1560 {"preparedOnPostgres":672,"postgresProblems":0,"statements":907,"checked":861,"notChecked":46,"rowTypes":0,"arguments":564,"problems":0,"seconds":"1.0"}
+36c165d {"preparedOnPostgres":673,"postgresProblems":0,"statements":909,"checked":863,"notChecked":46,"rowTypes":0,"arguments":564,"problems":0,"seconds":"1.2"}
+89893dd {"preparedOnPostgres":675,"postgresProblems":0,"statements":912,"checked":865,"notChecked":47,"rowTypes":0,"arguments":565,"problems":0,"seconds":"1.4"}
+94b098e PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+94b098e {"preparedOnPostgres":682,"postgresProblems":1,"statements":918,"checked":871,"notChecked":47,"rowTypes":0,"arguments":568,"problems":0,"seconds":"1.0"}
+b76e0c1 PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+b76e0c1 {"preparedOnPostgres":682,"postgresProblems":1,"statements":918,"checked":871,"notChecked":47,"rowTypes":0,"arguments":568,"problems":0,"seconds":"1.1"}
+024a283 PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+024a283 {"preparedOnPostgres":682,"postgresProblems":1,"statements":918,"checked":871,"notChecked":47,"rowTypes":0,"arguments":568,"problems":0,"seconds":"1.1"}
+07ee9ce PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+07ee9ce {"preparedOnPostgres":698,"postgresProblems":1,"statements":936,"checked":888,"notChecked":48,"rowTypes":0,"arguments":575,"problems":0,"seconds":"1.1"}
+2fd5bcc PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+2fd5bcc {"preparedOnPostgres":700,"postgresProblems":1,"statements":937,"checked":889,"notChecked":48,"rowTypes":0,"arguments":577,"problems":0,"seconds":"1.1"}
+1dbd4bf PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+1dbd4bf {"preparedOnPostgres":701,"postgresProblems":1,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":580,"problems":0,"seconds":"1.1"}
+6926628 PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+6926628 {"preparedOnPostgres":701,"postgresProblems":1,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":580,"problems":0,"seconds":"1.1"}
+61dea94 PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+61dea94 {"preparedOnPostgres":701,"postgresProblems":1,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":580,"problems":0,"seconds":"1.1"}
+0db4739 PostgreSQL src/reviews.js:282 function json_extract(json, unknown) does not exist
+0db4739 {"preparedOnPostgres":703,"postgresProblems":1,"statements":942,"checked":894,"notChecked":48,"rowTypes":0,"arguments":582,"problems":0,"seconds":"1.1"}
+6c69c7b PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+6c69c7b {"preparedOnPostgres":702,"postgresProblems":1,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":581,"problems":0,"seconds":"1.1"}
+41f4471 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+41f4471 {"preparedOnPostgres":707,"postgresProblems":1,"statements":946,"checked":898,"notChecked":48,"rowTypes":0,"arguments":588,"problems":0,"seconds":"1.1"}
+ec24a5d {"preparedOnPostgres":702,"postgresProblems":0,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":581,"problems":0,"seconds":"1.1"}
+17f2aa7 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+17f2aa7 {"preparedOnPostgres":714,"postgresProblems":1,"statements":955,"checked":907,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+6acfce0 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+6acfce0 {"preparedOnPostgres":714,"postgresProblems":1,"statements":955,"checked":907,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+331c9fe PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+331c9fe {"preparedOnPostgres":714,"postgresProblems":1,"statements":955,"checked":907,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+77903b0 {"preparedOnPostgres":702,"postgresProblems":0,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":581,"problems":0,"seconds":"1.1"}
+1a070b7 {"preparedOnPostgres":707,"postgresProblems":0,"statements":946,"checked":898,"notChecked":48,"rowTypes":0,"arguments":588,"problems":0,"seconds":"1.1"}
+80050a3 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+80050a3 {"preparedOnPostgres":715,"postgresProblems":1,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+feb3a96 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+feb3a96 {"preparedOnPostgres":715,"postgresProblems":1,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+c0cda84 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+c0cda84 {"preparedOnPostgres":715,"postgresProblems":1,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.6"}
+9bb0f78 PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+9bb0f78 {"preparedOnPostgres":715,"postgresProblems":1,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+11193ac PostgreSQL src/reviews.js:316 function json_extract(json, unknown) does not exist
+11193ac {"preparedOnPostgres":715,"postgresProblems":1,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+119bfe5 {"preparedOnPostgres":715,"postgresProblems":0,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.2"}
+34bbb9f {"preparedOnPostgres":702,"postgresProblems":0,"statements":940,"checked":892,"notChecked":48,"rowTypes":0,"arguments":581,"problems":0,"seconds":"1.1"}
+2324a4e {"preparedOnPostgres":715,"postgresProblems":0,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+16548b6 {"preparedOnPostgres":715,"postgresProblems":0,"statements":956,"checked":908,"notChecked":48,"rowTypes":0,"arguments":590,"problems":0,"seconds":"1.1"}
+df661dc {"preparedOnPostgres":725,"postgresProblems":0,"statements":973,"checked":925,"notChecked":48,"rowTypes":0,"arguments":597,"problems":0,"seconds":"1.1"}
+ac63054 {"preparedOnPostgres":724,"postgresProblems":0,"statements":973,"checked":925,"notChecked":48,"rowTypes":0,"arguments":597,"problems":0,"seconds":"1.1"}
+d34acd1 {"preparedOnPostgres":736,"postgresProblems":0,"statements":987,"checked":939,"notChecked":48,"rowTypes":0,"arguments":602,"problems":0,"seconds":"1.1"}
+9214120 {"preparedOnPostgres":736,"postgresProblems":0,"statements":987,"checked":939,"notChecked":48,"rowTypes":0,"arguments":602,"problems":0,"seconds":"1.1"}
+f41f1b2 {"preparedOnPostgres":736,"postgresProblems":0,"statements":987,"checked":939,"notChecked":48,"rowTypes":0,"arguments":602,"problems":0,"seconds":"1.1"}
+1144474 PostgreSQL src/flow-ext.js:195 function json(unknown) does not exist
+1144474 PostgreSQL src/flow-ext.js:599 syntax error at or near "j"
+1144474 PostgreSQL src/flow-v2-cards.js:191 syntax error at or near "AS"
+1144474 PostgreSQL src/flow-v2-cards.js:775 syntax error at or near "AS"
+1144474 {"preparedOnPostgres":900,"postgresProblems":4,"statements":1292,"checked":1227,"notChecked":65,"rowTypes":0,"arguments":942,"problems":2,"seconds":"1.5"}
+16d3e0c PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+16d3e0c PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+16d3e0c {"preparedOnPostgres":1199,"postgresProblems":2,"statements":1569,"checked":1468,"notChecked":101,"rowTypes":0,"arguments":999,"problems":4,"seconds":"2.2"}
+0cfe84b PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+0cfe84b PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+0cfe84b {"preparedOnPostgres":1214,"postgresProblems":2,"statements":1595,"checked":1494,"notChecked":101,"rowTypes":0,"arguments":1014,"problems":4,"seconds":"1.7"}
+524e920 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+524e920 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+524e920 {"preparedOnPostgres":1197,"postgresProblems":2,"statements":1571,"checked":1471,"notChecked":100,"rowTypes":0,"arguments":1019,"problems":4,"seconds":"2.1"}
+82e4ac9 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+82e4ac9 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+82e4ac9 {"preparedOnPostgres":1202,"postgresProblems":2,"statements":1578,"checked":1478,"notChecked":100,"rowTypes":0,"arguments":1015,"problems":4,"seconds":"1.7"}
+667f08a PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+667f08a PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+667f08a {"preparedOnPostgres":1202,"postgresProblems":2,"statements":1578,"checked":1478,"notChecked":100,"rowTypes":0,"arguments":1015,"problems":4,"seconds":"1.8"}
+88bd050 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+88bd050 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+88bd050 {"preparedOnPostgres":1204,"postgresProblems":2,"statements":1598,"checked":1494,"notChecked":104,"rowTypes":0,"arguments":1041,"problems":4,"seconds":"1.7"}
+24b67dd PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+24b67dd PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+24b67dd {"preparedOnPostgres":1224,"postgresProblems":2,"statements":1633,"checked":1527,"notChecked":106,"rowTypes":0,"arguments":1057,"problems":4,"seconds":"1.8"}
+f4f8cf6 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+f4f8cf6 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+f4f8cf6 {"preparedOnPostgres":1224,"postgresProblems":2,"statements":1633,"checked":1527,"notChecked":106,"rowTypes":0,"arguments":1057,"problems":4,"seconds":"1.8"}
+e82c736 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+e82c736 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+e82c736 {"preparedOnPostgres":1226,"postgresProblems":2,"statements":1636,"checked":1530,"notChecked":106,"rowTypes":0,"arguments":1059,"problems":4,"seconds":"2.1"}
+742e0cd PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+742e0cd PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+742e0cd {"preparedOnPostgres":1236,"postgresProblems":2,"statements":1649,"checked":1541,"notChecked":108,"rowTypes":0,"arguments":1069,"problems":4,"seconds":"1.9"}
+dee489c PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+dee489c PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+dee489c {"preparedOnPostgres":1237,"postgresProblems":2,"statements":1651,"checked":1543,"notChecked":108,"rowTypes":0,"arguments":1069,"problems":4,"seconds":"1.8"}
+17dd66c PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+17dd66c PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+17dd66c {"preparedOnPostgres":1237,"postgresProblems":2,"statements":1654,"checked":1543,"notChecked":111,"rowTypes":0,"arguments":1069,"problems":4,"seconds":"2.4"}
+79207ae PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+79207ae PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+79207ae {"preparedOnPostgres":1237,"postgresProblems":2,"statements":1654,"checked":1543,"notChecked":111,"rowTypes":0,"arguments":1069,"problems":4,"seconds":"2.1"}
+0a652ea PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+0a652ea PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+0a652ea {"preparedOnPostgres":1247,"postgresProblems":2,"statements":1666,"checked":1554,"notChecked":112,"rowTypes":0,"arguments":1072,"problems":4,"seconds":"2.2"}
+bc40d7c PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+bc40d7c PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+bc40d7c {"preparedOnPostgres":1247,"postgresProblems":2,"statements":1666,"checked":1554,"notChecked":112,"rowTypes":0,"arguments":1072,"problems":4,"seconds":"2.0"}
+6622123 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+6622123 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+6622123 {"preparedOnPostgres":1251,"postgresProblems":2,"statements":1670,"checked":1558,"notChecked":112,"rowTypes":0,"arguments":1072,"problems":4,"seconds":"2.6"}
+6956886 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+6956886 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+6956886 {"preparedOnPostgres":1253,"postgresProblems":2,"statements":1671,"checked":1559,"notChecked":112,"rowTypes":0,"arguments":1078,"problems":4,"seconds":"2.7"}
+2372062 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+2372062 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+2372062 {"preparedOnPostgres":1253,"postgresProblems":2,"statements":1671,"checked":1559,"notChecked":112,"rowTypes":0,"arguments":1078,"problems":4,"seconds":"2.3"}
+f3facd7 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+f3facd7 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+f3facd7 {"preparedOnPostgres":1271,"postgresProblems":2,"statements":1691,"checked":1575,"notChecked":116,"rowTypes":0,"arguments":1079,"problems":5,"seconds":"2.3"}
+75ee1d3 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+75ee1d3 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+75ee1d3 {"preparedOnPostgres":1254,"postgresProblems":2,"statements":1675,"checked":1555,"notChecked":120,"rowTypes":0,"arguments":1035,"problems":5,"seconds":"2.4"}
+d9a9059 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+d9a9059 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+d9a9059 {"preparedOnPostgres":1255,"postgresProblems":2,"statements":1676,"checked":1556,"notChecked":120,"rowTypes":0,"arguments":1035,"problems":5,"seconds":"3.3"}
+0c0942e PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+0c0942e PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+0c0942e {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.5"}
+ab83ed9 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+ab83ed9 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+ab83ed9 {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.5"}
+0fb6d5b PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+0fb6d5b PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+0fb6d5b {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.4"}
+47b379d PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+47b379d PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+47b379d {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.5"}
+38ec7cd PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+38ec7cd PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+38ec7cd {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.6"}
+dce8518 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+dce8518 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+dce8518 {"preparedOnPostgres":1262,"postgresProblems":2,"statements":1690,"checked":1565,"notChecked":125,"rowTypes":0,"arguments":1038,"problems":5,"seconds":"2.3"}
+05986aa PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+05986aa PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+05986aa {"preparedOnPostgres":1269,"postgresProblems":2,"statements":1700,"checked":1575,"notChecked":125,"rowTypes":0,"arguments":1042,"problems":5,"seconds":"2.4"}
+ac535e2 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+ac535e2 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+ac535e2 {"preparedOnPostgres":1281,"postgresProblems":2,"statements":1713,"checked":1588,"notChecked":125,"rowTypes":0,"arguments":1043,"problems":5,"seconds":"2.5"}
+3ab3fcb PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+3ab3fcb PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+3ab3fcb {"preparedOnPostgres":1281,"postgresProblems":2,"statements":1713,"checked":1588,"notChecked":125,"rowTypes":0,"arguments":1043,"problems":5,"seconds":"2.3"}
+e7ca617 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+e7ca617 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+e7ca617 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":997,"problems":1,"seconds":"2.4"}
+f650672 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+f650672 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+f650672 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":997,"problems":1,"seconds":"2.5"}
+5e4d253 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+5e4d253 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+5e4d253 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.8"}
+a81855b PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+a81855b PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+a81855b {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.4"}
+05a6d7e PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+05a6d7e PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+05a6d7e {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.2"}
+bcbd9cd PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+bcbd9cd PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+bcbd9cd {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.3"}
+f5e13c3 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+f5e13c3 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+f5e13c3 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.2"}
+917e961 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+917e961 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+917e961 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.4"}
+24ae6c1 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+24ae6c1 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+24ae6c1 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":0,"arguments":1002,"problems":1,"seconds":"2.1"}
+d17f40f PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+d17f40f PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+d17f40f {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":1,"arguments":1003,"problems":1,"seconds":"2.1"}
+28fdf9a PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+28fdf9a PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+28fdf9a {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":1,"arguments":1003,"problems":1,"seconds":"2.1"}
+9f005a6 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+9f005a6 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+9f005a6 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":1,"arguments":1003,"problems":1,"seconds":"2.2"}
+c02f958 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+c02f958 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+c02f958 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":1,"arguments":1003,"problems":1,"seconds":"2.1"}
+3515dd0 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+3515dd0 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+3515dd0 {"preparedOnPostgres":1239,"postgresProblems":2,"statements":1711,"checked":1587,"notChecked":124,"rowTypes":1,"arguments":1003,"problems":1,"seconds":"2.1"}
+95e69cf PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+95e69cf PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+95e69cf {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1708,"checked":1584,"notChecked":124,"rowTypes":9,"arguments":1026,"problems":1,"seconds":"2.5"}
+579bd54 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+579bd54 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+579bd54 {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1708,"checked":1584,"notChecked":124,"rowTypes":9,"arguments":1026,"problems":1,"seconds":"2.0"}
+e9eeb28 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+e9eeb28 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+e9eeb28 {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1708,"checked":1584,"notChecked":124,"rowTypes":9,"arguments":1026,"problems":1,"seconds":"2.1"}
+edb0b67 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+edb0b67 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+edb0b67 {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1708,"checked":1584,"notChecked":124,"rowTypes":9,"arguments":1026,"problems":1,"seconds":"2.1"}
+68571d0 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+68571d0 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+68571d0 {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1707,"checked":1583,"notChecked":124,"rowTypes":15,"arguments":1041,"problems":1,"seconds":"2.0"}
+da847ba PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+da847ba PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+da847ba {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1707,"checked":1584,"notChecked":123,"rowTypes":22,"arguments":1078,"problems":1,"seconds":"2.4"}
+e45222e PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+e45222e PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+e45222e {"preparedOnPostgres":1229,"postgresProblems":2,"statements":1707,"checked":1584,"notChecked":123,"rowTypes":26,"arguments":1085,"problems":1,"seconds":"2.7"}
+8515638 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+8515638 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+8515638 {"preparedOnPostgres":1232,"postgresProblems":2,"statements":1706,"checked":1585,"notChecked":121,"rowTypes":33,"arguments":1118,"problems":4,"seconds":"2.6"}
+c01e78d PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+c01e78d PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+c01e78d {"preparedOnPostgres":1232,"postgresProblems":2,"statements":1706,"checked":1585,"notChecked":121,"rowTypes":33,"arguments":1118,"problems":4,"seconds":"2.1"}
+1142f68 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+1142f68 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+1142f68 {"preparedOnPostgres":1241,"postgresProblems":2,"statements":1706,"checked":1588,"notChecked":118,"rowTypes":33,"arguments":1118,"problems":1,"seconds":"1.9"}
+6385492 PostgreSQL src/flow-ext.js:205 function json(unknown) does not exist
+6385492 PostgreSQL src/flow-ext.js:738 syntax error at or near "j"
+6385492 {"preparedOnPostgres":1241,"postgresProblems":2,"statements":1706,"checked":1588,"notChecked":118,"rowTypes":33,"arguments":1118,"problems":1,"seconds":"1.9"}
