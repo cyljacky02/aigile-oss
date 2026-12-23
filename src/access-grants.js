@@ -43,8 +43,9 @@ export function createAccessShadow({ db, onDifference = () => {} }) {
   // 寫入完成後才標記：先標記的話，別的請求可能拿寫入前的資料投影完又清掉標記
   observed.run = async (sql, ...args) => { try { return await db.run(sql, ...args); } finally { watch([[sql, args]]); } };
   observed.batch = async (statements, ...rest) => { try { return await db.batch(statements, ...rest); } finally { watch(statements); } };
-
-  for (const read of ['get', 'all']) observed[read] = async (sql, ...args) => { try { return await db[read](sql, ...args); } finally { if (returnsRows(sql)) watch([[sql, args]]); } }; // 用 RETURNING 的寫入
+  for (const method of ['get', 'all']) { // 用 RETURNING 的寫入
+    observed[method] = async (sql, ...args) => { try { return await db[method](sql, ...args); } finally { if (returnsRows(sql)) watch([[sql, args]]); } };
+  }
 
   async function expected() {
     const [participants, memberships, projects, settings] = await Promise.all([
