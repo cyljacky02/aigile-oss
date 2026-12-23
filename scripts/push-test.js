@@ -8,7 +8,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/web-push.js';
-import { pushContent } from '../src/push.js';
+import { pushContent } from '../src/push.ts';
 
 const enc = new TextEncoder();
 const concat = (...p) => Uint8Array.from(p.flatMap(x => [...x]));
