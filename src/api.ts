@@ -1,5 +1,6 @@
 // TypeScript 後端模組共用的型別與錯誤。模組寫法照 audit-log.ts，規則見 CONTRIBUTING.md「後端程式」
 import type { Context } from "hono";
+import type { Tables } from "./db-tables.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -20,10 +21,21 @@ export class ApiError extends Error {
 export const invalid = (message: string) =>
   new ApiError(400, "INVALID_REQUEST", message);
 
+/**
+ * 一張表的一列，或只有 SELECT 的那幾欄：Row<"cards", "seq" | "title">。
+ * 只保證欄位名稱和型別跟 schema.sql 一致，不檢查 SQL 真的選了這些欄位。
+ */
+export type Row<
+  Table extends keyof Tables,
+  Column extends keyof Tables[Table] = keyof Tables[Table],
+> = Pick<Tables[Table], Column>;
+/** LEFT JOIN 過來的欄位：對不到時每一欄都是 null */
+export type Joined<Columns> = { [Key in keyof Columns]: Columns[Key] | null };
+
 /** SQLite、D1、Postgres 共用的資料庫介面。batch 是一個交易，回傳每句改了幾列 */
 export interface Db {
-  get<Row>(sql: string, ...args: unknown[]): Promise<Row | null>;
-  all<Row>(sql: string, ...args: unknown[]): Promise<Row[]>;
+  get<Result>(sql: string, ...args: unknown[]): Promise<Result | null>;
+  all<Result>(sql: string, ...args: unknown[]): Promise<Result[]>;
   run(sql: string, ...args: unknown[]): Promise<{ changes: number }>;
   batch(statements: [sql: string, args: unknown[]][]): Promise<number[]>;
 }
