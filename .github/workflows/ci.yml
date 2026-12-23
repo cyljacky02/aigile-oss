@@ -1,6 +1,7 @@
-# CI: the full test suite (including the real-browser UI tests) on Linux, Windows and macOS, always on a real PostgreSQL
-# of that platform, plus the oldest supported PostgreSQL and Node, upgrades from every release, a native Windows
-# installation that follows the documentation, and Docker.
+# CI: the full test suite (including the real-browser UI tests) on Linux and Windows, where the server is deployed, always on
+# a real PostgreSQL of that platform, plus the oldest supported PostgreSQL and Node, upgrades from every release, a native
+# Windows installation that follows the documentation, and Docker. Members also use Macs, so the tools that run on their
+# computers (watcher, launcher, setup scripts) are tested on macOS.
 # Tests only ever connect to a database on the runner itself.
 # Publishing the image to ghcr.io on a version tag is in release.yml.
 name: CI
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-latest]
         postgres: [18]
         include:
           - os: ubuntu-latest
@@ -57,7 +58,7 @@ jobs:
         with:
           version: ${{ matrix.postgres }}
       # UI tests drive a real headless Chrome (scripts/browser-kit.js looks in the usual install path of each OS;
-      # GitHub's Ubuntu, Windows and macOS images all ship Google Chrome). Fail here instead of silently skipping UI tests.
+      # GitHub's Ubuntu and Windows images ship Google Chrome). Fail here instead of silently skipping UI tests.
       - name: Show tool versions
         run: |
           node --version
@@ -88,6 +89,25 @@ jobs:
         with:
           name: playwright-${{ matrix.os }}-pg${{ matrix.postgres }}
           path: web/test-results
+
+  # Only what runs on a member's Mac. The server is not deployed there.
+  member-tools-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: ./.github/actions/postgres
+        with:
+          version: 18
+      - run: npm ci
+      - run: npm run web:build
+      - run: node scripts/run-all.js launcher- watcher- wait- start- setup- one-line-start codex- antigravity- copilot- mcp- skill-sync single-online foreground-approval
+        env:
+          CI: 'true'
+          TEST_JOBS: '3'
 
   # Every release since 1.0.0 creates and fills its own database, then this version upgrades it (PostgreSQL) or imports it (SQLite).
   upgrades:
