@@ -65,7 +65,7 @@ try {
   write(path.join(bare, 'dist/index.html'), '<!doctype html>'); // 不用先建置網頁
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(bare, 'node_modules'), 'junction');
   const port = await freePort();
-  const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: bare, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', AIGILE_TEST_PG_URL: '', DATABASE_URL: '' } });
+  const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: bare, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', DATABASE_URL: '' } });
   const closed = new Promise(resolve => server.on('close', resolve));
   let out = ''; for (const s of [server.stdout, server.stderr]) s.on('data', d => { out += d; });
   try {

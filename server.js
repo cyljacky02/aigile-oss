@@ -5,7 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './src/ts-loader.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
-import { assertNoSqliteLeftBehind, connectPg, describeUrl, openPgDb, pgTarget } from './src/db-pg.js';
 import { holdServerLock } from './src/server-lock.js';
 import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
@@ -20,7 +19,7 @@ import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Su
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
 
 // 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
-const { createApp } = await import('./src/core.js').catch(e => {
+const [{ createApp }, { assertNoSqliteLeftBehind, connectPg, describeUrl, openPgDb, pgTarget }] = await Promise.all([import('./src/core.js'), import('./src/db-pg.js')]).catch(e => {
   if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
   console.error(`缺少執行需要的套件，請先執行 npm ci --omit=dev，或改用 npm start（會自動安裝）。\n${e.message}`);
   process.exit(1);
