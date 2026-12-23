@@ -168,4 +168,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: bash scripts/ci/docker.sh
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/ci/docker.mjs
