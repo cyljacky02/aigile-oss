@@ -1,5 +1,13 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — Generated types now, Kysely decided in 2.5, no Drizzle
+
+The owner approved alternative D of the [database evaluation](../research/database-architecture-evaluation.md) as the immediate direction, not necessarily as the final architecture: keep the SQL, adapters and migration system, and add row types generated from `src/schema.sql`. Do not adopt Drizzle or replace the migration system. Whether to add Kysely as a compile-only query builder is decided by the owner in step 2.5, with compile-time SQL safety and long-term developer experience weighted significantly because AI agents write most of the code. The prototypes stay on `cyljacky02/refactor/backend-modernization-phase-2`, which must not be deleted. Reopen Drizzle only under the conditions in section 8 of the evaluation.
+
+## 2026-12-23 — Merge the modernization into main after Phases 1 and 2
+
+This replaces the timing in "Backend modernization collects on its own branch" below. `integrate/backend-modernization` goes into `main` when Phases 1 and 2 are complete and the database architecture and conventions for new code are settled. Existing SQL does not have to be converted first. The remaining modules then move step by step alongside product work. The final merge into `main` still needs the owner. Reopen if 2.5 changes the architecture in a way that needs more work first.
+
 ## 2026-12-23 — Backend modernization collects on its own branch
 
 The owner chose to merge every backend modernization PR into `integrate/backend-modernization` and merge that branch into `main` once, when the whole modernization is done. Agents may merge backend modernization PRs into it after review and checks. Merge `main` into it regularly so the final merge stays small. The final merge into `main` still needs the owner. Reopen if part of the work has to ship earlier.
