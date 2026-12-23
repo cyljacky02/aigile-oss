@@ -14,14 +14,6 @@ runs:
           postgres:${{ inputs.version }}-alpine -c max_connections=300 -c fsync=off
         for i in $(seq 1 60); do docker exec postgres pg_isready -h 127.0.0.1 -U postgres -d aigile_test && exit 0; sleep 1; done
         docker logs postgres; exit 1
-    - if: runner.os == 'macOS'
-      shell: bash
-      run: |
-        brew install --quiet postgresql@${{ inputs.version }}
-        bin="$(brew --prefix postgresql@${{ inputs.version }})/bin"
-        "$bin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -E UTF8 --locale=C --auth=trust >/dev/null
-        "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" -o '-c max_connections=300 -c fsync=off -c listen_addresses=127.0.0.1 -k /tmp' -w start
-        "$bin/createdb" -h 127.0.0.1 -U postgres aigile_test
     - if: runner.os == 'Windows'
       shell: pwsh
       run: |

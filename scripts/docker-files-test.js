@@ -5,7 +5,7 @@
 // 3. .dockerignore 排除 data、.aigile、node_modules、密鑰檔
 // 4. README 的快速開始是 Docker，本機第二
 // 5. 打 v* 標籤自動建 amd64／arm64 映像推到 ghcr.io，標版本號與 latest；README 中英文都有「不用 clone 直接用映像」（docker run 與 compose，資料掛 volume）
-// 6. CI 在 ubuntu、windows 跑全部測試（Node 22），macOS 只跑成員電腦上的工具，檢查 checkout 是 LF、找得到瀏覽器
+// 6. CI 在 ubuntu、windows 跑全部測試（Node 22），檢查 checkout 是 LF、找得到瀏覽器
 // 用法：node scripts/docker-files-test.js
 import fs from 'node:fs';
 import assert from 'node:assert';
@@ -103,7 +103,6 @@ try {
   const ci = read('.github/workflows/ci.yml');
   assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：伺服器會部署的兩個平台跑全套');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
-  assert.match(ci, /member-tools-macos:[\s\S]*runs-on: macos-latest[\s\S]*run-all\.js launcher- watcher-/, 'CI：成員電腦上的工具在 macOS 測');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /postgres: \[18\][\s\S]*postgres: 16/, 'CI：最新和最舊支援的 PostgreSQL');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');

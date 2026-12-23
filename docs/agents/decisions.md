@@ -1,8 +1,8 @@
 # Fork maintenance decisions
 
-## 2026-12-23 — No full CI run on macOS
+## 2026-12-23 — No macOS in CI
 
-The owner pointed out that the server is never deployed on macOS (Intel). CI runs the full suite on Linux and Windows only. A small job on Apple Silicon tests what members run on their own Macs: the watcher, the launcher and the setup scripts. Reopen if the server is to be supported on macOS.
+The owner dropped every macOS job from CI: the server is never deployed there, and the owner's Mac is enough. CI runs on Linux and Windows. Members do run the watcher, launcher and setup scripts on Macs, so run the server suite on a Mac before a release that changes `public/*.mjs` or `packages/aigile-launcher`. Reopen if the server is to be supported on macOS.
 
 ## 2026-12-23 — PostgreSQL only, Node.js only
 
