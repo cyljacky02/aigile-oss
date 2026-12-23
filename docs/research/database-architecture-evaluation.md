@@ -15,26 +15,29 @@ Phase 2.0 of the backend modernization. Evaluated 2026-12-23 at `b7d7141` on `in
 
 Two numbers decide it:
 
-- **All database infrastructure is 569 lines of code.** A query library could remove at most 53 of them (the query half of the PostgreSQL translator), and only after the last hand-written SQLite query is gone. There are 1,612 SQL statements in 55 files today, counted from the syntax tree; the older figure of about 1,280 is out of date.
+- **All database infrastructure is 569 lines of code.** A query library could remove 53 of them (the query half of the PostgreSQL translator), and only after the last hand-written SQLite query is gone. Drizzle's drivers could also replace parts of the adapters, but the prototype needed 83 new lines to do that. There are 1,612 SQL statements in 55 files today, counted from the syntax tree; the older figure of about 1,280 is out of date.
 - **Kysely and Drizzle catch 10 of 11 kinds of SQL mistake while compiling. The existing SQL with generated types catches 1.** This is the real benefit of a library. It is priority 5, and it costs a dependency and two query styles side by side for as long as the move takes, which counts against priority 3.
 
-The evaluation also found **two problems in the current product**. They matter more than the choice of library and are in section 2.
+The evaluation also found **two weak spots in the current product** (section 2). Neither is urgent; both should be fixed before more write-heavy modules move.
 
-## 2. Problems found in the current product
+## 2. Weak spots found in the current product
 
 Neither was changed here, because production behavior is out of scope.
 
-1. **Nine writes go around the restore lock.** The lock covers `db.run` and `db.batch`. A write that uses `RETURNING` goes through `db.get`, which is not covered: `cards.js:1418`, `core.js:4074`, `login.js:131` and `164`, `launcher.js:240`, `432`, `597`, `782` and `819`. A request that passed the check at the start can still write after a restore has begun. Reproduced on SQLite, D1, PostgreSQL 16 and 17 with the production lock code. The window is short. The workspace write fence in `workspace-write-node.js` has the same gap in its code; that one was read, not tested.
-2. **A careless SQLite or D1 table rebuild deletes related rows without an error.** Foreign keys stay on inside a migration, so `DROP TABLE messages` also deletes `human_intro_notices`. Reproduced with the production migration runner. No released migration does this today. Drizzle Kit's generated rebuild has the same fault ([drizzle-orm#5782](https://github.com/drizzle-team/drizzle-orm/issues/5782)).
+1. **A careless SQLite or D1 table rebuild deletes related rows without an error.** Foreign keys stay on inside a migration, so `DROP TABLE messages` also deletes `human_intro_notices`. Reproduced with the production migration runner. No released migration does this today. Drizzle Kit's generated rebuild has the same fault ([drizzle-orm#5782](https://github.com/drizzle-team/drizzle-orm/issues/5782)).
+2. **Nine writes go around the restore lock. The effect today is small.** The lock covers `db.run` and `db.batch`. A write that uses `RETURNING` goes through `db.get`, which is not covered: `cards.js:1418`, `core.js:4074`, `login.js:131` and `164`, `launcher.js:240`, `432`, `597`, `782` and `819`. Reproduced on all four databases.
+   A restore can only begin on an empty site, so most of the nine have nothing to write to at that moment. Tested through the real application: with one card present the restore is refused (`NOT_EMPTY`), and on an empty site a failed-login counter was written after the restore had begun. That counter is not part of a backup. Reading the other call sites turned up no way to damage restored data. It still has to be closed before new modules rely on `RETURNING`. The workspace write fence in `workspace-write-node.js` has the same gap in its code; that one was read, not tested.
 
 ## 3. How it was tested
 
 | Layer | What ran | Result |
 | --- | --- | --- |
-| Slices | The five operations on `node:sqlite`, D1, PostgreSQL 16 and 17. 300 random audit filters and 120 random card-timing filters per run, compared with the production SQL. The audit results are also compared with a plain JavaScript filter that uses no SQL | 214 checks pass, 6 fail. Four of the six are problem 1 above, two are C's insert trap |
+| Slices | The five operations on `node:sqlite`, D1, PostgreSQL 16 and 17. 300 random audit filters and 120 random card-timing filters per run, compared with the production SQL. The audit results are also compared with a plain JavaScript filter that uses no SQL | 214 checks pass, 6 fail. Four of the six are the lock gap in the current product (section 2), two are C's insert trap |
 | The product's own tests | 34 test files with each alternative swapped into the real application by a loader hook, including sign-in, permissions, webhook delivery and backup | 17 of 17 runs pass every file |
 | Workers | The real `worker.js` with each alternative, in local workerd | 17 of 17 pass |
-| Migrations | Ten scenarios on all four databases, with disposable copies of the full production schema | Section 6 |
+| Migrations | The scenarios in section 6 on all four databases, with disposable copies of the full production schema | Results in section 6 |
+
+The slices also ran on Linux (Alpine, Node 24, SQLite) with the same results.
 
 D1, workerd and Hyperdrive were local emulation. **Hosted Cloudflare (D1, Hyperdrive, the deploy button) was NOT RUN**, because it needs an account and would deploy something.
 
@@ -107,7 +110,7 @@ Speed does not separate the alternatives. Most of B's and C's delay on PostgreSQ
 | Nullable column used as text | Caught | Caught | Caught |
 | Misspelled column inside a raw SQL fragment | Missed | Missed | Missed |
 
-D finds misspelled names when a test runs the query, not while compiling. The product's test suite ran 1,713 different SQL texts on SQLite. 1,407 of them (82%) need only `?` changed to `$1` for PostgreSQL; 306 need a real translation, mostly `json_each` (188) and `LIKE` (120). A library would not remove those cases: the prototypes still write a separate `json_each` or `ANY` fragment for each database.
+The 11 cases are short examples chosen for this test, so the counts show which kinds are covered, not how many real bugs a library would stop. D finds misspelled names when a test runs the query, not while compiling. The product's test suite ran 1,722 different SQL texts on SQLite. 1,415 of them (82%) need only `?` changed to `$1` for PostgreSQL; 307 need a real translation, mostly `json_each` (188) and `LIKE` (121). A library would not remove those cases: the prototypes still write a separate `json_each` or `ANY` fragment for each database.
 
 ## 6. Schema and migrations
 
@@ -123,7 +126,7 @@ D finds misspelled names when a test runs the query, not while compiling. The pr
 | Composite `UNIQUE` (stops duplicate requests) | **6 lost, not reported before** | Kept | Yes |
 | JSON text columns | 6 of them become parsed JSON | Kept | Yes |
 
-After these corrections, a new database is identical to production on all four databases: 836 facts compared on SQLite and D1, 1,076 on PostgreSQL. **So no alternative needs a schema redesign.** Triggers, collations and ordering can all stay.
+After these corrections, a new database is identical to production on all four databases: 836 facts compared on SQLite and D1, 1,076 on PostgreSQL. As a second check that shares no code with the first, `pg_dump` of both PostgreSQL 17 databases gives the same 1,074 distinct lines. **So no alternative needs a schema redesign.** Triggers, collations and ordering can all stay.
 
 Drizzle has no API for collations ([#638](https://github.com/drizzle-team/drizzle-orm/issues/638), open since 2023) or triggers ([#6693](https://github.com/drizzle-team/drizzle-orm/issues/6693)).
 
@@ -136,6 +139,7 @@ Drizzle has no API for collations ([#638](https://github.com/drizzle-team/drizzl
 | Existing site, custom baseline code | PASS | Not needed | PASS |
 | Add a column, add an index | PASS | PASS | PASS (column) |
 | Rebuild a table with foreign keys, SQLite and D1 | **FAIL** as generated | PASS, hand-written | NOT RUN |
+| The same rebuild written without care | **FAIL**, related rows deleted | **FAIL**, related rows deleted | NOT RUN |
 | The same on PostgreSQL | PASS, generated `ALTER` | PASS, hand-written `ALTER` | NOT RUN |
 | Data migration | PASS, hand-written | PASS, hand-written | NOT RUN |
 | Failed migration leaves nothing behind | PASS | PASS | **FAIL** on SQLite and D1 |
@@ -147,8 +151,9 @@ Drizzle has no API for collations ([#638](https://github.com/drizzle-team/drizzl
 
 The real `scripts/migrate.js --local` was also run through the wrangler command line: 5 of 5 scenarios pass.
 
-Three points about A:
+Four points about A:
 
+- An older program is accepted because Drizzle's migrator only looks for local migrations that the database lacks (`getMigrationsToRun` in `drizzle-orm/migrator.utils.js`), never the other way round.
 - Drizzle's own way to adopt an existing database (`init`) refuses when more than one migration ships. A site that skips a version always has more than one.
 - The old runner and the table half of `sql-pg.js` have to stay as long as sites on older versions may upgrade. A adds a second migration system; it does not replace the first.
 - The generated rebuilds stop on the view, the triggers or the foreign keys. After the view is dropped by hand, the rebuild of `messages` commits and the related rows are gone.
@@ -177,7 +182,7 @@ Lines of code, without comments and blank lines.
 | Hand-written infrastructure | 569 | 569 | 569 | 569 | 569 while old sites can upgrade |
 | Added by hand | — | 18 | 18 | 69 | 129, plus baseline, downgrade check and start-up lock |
 | Generated schema or types | — | 953 | 953 | 1,089 | 2,283, and hand-maintained afterwards |
-| Removable after the last SQLite query is gone | — | 0 | 53 | 0 | 53, and parts of the adapters |
+| Removable after the last SQLite query is gone | — | 0 | 53 | 0 | 53, and parts of the adapters (83 of the added lines replace them) |
 | The four prototype modules' queries | — | 105 | 120 | 131 | 131 |
 | Places that differ by database, in the prototype | — | 0 | 1 with native PostgreSQL SQL | 1 new translation rule | 3 write paths, 2 list helpers, 2 schemas |
 | New runtime packages | — | 0 | 1, with no dependencies of its own | 1 | 1, and 1 for development |
@@ -193,9 +198,9 @@ Each step is one pull request into `integrate/backend-modernization`.
 
 | Step | Content | Done when |
 | --- | --- | --- |
-| 2.1 | Close the restore lock gap: adapters return rows from `batch`; the lock and the workspace fence cover `RETURNING`; the nine calls use it | The slice 5 tests are in `scripts/`, fail before the change, and pass on SQLite and PostgreSQL. `worker-smoke` covers D1 |
+| 2.1 | Add `generate-types.mjs`, `tables.ts` and the `--check` to `server:check`. The four TypeScript modules use the generated row types instead of their own | Changing `schema.sql` without regenerating fails CI |
 | 2.2 | Make rebuilds safe: a test runs each new migration on related rows and fails if any disappear. The parked-rows recipe goes into `CONTRIBUTING.md` | The careless rebuild from this evaluation is stopped by the test |
-| 2.3 | Add `generate-types.mjs`, `tables.ts` and the `--check` to `server:check`. The four TypeScript modules use the generated row types instead of their own | Changing `schema.sql` without regenerating fails CI |
+| 2.3 | Close the restore lock gap: adapters return rows from `batch`; the lock and the workspace fence cover `RETURNING`; the nine calls use it | The slice 5 tests are in `scripts/`, fail before the change, and pass on SQLite and PostgreSQL. `worker-smoke` covers D1 |
 | 2.4 | Move group 2 (`join`, `human-intros`, `force-stop`, `recovery`, 25 APIs) with the generated types. Write down every SQL mistake that review or tests catch | Same behavior on SQLite, D1 and PostgreSQL |
 | 2.5 | Decide on Kysely with that list. **Owner decision** | See below |
 
@@ -208,7 +213,20 @@ Each step is one pull request into `integrate/backend-modernization`.
 ## 9. What was not tested
 
 - Hosted Cloudflare: D1, Hyperdrive, latency and the deploy button. NOT RUN.
-- Windows and Linux for the prototypes. They ran on macOS, plus Alpine containers for the Node versions.
+- Windows. The prototypes ran on macOS, and the slices on Linux with SQLite only.
 - `push.ts`. The project templates stand in for the write slice.
 - The end state of A or B with every query converted. Its cost is an estimate.
 - Kysely's Migrator for new installations, rebuilds and data migrations. It had already failed the atomicity check.
+
+## 10. Independent review
+
+A reviewer from another model family got the goal, the claims and the files, and tried to disprove them. It confirmed the facts from the raw results and pointed out four things, all handled above:
+
+| Point | Outcome |
+| --- | --- |
+| The effect of the restore lock gap was never measured | Correct. Testing it through the application lowered it from a serious problem to a small one (section 2) |
+| "Passes every scenario" hid the careless rebuild | Correct. It now has its own row in section 6 |
+| "At most 53 lines" ignored the adapters | Correct. Section 1 and section 7 now say so |
+| The schema comparison relied on one tool | Checked again with `pg_dump`: identical |
+
+It also suggested testing Drizzle with hand-written SQL migrations. That is alternative C.

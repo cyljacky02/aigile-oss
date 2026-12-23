@@ -27,6 +27,8 @@ docker run -d --rm --name aigile-eval-pg17 -e POSTGRES_PASSWORD=test -e POSTGRES
 | `node migrations/existing-runner.mjs` | The same scenarios with the production runner (B, C, D) |
 | `node migrations/kysely-migrator.mjs` | Kysely's own Migrator, judged separately |
 | `node tests/contract.mjs` | The five slices: same reads, same writes, atomicity, restore lock |
+| `node tests/lock-impact.mjs` | How much the `RETURNING` gap in the restore lock matters in the real application |
+| `node schema/pg-dump-check.mjs` | A second schema comparison, with `pg_dump` |
 | `node tests/product-suite.mjs` | The product's own tests with each alternative swapped in (run `npm run web:build` in the root first; about 10 minutes) |
 | `node drivers/node-sqlite.mjs` | What each library needs from `node:sqlite`; run it in `node:22.13.0-alpine` too |
 | `node drivers/workers.mjs` | Bundle size, and the real Worker in local workerd on D1 and Hyperdrive |
