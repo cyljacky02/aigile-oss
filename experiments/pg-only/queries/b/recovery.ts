@@ -115,12 +115,13 @@ const notEvidence = (orm: Orm) =>
       orm
         .select({ id: approvals.message_id })
         .from(approvals)
-        .where(
-          or(
-            eq(approvals.message_id, messages.id),
-            eq(approvals.message_id, messages.reply_to),
-          ),
-        ),
+        .where(eq(approvals.message_id, messages.id)),
+    ),
+    notExists(
+      orm
+        .select({ id: approvals.message_id })
+        .from(approvals)
+        .where(eq(approvals.message_id, messages.reply_to)),
     ),
     notExists(
       orm

@@ -1,0 +1,268 @@
+{
+ "rounds": 600,
+ "note": "milliseconds, one request at a time, PostgreSQL in Docker on the same Mac, other agents used the same servers",
+ "pg16": {
+  "a. audit log, random filters": {
+   "production": {
+    "median": 1.574,
+    "p95": 6.193
+   },
+   "A": {
+    "median": 1.529,
+    "p95": 6.709
+   },
+   "B": {
+    "median": 1.743,
+    "p95": 6.304
+   }
+  },
+  "b. clear preview (4 NOT EXISTS)": {
+   "production": {
+    "median": 6.497,
+    "p95": 11.392
+   },
+   "A": {
+    "median": 6.581,
+    "p95": 12.063
+   },
+   "B": {
+    "median": 6.853,
+    "p95": 12.082
+   }
+  },
+  "b. template list": {
+   "production": {
+    "median": 0.39,
+    "p95": 0.567
+   },
+   "A": {
+    "median": 0.394,
+    "p95": 0.531
+   },
+   "B": {
+    "median": 0.437,
+    "p95": 0.679
+   }
+  },
+  "c. delete one message (atomic, 4 writes)": {
+   "production": {
+    "median": 4.707,
+    "p95": 15.755
+   },
+   "A": {
+    "median": 4.717,
+    "p95": 16.405
+   },
+   "B": {
+    "median": 5.349,
+    "p95": 19.182
+   }
+  },
+  "d. login counter (RETURNING)": {
+   "production": {
+    "median": 0.488,
+    "p95": 2.558
+   },
+   "A": {
+    "median": 0.5,
+    "p95": 2.328
+   },
+   "B": {
+    "median": 0.602,
+    "p95": 2.83
+   }
+  },
+  "plans": {
+   "fixed": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 11,
+    "ms": 0.119
+   },
+   "parts": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 11,
+    "ms": 0.082
+   }
+  }
+ },
+ "pg17": {
+  "a. audit log, random filters": {
+   "production": {
+    "median": 1.509,
+    "p95": 5.479
+   },
+   "A": {
+    "median": 1.43,
+    "p95": 5.015
+   },
+   "B": {
+    "median": 1.631,
+    "p95": 5.246
+   }
+  },
+  "b. clear preview (4 NOT EXISTS)": {
+   "production": {
+    "median": 8.97,
+    "p95": 21.917
+   },
+   "A": {
+    "median": 9.188,
+    "p95": 21.665
+   },
+   "B": {
+    "median": 9.512,
+    "p95": 23.073
+   }
+  },
+  "b. template list": {
+   "production": {
+    "median": 0.439,
+    "p95": 2.114
+   },
+   "A": {
+    "median": 0.42,
+    "p95": 1.847
+   },
+   "B": {
+    "median": 0.528,
+    "p95": 2.387
+   }
+  },
+  "c. delete one message (atomic, 4 writes)": {
+   "production": {
+    "median": 4.692,
+    "p95": 19.545
+   },
+   "A": {
+    "median": 4.684,
+    "p95": 17.603
+   },
+   "B": {
+    "median": 5.258,
+    "p95": 22.57
+   }
+  },
+  "d. login counter (RETURNING)": {
+   "production": {
+    "median": 0.743,
+    "p95": 2.791
+   },
+   "A": {
+    "median": 0.682,
+    "p95": 2.707
+   },
+   "B": {
+    "median": 0.844,
+    "p95": 3.113
+   }
+  },
+  "plans": {
+   "fixed": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 11,
+    "ms": 0.145
+   },
+   "parts": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 11,
+    "ms": 0.056
+   }
+  }
+ },
+ "pg18": {
+  "a. audit log, random filters": {
+   "production": {
+    "median": 1.123,
+    "p95": 5.7
+   },
+   "A": {
+    "median": 1.094,
+    "p95": 4.831
+   },
+   "B": {
+    "median": 1.35,
+    "p95": 5.348
+   }
+  },
+  "b. clear preview (4 NOT EXISTS)": {
+   "production": {
+    "median": 8.661,
+    "p95": 22.118
+   },
+   "A": {
+    "median": 8.878,
+    "p95": 21.754
+   },
+   "B": {
+    "median": 9.102,
+    "p95": 21.067
+   }
+  },
+  "b. template list": {
+   "production": {
+    "median": 0.401,
+    "p95": 0.871
+   },
+   "A": {
+    "median": 0.402,
+    "p95": 0.874
+   },
+   "B": {
+    "median": 0.444,
+    "p95": 0.942
+   }
+  },
+  "c. delete one message (atomic, 4 writes)": {
+   "production": {
+    "median": 4.406,
+    "p95": 22.429
+   },
+   "A": {
+    "median": 4.329,
+    "p95": 23.088
+   },
+   "B": {
+    "median": 5.12,
+    "p95": 27.706
+   }
+  },
+  "d. login counter (RETURNING)": {
+   "production": {
+    "median": 0.753,
+    "p95": 3.479
+   },
+   "A": {
+    "median": 0.744,
+    "p95": 2.917
+   },
+   "B": {
+    "median": 0.926,
+    "p95": 3.8
+   }
+  },
+  "plans": {
+   "fixed": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 1,
+    "ms": 0.221
+   },
+   "parts": {
+    "node": "Index Scan",
+    "index": "audit_log_pkey",
+    "cond": "(seq < '50000'::bigint)",
+    "buffers": 10,
+    "ms": 0.057
+   }
+  }
+ }
+}
