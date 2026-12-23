@@ -74,7 +74,9 @@ export async function openPgDb(url, { legacyProjects = true, max, schema } = {})
   if (schema) { // 指定 schema（DATABASE_SCHEMA）：沒有就建，之後所有表都放在裡面
     checkSchemaName(schema);
     const c = await connectPg(url);
-    try { await c.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`); } finally { await c.end(); }
+    try { await c.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`); }
+    catch (e) { if (e.code !== '23505') throw e; } // 另一個程式剛好同時建好：Postgres 的 IF NOT EXISTS 擋不住這種情況
+    finally { await c.end(); }
   }
   const pool = createPool(url, { max, schema });
   try {
