@@ -10,9 +10,9 @@ Evidence for the 2.5 decision between D (the SQL we have, with generated row typ
 | SQL statements | 11 | 16 | 8 | 22 | 57 |
 | Built from parts at run time | 0 | 5 | 0 | 14 | 19 |
 | Reads that name their row type | 6 | 7 | 4 | 7 | 24 |
-| … of which the type is written by hand (alias, `COUNT`, `MIN`, `COALESCE`) | 1 | 0 | 1 | 4 | 6 |
+| … of which the type is written by hand (alias, `COUNT`, `MIN`, `COALESCE`) | 1 | 0 | 1 | 3 | 5 |
 | `as` casts | 0 | 0 | 0 | 0 | 0 |
-| Lines before → after (Prettier format) | 173 → 511 | 152 → 488 | 105 → 282 | 255 → 653 | 685 → 1,934 |
+| Lines before → after (Prettier format) | 173 → 510 | 152 → 487 | 105 → 281 | 255 → 649 | 685 → 1,927 |
 | Contract test lines | 134 | 136 | 120 | 165 | 555, plus 69 shared |
 
 ## Mistakes and what caught them
@@ -28,8 +28,8 @@ Evidence for the 2.5 decision between D (the SQL we have, with generated row typ
 ## What the types did and did not do
 
 - **They pushed `NULL` handling into view.** `purge_at`, `decided_at`, `owner_id` and every `LEFT JOIN` column had to be handled before the code compiled.
-- **They replaced guesses.** No module declares a table row by hand any more, and people (`Person`, `Viewer`) now carry every column of `participants`.
-- **Every read is a promise nobody checks.** `db.get<Row<"messages", "id">>("SELECT …")` compiles whatever the SQL selects. That is 24 places in four modules where the type and the SQL can drift apart. The 6 hand-written ones have no link to the schema at all.
+- **They replaced guesses.** Rows of a single table are no longer declared by hand, and people (`Person`, `Viewer`) now carry every column of `participants`.
+- **Every read is a promise nobody checks.** `db.get<Row<"messages", "id">>("SELECT …")` compiles whatever the SQL selects. That is 24 places in four modules where the type and the SQL can drift apart. The 5 with hand-written parts have no link to the schema for those columns. The first version of `recovery` had 6, and two of them claimed that `project`, `clear_id` and `purge_at` cannot be `NULL`. The compiler accepted it; Kysely, the SQL checker prototype and a reviewer all noticed.
 - **Writes have no types.** 31 of the 57 statements are `INSERT`, `UPDATE` or `DELETE`. Column names, the number of `?` and the order of the arguments are checked only when a test runs them.
 
 ## Queries built from parts

@@ -59,11 +59,11 @@ export async function contractKit(name, config = {}) {
     return { id: made.participantId, name: aiName, token: await testToken(db, made.participantId) };
   }
   /** 從上次之後推給畫面的即時通知 */
-  const live_ = type => pushed.splice(0).filter(item => !type || item.type === type);
+  const takePushed = type => pushed.splice(0).filter(item => !type || item.type === type);
   async function close() {
     if (process.env.CONTRACT_LOG) fs.writeFileSync(process.env.CONTRACT_LOG, log.map(entry => JSON.stringify(entry)).join('\n') + '\n');
     await db.close?.();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  return { db, call, ok, fails, person, signIn, ai, pushed: live_, runScheduled: () => app.runScheduled({ force: true }), close };
+  return { db, call, ok, fails, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
 }
