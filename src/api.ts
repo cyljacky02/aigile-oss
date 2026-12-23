@@ -51,6 +51,11 @@ export interface Viewer extends Person {
   deviceId: string | null;
 }
 
+/** 成員 id → 成員 */
+export type People = Map<string, Person>;
+/** 依專案存的設定：{ 專案id: 值 } */
+export type ByProject<Value> = Record<string, Value | undefined>;
+
 /** db.batch 的一句 */
 export type Statement = [sql: string, args: unknown[]];
 

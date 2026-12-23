@@ -293,11 +293,11 @@ export function recovery({
       AND message_id IN (SELECT id FROM messages WHERE ${column} = ?)`,
     [at, value],
   ];
-  /** 清掉到期的內容和檔案，保留列本身（回覆、編號、證據都還指得到） */
+  /** 清掉到期的內容，保留列本身（回覆、編號、證據都還指得到）；跟著的檔案標成到期，由 expireRecoveryFiles 或排程刪除 */
   function purgeMessages(
     workspace: string,
     at: string,
-    clause: string,
+    clause: "id = ?" | "clear_id = ?" | "project = ?",
     args: unknown[],
     auditEach = true,
   ): Statement[] {
@@ -542,14 +542,10 @@ export function recovery({
       await requireAdmin(ctx, me, "查詢清空記錄");
       const { project } = queryOf(c);
       if (project) await projectAccess(ctx, me, project);
-      const rows = await db.all<{
-        clear_id: string;
-        project: string;
-        name: string;
-        cleared_at: string;
-        purge_at: string;
-        n: number;
-      }>(
+      const rows = await db.all<
+        Row<"messages", "clear_id" | "project" | "purge_at"> &
+          Row<"projects", "name"> & { cleared_at: string; n: number }
+      >(
         `SELECT m.clear_id, m.project, p.name, MIN(m.deleted_at) AS cleared_at, MIN(m.purge_at) AS purge_at, COUNT(*) AS n
         FROM messages m JOIN projects p ON p.id = m.project WHERE p.workspace_id = ? AND p.deleted_at IS NULL
         AND m.clear_id IS NOT NULL AND m.purge_at > ? AND m.purged_at IS NULL
@@ -561,6 +557,7 @@ export function recovery({
       );
       const items = [];
       for (const row of rows) {
+        if (!row.project) continue; // 已經 JOIN projects，不會是空的
         try {
           await projectAccess(ctx, me, row.project);
         } catch (error) {
@@ -584,11 +581,11 @@ export function recovery({
       const ctx = c.get("ctx");
       await requireAdmin(ctx, me, "復原清空訊息");
       const clearId = c.req.param("id");
-      const batch = await db.get<{ project: string; purge_at: string }>(
+      const batch = await db.get<Row<"messages", "project" | "purge_at">>(
         "SELECT project, MIN(purge_at) AS purge_at FROM messages WHERE clear_id = ? GROUP BY project",
         clearId,
       );
-      if (!batch) throw missing();
+      if (!batch?.project || !batch.purge_at) throw missing();
       const { project } = batch;
       await projectAccess(ctx, me, project);
       const at = nowIso();

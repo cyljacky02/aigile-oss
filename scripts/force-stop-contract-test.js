@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('force-stop-contract');
-const { db, call, ok, fails, person, ai, pushed } = kit;
+const { db, ok, fails, person, ai, pushed } = kit;
 const A = '預設專案';
 try {
   const owner = await person('Owner', [A]), other = await person('Other', [A]);
@@ -106,11 +106,9 @@ try {
   assert.deepEqual([(await record(bot)).beats, (await record(bot)).ackAt > 0], [9, true]);
 
   // 停用的 AI
-  await call(owner, `/api/my-ais/${idle.id}`, 'DELETE');
-  if ((await db.get('SELECT status FROM participants WHERE id = ?', idle.id)).status === 'active') await db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", idle.id);
-  await ok(owner, '/api/me', 'PATCH', { avatar: 'O' });
-  const gone = (await db.get('SELECT status FROM participants WHERE id = ?', idle.id)).status;
-  await fails(gone === 'deleted' ? 404 : 409, gone === 'deleted' ? 'NOT_FOUND' : 'AI_DISABLED', ...stop(owner, idle));
+  await db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", idle.id);
+  await ok(owner, '/api/me', 'PATCH', { avatar: 'O' }); // 讓成員快取重讀
+  await fails(409, 'AI_DISABLED', ...stop(owner, idle));
   console.log('force-stop-contract-test：全部通過');
 } catch (error) {
   console.error('force-stop-contract-test 失敗：', error.stack);
