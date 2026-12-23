@@ -1,0 +1,37 @@
+name: PostgreSQL
+description: Start a disposable PostgreSQL on 127.0.0.1:5432 (user postgres, password test, database aigile_test) with the binaries of the platform
+inputs:
+  version:
+    description: Major version
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        docker run -d --name postgres -p 127.0.0.1:5432:5432 --shm-size=512m -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test \
+          postgres:${{ inputs.version }}-alpine -c max_connections=300 -c fsync=off
+        for i in $(seq 1 60); do docker exec postgres pg_isready -h 127.0.0.1 -U postgres -d aigile_test && exit 0; sleep 1; done
+        docker logs postgres; exit 1
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        brew install --quiet postgresql@${{ inputs.version }}
+        bin="$(brew --prefix postgresql@${{ inputs.version }})/bin"
+        "$bin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -E UTF8 --locale=C --auth=trust >/dev/null
+        "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" -o '-c max_connections=300 -c fsync=off -c listen_addresses=127.0.0.1 -k /tmp' -w start
+        "$bin/createdb" -h 127.0.0.1 -U postgres aigile_test
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $release = @{ '18' = '18.7-2' }['${{ inputs.version }}']
+        curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP\pg.zip" "https://get.enterprisedb.com/postgresql/postgresql-$release-windows-x64-binaries.zip"
+        tar -xf "$env:RUNNER_TEMP\pg.zip" -C $env:RUNNER_TEMP pgsql/bin pgsql/lib pgsql/share
+        $bin = "$env:RUNNER_TEMP\pgsql\bin"
+        & "$bin\initdb.exe" -D "$env:RUNNER_TEMP\pgdata" -U postgres -E UTF8 --locale=C --auth=trust
+        if ($LASTEXITCODE) { exit 1 }
+        & "$bin\pg_ctl.exe" -D "$env:RUNNER_TEMP\pgdata" -l "$env:RUNNER_TEMP\postgres.log" -o '-c max_connections=300 -c fsync=off -c listen_addresses=127.0.0.1' -w start
+        if ($LASTEXITCODE) { Get-Content "$env:RUNNER_TEMP\postgres.log"; exit 1 }
+        & "$bin\createdb.exe" -h 127.0.0.1 -U postgres aigile_test
