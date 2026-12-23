@@ -1,6 +1,6 @@
 # 後端架構：TypeScript 與 Hono
 
-狀態：第一階段已實作（PR #45），第 5 節的第 1 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完、資料庫的做法定案後合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
+狀態：第一階段已實作（PR #45），第 5 節的第 1、2 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完、資料庫的做法定案後合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
 
 ## 1. 決定
 
@@ -11,8 +11,8 @@ server.js / worker.js          平台差異：代理標頭、請求大小、SSE�
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
           ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
-          ├ route(…)           既有的 JavaScript API，剩 435 支
-          └ api.route('/', …)  TypeScript 模組：audit-log、card-timing、push、project-templates
+          ├ route(…)           既有的 JavaScript API，剩 410 支
+          └ api.route('/', …)  TypeScript 模組：audit-log、card-timing、push、project-templates、join、human-intros、force-stop、recovery
 ```
 
 第一個搬過來的是 `GET /api/audit-log`（管理稽核查詢）。它唯讀、要登入、要管理員權限、受工作區與專案隔離，也有 7 個查詢參數，剛好用到架構的每一部分。網址、參數、錯誤和回應都沒變。
@@ -69,17 +69,17 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 ## 5. 還沒搬的部分
 
-還有 435 支 JavaScript API，在 33 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
+還有 410 支 JavaScript API，在 29 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
 
 | 順序 | 範圍 | API 數 | 說明 |
 | --- | --- | --- | --- |
 | 1（完成） | `card-timing`、`push`、`project-templates` | 11 | 用 6,000 次隨機查詢比對過時間統計，新舊回應相同 |
-| 2 | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 寫入較多，會用到還原鎖和 `db.batch` |
+| 2（完成） | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 新舊程式在三種資料庫上用隨機請求比對過，過程記在 [generated-types-log.md](research/generated-types-log.md) |
 | 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
 | 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |
 | 5 | `login`、`launcher`、`cloud-ai`、`flow-*`、`approvals` 等 | 200 | 安全或流程核心，最後搬 |
 
-`GET /api/response-items`（收件匣）會直接呼叫另外 9 支 API 的 handler，分別在 `cards`、`flow-qa-cards`、`flow-v2-cards`、`join`、`skills`、`reviews`、`workspace-projects`。搬到這些檔案時，要把查詢抽成一般函式。
+`GET /api/response-items`（收件匣）會直接呼叫另外 8 支 API 的 handler，分別在 `cards`、`flow-qa-cards`、`flow-v2-cards`、`skills`、`reviews`、`workspace-projects`。搬到這些檔案時，要把查詢抽成一般函式（`join.ts` 的 `pendingRequests` 是例子）。
 
 ## 6. 第二階段：資料庫
 
@@ -94,7 +94,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | 2.1（完成） | 從 `schema.sql` 產生型別，CI 檢查有沒有同步 | 改了 `schema.sql` 沒重新產生，CI 會失敗 |
 | 2.2（完成） | 升級檔的安全測試 | 重建資料表時不小心刪掉關聯資料，測試會擋下 |
 | 2.3（完成） | 補上還原鎖和工作區寫入保護漏掉的 `RETURNING` 寫入 | 修正前失敗、修正後通過的測試 |
-| 2.4 | 用產生的型別搬第 5 節的第 2 組（25 支 API），邊搬邊記錄 SQL 錯誤是誰抓到的 | SQLite、D1、Postgres 行為不變 |
+| 2.4（完成） | 用產生的型別搬第 5 節的第 2 組（25 支 API），邊搬邊記錄 SQL 錯誤是誰抓到的 | SQLite、D1、Postgres 行為不變 |
 | 2.5 | 比較「現有 SQL＋型別」和「加上 Kysely」，定下新程式的寫法。**由負責人決定** | 決定寫進 `decisions.md` 和 `CONTRIBUTING.md` |
 
 2.5 決定之後，這個分支才合進 main。現有的 SQL 不用先全部改寫。
@@ -119,4 +119,4 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 這次沒有改資料庫、升級檔、Token 或對外介面，所以可以直接換回舊版程式，不用還原資料。
 
 - 程式：revert 這個分支的合併提交，或部署前一個映像。PR #40 自己的升級檔 051 不受影響。
-- 只回復稽核 API：把 `recovery.js` 的舊寫法放回來，拿掉 `core.js` 的 `api.route('/', auditLog(…))`。
+- 只回復稽核 API：把 `d17f40f` 之前 `recovery.js` 的舊寫法放回來，拿掉 `core.js` 的 `api.route('/', auditLog(…))`。

@@ -37,15 +37,12 @@ export interface Db {
   get<Result>(sql: string, ...args: unknown[]): Promise<Result | null>;
   all<Result>(sql: string, ...args: unknown[]): Promise<Result[]>;
   run(sql: string, ...args: unknown[]): Promise<{ changes: number }>;
-  batch(statements: [sql: string, args: unknown[]][]): Promise<number[]>;
+  batch(statements: Statement[]): Promise<number[]>;
 }
 
-/** 成員。只列 TypeScript 模組用到的欄位 */
-export interface Person {
-  id: string;
-  name: string;
+/** 成員 */
+export interface Person extends Omit<Row<"participants">, "kind"> {
   kind: "human" | "ai" | "system";
-  owner_id: string | null;
 }
 
 /** 通過 guard 的操作者：已驗證身分，並選好工作區 */
@@ -53,6 +50,14 @@ export interface Viewer extends Person {
   /** 用裝置登入才有；用登入碼或 AI Token 的是 null */
   deviceId: string | null;
 }
+
+/** 成員 id → 成員 */
+export type People = Map<string, Person>;
+/** 依專案存的設定：{ 專案id: 值 } */
+export type ByProject<Value> = Record<string, Value | undefined>;
+
+/** db.batch 的一句 */
+export type Statement = [sql: string, args: unknown[]];
 
 /** 這次請求的範圍，原樣傳給 core.js 的權限函式 */
 export interface RequestScope {
