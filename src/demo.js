@@ -265,7 +265,6 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
       ['DELETE FROM ai_state WHERE participant_id = ANY(?)', [ids]],
       ['DELETE FROM dms WHERE human_id = ANY(?) OR ai_id = ANY(?)', [ids, ids]],
       ['DELETE FROM participants WHERE id = ANY(?)', [ids]],
-      ['DELETE FROM app_settings WHERE key = ?', [DEMO_KEY]],
     );
     await db.batch(stmts);
     // 專案：還有別人的訊息或卡就保留
@@ -300,7 +299,8 @@ export function registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin
     }
     if (jsChanged) rm.push(["INSERT INTO app_settings (key, value) VALUES ('join_settings', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(js)]]);
     if (rvChanged) rm.push(["INSERT INTO app_settings (key, value) VALUES ('review', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(rvAll)]]);
-    if (rm.length) await db.batch(rm);
+    rm.push(['DELETE FROM app_settings WHERE key = ?', [DEMO_KEY]]); // 最後才拿掉標記：做到一半停了，還能再清一次
+    await db.batch(rm);
     await afterChange?.();
     return { cleared: true, keptProject, projectName: m.projectName };
   });
