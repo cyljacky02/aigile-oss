@@ -310,8 +310,9 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (need.length) {
       if (linkLatest.size > 3000) linkLatest.clear();
       for (const seq of need) linkLatest.set(seq, null);
+      // rowid + 0：不讓 Postgres 照 rowid 從全站最新的關聯往回找這張卡（卡片很久沒討論就會掃完整張表），改用 idx_card_msgs_card
       const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND m.text NOT LIKE '[通知]%' ORDER BY cm.rowid DESC LIMIT 1) AS l FROM cards c WHERE c.seq IN (SELECT value FROM json_each(?))`, JSON.stringify(need));
+        WHERE cm.card_seq = c.seq AND m.text NOT LIKE '[通知]%' ORDER BY cm.rowid + 0 DESC LIMIT 1) AS l FROM cards c WHERE c.seq IN (SELECT value FROM json_each(?))`, JSON.stringify(need));
       for (const r of rows) if (r.l) { const sp = r.l.indexOf(' '); bump(r.seq, { at: r.l.slice(0, sp), id: r.l.slice(sp + 1) }); }
     }
     return linkLatest;
@@ -554,10 +555,10 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const want = cards.filter(c => c.status === '待確認' && c.type !== '決策' && c.type !== NOTE && c.wait_for_id);
     const out = new Map();
     if (!want.length) return out;
-    // 讀取成本：每張卡從最後關聯的訊息往回找（idx_card_msgs_card），找到第一則就停，不把全部關聯訊息連內文讀出來
+    // 讀取成本：每張卡只讀自己的關聯訊息（idx_card_msgs_card；rowid + 0 的原因見 latestLinks），內文不傳出來
     // 回傳「時間 空格 訊息 id」（兩者都不含空格；SQLite 與 PG 同一句）
     const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND (m.text LIKE '[交接]%' OR (m.text LIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid DESC LIMIT 1) AS r
+        WHERE cm.card_seq = c.seq AND (m.text LIKE '[交接]%' OR (m.text LIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid + 0 DESC LIMIT 1) AS r
       FROM cards c WHERE c.seq IN (SELECT value FROM json_each(?))`, JSON.stringify(want.map(c => c.seq)));
     for (const r of rows) if (r.r) { const sp = r.r.indexOf(' '); out.set(r.seq, { messageId: r.r.slice(sp + 1), at: r.r.slice(0, sp) }); }
     return out;
@@ -603,7 +604,8 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     // 流程可能更新卡片狀態；只有與狀態無關的資料可在同步流程時先讀。
     const [wf, mergedFrom, attachments, notes, uploads] = await Promise.all([
       workflowOf(c, ctx, me),
-      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text LIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
+      // ~~ 是分大小寫的 LIKE：條件要跟 idx_card_log_merged 一樣才用得到索引，寫成 ILIKE 會掃整張 card_log
+      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text ~~ '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
       !projectMember || (c.type === NOTE && me.kind !== 'human') ? [] : db.all(
         'SELECT d.id, d.name, d.ext, d.size, d.created_at, d.uploader_id, a.note_id FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND (a.human_only = 0 OR ? = 1) ORDER BY d.created_at, d.id',
         c.seq, c.project, me.kind === 'human' ? 1 : 0
