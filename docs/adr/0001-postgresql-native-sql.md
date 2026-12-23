@@ -86,7 +86,7 @@ Two reviewers from other model families got the same evidence without a recommen
 
 - One runtime, one engine, one dialect, one schema file, one migration workflow.
 - Application SQL keeps `?` for parameters. The adapter numbers them, because conditions are often put together from parts. That is the only thing it changes in a query.
-- One server process per database. Writes take turns inside the server; two servers can still overwrite each other's changes ([#41](https://github.com/cyljacky02/aigile-oss/issues/41)).
+- One server process per database. Writes take turns inside the server, which is slower when many people write at the same moment (about 380 instead of 1,380 messages per second with 20 people). This is the same with every option below. Two servers can still overwrite each other's changes ([#41](https://github.com/cyljacky02/aigile-oss/issues/41)).
 - Nothing in this ADR has to be undone if the owner chooses Drizzle: it would start from `src/schema.sql` and keep the runner.
 
 ## 4. The owner's options
