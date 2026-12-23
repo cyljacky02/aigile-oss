@@ -36,7 +36,7 @@ import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
 import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
 import { defaultColumns, insertColumns, readColumns, registerProjectBoard } from './project-board.js';
 import { projectTemplates, readVisibility } from './project-templates.ts';
-import { registerRecovery } from './recovery.js';
+import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { createDirectoryAccess } from './directory-auth.js';
 import { registerDocs, DOC_MAX_TOTAL_BYTES } from './docs.js'; // 專案文件區
@@ -5316,7 +5316,7 @@ ${ending}`;
     event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
   api.route('/', auditLog({ db, requireAdmin, workspaceOf }));
-  const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
+  const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
     adminRecoveryNotice, expireRecoveryFiles,
     isAdmin: async (ctx, me) => {
@@ -5331,6 +5331,7 @@ ${ending}`;
       live.toPeople(viewers.filter(p => projectsOf(p).includes(row.project)).map(p => p.id), type, { project: row.project, id: row.id }, workspace);
     },
   });
+  api.route('/', recovery.routes);
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
