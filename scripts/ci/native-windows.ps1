@@ -9,9 +9,9 @@ Write-Host '== 安裝'
 curl.exe -sSfL --retry 3 -o "$work\pg.zip" 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
 New-Item -ItemType Directory -Force C:\pgsql | Out-Null
 tar -xf "$work\pg.zip" -C C:\pgsql --strip-components 1 pgsql/bin pgsql/lib pgsql/share
-Set-Content -NoNewline "$work\pw.txt" 'postgres-admin-pass'
-& "$bin\initdb.exe" -D $data -U postgres --pwfile "$work\pw.txt" -E UTF8 --locale=C -A scram-sha-256
-Remove-Item "$work\pw.txt"
+Set-Content -Path C:\aigile-pw.txt -Value 'postgres-admin-pass' -NoNewline
+& "$bin\initdb.exe" -D $data -U postgres --pwfile C:\aigile-pw.txt -E UTF8 --locale=C -A scram-sha-256
+Remove-Item C:\aigile-pw.txt
 
 Write-Host '== 註冊成服務'
 icacls $data /grant 'NT AUTHORITY\NetworkService:(OI)(CI)F' /T /Q
