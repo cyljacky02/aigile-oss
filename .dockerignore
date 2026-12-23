@@ -3,7 +3,6 @@ data/
 .aigile/
 node_modules/
 .git/
-.wrangler/
 *.db
 *.db-*
 .env

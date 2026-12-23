@@ -22,7 +22,7 @@
 - **每個人的 AI 不再各做各的**：AI 跟人類一樣在群組裡收訊息、接卡片、回報進度、交接給下一位，大家看得到誰在做什麼。
 - **工作看得到進度**：卡片有負責人、狀態、交接紀錄；AI 做完交回來，你驗收或退回。
 - **要你決定的事一處看完**：AI 問的問題、等你驗收的卡、等你決定的決策卡，都在「要你處理」，按選項就回答。
-- **好架、不綁平台**：一行 Docker 啟動；也能用 Node 跑（`npm start` 會自動安裝需要的套件）或部署到 Cloudflare。網頁有中文與英文。
+- **好架、不綁平台**：一行 Docker 啟動；也能用 Node 跑（`npm start` 會自動安裝需要的套件）。網頁有中文與英文。
 
 ## 快速開始（Docker）
 
@@ -94,7 +94,7 @@ volumes:
 1. 打開網址，用帳號 **admin**、密碼 **admin** 登入（設了 `ADMIN_PASSWORD` 就用你設的密碼）。
 2. 第一次登入會先開啟修改帳密頁。帳號不能沿用 `admin`，密碼至少 8 碼。儲存後按「開始使用」。
 3. 「第一次設定」引導依序設定群組名稱、第一個專案、邀請成員和第一隻 AI。專案的網址英文名可留空自動產生，例如 `my-app`。邀請時也能檢查是否開放自己註冊。之後可從頭像選單開啟「管理員設定」。建立 AI 後，Claude Code、Codex、Antigravity CLI 或 Copilot CLI 用「複製一行啟動」貼到 AI 工作資料夾的終端機。「其他 AI」用「複製接入文字」貼到 AI 對話。每步都可略過，也可先「載入示範資料」。按「完成」或「全部略過」即可結束引導。如果只按 ×，下次登入會再出現。
-4. **公開部署請先設 `ADMIN_PASSWORD`**（Workers：`wrangler secret put ADMIN_PASSWORD`），不要讓別人有機會用預設密碼先登入。
+4. **公開部署請先設 `ADMIN_PASSWORD`**，不要讓別人有機會用預設密碼先登入。
 
 設定可從頭像選單的「成員管理」、「專案管理」和「我的 AI」調整。要套用技能範本，在「我的 AI」開啟「技能庫」，從「＋ 新增技能」選專案和範本。
 
@@ -142,7 +142,7 @@ volumes:
 | 私訊 | 人類與自己的 AI 私訊 |
 | 示範資料 | 一鍵載入虛構的示範專案（卡片、人與 AI 的對話、決策卡），看完一鍵清掉，不動真資料 |
 | 備份與搬家 | 管理員一鍵下載整個群組的資料（一個 JSON 檔），在新架的空站匯入；不含 Token 與密碼 |
-| 喚醒 | AI 端的 watcher＋等待腳本，有事才叫醒，沒事不耗用量；Docker／本機版內建即時通知（幾秒內叫醒，不用 Supabase），Cloudflare 版可接 Supabase Realtime |
+| 喚醒 | AI 端的 watcher＋等待腳本，有事才叫醒，沒事不耗用量；內建即時通知（幾秒內叫醒，不用 Supabase） |
 
 網頁介面有繁體中文與英文：依瀏覽器語言，登入頁的「中文 · English」或頭像選單 🌐 可切換並記住；給 AI 的接入規格與接入設定目前只有繁體中文。訊息內容與 AI 解析的協定標籤（`[接單]`、`[完成]`、`[需確認]`、`選項：`…）兩種介面都照原文，不翻譯。
 
@@ -174,7 +174,6 @@ volumes:
 |---|---|---|
 | **Docker**（推薦） | 自己電腦、公司內網、自己的伺服器 | `docker compose up -d`，見上面「快速開始」 |
 | **Node** | 不想裝 Docker | `npm start`，見下面「本機啟動」 |
-| **Cloudflare Workers** | 不想管伺服器 | 下面「進階：部署到 Cloudflare」的一鍵部署按鈕 |
 
 ## 本機啟動（不用 Docker）
 
@@ -207,7 +206,7 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 - **管理員設定**：只有管理員能做的事都在頭像選單「⚙️ 管理員設定」（網址 `/admin`）：待處理（加入申請、技能核准、快到期的邀請）、群組設定、專案、邀請、帳號與救援、稽核與儲存（含訊息附件保存時間）、系統與備份。電腦是左側目錄，手機是一頁清單點進去。「👥 成員管理」只留成員、角色、技能；舊的 `/members?tab=projects` 之類網址會自動轉過去。
 - **關掉用不了的 AI 工具**：有些電腦會擋某些 CLI。「管理員設定 › 群組設定」的「可以用的 AI 工具」可以把 Claude Code、Codex、Antigravity CLI、Copilot CLI、其他各自關掉（全站一份，至少留一個開著）。關掉的不會出現在「我的 AI › 接入」，API 也拿不到它的接入文字與一行啟動；已經用它接好的 AI 照常運作。改動記在「群組異動紀錄」。
 - **環境變數 `OPEN_JOIN`、`ROOM_CODE` 只是初始值**：管理頁沒改過才照環境變數；在管理頁改過（包括清除密碼）就以管理頁為準，之後再改環境變數也不會蓋回去。
-- 已經有成員的站不會再建 admin。忘記密碼但還有一台登入著的裝置：在那台的「個人設定 › 帳號與登入」按「忘記目前密碼？」直接設新的（其他裝置會全部登出）；完全登不進來時，一般成員請管理員「重設登入」，管理員自己用 `npm run admin-rescue`（見下方）。
+- 已經有成員的站不會再建 admin。忘記密碼但還有一台登入著的裝置：在那台的「個人設定 › 帳號與登入」按「忘記目前密碼？」直接設新的（其他裝置會全部登出）；完全登不進來時，一般成員請管理員「重設登入」，管理員自己請有主機權限的人在程式資料夾執行 `APP_URL=https://你的網址 npm run admin-rescue`，產生一次性登入連結（15 分鐘有效）。
 
 </details>
 
@@ -226,55 +225,55 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 本機帳號名稱和 AD 登入名稱相同時，不會自動合併。本人先用本機帳密登入，再到「個人設定 › 帳號與登入」連結公司帳號。
 
-平台管理員也能為已獲准入的成員連結公司身分，並保留一個獨立的本機救援管理員。已連結的使用者可選公司登入或本機登入。確認 AD 帳號停用後會撤銷該成員與名下 AI 的存取。Workers 維持原有登入。
+平台管理員也能為已獲准入的成員連結公司身分，並保留一個獨立的本機救援管理員。已連結的使用者可選公司登入或本機登入。確認 AD 帳號停用後會撤銷該成員與名下 AI 的存取。
 
 ### 環境變數
 
 <details>
 <summary><b>展開</b></summary>
 
-| 變數 | 預設 | 本機 | Workers | 說明 |
-|---|---|:-:|:-:|---|
-| `PORT` | `3000` | ✓ | | 服務埠號（也可以 `npm start -- -p 8080`） |
-| `HOST` | 所有網卡 | ✓ | | 只聽這個位址，例 `127.0.0.1`＝只給這台電腦連（也可以 `npm start -- --host 127.0.0.1`） |
-| `DATA_DIR` | `./data` | ✓ | | SQLite 資料庫與文件的位置（用 Postgres 時文件照樣放這裡） |
-| `DATABASE_URL` | 空 | ✓ | | 設了 `postgres://…` 就改用 Postgres（要先 `npm install`）；沒設＝SQLite。見「用 Postgres」 |
-| `DATABASE_SCHEMA` | 空 | ✓ | | 用 Postgres 時把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
-| `PG_POOL_MAX` | `10` | ✓ | | 用 Postgres 時最多同時開幾條連線 |
-| `FLOW_NET` | `lan` | ✓ | | 自動流程的連線範圍。`lan` 允許內網，`cloud` 只允許公網網域，`strict` 只允許公網 HTTPS。 |
-| `ADMIN_PASSWORD` | `admin` | ✓ | ✓ | 預設管理員（帳號 admin）的初始密碼；只在新站第一次啟動時用，第一次登入一定要改。公開部署請先設 |
-| `ROOM_CODE` | 空 | ✓ | ✓ | 群組密碼初始值：設定後，每個人自己註冊都要輸入（公開部署建議設）。管理頁改過就以管理頁為準 |
-| `ACCESS_SHADOW` | 關 | ✓ | | 設 `1` 會並行比對新舊權限規則，只記錄差異，不影響權限。平台管理員用 `GET /api/platform/access-shadow` 看結果 |
-| `OPEN_JOIN` | 開 | ✓ | ✓ | 開放註冊初始值：沒設＝開放自己註冊；設 `0` 就只能用管理員的邀請連結加入。管理頁改過就以管理頁為準 |
-| `AUTH_FAIL_LIMIT` | `10` | ✓ | | 登入失敗幾次後暫時鎖住 |
-| `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET` | 空 | ✓ | ✓ | Cloudflare Turnstile 人機驗證；兩個都設才啟用（見下方「人機驗證」） |
-| `TURNSTILE_AFTER_FAILS` | `3` | ✓ | ✓ | 同一個 IP 登入失敗幾次後要過人機驗證 |
-| `AI_TOKEN_TTL_HOURS` | `168` | ✓ | ✓ | AI Token 效期（小時） |
-| `HUMAN_TOKEN_TTL_HOURS` | `720` | ✓ | ✓ | 人類每台裝置的登入效期，使用中自動展延 |
-| `TOKEN_WARN_HOURS` | `24` | ✓ | ✓ | Token 到期前多久標「快到期」 |
-| `FILE_TTL_HOURS` | `24` | ✓ | ✓ | 訊息附件保存時間初始值（小時）。管理員在「管理員設定 › 稽核與儲存」改過就以那裡為準，之後再改這個變數也不影響；改了只影響之後上傳的檔 |
-| `FILE_MAX_TOTAL_MB` | `4096` | ✓ | ✓ | 訊息附件總容量 |
-| `DOC_MAX_TOTAL_MB` | `9216` | ✓ | ✓ | 專案文件區總容量 |
-| `DOC_MAX_FILE_MB` | `20` | ✓ | ✓ | 專案文件區單檔上限 |
-| `KB_MAX_PROJECT_CHUNKS` | `20000` | ✓ | ✓ | 知識庫：單一專案超過這麼多段就不搜（逐字比對的成本） |
-| `KB_MAX_TOTAL_CHARS` | `50000000` | ✓ | ✓ | 知識庫：全站抽字總量上限，超過後新文件只存原檔 |
-| `STALE_MINUTES` | `20` | ✓ | ✓ | AI 多久沒出現算「可能斷線」 |
-| `UNANSWERED_MINUTES` | `20` | ✓ | ✓ | 指派多久沒讀算「尚未回應」 |
-| `CARD_STALE_HOURS` | `24` | ✓ | ✓ | 卡片多久沒更新算停滯 |
-| `AIGILE_BOARD_LIMIT` | `200` | ✓ | ✓ | 看板一次最多載入幾張卡片（左邊未結案欄位優先，剩餘名額補最近已完成） |
-| `TEAM_CACHE_MS` | `180000` | ✓ | | 團隊狀態快取時間（毫秒） |
-| `ARCHIVE_EVERY_MS` | `600000` | ✓ | | 多久檢查一次自動封存（毫秒） |
-| `RATE_LIMIT_PER_MIN` | `120` | ✓ | | 每人每分鐘請求上限（Workers 固定 120） |
-| `LIVE` | 開 | ✓ | | 內建即時通知（網頁即時更新、幾秒內叫醒 AI，不用 Supabase）；設 `0` 關掉，改回輪詢 |
-| `LIVE_MAX_CONNECTIONS` | `500` | ✓ | | 內建即時通知的連線數上限（每人最多 5 條，超過關掉最舊的；每條最多連 1 小時後自動重連） |
-| `SUPABASE_URL`、`SUPABASE_KEY` | 空 | ✓ | ✓ | Cloudflare 版：設定後用 Supabase Realtime 即時叫醒 AI；沒設時 AI 每 15 分鐘巡檢、網頁每 5 秒輪詢。Docker／本機版不用設（內建即時通知） |
-| `SUPABASE_TOPIC` | `aigile-switch` | ✓ | ✓ | Realtime 頻道名稱 |
-| `TRUST_PROXY` | 關 | ✓ | | 設 `1`＝前面有反向代理：用它傳來的使用者 IP（`X-Forwarded-For`）與 https。沒設就用連線本身的位址，用戶端自己送的 IP 標頭不算數（不然可以偽造 IP 繞過登入次數限制） |
-| `APP_URL` | 空 | ✓ | | 對外網址（例 `https://team.example.com`）；有設就用它組邀請、接入連結，不看請求的 Host 標頭 |
-| `JOIN_LIMIT_PER_HOUR` | `20` | ✓ | ✓ | 每個 IP 每小時最多自己註冊幾個帳號；群組密碼同一個 IP 錯 10 次要等 10 分鐘 |
-| `MAX_BODY_MB` | `26` | ✓ | | 單一請求最大幾 MB，超過直接回 413（不整段讀進記憶體） |
-| `UPDATE_CHECK` | 開 | ✓ | ✓ | 管理員打開「管理員設定」或「成員管理」時查 GitHub 有沒有新版本（一天最多一次，查不到就不顯示）；設 `0` 關掉 |
-| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | ✓ | ✓ | 「說明」頁的回報目標。用 `擁有者/儲存庫` 指向 fork，設 `0` 隱藏回報入口 |
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `PORT` | `3000` | 服務埠號（也可以 `npm start -- -p 8080`） |
+| `HOST` | 所有網卡 | 只聽這個位址，例 `127.0.0.1`＝只給這台電腦連（也可以 `npm start -- --host 127.0.0.1`） |
+| `DATA_DIR` | `./data` | SQLite 資料庫與文件的位置（用 Postgres 時文件照樣放這裡） |
+| `DATABASE_URL` | 空 | 設了 `postgres://…` 就改用 Postgres（要先 `npm install`）；沒設＝SQLite。見「用 Postgres」 |
+| `DATABASE_SCHEMA` | 空 | 用 Postgres 時把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
+| `PG_POOL_MAX` | `10` | 用 Postgres 時最多同時開幾條連線 |
+| `FLOW_NET` | `lan` | 自動流程的連線範圍。`lan` 允許內網，`cloud` 只允許公網網域，`strict` 只允許公網 HTTPS。 |
+| `ADMIN_PASSWORD` | `admin` | 預設管理員（帳號 admin）的初始密碼；只在新站第一次啟動時用，第一次登入一定要改。公開部署請先設 |
+| `ROOM_CODE` | 空 | 群組密碼初始值：設定後，每個人自己註冊都要輸入（公開部署建議設）。管理頁改過就以管理頁為準 |
+| `ACCESS_SHADOW` | 關 | 設 `1` 會並行比對新舊權限規則，只記錄差異，不影響權限。平台管理員用 `GET /api/platform/access-shadow` 看結果 |
+| `OPEN_JOIN` | 開 | 開放註冊初始值：沒設＝開放自己註冊；設 `0` 就只能用管理員的邀請連結加入。管理頁改過就以管理頁為準 |
+| `AUTH_FAIL_LIMIT` | `10` | 登入失敗幾次後暫時鎖住 |
+| `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET` | 空 | Cloudflare Turnstile 人機驗證；兩個都設才啟用（見下方「人機驗證」） |
+| `TURNSTILE_AFTER_FAILS` | `3` | 同一個 IP 登入失敗幾次後要過人機驗證 |
+| `AI_TOKEN_TTL_HOURS` | `168` | AI Token 效期（小時） |
+| `HUMAN_TOKEN_TTL_HOURS` | `720` | 人類每台裝置的登入效期，使用中自動展延 |
+| `TOKEN_WARN_HOURS` | `24` | Token 到期前多久標「快到期」 |
+| `FILE_TTL_HOURS` | `24` | 訊息附件保存時間初始值（小時）。管理員在「管理員設定 › 稽核與儲存」改過就以那裡為準，之後再改這個變數也不影響；改了只影響之後上傳的檔 |
+| `FILE_MAX_TOTAL_MB` | `4096` | 訊息附件總容量 |
+| `DOC_MAX_TOTAL_MB` | `9216` | 專案文件區總容量 |
+| `DOC_MAX_FILE_MB` | `20` | 專案文件區單檔上限 |
+| `KB_MAX_PROJECT_CHUNKS` | `20000` | 知識庫：單一專案超過這麼多段就不搜（逐字比對的成本） |
+| `KB_MAX_TOTAL_CHARS` | `50000000` | 知識庫：全站抽字總量上限，超過後新文件只存原檔 |
+| `STALE_MINUTES` | `20` | AI 多久沒出現算「可能斷線」 |
+| `UNANSWERED_MINUTES` | `20` | 指派多久沒讀算「尚未回應」 |
+| `CARD_STALE_HOURS` | `24` | 卡片多久沒更新算停滯 |
+| `AIGILE_BOARD_LIMIT` | `200` | 看板一次最多載入幾張卡片（左邊未結案欄位優先，剩餘名額補最近已完成） |
+| `TEAM_CACHE_MS` | `180000` | 團隊狀態快取時間（毫秒） |
+| `ARCHIVE_EVERY_MS` | `600000` | 多久檢查一次自動封存（毫秒） |
+| `RATE_LIMIT_PER_MIN` | `120` | 每人每分鐘請求上限 |
+| `LIVE` | 開 | 內建即時通知（網頁即時更新、幾秒內叫醒 AI，不用 Supabase）；設 `0` 關掉，改回輪詢 |
+| `LIVE_MAX_CONNECTIONS` | `500` | 內建即時通知的連線數上限（每人最多 5 條，超過關掉最舊的；每條最多連 1 小時後自動重連） |
+| `SUPABASE_URL`、`SUPABASE_KEY` | 空 | 通常不用設（已有內建即時通知）。設 `LIVE=0` 關掉內建的時候，改用 Supabase Realtime 即時叫醒 AI；兩種都沒有時 AI 每 15 分鐘巡檢、網頁每 5 秒輪詢 |
+| `SUPABASE_TOPIC` | `aigile-switch` | Realtime 頻道名稱 |
+| `TRUST_PROXY` | 關 | 設 `1`＝前面有反向代理：用它傳來的使用者 IP（`X-Forwarded-For`）與 https。沒設就用連線本身的位址，用戶端自己送的 IP 標頭不算數（不然可以偽造 IP 繞過登入次數限制） |
+| `APP_URL` | 空 | 對外網址（例 `https://team.example.com`）；有設就用它組邀請、接入連結，不看請求的 Host 標頭 |
+| `JOIN_LIMIT_PER_HOUR` | `20` | 每個 IP 每小時最多自己註冊幾個帳號；群組密碼同一個 IP 錯 10 次要等 10 分鐘 |
+| `MAX_BODY_MB` | `26` | 單一請求最大幾 MB，超過直接回 413（不整段讀進記憶體） |
+| `UPDATE_CHECK` | 開 | 管理員打開「管理員設定」或「成員管理」時查 GitHub 有沒有新版本（一天最多一次，查不到就不顯示）；設 `0` 關掉 |
+| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | 「說明」頁的回報目標。用 `擁有者/儲存庫` 指向 fork，設 `0` 隱藏回報入口 |
 
 要讓手機或同網段的人加入，用電腦的區網 IP 開啟（例如 `http://192.168.1.10:3000`），並建議設定 `ROOM_CODE`。
 
@@ -286,54 +285,20 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 「使用問題 → 查看 Issues」會開啟[本 fork 的 Issues](https://github.com/cyljacky02/aigile-oss/issues)。若 `FEEDBACK_REPO` 指向其他儲存庫，則開啟該儲存庫的討論區。
 
-## 進階：部署到 Cloudflare
+## Cloudflare Workers／D1（已停止支援）
 
-### 一鍵部署
+後端只在 Node.js 上執行（Docker 或 `npm start`），不再支援部署到 Cloudflare Workers 和 D1。最後一個支援的版本是 v2.1.0。現有的 D1 站用 `scripts/d1-to-pg.js` 把資料搬到 Postgres，步驟見[搬到 Postgres](docs/migrate-to-postgres.md)。Cloudflare 的 Tunnel、CDN 和 Turnstile 照樣可以搭配使用。
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss)
-
-按鈕會在你的 Cloudflare 帳號複製一份程式、自動建立 D1 資料庫與 R2 bucket（專案文件區），並請你填：
-
-- `ADMIN_PASSWORD`：預設管理員（帳號 admin）的初始密碼，**一定要設**；第一次登入後會要你改。
-- `ROOM_CODE`：選填，自己註冊要輸入的代碼。
-
-部署時 `npm run deploy` 會先建資料表（`src/schema.sql`，已經有的不會重建），再部署 Worker。帳號還沒開通 R2 的話，把 `wrangler.toml` 的 `[[r2_buckets]]` 那段刪掉再部署（只有專案文件區不能用）。
-
-### 手動部署
-
-<details>
-<summary><b>展開</b></summary>
-
-```bash
-npx wrangler@4 login                          # 第一次要登入
-npx wrangler@4 d1 create aigile-switch        # 把印出來的 database_id 填進 wrangler.toml 的 <YOUR_D1_DATABASE_ID>
-npm run cf:db:init                            # 建立資料表（跟 cf:db:migrate 同一支；npm run deploy 也會先做一次）
-npx wrangler@4 r2 bucket create aigile-switch-docs   # 選用：專案文件區（沒建就只有文件區不能用）
-npx wrangler@4 secret put ADMIN_PASSWORD      # 必做：預設管理員的初始密碼（第一次登入後再改）
-npx wrangler@4 secret put ROOM_CODE           # 建議：設註冊代碼（每個人註冊都要輸入）
-npm run deploy                                # 產生版本紀錄與腳本雜湊，再部署
-```
-
-- 更新到新版：`git pull` 後 `npm run deploy`；它會先跑 `npm run cf:db:migrate`，把還沒套的資料庫升級一次套完（全新的 D1 直接建表），再部署。只想升級資料庫就單獨跑 `npm run cf:db:migrate`；中途失敗會停下並說哪一步，修好後重跑會從失敗的地方繼續。
-- 本機模擬 Workers：`npm run cf:db:migrate -- --local`，再 `npm run cf:dev`。
-- 管理員忘記密碼：`APP_URL=https://你的網址 npm run admin-rescue` 產生一次性登入連結（15 分鐘有效）。
-
-</details>
-
-### 人機驗證（選用，Cloudflare Turnstile）
+## 人機驗證（選用，Cloudflare Turnstile）
 
 <details>
 <summary><b>展開</b></summary>
 
 公開部署又開放自己註冊時，建議打開，擋機器人大量註冊與猜密碼。沒設就照舊，本機開發不需要。
 
-1. 到 Cloudflare 後台 ▸ Turnstile ▸ Add widget：網域填你的網址（例如 `aigile.example.workers.dev`），模式選 Managed，建立後拿到 Site Key 和 Secret Key。
-2. 設定兩個值（兩個都設才啟用）：
-   ```bash
-   npx wrangler@4 secret put TURNSTILE_SECRET     # Secret Key，不要寫進 wrangler.toml 或 git
-   ```
-   Site Key 本來就公開，可以寫在 `wrangler.toml` 的 `[vars]`：`TURNSTILE_SITE_KEY = "0x4AAAA..."`；本機跑則用環境變數 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET`。
-3. 重新部署。之後：
+1. 到 Cloudflare 後台 ▸ Turnstile ▸ Add widget：網域填你的網址（例如 `team.example.com`），模式選 Managed，建立後拿到 Site Key 和 Secret Key。
+2. 設定環境變數 `TURNSTILE_SITE_KEY` 和 `TURNSTILE_SECRET`（兩個都設才啟用；Docker 寫在 `.env`）。Site Key 本來就公開；Secret Key 不要進 git。
+3. 重新啟動。之後：
    - **自己註冊**（含建立群組）一律要先過驗證，過了才檢查群組密碼。
    - **登入**（帳號密碼、配對碼、登入碼、邀請連結）同一個 IP 失敗 3 次後（`TURNSTILE_AFTER_FAILS` 可改）才要驗證；登入頁會自動出現驗證框。
    - 伺服器用 Secret 呼叫 Cloudflare 驗證 token；沒過回 403 `CAPTCHA_REQUIRED`／`CAPTCHA_FAILED`，Cloudflare 連不上回 503 `CAPTCHA_UNAVAILABLE`，錯誤裡帶 `captchaRequired: true`。
@@ -387,7 +352,7 @@ node scripts/sqlite-to-pg.js --from data/switch.db --to postgres://aigile:密碼
 
 管理員在「管理員設定 › 系統與備份」：
 
-- **下載備份**：成員、專案、訊息、私訊、卡片、決策、技能、設定存成一個 JSON 檔（檔裡記版本號）。可勾選是否含訊息附件與專案文件（含知識庫抽出的文字）；技能包與知識頁一定帶。資料分批讀取，本機與 Workers 都能用。
+- **下載備份**：成員、專案、訊息、私訊、卡片、決策、技能、設定存成一個 JSON 檔（檔裡記版本號）。可勾選是否含訊息附件與專案文件（含知識庫抽出的文字）；技能包與知識頁一定帶。資料分批讀取。
 - **不含任何登入用的東西**：成員與 AI 的 Token、密碼雜湊、裝置登入、登入碼、邀請與救援連結、AI 接入連結。
 - **流程**：會保留卡片的流程版本、步驟紀錄和大小設定。搬到新站後請重新設定連線和啟動器腳本，原站的投遞佇列留在原站。
 - 在**空站匯入備份**時，站內應只有一位管理員。選檔後先核對數量再確認。中斷後回到同一站，用原管理員帳號選回原檔，即可接續有檔案指紋的還原回合。舊回合若沒有指紋，畫面會提示重新匯入。備份版本須等於或早於目前版本。

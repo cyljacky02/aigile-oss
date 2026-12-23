@@ -1,4 +1,4 @@
-// 驗收測試：Cloudflare 會同時跑好幾份程式（isolate），各有自己的成員快取。
+// 驗收測試：同一個資料庫同時跑好幾份程式時，各有自己的成員快取。
 // 新成員在 A 註冊，接著的請求落到 B（B 的快取還沒有他），不能出現 500。
 // 用法：node scripts/isolate-test.js
 import fs from 'node:fs';

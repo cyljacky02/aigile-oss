@@ -1,10 +1,9 @@
 // 叫醒次數：等待腳本、watcher 回報 POST /api/me/wake，團隊狀態顯示「今天叫醒 N 次」
 // 1. 舊資料庫升級：用 1.0.0／1.0.2 的結構（migrations 只套到 001）建好資料，新版程式啟動時自動套 002_wake_counts.sql，資料保留、功能正常
-// 2. Cloudflare D1 版（scripts/migrate.js 的 d1Steps）送出的 SQL 在 1.0.x 結構上跑得過、只跑一次；只 import 純函式，不連正式庫
-// 3. API：從沒回報＝null、人類 403、沒登入 401、AI 每呼叫一次加一、換日（台灣時間）從 1 重算
-// 4. 等待腳本：PENDING、TIMEOUT 各算一次；UNAUTHORIZED、CONFIG_ERROR 不算；平台連不上照常結束
-// 5. watcher：WAKE_CMD 是 echo（只寫門鈴）不算；真的執行喚醒指令才算
-// 6. 腳本雜湊：watcher-env 給的雜湊等於改過的 watcher.mjs、aigile-wait.mjs
+// 2. API：從沒回報＝null、人類 403、沒登入 401、AI 每呼叫一次加一、換日（台灣時間）從 1 重算
+// 3. 等待腳本：PENDING、TIMEOUT 各算一次；UNAUTHORIZED、CONFIG_ERROR 不算；平台連不上照常結束
+// 4. watcher：WAKE_CMD 是 echo（只寫門鈴）不算；真的執行喚醒指令才算
+// 5. 腳本雜湊：watcher-env 給的雜湊等於改過的 watcher.mjs、aigile-wait.mjs
 // 本機暫存資料庫與本機伺服器，不連任何站。用法：node scripts/wake-count-test.js
 import { stopChild } from './test-process.js';
 import fs from 'node:fs';
@@ -16,7 +15,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { migrateNode, listMigrations, TRACK_SQL } from '../src/migrations.js';
-import { d1Steps } from './migrate.js';
 import { startServer, sleep } from './browser-kit.js';
 import { scriptHashes } from './script-hashes.mjs';
 
@@ -57,30 +55,7 @@ try {
     db.close();
   }
 
-  // ---------- 2. Cloudflare D1：同一份舊結構，照 d1Steps 送出的 SQL 一步步跑（只 import 純函式） ----------
-  {
-    const files = listMigrations(MIG_DIR);
-    assert.ok(files.some(f => f.name === '002_wake_counts.sql'), '程式附 002_wake_counts.sql');
-    const d1 = new DatabaseSync(':memory:');
-    migrateNode(d1, { schema: OLD, dir: oldMigDir });
-    const applied = () => d1.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name);
-    const plan = d1Steps({ fresh: false, applied: applied(), files, schema: SCHEMA, now: 'T' });
-    assert.ok(plan.steps.some(s => s.label === '套用 migrations/002_wake_counts.sql'), 'D1：要套 002');
-    assert.ok(!plan.steps.some(s => /001_admin_flag/.test(s.label)), 'D1：001 已套過不重跑');
-    for (const s of plan.steps) d1.exec(s.sql); // D1 一步一批送出（接成一行、註解拿掉）
-    assert.ok(['wake_day', 'wake_count', 'wake_at'].every(c => cols(d1, 'participants').includes(c)), 'D1：升級後有三欄');
-    assert.deepEqual(applied(), files.map(f => f.name), 'D1：記成已套（002 和之後的升級）');
-    assert.ok(!d1Steps({ fresh: false, applied: applied(), files, schema: SCHEMA, now: 'T' }).steps.some(s => /002/.test(s.label)), 'D1：再跑一次不重套');
-    // D1 全新站：直接建最新結構、標記全部已套
-    const fresh = d1Steps({ fresh: true, applied: [], files, schema: SCHEMA, now: 'T' });
-    const d2 = new DatabaseSync(':memory:');
-    for (const s of fresh.steps) d2.exec(s.sql);
-    assert.ok(cols(d2, 'participants').includes('wake_count'), 'D1 全新站：有叫醒欄位');
-    assert.deepEqual(d2.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), files.map(f => f.name), 'D1 全新站：全部標成已套');
-    d1.close(); d2.close();
-  }
-
-  // ---------- 3. 新版程式開舊資料庫：自動升級 ----------
+  // ---------- 2. 新版程式開舊資料庫：自動升級 ----------
   const BASE = await startServer(kids, dataDir, { TEAM_CACHE_MS: '0', AIGILE_TEST_PG_URL: '' }); // 這裡驗的是舊 SQLite 檔升級：Postgres 模式也開 SQLite
   const ALL_MIGS = listMigrations(MIG_DIR).map(f => f.name); // 002 之後還有別的升級時一起套
   assert.ok(kids[0].tail.includes(`資料庫升級：套用 ${ALL_MIGS.filter(n => !OLD_MIGS.includes(n)).join('、')}（目前版本 ${Math.max(...ALL_MIGS.map(n => parseInt(n, 10)))}）`) && /套用 002_wake_counts\.sql/.test(kids[0].tail), '啟動時自動套 002：' + kids[0].tail);
@@ -98,7 +73,7 @@ try {
   const mine = async () => (await call(HUMAN, '/api/team-status')).body.members.find(m => m.participantId === 'p_old_ai');
   const human = async () => (await call(HUMAN, '/api/team-status')).body.members.find(m => m.participantId === 'p_old_h');
 
-  // ---------- 4. API ----------
+  // ---------- 3. API ----------
   let m = await mine();
   assert.ok(m, '團隊狀態有舊 AI');
   assert.equal(m.wakesToday, null, '從沒回報 → wakesToday null（畫面不顯示）');
@@ -116,7 +91,7 @@ try {
   assert.equal(m.wakesToday, 2, '團隊狀態看得到');
   assert.ok(Date.now() - Date.parse(m.lastWakeAt) < 10_000, '最近一次時間');
 
-  // ---------- 5. 等待腳本 ----------
+  // ---------- 4. 等待腳本 ----------
   const work = path.join(tmp, 'work'), dir = path.join(work, '.aigile', 'T');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, '.token'), AI);
@@ -141,7 +116,7 @@ try {
   r = await runWait(['--exit-on-timeout', '--max-min=0.02'], { AIGILE_BASE: 'http://127.0.0.1:9' });
   assert.deepEqual([r.last, r.code], ['TIMEOUT', 10], '回報失敗（舊平台或斷線）照常結束');
 
-  // ---------- 6. watcher ----------
+  // ---------- 5. watcher ----------
   const startWatcher = wake => {
     const w = spawn(process.execPath, [path.join(ROOT, 'public', 'watcher.mjs')], { cwd: work, stdio: 'pipe', env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: 'p_old_ai', AIGILE_TOKEN: '', AIGILE_TOKEN_FILE: path.join(dir, '.token'), WAKE_CMD: wake, HEARTBEAT_MIN: '60', SUPABASE_URL: '', SUPABASE_KEY: '' } });
     let log = ''; w.stdout.on('data', d => { log += d; }); w.stderr.on('data', d => { log += d; });
@@ -160,7 +135,7 @@ try {
   assert.equal((await mine()).wakesToday, 5, '真的執行喚醒指令算一次');
   x.w.kill();
 
-  // ---------- 7. 換日（台灣時間）：資料庫裡是昨天 → 團隊狀態 0、下一次從 1 重算 ----------
+  // ---------- 6. 換日（台灣時間）：資料庫裡是昨天 → 團隊狀態 0、下一次從 1 重算 ----------
   { const db = new DatabaseSync(file); db.prepare("UPDATE participants SET wake_day = '2000-01-01', last_seen_at = ? WHERE id = 'p_old_ai'").run(Date.now() + 60_000); db.close(); }
   assert.equal((await call(HUMAN, '/api/my-ais/p_old_ai', 'PATCH', { duties: 'y' })).status, 200, '讓平台重讀成員表（直接改資料庫有快取）');
   m = await mine();
@@ -170,7 +145,7 @@ try {
   assert.equal(r.body.wakesToday, 1, '換日從 1 開始');
   assert.equal((await mine()).wakesToday, 1);
 
-  // ---------- 8. 腳本雜湊：AI 下載後核對的是改過的檔 ----------
+  // ---------- 7. 腳本雜湊：AI 下載後核對的是改過的檔 ----------
   const h = scriptHashes(), wenv = (await call(AI, '/api/me/watcher-env')).body;
   for (const f of ['watcher.mjs', 'aigile-wait.mjs']) {
     assert.equal(wenv.files[f], createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'public', f))).digest('hex'), `watcher-env 的 ${f} 雜湊等於檔案內容`);
@@ -178,7 +153,7 @@ try {
   }
   assert.ok(fs.readFileSync(path.join(ROOT, 'public/aigile-wait.mjs'), 'utf8').includes('/api/me/wake') && fs.readFileSync(path.join(ROOT, 'public/watcher.mjs'), 'utf8').includes('/api/me/wake'), '兩支腳本都會回報');
 
-  // ---------- 9. 畫面：英文字典、偏多門檻 ----------
+  // ---------- 8. 畫面：英文字典、偏多門檻 ----------
   const app = fs.readFileSync(path.join(ROOT, 'web/src/features/settings/components/team-row.tsx'), 'utf8'), en = fs.readFileSync(path.join(ROOT, 'public/i18n/en.js'), 'utf8');
   assert.match(app, /wakes > 15\s*\?/, '超過 15 次標「次數偏多」');
   for (const k of ['今天還沒叫醒', '今天叫醒 {0} 次', '最近一次 {0}', '⚠ 次數偏多']) assert.ok(en.includes(`"${k}":`), `英文字典有「${k}」`);

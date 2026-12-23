@@ -1,5 +1,5 @@
-// 讀取成本回歸測試（雲端 D1 按讀取列數算額度）：看板列表、卡片詳情、專案清單、自動封存
-// 本機 node:sqlite 讀不到 D1 的 rows_read，所以做兩件事：
+// 讀取成本回歸測試：看板列表、卡片詳情、專案清單、自動封存
+// node:sqlite 不回報讀了幾列，所以做兩件事：
 // 1. 把看板與卡片詳情實際送出的每一條 SELECT 拿去 EXPLAIN QUERY PLAN，大表（cards、card_log、card_msgs、messages、docs）不准整張掃；
 //    這次改的幾條要走指定的索引、不用暫存排序
 // 2. 數「整張重讀」的次數：專案清單、自動封存在兩份程式之間共用版本記號／上次執行時間
@@ -79,7 +79,7 @@ try {
   await call(A, liu.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'rc-sys', cardId: card.cardId, text: '[通知] 系統訊息不算' });
 
   // 1. 看板與卡片詳情：每條 SELECT 都不整張掃大表
-  const B = mk(); // 新的一份程式（記憶體是空的，等同 Workers 換新程式）
+  const B = mk(); // 新的一份程式（記憶體是空的，等同重開服務）
   seen.length = 0; recording = true;
   const list = await call(B, liu.token, '/api/cards?status=open');
   const detail = await call(B, liu.token, `/api/cards/${card.cardId}`);

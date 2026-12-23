@@ -33,6 +33,11 @@ try {
     }
   }
   assert.deepEqual(miss, [], 'schema.sql 少了 migrations 加的欄位／索引：' + miss.join('、'));
+  // 每次啟動都會重跑 schema.sql 補新的表與索引：含觸發器也要能重跑，物件不變
+  const objects = () => db.prepare('SELECT type, name FROM sqlite_schema ORDER BY type, name').all();
+  const first = objects();
+  assert.doesNotThrow(() => db.exec(fs.readFileSync(new URL('src/schema.sql', root), 'utf8')), 'schema.sql 含觸發器可重跑');
+  assert.deepEqual(objects(), first, '重跑後保留同一批資料庫物件');
   console.log('schema-test：全部通過');
 } catch (e) {
   console.error('schema-test 失敗：', e.message);

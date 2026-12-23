@@ -51,7 +51,7 @@ const SCOPE_RE = /^[\p{L}\p{N}_-]{1,64}$/u; // 專案代號放進叫醒指令（
 export const SHARED_WARN = names => `同資料夾有別的專案的技能（${names.join('、')}），別的 AI 也會讀到，建議分開資料夾`;
 export const PACK_MAX_BYTES = 5 * 1024 * 1024;
 export const PACK_MAX_FILES = 800;
-// 技能包的檔案本體放分塊儲存（D1 單列 2 MB 上限）；skills.files 欄只存這個小清單
+// 技能包的檔案本體放分塊儲存，列表時不用讀出來；skills.files 欄只存這個小清單
 export const packMeta = r => { const s = r?.files ?? r?.pack_meta; if (typeof s !== 'string' || s[0] !== '{') return null; try { return JSON.parse(s).pack || null; } catch { return null; } };
 
 export function registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf,
@@ -320,7 +320,7 @@ export function registerSkills({ route, db, ApiError, invalid, readJson, randId,
     await assertNoClash(ctx, me, pj, v.name, target);
     const manage = await canManage(ctx, me, pj);
     const id = randId('sk'), at = nowIso();
-    // 技能包的檔案本體先放分塊儲存，files 欄只存小清單（D1 單列 2 MB 上限）
+    // 技能包的檔案本體先放分塊儲存，files 欄只存小清單
     if (v.pack && !storage) throw new ApiError(503, 'NO_STORAGE', '這個環境沒有檔案儲存，不能上傳技能包');
     if (v.pack) await storage.put(PACK_KEY(id), new TextEncoder().encode(JSON.stringify(v.files)), { mime: 'application/json', name: v.name });
     const files = v.pack ? JSON.stringify({ pack: { key: PACK_KEY(id), ...v.pack } }) : JSON.stringify(v.files);

@@ -256,7 +256,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
     if (!p) return id ? { participantId: id, name: '?', kind: 'ai' } : null;
     return { participantId: p.id, name: p.name, kind: kindOf(p), ...(p.kind === 'ai' ? ev ? { tool: ev.tool || null, model: ev.model || null } : { tool: maps.tools.get(p.id) || null, model: maps.models.get(p.id) || null } : {}) };
   };
-  const byLoad = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'ai' ? -1 : 1) || a.load - b.load || a.name.localeCompare(b.name, 'zh-Hant'); // 指定語系：伺服器預設語系不同（CI、Workers 是 en），中文排序才不會跟著變
+  const byLoad = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'ai' ? -1 : 1) || a.load - b.load || a.name.localeCompare(b.name, 'zh-Hant'); // 指定語系：伺服器預設語系不同（例如 CI 是 en），中文排序才不會跟著變
   async function eligibleList(pj, cfg, people, authors, maps, load) {
     await loadRoles();
     return [...people.values()].filter(p => !whyNot(p, { pj, cfg, authors, ...maps }))

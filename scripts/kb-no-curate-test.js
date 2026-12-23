@@ -11,7 +11,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-kb-no-curate-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
@@ -157,7 +157,7 @@ try {
     else {
       assert.match(read.items[0].content, /needle406/);
       assert.deepEqual(await hits('needle406'), [name]);
-      // 模擬 Worker 在抽字途中終止，資料庫只留下過期的 pending 狀態。
+      // 模擬伺服器在抽字途中終止，資料庫只留下過期的 pending 狀態。
       await db.run("UPDATE docs SET kb_status = 'pending', kb_at = ? WHERE id = ?", new Date(Date.now() - 11 * 60000).toISOString(), doc.docId);
       assert.equal((await docs()).get(name).kb.status, 'failed');
       const retry = await req(lead.token, KB + '/reindex', 'POST', { docId: doc.docId });

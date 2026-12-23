@@ -1,5 +1,5 @@
-// 檢查升級檔有沒有弄丟或弄亂資料：每張表先放幾列資料，升級前後比對（migration-safety-test、worker-smoke 共用）。
-// 欄位和外鍵一律從 node:sqlite 讀，因為 schema.sql 是照 SQLite 寫的；產生的是純 SQL 文字，三種資料庫都能跑
+// 檢查升級檔有沒有弄丟或弄亂資料：每張表先放幾列資料，升級前後比對（migration-safety-test 用）。
+// 欄位和外鍵一律從 node:sqlite 讀，因為 schema.sql 是照 SQLite 寫的；產生的是純 SQL 文字，SQLite 和 Postgres 都能跑
 export const RELEASED = '051_access_grants.sql'; // 2.1.0 的最後一個升級，fixtures/schema-v2.1.0.sql 是當時的結構
 
 const text = value => `'${value.replaceAll("'", "''")}'`;

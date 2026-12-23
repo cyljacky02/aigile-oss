@@ -1,4 +1,4 @@
-// Web Push（RFC 8030／8291／8292），只用 WebCrypto，Node 和 Workers 都能跑，不加套件
+// Web Push（RFC 8030／8291／8292），只用 WebCrypto，不加套件
 const enc = new TextEncoder();
 export const b64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const unb64url = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));

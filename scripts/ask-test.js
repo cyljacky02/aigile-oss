@@ -54,7 +54,7 @@ try {
   assert.equal(askOf(r.body, U), false, '第二位降為知會');
   assert.ok(r.body.warnings?.[0]?.includes('最多指定一位'), '回應帶提醒');
   const aiMsg = r.body.messageId;
-  // 擋過幾次存 D1，Worker 多個執行個體共用：第 1 次在甲、第 2 次在乙、第 3 次回甲，一樣照送
+  // 擋過幾次存資料庫，同時跑多份程式也共用：第 1 次在甲、第 2 次在乙、第 3 次回甲，一樣照送
   const app2 = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000' } });
   const post2 = b => app2(new Request(BASE + '/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pg.token}` },
     body: JSON.stringify({ project: '預設專案', requestId: 'r' + (++n), ...b }) }), BASE).then(x => x.status);

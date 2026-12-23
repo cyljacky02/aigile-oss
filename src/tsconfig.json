@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    // 不放 node 型別：這裡的程式 Node 與 Workers 共用，只能用 Web 標準 API
+    // 不放 node 型別：這裡的 .ts 只用 Web 標準 API
     "lib": ["ES2022", "WebWorker"],
     "types": [],
     "module": "ESNext",

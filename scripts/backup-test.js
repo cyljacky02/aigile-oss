@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { createApp } from '../src/core.js';
 import { openTestDb, tableNames } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { EXPORT_TABLES, SKIP_TABLES } from '../src/backup.js';
 import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.js';
 import { APP_VERSION } from '../src/version.js';
