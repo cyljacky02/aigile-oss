@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { testToken } from './test-token.js';
 import { contrastRatio } from '../src/theme-ai.js';
 
@@ -371,6 +371,6 @@ try {
   console.log('theme-ai-791-test: all assertions passed');
 } finally {
   await db.close?.();
-  // Windows 上 SQLite 檔案鎖可能晚一點才放：清不掉暫存不算測試失敗
+  // 清不掉暫存資料夾不算測試失敗
   try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
 }

@@ -85,7 +85,7 @@ function ModelList({
       {edit && data.masterKey !== 'ok' && (
         <div className="cl-alert" role="alert">
           {t(
-            '⚠ 還不能存 API 金鑰：伺服器沒有地方放主密鑰（金鑰要用它加密）。平台版要先開通專案文件區（R2）；或請負責部署的人設定 AIGILE_MASTER_KEY（32 個以上隨機字元），重開服務。設好重新整理這頁。',
+            '⚠ 還不能存 API 金鑰：伺服器沒有地方放主密鑰（金鑰要用它加密）。請負責部署的人設定 AIGILE_MASTER_KEY（32 個以上隨機字元），重開服務。設好重新整理這頁。',
           )}
         </div>
       )}
@@ -104,11 +104,6 @@ function ModelList({
           </>
         )}
       </div>
-      {edit && data.hosted && (
-        <p className="muted small">
-          {t('平台版只能用 Gemini、OpenAI、Anthropic 的官方網址；要接公司地端模型請用開源版。')}
-        </p>
-      )}
       {data.connections.length ? (
         data.connections.map(c => (
           <ConnectionRow key={c.id} base={base} conn={c} edit={edit} onEdit={onEdit} reload={reload} />

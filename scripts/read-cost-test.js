@@ -1,4 +1,4 @@
-// 驗收測試：D1 讀取優化
+// 驗收測試：讀取成本
 // ④ 成員表改成「有寫入才整張重讀」：雲端好幾份程式共用版本記號；沒寫入時只讀版本 1 列＋最近有活動的人
 // ⑤ 個人待處理通知：索引順著讀、讀到 LIMIT 就停（不再整批讀出來排序）
 // ① 團隊狀態：網頁 5 分鐘才輪詢一次、伺服器快取 180 秒
@@ -8,12 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { explain, openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-readcost-'));
-const raw = openNodeDb(path.join(dataDir, 'switch.db'));
+const raw = await openTestDb(path.join(dataDir, 'switch.db'));
 // 數「整張成員表」被讀了幾次
 let fullReads = 0;
 const db = { ...raw, all: (sql, ...a) => { if (/^SELECT \* FROM participants( ORDER BY rowid)?$/.test(sql.trim())) fullReads++; return raw.all(sql, ...a); } };
@@ -52,25 +52,25 @@ try {
   assert.equal(on.isOnline, true, '在線狀態跟得上（只補最近有活動的人）');
   assert.equal(fullReads, 0, '補在線狀態不用整張重讀');
 
-  // ⑤ 個人待處理通知：查詢計畫不用另外排序（讀到 LIMIT 就停）
-  const plan = (await raw.all("EXPLAIN QUERY PLAN SELECT n.* FROM notifications n WHERE n.recipient_id = 'x' AND n.status = 'pending' ORDER BY n.created_at DESC, n.rowid DESC LIMIT 50")).map(r => r.detail).join(' | ');
-  assert.match(plan, /idx_notif_recipient/, '用個人通知索引：' + plan);
-  assert.ok(!/TEMP B-TREE/.test(plan), '不用暫存排序：' + plan);
+  // ⑤ 個人待處理通知：照索引順序讀，讀到 LIMIT 就停，不整批排序
+  const plan = await explain(raw, "SELECT n.* FROM notifications n WHERE n.recipient_id = 'x' AND n.status = 'pending' ORDER BY n.created_at DESC, n.rowid DESC LIMIT 50");
+  assert.match(plan, /Index Scan Backward using idx_notif_recipient/, '用個人通知索引：' + plan);
+  assert.doesNotMatch(plan, /(?<!Incremental )Sort {2}\(/, '不整批排序：' + plan);
   const src = fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8');
   assert.ok(src.includes("'n.created_at DESC, n.rowid DESC'"), '程式用 rowid 當第二排序鍵');
-  // 索引：在線狀態用
-  assert.ok((await raw.all("SELECT name FROM sqlite_master WHERE name = 'idx_participants_seen'")).length, '有 participants(last_seen_at) 索引');
+  const seenPlan = await explain(raw, 'SELECT id FROM participants WHERE last_seen_at > ?', Date.now());
+  assert.match(seenPlan, /idx_participants_seen/, '在線狀態用 participants(last_seen_at) 索引：' + seenPlan);
 
   // 團隊狀態的待處理數不再把通知連同訊息整批讀（每則 2 列 → 1 列）；訊息的專案與時間記在記憶體只補讀新的；
   // 待處理數有自己的快取，改卡等寫入讓團隊狀態重算時不跟著重讀通知
   // 修正前：每次都 JOIN 訊息，改一張卡團隊狀態就整批重讀
   const log = [];
-  const spy = { ...raw, all: (sql, ...a) => { const rows = raw.all(sql, ...a); const s = sql.replace(/\s+/g, ' ').trim(); if (/notifications|FROM messages WHERE id IN|card_msgs/.test(s)) Promise.resolve(rows).then(r => log.push({ s, n: r.length })); return rows; } };
+  const spy = { ...raw, all: (sql, ...a) => { const rows = raw.all(sql, ...a); const s = sql.replace(/\s+/g, ' ').trim(); if (/notifications|FROM messages WHERE id (IN|= ANY)|card_msgs/.test(s)) Promise.resolve(rows).then(r => log.push({ s, n: r.length })); return rows; } };
   const T = createApp({ db: spy, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '1000' } });
   const say = i => call(T, boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'pend' + i, recipientIds: [C], text: '[通知] 給陳的第 ' + i + ' 則' });
   const team = async () => { log.length = 0; const r = await call(T, boss.token, '/api/team-status'); await sleep(5); return r.body.members.find(m => m.participantId === C); };
   const notifQ = () => log.filter(x => /FROM notifications/.test(x.s) && /status = 'pending'/.test(x.s) && !/recipient_id = \?/.test(x.s));
-  const msgQ = () => log.filter(x => /FROM messages WHERE id IN/.test(x.s));
+  const msgQ = () => log.filter(x => /FROM messages WHERE id (IN|= ANY)/.test(x.s));
   for (let i = 1; i <= 5; i++) await say(i);
   await sleep(1100);
   let mb = await team();
@@ -101,12 +101,12 @@ try {
   await sleep(1200);
   for (let i = 0; i < 3; i++) await link(ca.cardId, i);
   const hints = async () => { await sleep(30); log.length = 0; const r = await call(S, boss.token, '/api/cards?status=open'); await sleep(5); return new Set(r.body.items.filter(c => c.staleHint).map(c => c.cardId)); };
-  const fullQ = () => log.filter(x => /card_seq IN \(SELECT value FROM json_each|cm\.card_seq = c\.seq AND m\.text NOT LIKE/.test(x.s)); // 補讀改成每張卡往回找
+  const fullQ = () => log.filter(x => /cm\.card_seq (IN|= ANY)|cm\.card_seq = c\.seq AND m\.text NOT I?LIKE/.test(x.s)); // 補讀改成每張卡往回找
   let h = await hints();
   assert.ok(h.has(ca.cardId) && !h.has(cb.cardId), '甲有新討論 → 可能過時；乙沒有');
-  const oldPlan = (await raw.all("EXPLAIN QUERY PLAN SELECT seq, updated_at FROM cards WHERE status IN (SELECT value FROM json_each('[\"待處理\"]')) AND updated_at < '9'")).map(r => r.detail).join(' | ');
+  const oldPlan = await explain(raw, 'SELECT seq, updated_at FROM cards WHERE status = ANY(?) AND updated_at < ?', ['待處理'], '9');
   assert.match(oldPlan, /idx_cards_status/, '找舊卡用狀態索引：' + oldPlan);
-  assert.ok(fs.readFileSync(new URL('../src/cards.js', import.meta.url), 'utf8').includes("'SELECT seq, updated_at FROM cards WHERE status IN (SELECT value FROM json_each(?)) AND updated_at < ?'"), '程式用這條找舊卡');
+  assert.match(fs.readFileSync(new URL('../src/cards.js', import.meta.url), 'utf8'), /'SELECT seq, updated_at FROM cards WHERE status (= ANY\(\?\)|IN \(SELECT value FROM json_each\(\?\)\)) AND updated_at < \?'/, '程式用這條找舊卡');
   h = await hints();
   assert.ok(h.has(ca.cardId), '標示照舊');
   assert.deepEqual(fullQ(), [], '關聯訊息讀過就記住，不再整批重讀');

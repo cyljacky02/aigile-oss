@@ -99,7 +99,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   const BOARD_LIMIT = boardLimit;
   const notFound = () => new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
   let archivedAt = 0;
-  // 讀取成本：雲端同時有很多份程式時，各自每 10 分鐘掃一次已完成卡；改成全站共用上次執行時間（app_settings 1 列）
+  // 讀取成本：同時跑多份程式時，不要各自每 10 分鐘掃一次已完成卡；全站共用上次執行時間（app_settings 1 列）
   const archiveDue = async () => {
     const last = Number((await db.get("SELECT value FROM app_settings WHERE key = 'archive_at'").catch(() => null))?.value || 0);
     if (Date.now() - last < archiveEveryMs) return false;
@@ -261,7 +261,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     return { sets, logs };
   }
   async function save(c, sets, logs, me, at, dropNotes = false) {
-    // 版本相符才更新；D1／SQLite 都用同一條語句，失敗（0 筆）代表同時有人改過
+    // 版本相符才更新，失敗（0 筆）代表同時有人改過
     const [sql, args] = cardState.edit(c, sets, at);
     let r;
     if (dropNotes) {
@@ -309,8 +309,9 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (need.length) {
       if (linkLatest.size > 3000) linkLatest.clear();
       for (const seq of need) linkLatest.set(seq, null);
+      // rowid + 0：不讓 Postgres 照 rowid 從全站最新的關聯往回找這張卡（卡片很久沒討論就會掃完整張表），改用 idx_card_msgs_card
       const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND m.text NOT ILIKE '[通知]%' ORDER BY cm.rowid DESC LIMIT 1) AS l FROM cards c WHERE c.seq = ANY(?)`, need);
+        WHERE cm.card_seq = c.seq AND m.text NOT ILIKE '[通知]%' ORDER BY cm.rowid + 0 DESC LIMIT 1) AS l FROM cards c WHERE c.seq = ANY(?)`, need);
       for (const r of rows) if (r.l) { const sp = r.l.indexOf(' '); bump(r.seq, { at: r.l.slice(0, sp), id: r.l.slice(sp + 1) }); }
     }
     return linkLatest;
@@ -553,10 +554,10 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const want = cards.filter(c => c.status === '待確認' && c.type !== '決策' && c.type !== NOTE && c.wait_for_id);
     const out = new Map();
     if (!want.length) return out;
-    // 讀取成本：每張卡從最後關聯的訊息往回找（idx_card_msgs_card），找到第一則就停，不把全部關聯訊息連內文讀出來
-    // 回傳「時間 空格 訊息 id」（兩者都不含空格；SQLite 與 PG 同一句）
+    // 讀取成本：每張卡只讀自己的關聯訊息（idx_card_msgs_card；rowid + 0 的原因見 latestLinks），內文不傳出來
+    // 回傳「時間 空格 訊息 id」（兩者都不含空格）
     const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND (m.text ILIKE '[交接]%' OR (m.text ILIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid DESC LIMIT 1) AS r
+        WHERE cm.card_seq = c.seq AND (m.text ILIKE '[交接]%' OR (m.text ILIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid + 0 DESC LIMIT 1) AS r
       FROM cards c WHERE c.seq = ANY(?)`, want.map(c => c.seq));
     for (const r of rows) if (r.r) { const sp = r.r.indexOf(' '); out.set(r.seq, { messageId: r.r.slice(sp + 1), at: r.r.slice(0, sp) }); }
     return out;
@@ -602,7 +603,8 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     // 流程可能更新卡片狀態；只有與狀態無關的資料可在同步流程時先讀。
     const [wf, mergedFrom, attachments, notes, uploads] = await Promise.all([
       workflowOf(c, ctx, me),
-      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text ILIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
+      // 要用 LIKE：條件跟 idx_card_log_merged 一樣才用得到索引，寫成 ILIKE 會掃整張 card_log
+      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text LIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
       !projectMember || (c.type === NOTE && me.kind !== 'human') ? [] : db.all(
         'SELECT d.id, d.name, d.ext, d.size, d.created_at, d.uploader_id, a.note_id FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND (a.human_only = 0 OR ? = 1) ORDER BY d.created_at, d.id',
         c.seq, c.project, me.kind === 'human' ? 1 : 0
@@ -634,7 +636,6 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       ...(cl ? { claim: mark(people, cl.by, cl.at) } : {}), ...(ho ? { handover: handoverView(people, ho) } : {}),
       ...(wh ? { waitingHint: wh } : {}), ...(lk ? { links: lk } : {}),
       ...parentDetail, ...releaseDetail,
-      // 讀取成本：CROSS JOIN（條件寫在 WHERE，PG 也能跑）讓 SQLite 先用 idx_card_attachments_card 找這張卡的附件，不先掃整個專案的文件
       attachments: attachments.map(d => ({
         docId: d.id, name: d.name, ext: d.ext, size: d.size, createdAt: d.created_at,
         uploader: ref(people, d.uploader_id), noteId: d.note_id,
@@ -1115,7 +1116,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   // ---------- 卡片關聯（前置卡、這張擋住、關聯卡） ----------
   // card_links：blocked_by＝from 要等 to 做完；related 存成 from_seq < to_seq（不分方向）。被擋只提醒，不擋接單。
   const LINK_KINDS = ['blockedBy', 'blocks', 'related'];
-  // 關聯圖的鎖：Postgres 同時加關聯時排隊（SQLite／D1 寫入本來就一個一個來）
+  // 關聯圖的鎖：兩個交易同時加關聯時排隊，不會繞成一圈
   const LINK_LOCK_SQL = "INSERT INTO app_settings (key, value) VALUES ('lock:card_links', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
   const OPEN_SQL = "('待整理','待處理','進行中','待確認','受阻')";
   const linkSeen = (me, o) => !(isolatedFrom(me) && !projectsOf(me).includes(o.project)) && !(o.type === NOTE && me.kind !== 'human');

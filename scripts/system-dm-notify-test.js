@@ -13,7 +13,7 @@ import { testToken } from './test-token.js';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));
 let reads = 0; // 整張成員表被讀幾次
-const db = new Proxy(raw, { get: (t, k) => k === 'all' ? (sql, ...a) => { if (/^SELECT \* FROM participants$/.test(String(sql).trim())) reads++; return t.all(sql, ...a); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
+const db = new Proxy(raw, { get: (t, k) => k === 'all' ? (sql, ...a) => { if (/^SELECT \* FROM participants( ORDER BY rowid)?$/.test(String(sql).trim())) reads++; return t.all(sql, ...a); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
 const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + encodeURI(p), { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
@@ -56,6 +56,7 @@ try {
   await call(boss.token, '/api/dm/summary'); // 先暖好快取
   const sys2 = await call(ai.tok, '/api/me/skills/sync-status', 'POST', { state: 'failed', lastLine: '再一次失敗' });
   assert.equal(sys2.status, 200);
+  assert.ok(reads > 0, '前面讀過成員表，計數才有意義');
   reads = 0;
   for (let i = 0; i < 3; i++) assert.equal((await call(boss.token, '/api/notifications?status=pending&limit=50')).status, 200);
   assert.equal(reads, 0, `讀通知不該為了 'system' 重讀成員表（讀了 ${reads} 次）`);

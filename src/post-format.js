@@ -67,7 +67,7 @@ export function makeBlockCounter(ttlMs = 30 * 60_000) {
     },
   };
 }
-// 存 D1（app_settings 的 postblock:<作者>），Worker 開多個執行個體也共用同一份次數，第 3 次一定照送
+// 存資料庫（app_settings 的 postblock:<作者>），同時跑多份程式也共用同一份次數，第 3 次一定照送
 export function dbBlockCounter(db, ttlMs = 30 * 60_000) {
   return {
     async hit(authorId, requestId, text, now = Date.now()) {

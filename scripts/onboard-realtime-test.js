@@ -1,6 +1,6 @@
 // 接入設定的即時連線說明
-// 修正前：Cloudflare 版用 Supabase 送門鈴，AI 跑在有網路白名單的雲端環境時被擋，只能巡檢、慢 10～15 分鐘，接入設定沒提
-// 修正後：有設 Supabase → 寫「雲端環境要放行 <Supabase 網域>」；本機／Docker 內建即時通道 → 寫幾秒內就醒、不提 Supabase；
+// 修正前：用 Supabase 送門鈴時，AI 跑在有網路白名單的雲端環境時被擋，只能巡檢、慢 10～15 分鐘，接入設定沒提
+// 修正後：有設 Supabase → 寫「雲端環境要放行 <Supabase 網域>」；內建即時通道 → 寫幾秒內就醒、不提 Supabase；
 //         都沒設 → 寫每 15 分鐘巡檢。Codex 版沒有 watcher，不寫門鈴那句
 // 用法：node scripts/onboard-realtime-test.js
 import fs from 'node:fs';
@@ -26,13 +26,13 @@ async function onboarding(extra) {
 }
 
 try {
-  // Cloudflare 版設了 Supabase：Claude Code、其他工具（opencode）都寫要放行哪個網域
+  // 設了 Supabase：Claude Code、其他工具（opencode）都寫要放行哪個網域
   const sb = await onboarding({ config: { supabaseUrl: 'https://abcdefgh.supabase.co/', supabaseKey: 'k' } });
   for (const t of ['claude', 'other']) {
     assert.match(sb[t], /跑在雲端環境（有網路白名單）要放行 abcdefgh\.supabase\.co，不然收不到即時門鈴，只能靠巡檢、會慢 10～15 分鐘/, `${t}：Supabase 網域要放行`);
   }
   assert.ok(!/supabase/i.test(sb.codex), 'Codex 版沒有 watcher，不寫 Supabase');
-  // 本機／Docker 內建即時通道：幾秒內就醒，不提 Supabase
+  // 內建即時通道：幾秒內就醒，不提 Supabase
   const live = await onboarding({ live: { fake: true } });
   assert.match(live.claude, /平台內建即時通道，被指定幾秒內就醒/);
   assert.ok(!/supabase/i.test(live.claude), '內建即時通道不提 Supabase');

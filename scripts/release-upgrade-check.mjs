@@ -1,7 +1,7 @@
 // 用真的發佈過的程式建站，再用這版升級或搬家，確認每個舊版都過得來。需要 git 標籤，所以不在 npm test 裡，CI 另外跑。
 //   AIGILE_TEST_PG_URL=postgres://… node scripts/release-upgrade-check.mjs [v1.0.6 v2.1.0 …]
 // 每個版本都在每張表放資料，然後：
-//   Postgres 站（1.0.6 起）：這版直接升級。資料要跟 2.1.0 自己升級的結果一樣，結構要跟全新安裝一樣
+//   Postgres 站（1.0.6 起）：這版直接升級。測試用的舊結構檔也在這裡跟真的版本核對。資料要跟 2.1.0 自己升級的結果一樣，結構要跟全新安裝一樣
 //   SQLite 站：sqlite-to-pg.js 搬家。資料要跟 2.1.0 升級同一個檔案的結果一樣，來源檔案不能變
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,10 +14,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { assertTestPgUrl, openPgDb } from '../src/db-pg.js';
 import { describe, seed } from './migration-safety.mjs';
+import { POSTGRES_BASELINE } from './legacy-sqlite/upgrade.mjs';
 import { catalog } from './pg-catalog.mjs';
 import { migrate } from './sqlite-to-pg.js';
 
 const LAST = 'v2.1.0', FIRST_PG = 'v1.0.6';
+const FROZEN = { [FIRST_PG]: new URL('./fixtures/postgres-v1.0.6.sql', import.meta.url), [LAST]: POSTGRES_BASELINE }; // 測試和搬家用的舊結構
 const root = fileURLToPath(new URL('..', import.meta.url)), url = assertTestPgUrl(process.env.AIGILE_TEST_PG_URL ?? '');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1e9 });
 const number = tag => tag.slice(1).split('.').map(Number).reduce((all, part) => all * 1000 + part, 0);
@@ -90,6 +92,13 @@ try {
         await client.query(`SET search_path TO "${schema}"`);
         for (const sql of statements) await client.query(sql.replace(/X'(\w+)'/g, "'\\x$1'"));
         await client.query('RESET search_path');
+      }
+      if (FROZEN[tag]) {
+        const frozen = schemaFor(`${tag}_frozen`), structure = async schema => Object.entries(await catalog(client, schema)).map(([kind, lines]) => [kind, lines.filter(line => !line.includes('schema_migrations'))]);
+        await drop(frozen);
+        await client.query(`CREATE SCHEMA "${frozen}"; SET search_path TO "${frozen}"; ${fs.readFileSync(FROZEN[tag], 'utf8')}; RESET search_path`);
+        assert.deepEqual(await structure(frozen), await structure(ours), `${tag} 的舊結構檔跟真的版本不同`);
+        line.push('舊結構檔');
       }
       await quiet(async () => (await openPgDb(url, { schema: ours, legacyProjects: false, max: 1 })).close());
       await quiet(async () => (await (await released(LAST)('db-pg.js')).openPgDb(url, { schema: theirs, legacyProjects: false, max: 1 })).close());

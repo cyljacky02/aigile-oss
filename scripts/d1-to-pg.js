@@ -4,7 +4,9 @@
 //   DATABASE_URL=postgres://… node scripts/d1-to-pg.js --from d1.sql [--schema 名稱] [--files data/docs] [--skip 表1,表2,表.欄位]
 // 做的事：匯出檔先載進暫存的 SQLite，再交給 sqlite-to-pg.js。登入碼（Token 雜湊）、卡號、訊息序號原樣搬。
 // 2.1.0 沒有的表或欄位預設停下來；確定不用搬的用 --skip 列出（d1_migrations 是 wrangler 自己的紀錄，一律略過）。
-// 專案文件的檔案在 R2，要另外下載到伺服器的 DATA_DIR/docs；給 --files 會檢查有沒有少。見 docs/migrate-to-postgres.md
+// 專案文件的檔案和自動產生的主密鑰在 R2，不在匯出檔裡，要另外下載：物件的 key 就是 DATA_DIR/docs 底下的路徑
+//   （docs/doc_x → DATA_DIR/docs/docs/doc_x、_secrets/model-master-key → DATA_DIR/docs/_secrets/model-master-key）。
+//   給 --files 會檢查文件有沒有少。見 docs/migrate-to-postgres.md
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

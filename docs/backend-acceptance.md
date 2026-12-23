@@ -9,7 +9,7 @@
 | 證卷版測試（皆以 `-test.js` 結尾） | 開源對照與待驗 |
 | --- | --- |
 | `access` | `project-governance`、`workspace-admission` 驗工作區與專案角色、私有專案、平台設定與成員管理的角色限制。待完整操作權限矩陣。 |
-| `audit-log-migrate` | `migrations` 在 SQLite 與 PostgreSQL 驗稽核前後的資料結構升級、原專案和舊 `pdel:` 紀錄保留，並核對歷史刪除敘錄匯入稽核後的操作者、專案 ID、時間與空白詳細資料。 |
+| `audit-log-migrate` | `migrations` 驗稽核前後的資料結構升級、原專案和舊 `pdel:` 紀錄保留，並核對歷史刪除敘錄匯入稽核後的操作者、專案 ID、時間與空白詳細資料。 |
 | `audit-log` | `project-governance` 驗權限、工作區隔離、事件類型、操作者、專案、日期、游標與遮蔽原文。待逐一核對其餘管理動作的欄位與單次寫入。 |
 | `directory-access` | 新 `directory-lifecycle` 驗目錄確認逾時、目錄暫時不可用、已確認停用後的人類與 AI Token 和兩條既有 SSE 連線撤銷。 |
 | `directory-adapter` | 同名測試的 5 組驗本機 LDAPS、StartTLS、CA 與主機名稱、DNS SRV（含本機 UDP）、備援及目錄生命週期查詢。待登入屬性、搜尋篩選、改名及完整帳號撤銷整合。 |
@@ -22,7 +22,7 @@
 | `directory-migration` | `project-governance` 驗已有帳號連結公司身分，兩種登入依核准的部署方式同時可用。待驗部署模式切換及救援。 |
 | `directory-rescue` | `member-admin` 驗保留管理權與接任。待目錄專用救援驗證。 |
 | `directory-restore` | `backup` 驗公司登入的操作者可開始和重啟還原、完成後以原身份再登入，其他目錄帳號在匯入中被拒絕。 |
-| `project-statuses-migrate` | `migrations` 在 SQLite、PostgreSQL 驗升級後原卡固定狀態保留且新增 `status_id` 預設為空。候選版以固定狀態決定舊卡顯示欄位。 |
+| `project-statuses-migrate` | `migrations` 驗升級後原卡固定狀態保留且新增 `status_id` 預設為空。候選版以固定狀態決定舊卡顯示欄位。 |
 | `project-statuses-pg-race` | `project-governance` 併發刪欄、移卡後核對卡片指向存在的同類欄位。另用獨立 PostgreSQL 連線固定寫入順序，分別驗證已有卡片時拒絕刪欄、欄位已刪時拒絕移入。 |
 | `project-statuses` | `project-governance` 驗角色、欄名與類別、重複欄名、錯誤順序、最後必留欄、新增、改名、排序及刪欄移卡。 |
 | `reauth` | `project-governance`、`member-admin`、`workspace-admission` 驗管理員任免、停用、舊交接 API、裝置綁定、錯誤密碼、逾時失效與公司登入。 |
@@ -49,7 +49,7 @@
 | `admin` | `project-governance`、`workspace-admission` 驗主區與次區管理員任免、審核權變動。待任免顯示與安全條件全組合。 |
 | `ai-polling` | 次區已支援限定範圍的 SSE，`workspace-content` 驗事件隔離。待即時通道不可用時的實際 watcher 輪詢。 |
 | `ais` | `workspace-content` 驗在次區建立 AI、AI 所屬工作區、工作記憶與重接隔離。待停用與設備的所有組合。 |
-| `b-gate-acceptance` | `workspace-deployment` 驗 SQLite 獨占鎖、PostgreSQL 啟動拒絕、Worker 唯讀准入與啟用憑據在寫入前失效。 |
+| `b-gate-acceptance` | `workspace-deployment` 驗沒啟用寫入時唯讀准入與啟用憑據在寫入前失效；`server-lock` 用真的伺服器驗獨占、互斥、斷線擋下與恢復。 |
 | `background-restore` | `backup` 驗還原中跳過全站排程、拒絕其他帳號讀取中間狀態、拒絕落到舊還原回合的文件物件。 |
 | `board` | `project-governance`、`workspace-content` 驗跨區卡片、通知和欄位。待跨區建議、搜尋及團隊狀態同一測試。 |
 | `content` | `workspace-content` 驗通知、訊息附件、技能、工作記憶、決策、SSE、專案文件、文件搜尋、錯區文件讀取及工作區文件用量。另驗上傳和刪除交錯時不重複計入用量。待檢查殘缺關聯。 |

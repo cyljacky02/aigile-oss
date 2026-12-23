@@ -3,15 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
 import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.js';
 import { bindWorkspaceWrites } from '../src/workspace-write-node.js';
+import { openTestDb } from './test-db.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-workspace-deployment-'));
-const file = path.join(temp, 'switch.db');
-let db;
+const db = await openTestDb(path.join(temp, 'switch.db'));
 const config = { openJoin: '1', rateLimitPerMin: '100000' };
 async function call(app, token, url, method = 'GET', body, workspace) {
   const response = await app(new Request('http://localhost' + url, {
@@ -24,17 +22,8 @@ async function call(app, token, url, method = 'GET', body, workspace) {
 }
 
 try {
-  db = openNodeDb(file);
   await assert.rejects(activateWorkspaceWrites(db), /drain-unproven/);
-  await db.get('SELECT COUNT(*) FROM projects');
-  assert.throws(() => openNodeDb(file, { exclusive: true }), /locked|busy/i);
-  db.close();
-  db = openNodeDb(file, { exclusive: true });
-  assert.throws(() => {
-    const other = new DatabaseSync(file);
-    try { other.prepare('SELECT COUNT(*) FROM projects').get(); }
-    finally { other.close(); }
-  }, /locked|busy/i);
+  db.exclusive = true; // 伺服器拿到獨占鎖後才會設（server-lock-test）
   const record = await activateWorkspaceWrites(db);
   assert.equal((await db.get("SELECT project_id FROM project_identity_claims WHERE kind = 'code' AND value = 'MAIN'")).project_id, '預設專案');
   const bound = bindWorkspaceWrites(db, () => record);
@@ -53,19 +42,19 @@ try {
   const ws = newWorkspace.body.id;
 
   const readOnly = createApp({ db, docText: '', config,
-    workspaceDeployment: { selection: true, refusal: 'drain-unprovable-worker' } });
-  assert.equal((await call(readOnly, null, '/api/health')).body.workspaceWrites.claimActivation, 'refused');
+    workspaceDeployment: { selection: true } });
+  assert.equal((await call(readOnly, null, '/api/health')).body.workspaceWrites.claimActivation, 'inactive');
   assert.equal((await call(readOnly, token, '/api/workspace/settings', 'GET', undefined, ws)).status, 200);
   assert.equal((await call(readOnly, token, '/api/workspace/settings', 'PUT', { createProjects: 'members' }, ws)).body.error.code, 'WORKSPACE_NOT_SUPPORTED');
   const off = createApp({ db, docText: '', config, workspaceDeployment: { selection: false } });
   assert.equal((await call(off, token, '/api/workspace/settings', 'GET', undefined, ws)).status, 404);
 
   const batch = db.batch;
-  db.batch = async statements => {
+  db.batch = async (statements, options) => {
     if (statements.some(([sql]) => sql.includes('UPDATE workspaces SET create_projects ='))) {
       await db.run('DELETE FROM app_settings WHERE key = ?', CLAIM_ACTIVATION_KEY);
     }
-    return batch(statements);
+    return batch(statements, options);
   };
   const fenced = await call(app, token, '/api/workspace/settings', 'PUT', { createProjects: 'members' }, ws);
   assert.deepEqual([fenced.status, fenced.body.error.code], [503, 'CLAIMS_REACTIVATION_REQUIRED']);
@@ -73,8 +62,8 @@ try {
   assert.equal((await call(app, token, '/api/workspaces')).body.canCreate, false);
   db.batch = batch;
   assert.notEqual(await activateWorkspaceWrites(db), record);
-  console.log('workspace-deployment-test: drift, exclusive SQLite and workspace write fence passed');
+  console.log('workspace-deployment-test: drift, activation and workspace write fence passed');
 } finally {
-  db?.close();
+  await db.close();
   fs.rmSync(temp, { recursive: true, force: true });
 }

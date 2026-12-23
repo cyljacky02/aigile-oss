@@ -2,7 +2,7 @@
 // 規則：
 //   - 一個 JSON 檔：成員、專案、訊息、卡片、決策、技能、設定…；選填附件（訊息附件、專案文件）
 //   - 不含任何登入用的東西：成員 Token、密碼雜湊、裝置登入、登入碼、邀請與救援連結、AI 接入連結
-//   - 匯出、匯入都分批（每次一小段），不超過 Workers 的時間與 D1 的單次限制；網頁負責組成一個檔、再分批送回
+//   - 匯出、匯入都分批（每次一小段），單一請求不會太大、太久；網頁負責組成一個檔、再分批送回
 //   - 匯入只在空站可用（只有你一位人類、沒有 AI、訊息、卡片、技能、文件）；先預覽數量再確認
 //   - 匯入後你的登入（密碼、這台裝置）改掛到備份裡的管理員身上；其他人要你在「邀請」發重設登入連結，AI 要主人重發 Token
 import * as cardState from './card-state.js';
@@ -38,7 +38,6 @@ const pageOf = t => PAGES[t] || 500;
 
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => { const bin = atob(s); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-const toU8 = v => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : Array.isArray(v) ? Uint8Array.from(v) : null);
 const requestStatus = ['pending', 'approved', 'rejected', 'withdrawn', 'cancelled'];
 function validCreationRequest(row) {
   if (!['id', 'workspace_id', 'requester_id', 'request_id', 'name', 'created_at'].every(key => typeof row[key] === 'string' && row[key].trim())
@@ -92,7 +91,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
     return state;
   }
   // 空站：只有你一位人類、沒有 AI、訊息、私訊、卡片、技能、文件（新站自動建的預設專案與設定不算）
-  // 只看「有沒有」（每張表讀 1 列），不數全部（D1 照讀到的列數計費）
+  // 只看「有沒有」（每張表讀 1 列），不數全部
   async function isEmpty(me) {
     const any = async (t, extra = '', ...a) => !!(await db.get(`SELECT 1 AS x FROM ${t}${extra} LIMIT 1`, ...a));
     const hits = await Promise.all([any('participants', ' WHERE id != ?', me.id), ...emptyTables.map(t => any(t))]);
@@ -137,13 +136,13 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       const o = {};
       for (const [k, v] of Object.entries(r)) {
         if (k === '__rowid' || drop.includes(k)) continue;
-        o[k] = blobs.includes(k) && v != null ? { $b64: b64(toU8(v) || new Uint8Array(0)) } : v;
+        o[k] = blobs.includes(k) && v != null ? { $b64: b64(v) } : v;
       }
       return o;
     });
     return { table: t, rows: out, next: more ? page[page.length - 1].__rowid : null };
   });
-  // 專案文件本體（檔案在 R2 或本機資料夾，不在資料庫）：一次一個，回原始位元組
+  // 專案文件本體（檔案在 DATA_DIR/docs，不在資料庫）：一次一個，回原始位元組
   route('GET', '/api/admin/backup/doc', async ({ ctx, me, url }) => {
     await adminOnly(ctx, me);
     if (!docStorage) throw new ApiError(503, 'DOCS_DISABLED', '此環境沒有專案文件區');

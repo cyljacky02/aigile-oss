@@ -3,7 +3,6 @@ data/
 .aigile/
 node_modules/
 .git/
-.wrangler/
 *.db
 *.db-*
 .env
@@ -13,7 +12,7 @@ node_modules/
 state.json
 *.log
 Dockerfile
-docker-compose.yml
+docker-compose*.yml
 .dockerignore
 # PLAT-460 測試、說明圖與開發工具不進映像（scripts 約 2.8 MB、docs 約 1.4 MB）；執行時要用的留下
 .github/
@@ -23,6 +22,8 @@ scripts/*
 !scripts/admin-rescue.js
 !scripts/ad-check.js
 !scripts/sqlite-to-pg.js
+!scripts/d1-to-pg.js
+!scripts/legacy-sqlite/
 docs/*
 !docs/ai-integration.md
 !docs/api-reference.md

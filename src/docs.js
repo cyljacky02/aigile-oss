@@ -1,5 +1,5 @@
 // 專案文件區：每個專案一個長期保存的文件區（不自動過期），有資料夾（最多兩層）。
-// 本體存 R2（docStorage；本機用資料夾、測試用記憶體），目錄與中繼資料存 D1 的 docs／doc_folders。
+// 本體存 docStorage（DATA_DIR/docs 資料夾；測試用記憶體），目錄與中繼資料存資料庫的 docs／doc_folders。
 // 權限：只有該專案成員看得到（別專案的人一律 404，API 也一樣）；唯讀成員只能看、下載。
 // 上傳沿用訊息附件的規則：類型白名單、檔頭比對、Office 巨集檢查、必須聲明不含客戶個資；單檔上限 20 MB。
 // 每次上傳、下載、刪除、改名、搬移都記在 file_audit；放檔、改名、搬移、刪除、建資料夾也寫進專案異動紀錄。
@@ -7,7 +7,7 @@ import { inspectFile, cleanFileName, FileRejected, formatBytes } from './files.j
 import { KB_TEXT_EXTS, KB_MAX_CHARS_PER_DOC, KB_MAX_TOTAL_CHARS, KB_MAX_PROJECT_CHUNKS, extractChunks, kbTerms, likeArg, rankChunks, snippet } from './kb.js'; // 知識庫底層
 
 export const DOC_MAX_FILE_BYTES = 20 * 1024 * 1024;          // 單檔 20 MB
-export const DOC_MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024;   // 全部專案合計 9 GB（R2 免費 10 GB，留一點空間）
+export const DOC_MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024;   // 全部專案合計 9 GB（DOC_MAX_TOTAL_MB 可調）
 export const FOLDER_DEPTH = 2;                               // 資料夾最多兩層
 
 export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage, maxFileBytes = DOC_MAX_FILE_BYTES, maxTotalBytes = DOC_MAX_TOTAL_BYTES,
@@ -21,7 +21,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     memberOf(me, pj);
     await assertWritable(me, pj);
   }
-  const requireStore = () => { if (!docStorage) throw new ApiError(503, 'DOCS_DISABLED', '此環境還沒開通專案文件區的儲存空間（R2）'); };
+  const requireStore = () => { if (!docStorage) throw new ApiError(503, 'DOCS_DISABLED', '此環境沒有專案文件區的儲存空間'); };
   const event = (pj, me, text) => db.run('INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', pj, nowIso(), me.id, text);
 
   async function folderOf(pj, id) {
@@ -76,7 +76,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
   const kbState = d => (!d.in_kb ? 'off' : d.kb_status === 'pending' && Date.now() - Date.parse(d.kb_at || 0) > KB_STUCK_MS ? 'failed' : d.kb_status === 'pdf_package_missing' ? 'original' : d.kb_status || 'none');
   const kbView = d => ({ inKb: !!d.in_kb, status: kbState(d), ...(d.in_kb && d.kb_status === 'pdf_package_missing' ? { note: pdfPackageNote } : {}), chunks: d.kb_chunks || 0, chars: d.kb_chars || 0, truncated: !!d.kb_truncated });
   const setKb = (id, status, n = 0, chars = 0, truncated = 0) => db.run('UPDATE docs SET kb_status = ?, kb_chunks = ?, kb_chars = ?, kb_truncated = ?, kb_at = ? WHERE id = ?', status, n, chars, truncated ? 1 : 0, nowIso(), id);
-  // 抽字並寫入 kb_chunks（舊的先刪）。一次 INSERT 多段（json_each），D1 每次請求的查詢數有上限
+  // 抽字並寫入 kb_chunks（舊的先刪）。一次 INSERT 多段，減少來回
   // by：誰放進知識庫（leader／管理員放的才自動排整理卡）
   async function indexDoc(d, bytes, by) {
     try {

@@ -1,6 +1,6 @@
-// 檢查升級檔有沒有弄丟或弄亂資料：每張表先放幾列資料，升級前後比對（migration-safety-test、worker-smoke 共用）。
-// 欄位和外鍵一律從 node:sqlite 讀，因為 schema.sql 是照 SQLite 寫的；產生的是純 SQL 文字，三種資料庫都能跑
-export const RELEASED = '051_access_grants.sql'; // 2.1.0 的最後一個升級，fixtures/schema-v2.1.0.sql 是當時的結構
+// 檢查升級檔有沒有弄丟或弄亂資料：每張表先放幾列資料，升級前後比對（migration-safety-test 用）。
+// release-upgrade-check 也用 describe 和 seed 在舊版的 SQLite 站放資料
+export const RELEASED = '051_access_grants.sql'; // 2.1.0 的最後一個升級，legacy-sqlite/postgres-v2.1.0.sql 是當時的結構
 
 const text = value => `'${value.replaceAll("'", "''")}'`;
 const list = columns => columns.map(column => `"${column}"`).join(', ');
@@ -12,7 +12,29 @@ const REAL = {
   'launcher_jobs.status': ['opened', 'pending'], 'flow_runs.kind': ['notify', 'api'], 'flow_runs.state': ['queued', 'ok'], 'flow_deliveries.state': ['queued', 'ok'],
 };
 
-/** 目前的表、欄位和外鍵；被參照的表排前面 */
+/** Postgres 目前的表、欄位和外鍵；被參照的表排前面。rows(sql) → 資料列 */
+export async function describePg(rows) {
+  const here = 'current_schema()::regnamespace';
+  const columns = await rows(`SELECT c.relname AS "table", a.attname AS name, format_type(a.atttypid, NULL) AS type, a.attidentity = 'a' AS generated,
+      NOT a.attnotnull OR a.atthasdef AS optional, EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisunique AND a.attnum = ANY (i.indkey)) AS "unique"
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    WHERE c.relnamespace = ${here} AND c.relkind = 'r' AND c.relname <> 'schema_migrations' AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum`);
+  const constraints = await rows(`SELECT conrelid::regclass::text AS "table", contype AS type, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE connamespace = ${here}`);
+  const all = new Map();
+  for (const { table, ...column } of columns) {
+    if (!all.has(table)) all.set(table, { columns: [], parents: new Map() });
+    all.get(table).columns.push({ ...column, values: REAL[`${table}.${column.name}`]?.map(text) });
+  }
+  for (const { table, type, definition } of constraints) {
+    const parent = type === 'f' && /^FOREIGN KEY \((\w+)\) REFERENCES (\w+)\((\w+)\)/.exec(definition);
+    if (parent) all.get(table).parents.set(parent[1], { table: parent[2], to: parent[3] });
+    const allowed = type === 'c' && /\((\w+) = ANY \(ARRAY\[(.*?)\]\)/.exec(definition);
+    if (allowed) all.get(table).columns.find(column => column.name === allowed[1]).values = allowed[2].split(', ');
+  }
+  return parentsFirst(all);
+}
+
+/** SQLite 的同一份資料 */
 export function describe(sqlite) {
   const found = sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name").all();
   const all = new Map(found.map(({ name, sql }) => {
@@ -30,6 +52,10 @@ export function describe(sqlite) {
     }];
   }));
   for (const { parents } of all.values()) for (const parent of parents.values()) parent.to ??= all.get(parent.table).columns.find(column => column.pk).name; // REFERENCES cards 沒寫欄位＝主鍵
+  return parentsFirst(all);
+}
+
+function parentsFirst(all) {
   const tables = new Map();
   const visit = name => {
     if (tables.has(name)) return;
@@ -39,6 +65,13 @@ export function describe(sqlite) {
   for (const name of all.keys()) visit(name);
   return tables;
 }
+
+// 測試資料的值。文字用 JSON 字串，升級檔拿去當 JSON 讀也不會壞。升級檔用了新的型別就補在這裡
+const json = (name, row) => text(JSON.stringify(`${name}.${row}`)), number = (name, row, base) => String(base + row);
+const VALUES = {
+  TEXT: json, INTEGER: number, BIGINT: number, BLOB: (name, row) => `X'0${row}ff'`,
+  text: json, bigint: number, bytea: (name, row) => `'\\x0${row}ff'`,
+};
 
 /**
  * 還沒放過資料的表各放四列。seeded 記住放過什麼（表 → 各列的 SQL 值），下一次呼叫接著用。
@@ -53,10 +86,10 @@ export function seed(tables, seeded) {
       const same = row > 2 && !column.unique ? 3 : row, parent = parents.get(column.name);
       if (parent) return parent.table === table ? 'NULL' : seeded.get(parent.table)[row - 1][parent.to];
       if (column.values) return column.values[(same - 1) % column.values.length];
-      if (column.type === 'BLOB') return `X'0${same}ff'`;
-      return column.type === 'TEXT' ? text(JSON.stringify(`${table}.${column.name}.${same}`)) : String((seeded.size + 1) * 1000 + index * 10 + same); // 文字用 JSON 字串，升級檔拿去 json_extract 也不會壞
+      if (!VALUES[column.type]) throw new Error(`${table}.${column.name}：不認得的欄位型別「${column.type}」，請補在 scripts/migration-safety.mjs 的 VALUES`);
+      return VALUES[column.type](`${table}.${column.name}`, same, (seeded.size + 1) * 1000 + index * 10);
     };
-    const rows = [1, 2, 3, 4].map(row => Object.fromEntries(columns.flatMap((column, index) => (row > 2 && column.optional ? [] : [[column.name, value(column, index, row)]]))));
+    const rows = [1, 2, 3, 4].map(row => Object.fromEntries(columns.flatMap((column, index) => (column.generated || (row > 2 && column.optional) ? [] : [[column.name, value(column, index, row)]]))));
     seeded.set(table, rows);
     for (const row of rows) statements.push(`INSERT INTO "${table}" (${list(Object.keys(row))}) VALUES (${Object.values(row).join(', ')})`);
     for (const [name, parent] of parents) if (parent.table === table) statements.push(`UPDATE "${table}" SET "${name}" = ${rows[0][parent.to]} WHERE "${parent.to}" = ${rows[1][parent.to]}`); // 第 2 列指向第 1 列

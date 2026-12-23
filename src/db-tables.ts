@@ -60,7 +60,7 @@ export interface Tables {
     ai_id: string;
     dm_id: string | null;
     mime: string | null;
-    data: Uint8Array | ArrayBuffer | number[] | null;
+    data: Uint8Array | null;
     status: string;
     created_at: number;
     decided_at: number | null;
@@ -68,7 +68,7 @@ export interface Tables {
   avatars: {
     participant_id: string;
     mime: string;
-    data: Uint8Array | ArrayBuffer | number[];
+    data: Uint8Array;
     updated_at: string;
   };
   batch_versions: {
@@ -347,7 +347,7 @@ export interface Tables {
   file_chunks: {
     file_id: string;
     idx: number;
-    data: Uint8Array | ArrayBuffer | number[];
+    data: Uint8Array;
   };
   files: {
     id: string;

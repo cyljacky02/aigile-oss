@@ -32,7 +32,7 @@ export type Row<
 /** LEFT JOIN 過來的欄位：對不到時每一欄都是 null */
 export type Joined<Columns> = { [Key in keyof Columns]: Columns[Key] | null };
 
-/** SQLite、D1、Postgres 共用的資料庫介面。batch 是一個交易，回傳每句改了幾列；寫入要拿回資料用 get／all 加 RETURNING，一樣受還原鎖保護 */
+/** 資料庫介面（src/db-pg.js）。參數用 ?，陣列直接傳（= ANY(?)）。batch 是一個交易，回傳每句改了幾列；寫入要拿回資料用 get／all 加 RETURNING，一樣受還原鎖保護 */
 export interface Db {
   get<Result>(sql: string, ...args: unknown[]): Promise<Result | null>;
   all<Result>(sql: string, ...args: unknown[]): Promise<Result[]>;

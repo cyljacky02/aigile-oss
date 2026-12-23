@@ -9,46 +9,24 @@
   },
   "scripts": {
     "prestart": "node scripts/ensure-web.mjs",
-    "start": "node server.js",
+    "start": "node --env-file-if-exists=.env server.js",
     "smoke": "node scripts/smoke.js",
     "test": "node scripts/test-all.js",
     "server:check": "node scripts/db-tables.mjs --check && tsc -p src && eslint src && prettier --check \"src/**/*.ts\"",
     "web:build": "vite build --config web/vite.config.ts",
     "web:check": "tsc -p web && eslint web && prettier --check web",
     "web:test": "node --experimental-strip-types --test \"web/src/**/*.test.ts\"",
-    "cf:dev": "npx wrangler@4 dev",
-    "cf:db:init": "node scripts/migrate.js",
-    "cf:db:migrate": "node scripts/migrate.js",
-    "cf:deploy": "npx wrangler@4 deploy",
-    "admin-rescue": "node scripts/admin-rescue.js",
+    "admin-rescue": "node --env-file-if-exists=.env scripts/admin-rescue.js",
     "ad:check": "node --env-file-if-exists=.env scripts/ad-check.js",
-    "releases": "node scripts/releases.mjs",
-    "deploy": "node scripts/releases.mjs --deployed && node scripts/migrate.js && npx wrangler@4 deploy",
-    "deploy:pg": "node scripts/releases.mjs --deployed && node scripts/migrate-pg.js && npx wrangler@4 deploy"
-  },
-  "cloudflare": {
-    "bindings": {
-      "DB": {
-        "description": "群組資料（成員、訊息、卡片、技能…）。用「部署到 Cloudflare」按鈕時會自動建一個新的 D1 資料庫，部署時自動建資料表。"
-      },
-      "DOCS": {
-        "description": "專案文件區的檔案（R2）。帳號要先開通 R2；沒開通的話把 `wrangler.toml` 的 `[[r2_buckets]]` 那段刪掉再部署，只有文件區不能用。"
-      },
-      "ADMIN_PASSWORD": {
-        "description": "預設管理員（帳號 **admin**）的初始密碼，**一定要設**；第一次登入後會要你改帳號與密碼。"
-      },
-      "ROOM_CODE": {
-        "description": "選填：設了之後，自己註冊要輸入這個代碼。留空＝不用代碼。"
-      }
-    }
+    "releases": "node scripts/releases.mjs"
   },
   "dependencies": {
     "hono": "5.0.5",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "optionalDependencies": {
     "ldapts": "9.3.6",
-    "pg": "8.23.1",
     "unpdf": "1.9.1"
   },
   "devDependencies": {

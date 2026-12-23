@@ -7,7 +7,7 @@ const REFRESH_ROUNDS = 5, REFRESH_MIN = 25, REFRESH_CONCURRENCY = 5;
 const ACCOUNT_NAME_MAX = 40;
 
 export function createDirectoryAccess({ directory, db, route, ApiError, invalid, readJson, requireHuman, isPlatformAdmin,
-  requireReauth, tokenKey, newToken, nowIso, auditEvent, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent }) {
+  requireReauth, tokenKey, newToken, nowIso, auditEvent, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent, inTurn }) {
   const enabled = !!directory;
   const unavailable = () => new ApiError(503, 'DIRECTORY_UNAVAILABLE', '公司目錄暫時無法使用');
   const notAdmitted = () => new ApiError(403, 'DIRECTORY_INVITE_REQUIRED', '此公司身分尚未獲准入，請聯絡工作區管理員');
@@ -166,7 +166,8 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     // 目錄整個連不上時提早收工，不逐人等逾時；只有個別查詢失敗則繼續查其他人
     await Promise.all(Array.from({ length: REFRESH_CONCURRENCY }, async () => {
       while (queue.length && (answered || failed < REFRESH_CONCURRENCY)) {
-        const outcome = await refreshOne(queue.shift());
+        const row = queue.shift();
+        const outcome = await inTurn(() => refreshOne(row)); // 各排各的：有一個人查得慢，不擋別人寫入
         if (outcome === 'failed') failed++;
         else if (outcome) answered++;
       }

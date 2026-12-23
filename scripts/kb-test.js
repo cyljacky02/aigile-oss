@@ -12,7 +12,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { extractChunks, splitLong, kbTerms, KB_MAX_CHARS_PER_DOC } from '../src/kb.js';
 import { makeZip, makeDocx, makePptx, makeXlsx } from './kb-fixtures.js';
 

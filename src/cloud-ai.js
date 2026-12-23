@@ -1,8 +1,8 @@
 // 雲端 AI（第一階段）：在平台直接新增 AI，由伺服器呼叫模型 API，不用接任何人的電腦。
 // - 模型設定（model_connections）：掛在專案下，專案負責人或管理員在網頁貼金鑰，用主密鑰（AES-GCM）加密存，只顯示末 4 碼，任何 API 都拿不回完整金鑰
-// - 主密鑰：AIGILE_MASTER_KEY 環境變數優先；沒有就第一次存金鑰時自己產生，放在資料庫以外（平台 R2、開源 data/docs）
+// - 主密鑰：AIGILE_MASTER_KEY 環境變數優先；沒有就第一次存金鑰時自己產生，放在資料庫以外（DATA_DIR/docs）
 // - 每隻雲端 AI（cloud_agents）：用哪組設定、哪個模型、每輪上限（預設 20 次工具、50k token）
-// - 被叫醒時建一輪（cloud_runs），一步＝一次模型呼叫＋執行它要的工具；狀態存資料表，每步可在不同請求跑（平台 Workers CPU 限制）
+// - 被叫醒時建一輪（cloud_runs），一步＝一次模型呼叫＋執行它要的工具；狀態存資料表，重開服務後排程會接著跑
 // - 工具與一般 AI 相同（走 MCP 工具、用它自己的 Token 打平台 API），只是少了寫程式相關的
 import { MCP_TOOLS, mcpDispatch } from './mcp.js';
 import { whileWaiting } from './write-turns.js';
@@ -17,8 +17,6 @@ export const DEFAULT_URL = { ...OFFICIAL_URL, ollama: 'http://localhost:11434/v1
 export const KIND_LABEL = { gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', ollama: 'Ollama', custom: '自訂 OpenAI 相容' };
 export const DEFAULT_LIMITS = { maxTools: 20, maxTokens: 50000 };
 export const DAILY_RUN_CAP = 30; // 安全上限：每隻每天最多跑幾輪（叫醒上限設定上線後改用它的設定）
-export const OFFICIAL_ONLY_MSG = '平台版只能用官方網址（Gemini、OpenAI、Anthropic）；要接公司代理或地端模型請用開源版（架在公司內）。';
-export const HOSTED_PRIVATE_MSG = '平台版跑在 Cloudflare，連不到內網。要用公司地端模型，請給它一個公網 https 網址，或改用開源版（架在公司內）。';
 export const CLOUD_TOOLS = ['aigile_inbox', 'aigile_read', 'aigile_history', 'aigile_post', 'aigile_card_get', 'aigile_cards', 'aigile_card_create',
   'aigile_card_update', 'aigile_card_handover', 'aigile_kb_search', 'aigile_kb_read', 'aigile_doc_read', 'aigile_team', 'aigile_me'];
 const MASTER_PATH = '_secrets/model-master-key';
@@ -29,8 +27,6 @@ const TEST_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 60_000;
 
 const norm = u => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
-// 要連的網址在不在官方 API 底下（平台版只准這些；自訂網址延後：Workers 連線時自己重查 DNS，實際目的地無法保證）
-export const officialTarget = url => Object.values(OFFICIAL_URL).map(o => o.replace(/\/+$/, '')).some(o => String(url) === o || String(url).startsWith(o + '/'));
 export const isOfficial = (kind, url) => !!OFFICIAL_URL[kind] && norm(url) === norm(OFFICIAL_URL[kind]);
 
 function ipv4(h) {
@@ -41,20 +37,19 @@ function ipv4(h) {
 }
 
 // 網址規則（UX v2 第 9 格）：https 照常；http 只准 localhost／內網／沒有點的主機名（標未加密）；公網 http 擋；
-// 雲端 metadata 位址兩版都擋；平台版（hosted）連不到內網，localhost／內網一律擋
-export function checkModelUrl(raw, { hosted = false } = {}) {
+// 雲端 metadata 位址一律擋
+export function checkModelUrl(raw) {
   let u;
   try { u = new URL(String(raw || '').trim()); } catch { return { ok: false, code: 'BAD_URL', error: '網址格式不對，要用 https:// 開頭' }; }
   if (!['http:', 'https:'].includes(u.protocol)) return { ok: false, code: 'BAD_URL', error: '網址格式不對，要用 https:// 開頭' };
   if (u.username || u.password) return { ok: false, code: 'BAD_URL', error: '網址不能帶帳號密碼' };
   const { host: h, meta, privateNet } = classifyHost(u.hostname);
   if (meta) return { ok: false, code: 'BLOCKED', error: '這個位址不能用' };
-  if (hosted && privateNet) return { ok: false, code: 'HOSTED_PRIVATE', error: HOSTED_PRIVATE_MSG };
   if (u.protocol === 'http:' && !privateNet) return { ok: false, code: 'NEED_HTTPS', error: '公網網址必須用 https' };
   return { ok: true, url: u.toString(), host: h, insecure: u.protocol === 'http:', privateNet };
 }
 
-// 主機名稱或 IP 屬於哪一類：meta＝雲端 metadata（兩版都不准）、privateNet＝localhost／內網（平台版不准）
+// 主機名稱或 IP 屬於哪一類：meta＝雲端 metadata（一律不准）、privateNet＝localhost／內網
 export function classifyHost(hostname) {
   let h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h); // [::ffff:169.254.169.254] 會被正規化成十六進位
@@ -72,36 +67,10 @@ export function classifyHost(hostname) {
     || /^(ff[0-9a-f]{2}|64:ff9b|2002):/.test(h); // IPv6 群播、會轉成 IPv4 的位址
   return { host: h, meta: !!meta, privateNet: !!privateNet, ip: !!v4 || h.includes(':') };
 }
-// 實際要連的位址（DNS 查到的 IP）准不准：連線那一層用，擋「網址看起來是公網、其實指到內網或 metadata」
+// 實際要連的位址（DNS 查到的 IP）准不准：連線那一層用，擋「網址看起來沒問題、其實指到 metadata」；hosted＝內網也不准（FLOW_NET=cloud／strict）
 export function addrRestricted(addr, { hosted = false } = {}) {
   const c = classifyHost(addr);
-  return c.meta ? '這個網址指向不能用的位址（雲端 metadata）' : hosted && c.privateNet ? '這個網址指向內網位址，平台版不能連' : null;
-}
-// 平台版（Cloudflare Workers 不能自己查 DNS）：連線前用 DNS over HTTPS 查 A／AAAA，任何一筆指到內網或 metadata 就不連。
-// Workers 本來就連不到內網，這層是多一道保險；IP 直接寫在網址裡的由 checkModelUrl 擋
-export function dohGuard({ hosted = true, fetchImpl = (...a) => fetch(...a) } = {}) {
-  const fail = () => new ModelError('unreachable', 0, '連不到這個網址（查不到主機）');
-  return async url => {
-    const c = classifyHost(new URL(url).hostname);
-    if (c.ip) return;
-    let found = 0;
-    for (const type of ['A', 'AAAA']) {
-      let j;
-      try {
-        const r = await fetchImpl(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(c.host)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) });
-        if (!r.ok) throw fail();
-        j = await r.json();
-      } catch { throw fail(); }
-      if (j?.Status !== 0) throw fail(); // 查詢失敗、查無此主機：判斷不了就不連
-      for (const a of j.Answer || []) {
-        if (a.type !== 1 && a.type !== 28) continue;
-        found++;
-        const why = addrRestricted(a.data, { hosted });
-        if (why) throw new ModelError('blocked', 0, why);
-      }
-    }
-    if (!found) throw fail(); // 沒有任何 A／AAAA：判斷不了實際會連到哪，不連
-  };
+  return c.meta ? '這個網址指向不能用的位址（雲端 metadata）' : hosted && c.privateNet ? '這個網址指向內網位址；管理員在啟動設定關掉了內網連線' : null;
 }
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -168,12 +137,10 @@ function toAnthropic(convo) {
   return out;
 }
 
-export function createModelClient(fetchImpl = (...a) => fetch(...a), { hosted = false, guard = null } = {}) {
+export function createModelClient(fetchImpl = (...a) => fetch(...a)) {
   async function send(url, init, ms, model, key) {
-    const chk = checkModelUrl(url, { hosted }); // 每次送出前再檢查一次（設定存好後規則或資料可能變了）
-    if (hosted && !officialTarget(url)) throw new ModelError('blocked', 0, OFFICIAL_ONLY_MSG); // 平台版只准官方網址
+    const chk = checkModelUrl(url); // 每次送出前再檢查一次（設定存好後規則或資料可能變了）
     if (!chk.ok) throw new ModelError('blocked', 0, chk.error);
-    if (guard) await guard(url);
     let r, text;
     try {
       await whileWaiting(async () => {
@@ -233,8 +200,7 @@ export function registerCloudAi(d) {
   const { db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, inner, docStorage,
     config = {}, background, getJson, setJson, invalidatePeople, createAi, projectsOf, newToken, tokenKey = async t => t,
     leadersOf = async () => [], projectIds = () => [], nameOf = id => id } = d;
-  const hosted = !!d.hosted;
-  const client = createModelClient(config.cloudFetch || ((...a) => fetch(...a)), { hosted, guard: config.cloudGuard || null });
+  const client = createModelClient(config.cloudFetch);
   const T = () => Date.now();
 
   // ---- 主密鑰與加解密 ----
@@ -287,7 +253,7 @@ export function registerCloudAi(d) {
   const privateOf = c => !isOfficial(c.kind, c.url);
   const hostOf = c => { try { return new URL(c.url).hostname; } catch { return ''; } };
   function connView(c, usedBy = 0, usage = null, full = true) {
-    const chk = checkModelUrl(c.url, { hosted: false });
+    const chk = checkModelUrl(c.url);
     return {
       id: c.id, project: c.project || null, name: c.name, kind: c.kind, kindLabel: KIND_LABEL[c.kind] || c.kind, url: c.url,
       official: isOfficial(c.kind, c.url), private: privateOf(c), privateHost: privateOf(c) ? hostOf(c) : null, insecure: !!chk.insecure,
@@ -305,9 +271,8 @@ export function registerCloudAi(d) {
   const readName = v => { const s = typeof v === 'string' ? v.trim() : ''; if (!s || s.length > 40) throw invalid('名稱為必填，最多 40 字'); return s; };
   function readUrl(kind, v) {
     const raw = typeof v === 'string' && v.trim() ? v.trim() : DEFAULT_URL[kind];
-    if (hosted && !isOfficial(kind, raw)) throw new ApiError(400, 'OFFICIAL_ONLY', OFFICIAL_ONLY_MSG); // 平台版只准官方網址
     if (!raw) throw invalid('自訂 OpenAI 相容要填網址');
-    const chk = checkModelUrl(raw, { hosted });
+    const chk = checkModelUrl(raw);
     if (!chk.ok) throw new ApiError(400, chk.code, chk.error);
     return raw.replace(/\s+/g, '');
   }
@@ -398,7 +363,7 @@ export function registerCloudAi(d) {
     migrated = true;
   }
 
-  const kindsView = () => KINDS.filter(k => !hosted || OFFICIAL_URL[k]).map(k => ({ key: k, label: KIND_LABEL[k], url: DEFAULT_URL[k], official: !!OFFICIAL_URL[k] }));
+  const kindsView = () => KINDS.map(k => ({ key: k, label: KIND_LABEL[k], url: DEFAULT_URL[k], official: !!OFFICIAL_URL[k] }));
   // 專案 ⚙ › 模型設定：負責人、管理員看得到末 4 碼與變更紀錄；一般成員唯讀（看得到用量）
   route('GET', '/api/projects/:id/model-connections', async ({ ctx, me, params }) => {
     const pj = decodeURIComponent(params.id);
@@ -408,8 +373,7 @@ export function registerCloudAi(d) {
     const rows = await db.all('SELECT * FROM model_connections WHERE project = ? ORDER BY created_at', pj);
     return {
       project: pj, canEdit: manage, leaders: await leaderNames(ctx, pj),
-      hosted, masterKey: masterSource() ? 'ok' : 'missing', masterSource: masterSource(),
-      customUrl: !hosted, // 平台版只准官方網址
+      masterKey: masterSource() ? 'ok' : 'missing', masterSource: masterSource(),
       kinds: kindsView(),
       connections: rows.map(c => connView(c, used.get(c.id) || 0, today.get(c.id), manage)),
       ...(manage ? { log: ((await getJson(logKey(pj))) || []).slice(0, 50) } : {}),
@@ -420,7 +384,7 @@ export function registerCloudAi(d) {
     await requireManage(ctx, me, decodeURIComponent(params.id));
     const b = await readJson(req);
     const kind = KINDS.includes(b.kind) ? b.kind : 'custom';
-    const chk = checkModelUrl(b.url, { hosted });
+    const chk = checkModelUrl(b.url);
     return { ...chk, official: chk.ok && isOfficial(kind, b.url), private: chk.ok && !isOfficial(kind, b.url) };
   });
 
@@ -749,7 +713,6 @@ export function registerCloudAi(d) {
 
   const kick = base => {
     if (config.cloudAuto === '0') return;
-    if (typeof config.cloudKick === 'function') { const p = config.cloudKick(base); if (p) { background(() => p); return; } }
     background(() => drain({ base, maxSteps: 40 }));
   };
 
@@ -927,13 +890,6 @@ export function registerCloudAi(d) {
     const mine = new Set(projectsOf(me));
     return { items: rows.map(r => ({ p: people.get(r.ai_id), tools: r.tools })).filter(x => x.p && projectsOf(x.p).some(pj => mine.has(pj))).map(x => ({ participantId: x.p.id, name: x.p.name, tools: x.tools })) };
   });
-  // 平台版：一步跑完再叫下一步（每步一個請求，避開單一請求的 CPU 與時間限制）。不用登入：只會推進已經排好的工作
-  route('POST', '/api/cloud-ai/kick', async ({ base }) => {
-    const n = await drain({ base, maxSteps: 1 });
-    if (n && (await db.get("SELECT id FROM cloud_runs WHERE result = 'running' AND lease_until < ? AND retry_at <= ? LIMIT 1", T(), T()))) kick(base);
-    return { stepped: n };
-  }, { open: true });
-
   // 平台功能直接用專案的模型設定問一次（不建 cloud_runs、不給平台工具）；只能用這個專案的設定、勾選過的模型
   async function usableModels(pj) {
     const rows = await db.all('SELECT * FROM model_connections WHERE project = ? ORDER BY created_at', pj);
@@ -944,5 +900,5 @@ export function registerCloudAi(d) {
     if (!c || c.project !== pj || !modelsOf(c).includes(model)) throw new ModelError('model', 0, '這個模型不在專案的模型設定裡');
     return client.chat(c, await decryptKey(c.key_enc), model, system, convo, tools, maxOut);
   }
-  return { usableModels, complete, wake, decorate, createCloudAi, checkProjects, drain, cloudInfo, checkModelUrl: u => checkModelUrl(u, { hosted }), signSecret, encryptSecret: encryptKey, decryptSecret: decryptKey }; // 程式庫讀取金鑰也用同一把主密鑰加密
+  return { usableModels, complete, wake, decorate, createCloudAi, checkProjects, drain, cloudInfo, checkModelUrl, signSecret, encryptSecret: encryptKey, decryptSecret: decryptKey }; // 程式庫讀取金鑰也用同一把主密鑰加密
 }

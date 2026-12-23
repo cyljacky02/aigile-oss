@@ -365,7 +365,7 @@ export class LiveEngine {
     }
 
     if (response.status === 404) {
-      // Worker 正式站沒有 /api/live，不再重試
+      // LIVE=0 的站沒有 /api/live，不再重試
       this.sseNotSupported = true;
       this.sseCtl = null;
       this.setStatus({ sseConnected: false });

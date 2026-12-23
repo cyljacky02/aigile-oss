@@ -309,7 +309,7 @@ export function registerLauncher({ assertToolOn, launchTransport, localLauncherP
     return { used: true, launcherId: paired?.id || null, name: paired?.name || '', platform: paired?.platform || '', folder: paired?.folder || '' };
   });
 
-  // Serialize changes to this device's registration in both SQLite and PostgreSQL.
+  // Serialize changes to this device's registration.
   const lockDevice = id => ['UPDATE launchers SET name = name WHERE id = ?', [id]];
 
   const registerFolderSql = `INSERT INTO launcher_folders (launcher_id, folder, generation)

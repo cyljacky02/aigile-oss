@@ -734,7 +734,7 @@ export function registerThemeAi({
       },
       untrusted_content: ['prompt', 'refinePrompt'],
     };
-  });
+  }, { queued: true }); // 會改任務狀態，不能蓋掉同時按的取消
 
   route('POST', '/api/theme-jobs/:jobId/submit', async ({ me, params, req }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 可以提交風格配色');

@@ -1,9 +1,8 @@
 // 確認／回答／放行是一次寫完：寫到一半中斷要全部沒寫；確認人數夠了卻沒鎖版的舊狀態，打開卡片就補鎖
-// 用法：node scripts/flow-qa-atomic-test.js（用 SQLite 觸發器模擬中斷，PostgreSQL 不跑）
+// 用法：node scripts/flow-qa-atomic-test.js（用資料庫觸發器模擬中斷）
 import assert from 'node:assert/strict';
 import { startKit } from './browser-kit.js';
 
-if (process.env.DATABASE_URL) { console.log('flow-qa-atomic-test：PostgreSQL 略過'); process.exit(0); }
 const kit = await startKit('qa-atomic');
 try {
   const ok = (r, msg = '') => { assert.ok(r.status < 300, `${msg} ${JSON.stringify(r.body)}`); return r.body; };

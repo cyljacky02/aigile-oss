@@ -37,7 +37,7 @@ try {
   fs.copyFileSync(new URL('server.js', root), path.join(bare, 'server.js'));
   fs.symlinkSync(new URL('node_modules', root), path.join(bare, 'node_modules'), 'junction'); // 這裡只測沒有 git；沒裝套件的情形在 runtime-deps-test
   const { startKit } = await import(pathToFileURL(path.join(bare, 'scripts/browser-kit.js')));
-  const kit = await startKit('fresh-releases', { env: { DATABASE_URL: '', AIGILE_TEST_PG_URL: '' } });
+  const kit = await startKit('fresh-releases', { env: { DATABASE_URL: '' } });
   try {
     const user = await kit.call(null, '/api/join', 'POST', { name: '測試使用者', role: 'PO' });
     const releases = await kit.call(user.body.token, '/api/releases');
