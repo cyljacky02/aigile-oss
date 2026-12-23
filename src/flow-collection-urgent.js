@@ -1,5 +1,6 @@
 import { descendants, protectSha, PROTECT_ACTIONS, resetsOf } from './flow-v2.js';
 import { includesCommit } from './review-manifest.js';
+import { whileWaiting } from './write-turns.js';
 
 const OPEN = "status NOT IN ('已完成','已封存','已取消')";
 const MARK = 'collectionUrgent', OUT = 'collectionUrgentOut', DEPLOY = 'collectionUrgentDeployed';
@@ -140,7 +141,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     if (!repo || !SHA.test(target || '') || (reported && reported !== target)) fail(`請交包含緊急 ${base.cardId} 的完整候選 SHA`);
     if (step.action === 'integrate') {
       const token = await repoKeyOf(c.project, repo.url).catch(() => '');
-      const ok = await includesCommit(repo, base.sha, target, { fetchImpl: gitFetch, token }).catch(() => null);
+      const ok = await whileWaiting(() => includesCommit(repo, base.sha, target, { fetchImpl: gitFetch, token })).catch(() => null);
       if (ok !== true) fail(ok === null ? '無法確認緊急版本是否在候選 SHA 裡，請重試' : `候選 SHA 尚未包含緊急 ${base.cardId}`);
       return target;
     }

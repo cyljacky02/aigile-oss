@@ -58,6 +58,7 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
+import { createWriteTurns, whileWaiting } from './write-turns.js';
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
@@ -132,7 +133,7 @@ export function serverTiming(now = () => performance.now()) {
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
 export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（本機／Docker，見 src/live.js）；Workers 沒有
-  const restoreWrites = bindRestoreWrites(db);
+  const restoreWrites = bindRestoreWrites(db), turns = createWriteTurns();
   db = restoreWrites.db;
   // 新舊權限並行比對：預設關閉，ACCESS_SHADOW=1 才開。只記錄差異，任何失敗都不影響請求
   const shadowProbe = globalThis[Symbol.for('aigile.accessShadow')];
@@ -174,8 +175,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     try {
       const form = new URLSearchParams({ secret: TS_SECRET, response: String(token).slice(0, 2048) });
       const ip = clientIp(req); if (ip) form.set('remoteip', ip);
-      const r = await fetch(TS_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) });
-      ok = (await r.json()).success === true;
+      ok = await whileWaiting(async () => (await (await fetch(TS_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) })).json()).success === true);
     } catch (e) {
       console.error('turnstile verify failed:', e.message); // 不印 token 與 secret
       throw new ApiError(503, 'CAPTCHA_UNAVAILABLE', '人機驗證服務暫時連不上，請稍後再試', { captchaRequired: true });
@@ -226,7 +226,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 原本 worker 用模組變數記「目前的請求」，並行時會掛到別的（可能已結束的）請求上，門鈴遺失
   const bellPending = new Set();
   const bgPending = new Set(); // 其他背景工作（知識庫抽字）：同樣用這次請求的 waitUntil 等它做完，不擋回應
-  const background = p => { const q = Promise.resolve(p).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
+  const background = work => { const q = turns.apart('背景工作', work).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
   // 頻道是公開的，拿到 anon key 就能假造門鈴。每位收件 AI 附一個簽章：用它自己的 Token 對
   // 「doorbell|id|at|n」算 HMAC-SHA256（取前 32 個十六進位字）；n 每次門鈴不同，watcher 用它擋重播。
   // watcher 驗不過就略過、不打平台。ids 照舊送，舊版 watcher 不受影響
@@ -245,7 +245,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (!recipients.length) return;
     const eligible = info.forceStop || !forceStopApi ? Promise.resolve(recipients)
       : forceStopApi.all().then(stopped => recipients.filter(id => !stopped.get(id)?.on));
-    if (cloudApi && !info.forceStop) background(eligible.then(targets => targets.length ? cloudApi.wake(targets, info) : null));
+    if (cloudApi && !info.forceStop) background(async () => { const targets = await eligible; if (targets.length) await cloudApi.wake(targets, info); });
     const p = (async () => {
       const ids = await eligible;
       if (!ids.length) return;
@@ -269,7 +269,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (!pushApi || !ids.length) return;
     const row = project ? projectRows.find(r => r.id === project) : null;
     const projectPath = project ? `/p/${encodeURIComponent(row?.slug || project)}` : '/cross';
-    background(pushApi.notify(ids, pushContent({ ...message, projectName: row?.name || '', projectPath })));
+    background(() => whileWaiting(() => pushApi.notify(ids, pushContent({ ...message, projectName: row?.name || '', projectPath }))));
   }
   // 內建即時通道：只推給「連著、而且看得到」的人，只帶 ID；內容照舊由 API 依專案隔離給
   async function liveViewers(people, workspace) {
@@ -2047,13 +2047,16 @@ ${ending}`;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'cross_roles'").catch(() => null);
     let v = {};
     try { v = JSON.parse(r?.value || '{}'); } catch {}
-    if (!v.frozen) {
+    if (!v.frozen) await turns.run('跨專案角色初始化', async () => {
+      const saved = await db.get("SELECT value FROM app_settings WHERE key = 'cross_roles'").catch(() => null);
+      try { v = JSON.parse(saved?.value || '{}'); } catch {}
+      if (v.frozen) return;
       const remove = new Set(v.remove || []), add = new Set(v.add || []);
       for (const p of await db.all("SELECT * FROM participants WHERE status = 'active' AND kind != 'system'")) if (legacyCross(p) && !remove.has(p.id)) add.add(p.id);
       v = { add: [...add], remove: [], frozen: nowIso() };
       await db.run("INSERT INTO app_settings (key, value) VALUES ('cross_roles', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(v));
       invalidatePeople();
-    }
+    });
     crossOv = { add: new Set(v.add || []), remove: new Set(v.remove || []), frozen: v.frozen }; crossAt = Date.now();
     return crossOv;
   }
@@ -2198,7 +2201,7 @@ ${ending}`;
       todo: !!(await db.get("SELECT 1 AS x FROM notifications n JOIN messages q ON q.id = n.message_id WHERE n.recipient_id = ? AND q.reply_from LIKE ? AND EXISTS (SELECT 1 FROM messages m WHERE m.reply_to = q.id AND m.author_id = ?) LIMIT 1", me.id, `%"${me.id}"%`, me.id)),
     };
     const done = Object.values(steps).every(Boolean);
-    if (done) await setJson('prefs:' + me.id, { ...all, onboard: { ...o, doneAt: nowIso() } }); // 記下來，之後不用再查
+    if (done) await turns.run('新手上路完成', async () => { const now = await rawPrefs(me); await setJson('prefs:' + me.id, { ...now, onboard: { ...now.onboard, doneAt: nowIso() } }); }); // 記下來，之後不用再查
     return { show: !done, collapsed: o.collapsed ?? true, steps };
   }
   async function getJson(key) {
@@ -4412,7 +4415,7 @@ ${ending}`;
   // 退回後：次數存在資料庫（app_settings 的 sq:<成員>，每次搜尋讀 1 列、寫 1 列），雲端好幾份程式共用同一個計數；人類與 AI 都算
   // 網頁一次 Enter 走 /api/search（卡片＋訊息算 1 次）；直接呼叫 /api/search/messages 或 /api/cards?q= 各算 1 次
   const SEARCH_PER_MIN = 10;
-  async function searchQuota(me) {
+  const searchQuota = me => turns.run('搜尋次數', async () => {
     const now = Date.now(), key = 'sq:' + me.id;
     let r = await getJson(key).catch(() => null);
     if (!r || now - r.start >= 60_000) r = { start: now, n: 0 };
@@ -4422,7 +4425,7 @@ ${ending}`;
     }
     r.n++;
     await setJson(key, r);
-  }
+  });
   // 頂欄搜尋訊息（按 Enter 才查一次）。看得到的範圍跟訊息列表一樣；只查最近 5000 則，控制資料庫讀取量
   // 網頁頂欄搜尋一次查卡片＋訊息，只算 1 次
   // 分頁往下抓：cardOffset＝卡片已拿幾張；before＝訊息往前找的起點（上一頁回的 nextBefore）；only=cards／messages 只更新那一段
@@ -5697,7 +5700,7 @@ ${ending}`;
     await assertWritable(me, m.project); // 唯讀的人不能把別人的 [需確認] 標成已處理
     const resolved = await db.run('INSERT OR IGNORE INTO decision_resolutions (message_id, resolved_by, resolved_at) VALUES (?,?,?)', m.id, me.id, nowIso());
     teamCache = { at: 0, data: null };
-    if (live && resolved.changes) background(peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items')));
+    if (live && resolved.changes) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items')));
     const r = await db.get('SELECT * FROM decision_resolutions WHERE message_id = ?', m.id);
     return { messageId: m.id, resolvedBy: r.resolved_by, resolvedAt: r.resolved_at };
   });
@@ -5744,7 +5747,7 @@ ${ending}`;
     return accessShadow ? { enabled: true, ...accessShadow.stats } : { enabled: false };
   });
   handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
-  handle.refreshDirectory = directoryAccess.refresh;
+  handle.refreshDirectory = () => turns.run('公司目錄檢查', directoryAccess.refresh);
   // 讀取成本（PLAT-635）：排程每 10 分鐘跑，但「掃整個專案的卡」的重工作（流程逾時／問答提醒、自動封存）
   // 全站共用上次執行時間（app_settings 1 列），預設每小時才做一次。逾時最短 4 小時、封存 7 天，晚到不到 1 小時沒差。
   // 伺服器啟動那一次（force）一定做；設 SCHEDULE_HEAVY_MS=0 就每次都做（測試用）
@@ -5761,13 +5764,15 @@ ${ending}`;
     return restoreWrites.run(generation, async () => {
       const includeSecondary = await secondaryWritesReady();
       const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
-      return { projectsPurged: await expireProjects(includeSecondary), messagesPurged: await recovery.expireMessages(includeSecondary, withWorkspaceWrite), filesCleaned: await cleanupExpired(), cardsArchived: archive ? await autoArchive(db) : 0,
+      const step = work => turns.run('排程', work); // 每一項各排一次，中間讓別人寫入
+      const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
+      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(cleanupExpired), cardsArchived: archive ? await step(() => autoArchive(db)) : 0,
     proposalsExpired: (await db.run("UPDATE avatar_proposals SET status = 'expired', data = NULL WHERE status = 'pending' AND created_at < ?", Date.now() - 24 * 3600_000).catch(() => ({ changes: 0 }))).changes,
-    pendingAutoAcked: await autoAckPending().catch(() => 0),
-    flowTimeouts: !flowRemind ? 0 : await flowV2Api.remindTimeouts().catch(e => { console.error('flow timeouts failed:', e.message); return 0; }),
-    flowRuns: await flowExt.tick().catch(e => { console.error('flow runs failed:', e.message); return 0; }),
-    flowQa: !flowRemind ? 0 : await flowV2Api.remindQa().catch(e => { console.error('flow qa failed:', e.message); return 0; }),
-    cloudSteps: await cloudApi.drain({ maxSteps: 3 }).catch(e => { console.error('cloud drain failed:', e.message); return 0; }) }; // 卡住或排定重試的雲端 AI
+    pendingAutoAcked: await step(autoAckPending).catch(() => 0),
+    flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),
+    flowRuns: await quiet('flow runs', () => flowExt.tick()),
+    flowQa: !flowRemind ? 0 : await quiet('flow qa', () => flowV2Api.remindQa()),
+    cloudSteps: await quiet('cloud drain', () => cloudApi.drain({ maxSteps: 3 })) }; // 卡住或排定重試的雲端 AI
     });
   };
   // 人寫欄位（說明見 markUntrusted）
@@ -5858,7 +5863,8 @@ ${ending}`;
     // 開頁計時：每支 API 回 Server-Timing（瀏覽器 F12 的 Timing 看得到，前端計時表也讀它）。只放階段名稱與毫秒，不放個資或 Token
     const timing = serverTiming();
     try {
-      return await api.fetch(req, { url, base, timing });
+      const serve = async () => api.fetch(req, { url, base, timing });
+      return await (req.method === 'GET' ? serve() : turns.run(`${req.method} ${url.pathname}`, serve));
     } catch (e) {
       if (e.code === 'CLAIMS_REACTIVATION_REQUIRED') e = new ApiError(503, e.code, '次工作區寫入需重新啟用');
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');

@@ -8,6 +8,7 @@ import { autoState, resetsOf } from './flow-v2.js';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
 import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
 import { CARD_TYPES, NOTE } from './cards.js';
+import { whileWaiting } from './write-turns.js';
 
 const MIN = 60_000, RETRY_MS = 10 * MIN, TIMEOUT_MS = 10_000, OFFLINE_MS = 3 * MIN, MAX_CONNS = 20, MAX_SCRIPTS = 20, BATCH = 10, CLAIM_EXTRA_MS = 2 * MIN;
 const PROJECT_EVENTS = {
@@ -144,8 +145,10 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const out = o => ({ ...o, ms: Date.now() - t0, targetHash, ...snapshot });
     try {
       if (!test && guard) await guard(chk.url);
-      const r = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
-      const response = await captureDeliveryResponse(r, mask);
+      const [r, response] = await whileWaiting(async () => {
+        const got = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
+        return [got, await captureDeliveryResponse(got, mask)];
+      });
       const result = r.status >= 200 && r.status < 300 ? { ok: true, status: r.status } : { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? '對方要轉到別的網址，不跟' : r.status === 401 || r.status === 403 ? `對方拒收（${r.status}）：金鑰不對` : r.status === 404 ? '網址找不到（404）' : `對方回 ${r.status}`, stop: r.status >= 300 && r.status < 500 && ![408, 425, 429].includes(r.status) };
       return out({ ...result, response });
     } catch (e) {
@@ -604,7 +607,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     await deliveries.queue({ id, project: pj, conn_id: c.id, conn_name: c.name, kind: 'replay', event: r.event,
       card_seq: r.card_seq, card_key: r.card_key, max_tries: 1, created_at: Date.now(),
       input: { payload: saved.body, targetHash: r.target_hash, method: saved.method } });
-    background(sendDelivery(id));
+    background(() => sendDelivery(id));
     return { id, state: 'queued' };
   });
 
@@ -668,11 +671,11 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
       for (const [s, r, why] of autoRows) {
         if (!done.includes(r)) continue;
         await ev(c, s.id, 'autoRun', { run: r.id });
-        if (why) { await ev(c, s.id, 'autoFail', { run: r.id, final: true, note: why, kind: 'direct' }); await log(c, `流程「${s.name}」自動步驟沒有跑：${why}`); background(askPeople(c, s, why).then(() => recalc(c))); }
+        if (why) { await ev(c, s.id, 'autoFail', { run: r.id, final: true, note: why, kind: 'direct' }); await log(c, `流程「${s.name}」自動步驟沒有跑：${why}`); background(() => askPeople(c, s, why).then(() => recalc(c))); }
         Object.assign(steps.find(y => y.stepId === s.id).auto, { state: why ? 'failed' : 'running', run: r.id, tries: 1, ...(why ? { result: why, failKind: 'direct' } : {}) });
       }
       const go = done.filter(r => r.state === 'queued' && r.kind !== 'script');
-      if (go.length) background((async () => { for (const r of go) await send(r.id); })());
+      if (go.length) background(async () => { for (const r of go) await send(r.id); });
     }
     let lead = null;
     for (const s of steps) {
@@ -878,7 +881,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
       if (r.dedupe.startsWith('h:') && to && !sameTo(to, parse(r.ref)) && !(to.kind === 'conn' && !k.x.on)) {
         const now = Date.now(), n = { id: randId('run'), project: c.project, card_seq: c.seq, step_id: s.id, kind: 'notify', ev: 'notifyFail', ref: JSON.stringify(to), dedupe: `f:${c.seq}:${s.id}:notify:${r.id}`, state: 'queued', max_tries: 3, next_at: now, created_at: now, updated_at: now };
         const added = await db.run(`INSERT INTO flow_runs (${Object.keys(n).join(', ')}) VALUES (${Object.keys(n).map(() => '?').join(',')}) ON CONFLICT (dedupe) DO NOTHING`, ...Object.values(n));
-        if (added.changes) background(send(n.id));
+        if (added.changes) background(() => send(n.id));
       }
       return true;
     }

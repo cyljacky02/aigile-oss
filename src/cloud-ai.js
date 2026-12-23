@@ -5,6 +5,7 @@
 // - 被叫醒時建一輪（cloud_runs），一步＝一次模型呼叫＋執行它要的工具；狀態存資料表，每步可在不同請求跑（平台 Workers CPU 限制）
 // - 工具與一般 AI 相同（走 MCP 工具、用它自己的 Token 打平台 API），只是少了寫程式相關的
 import { MCP_TOOLS, mcpDispatch } from './mcp.js';
+import { whileWaiting } from './write-turns.js';
 
 export const KINDS = ['gemini', 'openai', 'anthropic', 'ollama', 'custom'];
 export const OFFICIAL_URL = {
@@ -173,14 +174,18 @@ export function createModelClient(fetchImpl = (...a) => fetch(...a), { hosted = 
     if (hosted && !officialTarget(url)) throw new ModelError('blocked', 0, OFFICIAL_ONLY_MSG); // 平台版只准官方網址
     if (!chk.ok) throw new ModelError('blocked', 0, chk.error);
     if (guard) await guard(url);
-    let r;
-    try { r = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(ms) }); }
+    let r, text;
+    try {
+      await whileWaiting(async () => {
+        r = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(ms) });
+        text = await r.text().catch(() => '');
+      });
+    }
     catch (e) {
       if (e instanceof ModelError) throw e; // 連線那一層擋下的受限位址
       const timeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
       throw new ModelError('unreachable', 0, timeout ? `連不到這個網址（逾時 ${Math.round(ms / 1000)} 秒）` : '連不到這個網址（找不到主機或被拒絕）');
     }
-    const text = await r.text().catch(() => '');
     if (!r.ok) throw classify(r.status, text, model, key);
     try { return JSON.parse(text); } catch { throw new ModelError('bad', r.status, '供應者回的不是 JSON，請確認網址是不是 API 網址'); }
   }
@@ -744,8 +749,8 @@ export function registerCloudAi(d) {
 
   const kick = base => {
     if (config.cloudAuto === '0') return;
-    if (typeof config.cloudKick === 'function') { const p = config.cloudKick(base); if (p) { background(p); return; } }
-    background(drain({ base, maxSteps: 40 }));
+    if (typeof config.cloudKick === 'function') { const p = config.cloudKick(base); if (p) { background(() => p); return; } }
+    background(() => drain({ base, maxSteps: 40 }));
   };
 
   async function claim() {
