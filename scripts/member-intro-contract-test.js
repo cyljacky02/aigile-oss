@@ -84,7 +84,7 @@ try {
   // 同時有人改了角色：整批取消、回 409
   const get = db.get;
   db.get = async (sql, ...args) => {
-    if (!/FROM human_intro_fields[\s\S]*field\s*=\s*'responsibility'/.test(sql)) return get(sql, ...args);
+    if (!/FROM "?human_intro_fields\b/i.test(sql)) return get(sql, ...args);
     db.get = get;
     await db.run("UPDATE app_settings SET value = value || ' ' WHERE key = 'project_roles'");
     return get(sql, ...args);

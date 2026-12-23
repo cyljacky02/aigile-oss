@@ -82,10 +82,10 @@ try {
   assert.equal((await ok(...stop(owner, bot))).forceStop.log.length, 1);
 
   // 讀完到寫入之間被別人改過：重讀再寫，不蓋掉
-  const run = db.run;
+  const run = db.run, swap = /^UPDATE "?app_settings"? SET "?value"? = \? WHERE "?key"? = \? AND "?value"? = \?/i;
   let raced = false;
   db.run = async (sql, ...args) => {
-    if (!raced && sql.startsWith('UPDATE app_settings SET value = ? WHERE key = ? AND value = ?')) {
+    if (!raced && swap.test(sql)) {
       raced = true;
       await run('UPDATE app_settings SET value = ? WHERE key = ?', JSON.stringify({ ...await record(bot), beats: 9 }), `forcestop:${bot.id}`);
     }
@@ -93,7 +93,7 @@ try {
   };
   const batch = db.batch;
   db.batch = async (statements, ...rest) => {
-    const index = statements.findIndex(([sql]) => sql.startsWith('UPDATE app_settings SET value = ? WHERE key = ? AND value = ?'));
+    const index = statements.findIndex(([sql]) => swap.test(sql));
     if (!raced && index >= 0) {
       raced = true;
       await run('UPDATE app_settings SET value = ? WHERE key = ?', JSON.stringify({ ...await record(bot), beats: 9 }), `forcestop:${bot.id}`);
