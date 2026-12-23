@@ -1,5 +1,5 @@
-// 部署 Worker 前建表／升級（Postgres）：DATABASE_URL=postgres://… node scripts/migrate-pg.js
-// 用資料庫的直連字串，不經 Hyperdrive。自簽憑證的服務（例：Supabase）在網址加 sslmode=verify-full&sslrootcert=<CA 檔路徑>
+// 不啟動伺服器，只建表／升級（Postgres）：DATABASE_URL=postgres://… node scripts/migrate-pg.js
+// 自簽憑證的服務（例：Supabase）在網址加 sslmode=verify-full&sslrootcert=<CA 檔路徑>
 import { openPgDb, describeUrl } from '../src/db-pg.js';
 
 const url = process.env.DATABASE_URL;

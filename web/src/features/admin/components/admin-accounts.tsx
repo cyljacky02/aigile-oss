@@ -388,8 +388,8 @@ export function AdminAccountsSection({
         </pre>
         <p className="muted small">
           {L(
-            '連結只能使用一次，15 分鐘內有效。本機或 Docker 版請使用下方指令。若有設定 DATABASE_URL，沿用同一個 PostgreSQL 連線設定。',
-            'The link works once and expires in 15 minutes. For local or Docker installs, use the command below. If DATABASE_URL is set, it uses that PostgreSQL connection.',
+            '連結只能使用一次，15 分鐘內有效。只在這台主機上用 http://localhost:3000 開啟時，改用下方指令。若有設定 DATABASE_URL，沿用同一個 PostgreSQL 連線設定。',
+            'The link works once and expires in 15 minutes. If you only open the site on this machine at http://localhost:3000, use the command below. If DATABASE_URL is set, it uses that PostgreSQL connection.',
           )}
         </p>
         <pre className="adm-cmd">

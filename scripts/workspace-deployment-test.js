@@ -42,8 +42,8 @@ try {
   const ws = newWorkspace.body.id;
 
   const readOnly = createApp({ db, docText: '', config,
-    workspaceDeployment: { selection: true, refusal: 'drain-unprovable-worker' } });
-  assert.equal((await call(readOnly, null, '/api/health')).body.workspaceWrites.claimActivation, 'refused');
+    workspaceDeployment: { selection: true } });
+  assert.equal((await call(readOnly, null, '/api/health')).body.workspaceWrites.claimActivation, 'inactive');
   assert.equal((await call(readOnly, token, '/api/workspace/settings', 'GET', undefined, ws)).status, 200);
   assert.equal((await call(readOnly, token, '/api/workspace/settings', 'PUT', { createProjects: 'members' }, ws)).body.error.code, 'WORKSPACE_NOT_SUPPORTED');
   const off = createApp({ db, docText: '', config, workspaceDeployment: { selection: false } });

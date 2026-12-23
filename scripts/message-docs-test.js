@@ -14,7 +14,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { slimMessage } from '../src/mcp.js';
 
 const PJ = '預設專案';

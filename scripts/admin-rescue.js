@@ -35,7 +35,7 @@ const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
 const now = Date.now();
 const hash = await sha256(token);
 const linkId = randId('rsc'), noticeId = randId('ntc');
-const target = pgTarget(process.env, path.resolve(opt('--local') && !opt('--local').startsWith('--') ? opt('--local') : path.join(ROOT, 'data')));
+const target = pgTarget(process.env, path.resolve(opt('--local') && !opt('--local').startsWith('--') ? opt('--local') : process.env.DATA_DIR || path.join(ROOT, 'data')));
 const db = connectDb(target.url, { schema: target.schema, max: 1 }); // 只讀寫救援要用的三張表，不跑資料庫升級
 let admin;
 try {

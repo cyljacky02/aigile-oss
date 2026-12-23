@@ -53,7 +53,7 @@ export async function assertNoSqliteLeftBehind({ url, schema = 'public' }, file)
 
 /** 一條不進連線池的專用連線 */
 export async function connectPg(url) {
-  const client = new pg.Client({ connectionString: url, keepAlive: true });
+  const client = new pg.Client({ connectionString: url, keepAlive: true, connectionTimeoutMillis: 10_000 });
   await client.connect();
   return client;
 }
@@ -61,7 +61,7 @@ export async function connectPg(url) {
 const checkSchemaName = schema => { if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(schema)) throw new Error(`DATABASE_SCHEMA 只能用英文字母、數字、底線：${schema}`); };
 function createPool(url, { max, schema }) {
   if (schema) checkSchemaName(schema);
-  const pool = new pg.Pool({ connectionString: url, max: max ?? (Number(process.env.PG_POOL_MAX) || 10), types, ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
+  const pool = new pg.Pool({ connectionString: url, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 30_000, max: max ?? (Number(process.env.PG_POOL_MAX) || 10), types, ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
   pool.on('error', e => console.error(`Postgres 連線中斷（${describeUrl(url)}）：${e.message}`)); // 閒置連線斷掉不讓整個程式掛掉
   return pool;
 }
@@ -133,6 +133,8 @@ export function pgAdapter(pool) {
     async batch(stmts, { restoreLock, rows = false } = {}) { // rows：回傳每句 RETURNING 的資料列，不回改了幾列
       for (const [sql] of stmts) check(sql);
       const c = await pool.connect();
+      const dropped = () => {}; // 連線中斷時查詢自己會丟錯；借出來的連線沒有人聽 error 的話，整個程式會結束
+      c.on('error', dropped);
       try {
         await c.query(restoreLock ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN');
         if (restoreLock === 'shared') await c.query('SELECT pg_advisory_xact_lock_shared(764138, hashtext(current_schema()))');
@@ -145,7 +147,7 @@ export function pgAdapter(pool) {
         await c.query('COMMIT');
         return results;
       } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
-      finally { c.release(); }
+      finally { c.off('error', dropped); c.release(); }
     },
     // 自動編號（IDENTITY）接到目前最大號之後：備份匯入、搬家這種明寫流水號的寫入完要呼叫
     async syncIds() {

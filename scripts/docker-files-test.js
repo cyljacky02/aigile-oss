@@ -3,7 +3,7 @@
 // 1. Dockerfile：Node 22 官方映像、非 root 執行、資料在 /data volume、啟動 server.js、有健康檢查；只裝執行要用的套件（npm ci 照 package-lock）
 // 2. docker-compose.yml：3000 埠、volume、ADMIN_PASSWORD 等環境變數有設才帶；docker-compose.postgres.yml 連 Postgres 一起起來
 // 3. .dockerignore 排除 data、.aigile、node_modules、密鑰檔
-// 4. README 的快速開始是 Docker，本機第二、Cloudflare 放後面
+// 4. README 的快速開始是 Docker，本機第二
 // 5. 打 v* 標籤自動建 amd64／arm64 映像推到 ghcr.io，標版本號與 latest；README 中英文都有「不用 clone 直接用映像」（docker run 與 compose，資料掛 volume）
 // 6. CI 在 ubuntu、windows、macos 跑全部測試（Node 22），檢查 checkout 是 LF、找得到瀏覽器；另外在 Postgres 服務跑一次全套
 // 用法：node scripts/docker-files-test.js
@@ -80,7 +80,7 @@ try {
   assert.ok(!/no npm dependencies/.test(read('.github/workflows/release.yml')), 'release.yml 不再寫「映像沒有 npm 相依」');
 
   const readme = read('README.md');
-  assert.match(readme, /## 快速開始（Docker）[\s\S]*docker compose up -d[\s\S]*## 本機啟動[\s\S]*## 進階：部署到 Cloudflare/, 'README：Docker 第一、本機第二、Cloudflare 放後面');
+  assert.match(readme, /## 快速開始（Docker）[\s\S]*docker compose up -d[\s\S]*## 本機啟動/, 'README：Docker 第一、本機第二');
   const rel = read('.github/workflows/release.yml');
   assert.match(rel, /^on:\s*\n\s+push:\s*\n\s+tags: \['v\*'\]/m, '發佈：打 v* 標籤觸發');
   assert.match(rel, /^\s+packages: write\s*$/m, '發佈：GITHUB_TOKEN 可寫 packages');
@@ -104,7 +104,7 @@ try {
   }
 
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /os: \[ubuntu-latest, windows-latest, macos-[\w-]+\]/, 'CI：三個平台');
+  assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：伺服器會部署的兩個平台');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');

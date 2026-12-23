@@ -82,7 +82,7 @@ try {
   await call(A, liu.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'rc-sys', cardId: card.cardId, text: '[通知] 系統訊息不算' });
 
   // 1. 看板與卡片詳情：每條 SELECT 都不整張掃大表
-  const B = mk(); // 新的一份程式（記憶體是空的，等同 Workers 換新程式）
+  const B = mk(); // 新的一份程式（記憶體是空的，等同重開服務）
   seen.length = 0; recording = true;
   const list = await call(B, liu.token, '/api/cards?status=open');
   const detail = await call(B, liu.token, `/api/cards/${card.cardId}`);

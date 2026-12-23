@@ -13,7 +13,7 @@ import { PAGE_HEADERS } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
 import { createStaticCache, staticResponse, bufferEntry } from './src/static-files.js';
 import { dbStorage } from './src/storage-db.js';
-import { dirStorage } from './src/storage-dir.js'; // 本機的專案文件區（不需要 R2）
+import { dirStorage } from './src/storage-dir.js'; // 專案文件區
 import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
 import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Supabase）
@@ -59,7 +59,6 @@ try {
   const lock = await holdServerLock({
     connect: () => connectPg(target.url), schema: target.schema, exclusive: claimRequested,
     onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
-    onBack: async () => { if (claimRequested) claimActivation = await activateWorkspaceWrites(pgDb); },
     onRefused: refuse,
   }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
   if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
@@ -67,7 +66,7 @@ try {
   const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
   if (claimRequested) {
     pgDb.exclusive = true;
-    claimActivation = await activateWorkspaceWrites(pgDb);
+    await lock.whenHeld(async () => { const record = await activateWorkspaceWrites(pgDb); return () => { claimActivation = record; }; });
     const bound = bindWorkspaceWrites(pgDb, () => claimActivation);
     db = bound.db;
     withinWorkspaceWrite = bound.withinWrite;
@@ -102,7 +101,7 @@ const handle = createApp({
     directory,
     roomCode: process.env.ROOM_CODE,
     accessShadow: process.env.ACCESS_SHADOW, // 1＝新舊權限並行比對，只記錄差異
-    openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關（跟 Workers 一樣）
+    openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關
     defaultAdmin: process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : '1', // 新站自動建預設管理員（測試模式不建，照舊第一位註冊＝管理員）
     adminPassword: process.env.ADMIN_PASSWORD,
     joinLimitPerHour: process.env.JOIN_LIMIT_PER_HOUR, // 每個 IP 每小時最多自己註冊幾個帳號（預設 20）
@@ -166,7 +165,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const loadStatic = createStaticCache(); // gzip＋ETag／304＋Cache-Control
 const sendStatic = (res, r) => { res.writeHead(r.status, r.headers); res.end(r.body || undefined); };
 
-// 長快取（跟正式站一樣）：網頁裡的 tour.js、style.css、early.js、i18n.js 網址帶內容版本（靜態檔快取算好的 ETag，檔案改了就變）；
+// 長快取：網頁裡的 tour.js、style.css、early.js、i18n.js 網址帶內容版本（靜態檔快取算好的 ETag，檔案改了就變）；
 // ?v= 等於目前版本的請求快取一年，沒帶或舊版本的照舊每次問（沒變回 304）
 const ASSET_FILES = ['/tour.js', '/style.css', '/early.js', '/i18n/i18n.js'];
 const assetVersions = () => Object.fromEntries(ASSET_FILES.map(f => { try { return [f, loadStatic(path.join(PUBLIC_DIR, f)).etag.replace(/[^\w-]/g, '').slice(0, 20)]; } catch { return [f, '']; } }));
@@ -183,7 +182,7 @@ function serveStatic(req, res, pathname, origin, v = null) {
   }
   const ext = path.extname(file).toLowerCase();
   const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: PAGE_HEADERS };
-  if (ext === '.html') { // 跟正式環境一樣：換上群組名與連結預覽
+  if (ext === '.html') { // 換上群組名與連結預覽
     return handle.pageHtml(fs.readFileSync(file, 'utf8'), origin, assetVersions()).then(html => sendStatic(res, staticResponse({ ...base, contentType: MIME['.html'], entry: bufferEntry(Buffer.from(html)) })));
   }
   sendStatic(res, staticResponse({ ...base, ...(isHashedAsset(rel) || (v && ASSET_FILES.includes(rel) && v === assetVersions()[rel]) ? { extraHeaders: { ...PAGE_HEADERS, ...LONG_CACHE } } : {}), contentType: MIME[ext] || 'application/octet-stream', entry: loadStatic(file) }));

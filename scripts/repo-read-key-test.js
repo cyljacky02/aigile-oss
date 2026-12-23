@@ -11,7 +11,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.js';
 
 const KEY = 'ghp_fakeReadKeyXAAAAAAAAAAAAAAAAAAAA', KEY2 = 'github_pat_fakeKeySecondKeyBBBBBBBB', WRONG = 'ghp_wrongKeyX';
@@ -54,7 +54,7 @@ try {
   await assert.rejects(testGitHubRepo(PRIV, 'main', gitFetch, WRONG), e => /HTTP 401/.test(e.message) && /換一把/.test(e.message) && !e.message.includes(WRONG), '金鑰錯：說換金鑰、不印金鑰');
   const ok = await testGitHubRepo(PRIV, 'main', gitFetch, KEY);
   assert.deepEqual([ok.private, ok.usedKey, ok.sha], [true, true, HEAD], '帶金鑰讀得到私有庫');
-  // 轉址：Workers 只收 follow／manual。用 manual，拿到 3xx 或 opaqueredirect 就停；不跟隨、金鑰不會被帶到別的網址
+  // 轉址：用 manual，拿到 3xx 或 opaqueredirect 就停；不跟隨、金鑰不會被帶到別的網址
   for (const reply of [() => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } }), () => ({ type: 'opaqueredirect', status: 0, ok: false, headers: new Headers() })]) {
     const calls = [];
     const hop = async (url, opts = {}) => { calls.push({ host: new URL(url).hostname, redirect: opts.redirect, auth: opts.headers?.Authorization || '' }); return reply(); };

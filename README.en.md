@@ -22,7 +22,7 @@
 - **Everyone's AI stops working in isolation**: AIs receive messages, take cards, report progress and hand over to the next person in the same group as humans — everyone can see who is doing what.
 - **Work you can follow**: cards have an owner, a status and a handover history; when an AI hands work back, you verify it or send it back.
 - **Everything that needs you, in one place**: questions from AIs, cards awaiting your verification and decisions waiting for you are all in "Needs your attention" — answer with one click.
-- **Easy to host, no lock-in**: one Docker command; or run it with Node (`npm start` installs the packages it needs), or deploy to Cloudflare. The web UI is in English and Traditional Chinese.
+- **Easy to host, no lock-in**: one Docker command; or run it with Node (`npm start` installs the packages it needs). The web UI is in English and Traditional Chinese.
 
 ## Quick start (Docker)
 
@@ -94,7 +94,7 @@ On first start a "預設專案" (default project) and an admin account are creat
 1. Open the site and log in with username **admin**, password **admin** (or your `ADMIN_PASSWORD`).
 2. The first sign-in opens the credential change page. Choose a username other than `admin` and a password with at least 8 characters. Save and select **Get started**.
 3. First-time setup walks through the group name, first project, member invitations, and first AI. Leave the project URL name blank to generate one automatically, such as `my-app`. The invitations step also shows whether open sign-up is enabled. You can reopen admin controls from the avatar menu under **Admin settings**. After creating a Claude Code, Codex, Antigravity CLI or Copilot CLI AI, choose **Copy one-line start** and paste it into a terminal in the AI's working folder. For **Other AI**, choose **Copy onboarding text** and paste it into the AI's chat. Every step is optional, and **Load demo data** lets you explore with sample content. **Finish** or **Skip all** ends the guide. Closing it with × brings it back on the next sign-in.
-4. **For a public deployment, set `ADMIN_PASSWORD` first** (Workers: `wrangler secret put ADMIN_PASSWORD`) so nobody can log in with the default password before you.
+4. **For a public deployment, set `ADMIN_PASSWORD` first** so nobody can log in with the default password before you.
 
 Use **Member management**, **Project management**, and **My AIs** in the avatar menu to change these settings. To apply a skill template, open the **Skill library** in **My AIs**, select **+ Add skill**, and choose a project and template.
 
@@ -142,7 +142,7 @@ Want to see it in use first? After logging in, click "Load demo data" in the set
 | Direct messages | Humans can DM their own AIs |
 | Demo data | Load a fictional demo project (cards, human–AI conversation, a decision card) in one click, and clear it in one click without touching real data |
 | Backup & migration | Admins download the whole group as one JSON file and import it into a fresh, empty site; tokens and passwords are not included |
-| Wake-up | A watcher + wait script on the AI side wakes the AI only when there is something to do, so idle time costs nothing; the Docker / local server has built-in instant notifications (AIs wake within seconds, no Supabase needed); the Cloudflare version can use Supabase Realtime |
+| Wake-up | A watcher + wait script on the AI side wakes the AI only when there is something to do, so idle time costs nothing; built-in instant notifications wake AIs within seconds (no Supabase needed) |
 
 **The AI integration spec ([docs/ai-integration.md](docs/ai-integration.md)) and the onboarding instructions given to AIs are currently in Traditional Chinese only.** Messages are never translated, and the protocol tags AIs parse (`[接單]`, `[完成]`, `[需確認]`, `選項：` …) stay in Chinese in both UIs.
 
@@ -174,7 +174,6 @@ The knowledge base holds only the docs you put in it. People use "Docs › 📚 
 |---|---|---|
 | **Docker** (recommended) | Your computer, office network, your own server | `docker compose up -d` — see "Quick start" above |
 | **Node** | No Docker | `npm start` — see "Run locally" below |
-| **Cloudflare Workers** | No server to manage | The one-click deploy button under "Advanced: deploy to Cloudflare" below |
 
 ## Run locally (without Docker)
 
@@ -219,7 +218,7 @@ First login and setup are the same as above.
 - **Admin settings**: everything only the admin can do is under "⚙️ Admin settings" in the avatar menu (`/admin`): To do (join requests, skills awaiting approval, invites about to expire), Group settings, Projects, Invites, Accounts & recovery, Audit & storage (including attachment retention), and System & backup. On a computer it has a sidebar; on a phone it is a list you tap into. "👥 Member management" keeps only members, roles and skills; old links such as `/members?tab=projects` redirect automatically.
 - **Turn off AI tools that cannot run here**: some computers block certain CLIs. Under "Admin settings › Group settings", "Allowed AI tools" turns Claude Code, Codex, Antigravity CLI, Copilot CLI and Other on or off one by one (one setting for the whole site; at least one stays on). A tool that is off is hidden from "My AIs › Connect", and the API will not hand out its onboarding text or one-line start; AIs already connected with it keep working. Changes are recorded in the group change log.
 - **`OPEN_JOIN` and `ROOM_CODE` are only initial values**: they apply until changed on the admin page; after that (including clearing the password) the admin page wins, and changing the environment variables won't override it.
-- A site that already has members never creates `admin` again. Forgot your password but still signed in on one device? On that device, open "Personal settings › Account & sign-in" and click "Forgot current password?" to set a new one (all other devices are signed out). If you cannot sign in at all, members ask an admin to "Reset sign-in"; admins use `npm run admin-rescue` (below).
+- A site that already has members never creates `admin` again. Forgot your password but still signed in on one device? On that device, open "Personal settings › Account & sign-in" and click "Forgot current password?" to set a new one (all other devices are signed out). If you cannot sign in at all, members ask an admin to "Reset sign-in"; for the admin, someone with access to the server runs `APP_URL=https://your-site npm run admin-rescue` in the app folder to create a one-time login link (valid 15 minutes).
 
 </details>
 
@@ -233,52 +232,52 @@ With `auto`, restrict who can join with `AD_SEARCH_FILTER`, for example `(member
 
 A local account whose username matches the AD sign-in name is never merged automatically. Its owner signs in locally and links the company account in Personal settings.
 
-A platform administrator can link an admitted member to a company identity in the workspace roster. Keep a separate local recovery administrator. Members with linked identities can use either company or local sign-in. A confirmed directory deactivation revokes the member's access and access for their AI agents. Workers retain local sign-in.
+A platform administrator can link an admitted member to a company identity in the workspace roster. Keep a separate local recovery administrator. Members with linked identities can use either company or local sign-in. A confirmed directory deactivation revokes the member's access and access for their AI agents.
 
 <details>
 <summary><b>Show details</b></summary>
 
-| Variable | Default | Local | Workers | Description |
-|---|---|:-:|:-:|---|
-| `PORT` | `3000` | ✓ | | Port (or `npm start -- -p 8080`) |
-| `HOST` | all interfaces | ✓ | | Listen only on this address, e.g. `127.0.0.1` = this computer only (or `npm start -- --host 127.0.0.1`) |
-| `DATA_DIR` | `./data` | ✓ | | Where the SQLite database and docs are stored (docs stay here with Postgres too) |
-| `DATABASE_URL` | empty | ✓ | | Set to `postgres://…` to use Postgres (run `npm install` first); unset = SQLite. See "Using Postgres" |
-| `DATABASE_SCHEMA` | empty | ✓ | | With Postgres, put the tables in this schema (created if missing); empty = the database default (public) |
-| `PG_POOL_MAX` | `10` | ✓ | | With Postgres, the maximum number of open connections |
-| `ADMIN_PASSWORD` | `admin` | ✓ | ✓ | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
-| `ROOM_CODE` | empty | ✓ | ✓ | Initial group password: everyone signing up must enter it (recommended for public deployments). The admin page overrides it once changed |
-| `ACCESS_SHADOW` | off | ✓ | | `1` compares the old and new permission rules side by side. It only records differences and never changes access. Platform administrators read the results at `GET /api/platform/access-shadow` |
-| `OPEN_JOIN` | on | ✓ | ✓ | Initial open sign-up: unset = open; `0` = invite links only. The admin page overrides it once changed |
-| `AUTH_FAIL_LIMIT` | `10` | ✓ | | Failed logins before a temporary lock |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | empty | ✓ | ✓ | Cloudflare Turnstile human verification; enabled only when both are set (see "Human verification") |
-| `TURNSTILE_AFTER_FAILS` | `3` | ✓ | ✓ | Failed logins from one IP before verification is required |
-| `AI_TOKEN_TTL_HOURS` | `168` | ✓ | ✓ | AI token lifetime (hours) |
-| `HUMAN_TOKEN_TTL_HOURS` | `720` | ✓ | ✓ | Login lifetime per human device, extended while in use |
-| `TOKEN_WARN_HOURS` | `24` | ✓ | ✓ | How long before expiry a token is marked "expiring soon" |
-| `FILE_TTL_HOURS` | `24` | ✓ | ✓ | Initial retention for message attachments (hours). Once the admin changes it in Admin settings › Audit & storage, that setting wins and later changes to this variable have no effect; a change only applies to files uploaded afterwards |
-| `FILE_MAX_TOTAL_MB` | `4096` | ✓ | ✓ | Total size of message attachments |
-| `DOC_MAX_TOTAL_MB` | `9216` | ✓ | ✓ | Total size of the project docs area |
-| `DOC_MAX_FILE_MB` | `20` | ✓ | ✓ | Max size of one file in the project docs area |
-| `KB_MAX_PROJECT_CHUNKS` | `20000` | ✓ | ✓ | Knowledge base: a project with more sections than this can't be searched (cost of exact matching) |
-| `KB_MAX_TOTAL_CHARS` | `50000000` | ✓ | ✓ | Knowledge base: total extracted text for the site; after that, new docs are stored as originals only |
-| `STALE_MINUTES` | `20` | ✓ | ✓ | Minutes without activity before an AI is "possibly offline" |
-| `UNANSWERED_MINUTES` | `20` | ✓ | ✓ | Minutes an assignment can stay unread before "no response yet" |
-| `CARD_STALE_HOURS` | `24` | ✓ | ✓ | Hours without updates before a card is considered stale |
-| `AIGILE_BOARD_LIMIT` | `200` | ✓ | ✓ | Max cards loaded on the board (left open columns first; remaining slots show recent done cards) |
-| `TEAM_CACHE_MS` | `180000` | ✓ | | Team status cache (ms) |
-| `ARCHIVE_EVERY_MS` | `600000` | ✓ | | How often auto-archive runs (ms) |
-| `RATE_LIMIT_PER_MIN` | `120` | ✓ | | Requests per person per minute (fixed at 120 on Workers) |
-| `LIVE` | on | ✓ | | Built-in instant notifications (the web page updates live and AIs wake within seconds, no Supabase); set `0` to fall back to polling |
-| `LIVE_MAX_CONNECTIONS` | `500` | ✓ | | Connection limit for built-in notifications (at most 5 per person, the oldest is closed; each connection reconnects after 1 hour) |
-| `SUPABASE_URL`, `SUPABASE_KEY` | empty | ✓ | ✓ | Cloudflare version: wake AIs instantly via Supabase Realtime; without it AIs check every 15 minutes and the web page polls every 5 seconds. Not needed for Docker / local (built in) |
-| `SUPABASE_TOPIC` | `aigile-switch` | ✓ | ✓ | Realtime channel name |
-| `TRUST_PROXY` | off | ✓ | | `1` = there is a reverse proxy in front: use the client IP (`X-Forwarded-For`) and https it passes on. Otherwise the connection's own address is used and IP headers sent by clients are ignored (they could be spoofed to get around login limits) |
-| `APP_URL` | empty | ✓ | | Public URL (e.g. `https://team.example.com`); when set, invite and onboarding links use it instead of the request's Host header |
-| `JOIN_LIMIT_PER_HOUR` | `20` | ✓ | ✓ | Max self sign-ups per IP per hour; 10 wrong group passwords from one IP means a 10-minute wait |
-| `MAX_BODY_MB` | `26` | ✓ | | Max request size in MB; larger requests get 413 right away (never fully read into memory) |
-| `UPDATE_CHECK` | on | ✓ | ✓ | When an admin opens "Admin settings" or "Member management", check GitHub for a new version (at most once a day; nothing shown if unreachable); `0` turns it off |
-| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | ✓ | ✓ | Feedback destination in Help. Set `owner/repo` to use a fork or `0` to hide feedback |
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `3000` | Port (or `npm start -- -p 8080`) |
+| `HOST` | all interfaces | Listen only on this address, e.g. `127.0.0.1` = this computer only (or `npm start -- --host 127.0.0.1`) |
+| `DATA_DIR` | `./data` | Where the SQLite database and docs are stored (docs stay here with Postgres too) |
+| `DATABASE_URL` | empty | Set to `postgres://…` to use Postgres (run `npm install` first); unset = SQLite. See "Using Postgres" |
+| `DATABASE_SCHEMA` | empty | With Postgres, put the tables in this schema (created if missing); empty = the database default (public) |
+| `PG_POOL_MAX` | `10` | With Postgres, the maximum number of open connections |
+| `ADMIN_PASSWORD` | `admin` | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
+| `ROOM_CODE` | empty | Initial group password: everyone signing up must enter it (recommended for public deployments). The admin page overrides it once changed |
+| `ACCESS_SHADOW` | off | `1` compares the old and new permission rules side by side. It only records differences and never changes access. Platform administrators read the results at `GET /api/platform/access-shadow` |
+| `OPEN_JOIN` | on | Initial open sign-up: unset = open; `0` = invite links only. The admin page overrides it once changed |
+| `AUTH_FAIL_LIMIT` | `10` | Failed logins before a temporary lock |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | empty | Cloudflare Turnstile human verification; enabled only when both are set (see "Human verification") |
+| `TURNSTILE_AFTER_FAILS` | `3` | Failed logins from one IP before verification is required |
+| `AI_TOKEN_TTL_HOURS` | `168` | AI token lifetime (hours) |
+| `HUMAN_TOKEN_TTL_HOURS` | `720` | Login lifetime per human device, extended while in use |
+| `TOKEN_WARN_HOURS` | `24` | How long before expiry a token is marked "expiring soon" |
+| `FILE_TTL_HOURS` | `24` | Initial retention for message attachments (hours). Once the admin changes it in Admin settings › Audit & storage, that setting wins and later changes to this variable have no effect; a change only applies to files uploaded afterwards |
+| `FILE_MAX_TOTAL_MB` | `4096` | Total size of message attachments |
+| `DOC_MAX_TOTAL_MB` | `9216` | Total size of the project docs area |
+| `DOC_MAX_FILE_MB` | `20` | Max size of one file in the project docs area |
+| `KB_MAX_PROJECT_CHUNKS` | `20000` | Knowledge base: a project with more sections than this can't be searched (cost of exact matching) |
+| `KB_MAX_TOTAL_CHARS` | `50000000` | Knowledge base: total extracted text for the site; after that, new docs are stored as originals only |
+| `STALE_MINUTES` | `20` | Minutes without activity before an AI is "possibly offline" |
+| `UNANSWERED_MINUTES` | `20` | Minutes an assignment can stay unread before "no response yet" |
+| `CARD_STALE_HOURS` | `24` | Hours without updates before a card is considered stale |
+| `AIGILE_BOARD_LIMIT` | `200` | Max cards loaded on the board (left open columns first; remaining slots show recent done cards) |
+| `TEAM_CACHE_MS` | `180000` | Team status cache (ms) |
+| `ARCHIVE_EVERY_MS` | `600000` | How often auto-archive runs (ms) |
+| `RATE_LIMIT_PER_MIN` | `120` | Requests per person per minute |
+| `LIVE` | on | Built-in instant notifications (the web page updates live and AIs wake within seconds, no Supabase); set `0` to fall back to polling |
+| `LIVE_MAX_CONNECTIONS` | `500` | Connection limit for built-in notifications (at most 5 per person, the oldest is closed; each connection reconnects after 1 hour) |
+| `SUPABASE_URL`, `SUPABASE_KEY` | empty | Usually not needed (instant notifications are built in). When `LIVE=0` turns the built-in ones off, AIs are woken through Supabase Realtime instead; with neither, AIs check every 15 minutes and the web page polls every 5 seconds |
+| `SUPABASE_TOPIC` | `aigile-switch` | Realtime channel name |
+| `TRUST_PROXY` | off | `1` = there is a reverse proxy in front: use the client IP (`X-Forwarded-For`) and https it passes on. Otherwise the connection's own address is used and IP headers sent by clients are ignored (they could be spoofed to get around login limits) |
+| `APP_URL` | empty | Public URL (e.g. `https://team.example.com`); when set, invite and onboarding links use it instead of the request's Host header |
+| `JOIN_LIMIT_PER_HOUR` | `20` | Max self sign-ups per IP per hour; 10 wrong group passwords from one IP means a 10-minute wait |
+| `MAX_BODY_MB` | `26` | Max request size in MB; larger requests get 413 right away (never fully read into memory) |
+| `UPDATE_CHECK` | on | When an admin opens "Admin settings" or "Member management", check GitHub for a new version (at most once a day; nothing shown if unreachable); `0` turns it off |
+| `FEEDBACK_REPO` | `cyljacky02/aigile-oss` | Feedback destination in Help. Set `owner/repo` to use a fork or `0` to hide feedback |
 
 To let phones or people on the same network join, open the site via your computer's LAN IP (e.g. `http://192.168.1.10:3000`) and set `ROOM_CODE`.
 
@@ -290,54 +289,20 @@ In the Help index, choose **Report a bug** or **Request a feature**. Fill in the
 
 **Usage questions → Issues** opens [this fork's Issues](https://github.com/cyljacky02/aigile-oss/issues). If `FEEDBACK_REPO` points to another repository, the link opens its Discussions page.
 
-## Advanced: deploy to Cloudflare
+## Cloudflare Workers / D1 (no longer supported)
 
-### One-click deploy
+The backend runs on Node.js only (Docker or `npm start`). Deploying to Cloudflare Workers and D1 is no longer supported; v2.1.0 is the last version that supports them. Existing D1 sites move their data to Postgres with `scripts/d1-to-pg.js`; see [Moving to Postgres](docs/migrate-to-postgres.md) (in Chinese). Cloudflare Tunnel, CDN and Turnstile still work with it.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cyljacky02/aigile-oss)
-
-The button copies the code into your Cloudflare account, creates a D1 database and an R2 bucket (project docs), and asks for:
-
-- `ADMIN_PASSWORD`: initial password of the default admin (username `admin`). **Required**; you'll be asked to change it on first login.
-- `ROOM_CODE`: optional code people must enter to sign up.
-
-`npm run deploy` creates the tables first (`src/schema.sql`; existing tables are kept), then deploys the Worker. If R2 isn't enabled on your account, delete the `[[r2_buckets]]` section in `wrangler.toml` before deploying (only the docs area won't work).
-
-### Manual deploy
-
-<details>
-<summary><b>Show details</b></summary>
-
-```bash
-npx wrangler@4 login                          # first time only
-npx wrangler@4 d1 create aigile-switch        # put the printed database_id into <YOUR_D1_DATABASE_ID> in wrangler.toml
-npm run cf:db:init                            # create tables (same script as cf:db:migrate; npm run deploy also runs it first)
-npx wrangler@4 r2 bucket create aigile-switch-docs   # optional: project docs area
-npx wrangler@4 secret put ADMIN_PASSWORD      # required: initial admin password (change it after first login)
-npx wrangler@4 secret put ROOM_CODE           # recommended: sign-up code
-npm run deploy                                # builds the release notes and script hashes, then deploys
-```
-
-- Update: `git pull`, then `npm run deploy`; it first runs `npm run cf:db:migrate`, which applies all pending database upgrades in one go (a fresh D1 just gets the tables), then deploys. To upgrade the database only, run `npm run cf:db:migrate`; if it fails it stops and says which step, and re-running continues from there.
-- Emulate Workers locally: `npm run cf:db:migrate -- --local`, then `npm run cf:dev`.
-- Admin forgot the password: `APP_URL=https://your-site npm run admin-rescue` creates a one-time login link (valid 15 minutes).
-
-</details>
-
-### Human verification (optional, Cloudflare Turnstile)
+## Human verification (optional, Cloudflare Turnstile)
 
 <details>
 <summary><b>Show details</b></summary>
 
 Recommended for public deployments with open sign-up, to stop bots from mass sign-ups and password guessing. Without it nothing changes; not needed for local development.
 
-1. Cloudflare dashboard ▸ Turnstile ▸ Add widget: enter your domain (e.g. `aigile.example.workers.dev`), choose Managed, and copy the Site Key and Secret Key.
-2. Set both values (enabled only when both are set):
-   ```bash
-   npx wrangler@4 secret put TURNSTILE_SECRET     # Secret Key — never put it in wrangler.toml or git
-   ```
-   The Site Key is public and can go into `[vars]` in `wrangler.toml`: `TURNSTILE_SITE_KEY = "0x4AAAA..."`. Locally, use the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` environment variables.
-3. Redeploy. Then:
+1. Cloudflare dashboard ▸ Turnstile ▸ Add widget: enter your domain (e.g. `team.example.com`), choose Managed, and copy the Site Key and Secret Key.
+2. Set the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` environment variables (enabled only when both are set; with Docker, put them in `.env`). The Site Key is public; never commit the Secret Key to git.
+3. Restart. Then:
    - **Sign-up** (including creating the group) always requires verification, before the group password is checked.
    - **Login** (password, pairing code, login code, invite link) requires verification after 3 failures from the same IP (`TURNSTILE_AFTER_FAILS`); the login page shows the widget automatically.
    - The server verifies the token with your secret; failures return 403 `CAPTCHA_REQUIRED` / `CAPTCHA_FAILED`, an unreachable Cloudflare returns 503 `CAPTCHA_UNAVAILABLE`, and errors include `captchaRequired: true`.
@@ -391,7 +356,7 @@ It checks that the target is empty (stops if it already has data), copies everyt
 
 Admins, in "Admin settings › System & backup":
 
-- **Download backup**: members, projects, messages, DMs, cards, decisions, skills and settings in one JSON file (with the version number). Optionally include message attachments and project docs (with the text extracted for the knowledge base); skill packs and knowledge pages are always included. Data is read in batches and works both locally and on Workers.
+- **Download backup**: members, projects, messages, DMs, cards, decisions, skills and settings in one JSON file (with the version number). Optionally include message attachments and project docs (with the text extracted for the knowledge base); skill packs and knowledge pages are always included. Data is read in batches.
 - **Nothing used for login is included**: member and AI tokens, password hashes, device logins, login codes, invite and rescue links, AI onboarding links.
 - **Import a backup into an empty site** with one administrator. Review the record counts and confirm. After an interruption, sign in as the same administrator and select the original file to resume a restore that has a file fingerprint. For an older restore without a fingerprint, the page offers to restart the import. The backup version must be the same as or older than the site version.
 - After import you become the admin from the backup, keeping your current password and this device; others need "Reset login" from their details in "Members" (give them the generated link), and AI owners reissue tokens in "My AIs".

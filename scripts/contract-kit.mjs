@@ -65,5 +65,5 @@ export async function contractKit(name, config = {}) {
     await db.close?.();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  return { db, call, ok, fails, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
+  return { app, db, call, ok, fails, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
 }

@@ -1,7 +1,7 @@
 # CI: run the full test suite (including the real-browser UI tests) on Linux, Windows and macOS,
 # and build the Docker image, on every push and pull request.
 # SQLite uses unpdf for PDF extraction and does not need the optional Postgres driver.
-# Two small jobs cover runtimes the full suite does not: the oldest supported Node, and the Worker in local workerd.
+# A small job covers a runtime the full suite does not: the oldest supported Node.
 # The Postgres job runs the same full suite against a Postgres service.
 # Publishing the image to ghcr.io on a version tag is in release.yml.
 name: CI
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -127,18 +127,6 @@ jobs:
       - run: npm ci --omit=dev
       - name: Start the server and call the API
         run: node scripts/run-all.js runtime-deps http-contract audit-log-test
-
-  # Bundle worker.js and run it in workerd with a local D1. Needs no Cloudflare account and deploys nothing.
-  worker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: node scripts/worker-smoke.mjs
 
   # Exercise the release build under QEMU without registry credentials or publishing.
   docker-multiarch:

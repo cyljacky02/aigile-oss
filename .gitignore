@@ -1,17 +1,16 @@
-node_modules/
+node_modules
 data/
 *.db
 *.db-*
 .env
 .dev.vars
-.wrangler/
 state.json
 
 # React 版建置產物與畫面測試輸出
 dist/
 web/test-results/
 
-# 部署時產生（npm run deploy／npm run releases），打包進 Worker
+# npm run releases 產生的版本紀錄
 generated/
 
 # AI 成員在本機的設定與 Token（接入時產生，不進 git）

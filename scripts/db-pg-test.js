@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertTestPgUrl, pgTarget } from '../src/db-pg.js';
-import { openTestDb } from './test-db.js';
+import { setTimeout as wait } from 'node:timers/promises';
+import { assertTestPgUrl, connectPg, pgTarget } from '../src/db-pg.js';
+import { openTestDb, TEST_PG_URL } from './test-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-dbpg-'));
 const db = await openTestDb(path.join(dir, 'switch.db'), { legacyProjects: false });
@@ -37,6 +38,20 @@ try {
   await db.syncIds();
   await message(null, 'm2');
   assert.equal((await db.get("SELECT seq FROM messages WHERE id = 'm2'")).seq, 501);
+
+  // 資料庫在一批寫到一半時切斷連線（重開、換主機）：這一批失敗、整批回復，程式繼續跑，下一次用新的連線
+  const admin = await connectPg(TEST_PG_URL);
+  try {
+    const cut = assert.rejects(db.batch([["INSERT INTO app_settings (key, value) VALUES ('cut', '1')", []], ["SELECT pg_sleep(5) AS 斷線", []]]), /terminat/i);
+    for (let i = 0, done = 0; i < 100 && !done; i++) {
+      await wait(30);
+      done = (await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(5) AS 斷線%' AND pid <> pg_backend_pid()")).rowCount;
+    }
+    await cut;
+    await wait(100); // 斷線的 error 事件比查詢失敗晚到
+    assert.equal(await db.get("SELECT * FROM app_settings WHERE key = 'cut'"), null);
+    assert.deepEqual(await db.batch([setting('again').map((part, i) => (i ? ['again'] : part.replace('k1', 'k2')))]), [1]);
+  } finally { await admin.end(); }
 
   // 連哪裡：DATABASE_URL 優先；測試網址只准本機；都沒設就說清楚
   assert.deepEqual(pgTarget({ DATABASE_URL: 'postgres://u@db/x', DATABASE_SCHEMA: 's', AIGILE_TEST_PG_URL: 'postgres://localhost/y' }, dir), { url: 'postgres://u@db/x', schema: 's', test: false });

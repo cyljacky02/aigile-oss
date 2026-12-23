@@ -99,7 +99,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   const BOARD_LIMIT = boardLimit;
   const notFound = () => new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
   let archivedAt = 0;
-  // 讀取成本：雲端同時有很多份程式時，各自每 10 分鐘掃一次已完成卡；改成全站共用上次執行時間（app_settings 1 列）
+  // 讀取成本：同時跑多份程式時，不要各自每 10 分鐘掃一次已完成卡；全站共用上次執行時間（app_settings 1 列）
   const archiveDue = async () => {
     const last = Number((await db.get("SELECT value FROM app_settings WHERE key = 'archive_at'").catch(() => null))?.value || 0);
     if (Date.now() - last < archiveEveryMs) return false;
@@ -262,7 +262,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     return { sets, logs };
   }
   async function save(c, sets, logs, me, at, dropNotes = false) {
-    // 版本相符才更新；D1／SQLite 都用同一條語句，失敗（0 筆）代表同時有人改過
+    // 版本相符才更新，失敗（0 筆）代表同時有人改過
     const [sql, args] = cardState.edit(c, sets, at);
     let r;
     if (dropNotes) {
@@ -1118,7 +1118,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   // ---------- 卡片關聯（前置卡、這張擋住、關聯卡） ----------
   // card_links：blocked_by＝from 要等 to 做完；related 存成 from_seq < to_seq（不分方向）。被擋只提醒，不擋接單。
   const LINK_KINDS = ['blockedBy', 'blocks', 'related'];
-  // 關聯圖的鎖：Postgres 同時加關聯時排隊（SQLite／D1 寫入本來就一個一個來）
+  // 關聯圖的鎖：Postgres 同時加關聯時排隊（SQLite 寫入本來就一個一個來）
   const LINK_LOCK_SQL = "INSERT INTO app_settings (key, value) VALUES ('lock:card_links', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
   const OPEN_SQL = "('待整理','待處理','進行中','待確認','受阻')";
   const linkSeen = (me, o) => !(isolatedFrom(me) && !projectsOf(me).includes(o.project)) && !(o.type === NOTE && me.kind !== 'human');

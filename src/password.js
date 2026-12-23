@@ -1,7 +1,5 @@
-// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto，Workers 與 Node 都能跑）。
-// 算的時候讓別的請求先寫入（whileWaiting）。
+// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto）。算的時候讓別的請求先寫入（whileWaiting）。
 // 存的格式：pbkdf2-sha256$次數$鹽$雜湊，次數寫在裡面，之後要調整也不影響舊密碼。
-// Workers 的 PBKDF2 最多 100000 次。
 import { whileWaiting } from './write-turns.js';
 
 const ITER = 100_000;
