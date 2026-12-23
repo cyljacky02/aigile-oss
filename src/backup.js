@@ -66,7 +66,7 @@ const restoredRequestIssue = `CASE
 
 export function registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, storage, docStorage, rawDocStorage, afterRestore }) {
   const adminOnly = async (ctx, me) => { requireHuman(me); await requireAdmin(ctx, me, '備份與匯入'); };
-  const columnsOf = async t => (await db.all(`PRAGMA table_info(${t})`)).map(c => c.name);
+  const columnsOf = async t => (await db.all("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name <> 'rowid' ORDER BY ordinal_position", t)).map(c => c.name);
   // 匯入中只認開始匯入的那位（備份的成員寫進來後，最早的人類會變成管理員，不能再用 requireAdmin 判斷）
   const restoreChanged = () => new ApiError(409, 'RESTORE_CHANGED', '還原回合已變更');
   const emptyTables = ['messages', 'dms', 'cards', 'skills', 'docs'];
@@ -97,7 +97,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
     const hits = await Promise.all([any('participants', ' WHERE id != ?', me.id), ...emptyTables.map(t => any(t))]);
     return !hits.some(Boolean);
   }
-  const fileFilter = (t, withFiles) => (t === 'file_chunks' && !withFiles ? " WHERE file_id LIKE 'skillpack\\_%' ESCAPE '\\'" : ''); // 不含附件時，技能包還是要帶
+  const fileFilter = (t, withFiles) => (t === 'file_chunks' && !withFiles ? " WHERE file_id ILIKE 'skillpack\\_%' ESCAPE '\\'" : ''); // 不含附件時，技能包還是要帶
   const settingOk = r => !skipSetting(r.key);
 
   // 管理頁打開「系統」時看的：能不能匯入（空站）、是不是匯入到一半
@@ -286,7 +286,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       [`UPDATE project_creation_requests AS r SET status = 'cancelled', decided_reason = ${restoredRequestIssue}, decided_at = ?
         WHERE r.status = 'pending' AND (${restoredRequestIssue}) IS NOT NULL`, [at]],
       // 卡片都匯完了，接回母子關係；備份裡沒有的母卡就不接
-      [`UPDATE cards SET parent_seq = (SELECT p.seq FROM cards p, app_settings s WHERE s.key = '${PARENT_PREFIX}' || cards.seq AND p.seq = CAST(s.value AS INTEGER))
+      [`UPDATE cards SET parent_seq = (SELECT p.seq FROM cards p, app_settings s WHERE s.key = '${PARENT_PREFIX}' || cards.seq AND p.seq = CAST(s.value AS BIGINT))
         WHERE EXISTS (SELECT 1 FROM app_settings s WHERE s.key = '${PARENT_PREFIX}' || cards.seq)`, []],
       ["DELETE FROM app_settings WHERE key >= 'restore_parent:' AND key < 'restore_parent;'", []],
       ["DELETE FROM app_settings WHERE key = 'restore_state'", []],
@@ -312,7 +312,7 @@ export function registerBackup({ route, db, ApiError, invalid, readJson, readBod
       if ((await restoring())?.record !== state.record) throw restoreChanged();
       throw error;
     }
-    await db.syncIds?.(); // Postgres：匯入時明寫了流水號，自動編號要接到最大號後面（SQLite 會自己接，沒有這個方法）
+    await db.syncIds(); // 匯入時明寫了流水號，自動編號要接到最大號後面
     await afterRestore?.();
     const people = await peopleMap(ctx);
     const humans = [...people.values()].filter(p => p.kind === 'human').length, ais = [...people.values()].filter(p => p.kind === 'ai').length;

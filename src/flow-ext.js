@@ -193,23 +193,14 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
   // 每條連線最近一次結果、今天幾則（清單上的狀態）；另存一個設定，不跟改連線互相蓋掉
   async function stat(pj, connId, ok, err) {
     try {
-      const d = day(), now = Date.now(), n = ok ? 1 : 0, error = ok ? '' : text(err, 200), key = '$.' + JSON.stringify(connId);
-      const entry = JSON.stringify({ [connId]: { at: now, ok, err: error, day: d, n } });
-      if (db.kind === 'postgres') {
-        await db.run(`INSERT INTO app_settings (key, value) VALUES (?, ?)
-          ON CONFLICT(key) DO UPDATE SET value = jsonb_set(app_settings.value::jsonb, ARRAY[?]::text[],
-            (EXCLUDED.value::jsonb -> CAST(? AS text)) || jsonb_build_object('n',
-              ?::bigint + CASE WHEN app_settings.value::jsonb -> CAST(? AS text) ->> 'day' = ?
-                THEN COALESCE((app_settings.value::jsonb -> CAST(? AS text) ->> 'n')::bigint, 0) ELSE 0 END))::text`,
-          statKey(pj), entry, connId, connId, n, connId, d, connId);
-        return;
-      }
-      await db.run(`INSERT INTO app_settings (key,value) VALUES (?,?)
-        ON CONFLICT(key) DO UPDATE SET value=json_set(app_settings.value, ?, json_object(
-          'at', ?, 'ok', json(?), 'err', ?, 'day', ?, 'n', ? + CASE WHEN json_extract(app_settings.value, ?)=?
-            THEN coalesce(json_extract(app_settings.value, ?),0) ELSE 0 END))`,
-      statKey(pj), entry,
-      key, now, JSON.stringify(ok), error, d, n, key + '.day', d, key + '.n');
+      const d = day(), n = ok ? 1 : 0;
+      const entry = JSON.stringify({ [connId]: { at: Date.now(), ok, err: ok ? '' : text(err, 200), day: d, n } });
+      await db.run(`INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = jsonb_set(app_settings.value::jsonb, ARRAY[?]::text[],
+          (EXCLUDED.value::jsonb -> CAST(? AS text)) || jsonb_build_object('n',
+            ?::bigint + CASE WHEN app_settings.value::jsonb -> CAST(? AS text) ->> 'day' = ?
+              THEN COALESCE((app_settings.value::jsonb -> CAST(? AS text) ->> 'n')::bigint, 0) ELSE 0 END))::text`,
+      statKey(pj), entry, connId, connId, n, connId, d, connId);
     } catch (e) { console.error('flow ext stat failed:', e.message); }
   }
 
@@ -577,7 +568,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const args = [pj, historyCutoff()];
     let where = 'project=? AND created_at>=?';
     if (conn) { where += ' AND conn_id=?'; args.push(conn); }
-    if (!full) { where += ' AND conn_id IN (SELECT value FROM json_each(?))'; args.push(JSON.stringify(visible)); }
+    if (!full) { where += ' AND conn_id = ANY(?)'; args.push(visible); }
     if (before) { where += ' AND (created_at,id)<(?,?)'; args.push(Number(before[1]), before[2]); }
     const rows = await db.all(`SELECT id, conn_id, conn_name, kind, event, state, card_key, tries, replayable, updated_at, created_at
       FROM flow_deliveries WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 21`, ...args);
@@ -729,21 +720,13 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     if (recent.length !== 3 || recent.some(row => row.state !== 'failed')) return;
     const k = settingKey(pj);
     // 改目前設定裡這一條，避免以舊設定蓋掉管理員剛儲存的其他連線。
-    const changed = db.kind === 'postgres'
-      ? await db.run(`UPDATE app_settings a SET value = jsonb_set(a.value::jsonb,
+    const changed = await db.run(`UPDATE app_settings a SET value = jsonb_set(a.value::jsonb,
           ARRAY['conns', (j.i - 1)::text], j.conn || jsonb_build_object('enabled', false, 'offAuto', true, 'offAt', ?::text))::text
           FROM LATERAL jsonb_array_elements((SELECT value::jsonb FROM app_settings WHERE key = ?) -> 'conns')
             WITH ORDINALITY AS j(conn, i)
           WHERE a.key = ? AND a.value::jsonb -> 'conns' -> ((j.i - 1)::int) = j.conn
             AND j.conn ->> 'id' = ? AND j.conn ->> 'autoPause' IN ('true','1')
-            AND COALESCE(j.conn ->> 'enabled', 'true') IN ('true','1')`, nowIso(), k, k, conn.id)
-      : await db.run(`UPDATE app_settings SET value=(
-      SELECT json_set(app_settings.value, j.fullkey || '.enabled', json('false'), j.fullkey || '.offAuto', json('true'), j.fullkey || '.offAt', ?)
-      FROM json_each(app_settings.value, '$.conns') j WHERE json_extract(j.value, '$.id')=?
-        AND json_extract(j.value, '$.autoPause')=1 AND coalesce(json_extract(j.value, '$.enabled'),1)=1)
-      WHERE key=? AND EXISTS (SELECT 1 FROM json_each(app_settings.value, '$.conns') j
-        WHERE json_extract(j.value, '$.id')=? AND json_extract(j.value, '$.autoPause')=1
-          AND coalesce(json_extract(j.value, '$.enabled'),1)=1)`, nowIso(), conn.id, k, conn.id);
+            AND COALESCE(j.conn ->> 'enabled', 'true') IN ('true','1')`, nowIso(), k, k, conn.id);
     if (changed.changes) await db.run('INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)',
       pj, nowIso(), 'system', `連線「${conn.name}」連續 3 筆失敗，已自動暫停`);
   }

@@ -57,6 +57,17 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
 - `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`.
 
+## SQL
+
+- Write PostgreSQL that runs on 16 and later. Always use `?` for parameters; never put values into the text. The adapter (`src/db-pg.js`) only numbers the `?` and sends the rest as it is, so use `jsonb_exists()` instead of the jsonb operator `?`.
+- A list is one parameter: `id = ANY(?)` or `id <> ALL(?)` with an array. To insert many rows, use `FROM json_array_elements(?::json)` with JSON text.
+- Use `ILIKE` when case must not matter. It cannot use ordinary indexes, so use `LIKE` or a range (`key >= 'a:' AND key < 'a;'`) on large tables.
+- Skip existing rows with `ON CONFLICT DO NOTHING`. Read back a write with `RETURNING`.
+- Writes that belong together go into one `db.batch`. Do not open your own connection or pool: that goes around the restore lock and the workspace protection.
+- Reading a setting, changing it and saving it back is safe, because requests that write take turns inside the server (`src/write-turns.js`). If a GET does this, add `{ queued: true }` to its `route`.
+- When a request that writes waits for something outside the database (HTTP, directory, model, password hash), wrap the wait in `whileWaiting()`. Otherwise it blocks every write on the site. Read the data you are going to change again afterwards.
+- Types do not check SQL text, so a test has to run every statement.
+
 ## Dependencies
 
 The rule is **minimal and justified**, not zero.

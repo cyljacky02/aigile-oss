@@ -129,7 +129,7 @@ export function registerFlowAssign({ route, db, approvals, cardSeqByKey, cardKey
       await db.run('INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) VALUES (?,?,?,?,?,?,?,?,?)', c.seq, r.stepId, null, 'assign', null, JSON.stringify({ to: r.to, how: r.how }), r.reason || null, me.id, nowIso());
       await log(c, me, `流程「${r.name}」指定給 ${f.people.get(r.to)?.name || '?'}${r.how === 'default' ? '（沒挑，平台預設）' : r.how === 'mine' ? '（沒挑，給這張卡的負責人）' : ''}${r.reason ? '：' + r.reason : ''}`);
       // 換人做：原本被叫的人那則「輪到你做」不用再回（同一步只留現在做的人）
-      if (r.how === 'reassign' || r.how === 'again') await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id <> ? AND message_id IN (SELECT id FROM messages WHERE request_id LIKE ? ESCAPE '!')`, nowIso(), r.to, `flowdoer!_${c.seq}!_${String(r.stepId).replace(/[!%_]/g, m => '!' + m)}!_%`);
+      if (r.how === 'reassign' || r.how === 'again') await db.run(`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND recipient_id <> ? AND message_id IN (SELECT id FROM messages WHERE request_id ILIKE ? ESCAPE '!')`, nowIso(), r.to, `flowdoer!_${c.seq}!_${String(r.stepId).replace(/[!%_]/g, m => '!' + m)}!_%`);
     }
   }
   const log = (c, me, t) => db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', c.seq, nowIso(), me ? me.id : 'system', me ? (me.kind === 'human' ? '網頁' : 'API') : '系統', t.slice(0, 500));

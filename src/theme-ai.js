@@ -374,8 +374,8 @@ export function registerThemeAi({
       .filter(p => p.kind === 'ai' && p.owner_id === me.id && p.status === 'active');
     const syncRows = mine.length
       ? await db.all(
-        'SELECT ai_id, tool FROM skill_syncs WHERE ai_id IN (SELECT value FROM json_each(?))',
-        JSON.stringify(mine.map(p => p.id)),
+        'SELECT ai_id, tool FROM skill_syncs WHERE ai_id = ANY(?)',
+        mine.map(p => p.id),
       ).catch(() => [])
       : [];
     const toolMap = new Map(syncRows.map(r => [r.ai_id, r.tool]));

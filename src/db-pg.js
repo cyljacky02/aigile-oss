@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migratePg } from './migrations.js';
-import { queryToPg } from './sql-pg.js';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
 const SCHEMA_FILE = new URL('./schema.sql', import.meta.url);
@@ -101,25 +100,20 @@ export const types = {
   },
 };
 
-// 轉好的 SQL 放快取（業務程式的 SQL 幾乎都是固定字串）
-const cache = new Map();
-function translate(sql) {
-  let t = cache.get(sql);
-  if (!t) {
-    if (cache.size > 5000) cache.clear();
-    t = queryToPg(sql);
-    cache.set(sql, t);
-  }
-  return t;
+// 業務程式的 SQL 用 ? 放參數（條件常常是一段一段拼起來的，不用自己算號碼），送出前照順序換成 $1、$2…。字串和註解裡的 ? 不動
+export function numbered(sql) {
+  let n = 0;
+  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\?/g, part => (part === '?' ? '$' + ++n : part));
 }
+const texts = new Map(); // SQL 幾乎都是固定文字，換好的留著
 function toQuery(sql, args) {
-  const t = translate(sql);
-  const values = args.map((v, i) => {
-    if (t.arrays.includes(i)) return typeof v === 'string' ? JSON.parse(v) : v; // json_each(?) 收的是 JSON 字串
-    if (typeof v === 'number' && !Number.isInteger(v) && Number.isFinite(v)) return Math.round(v); // 資料表沒有小數欄位（都是毫秒、次數），BIGINT 不收小數
-    return v === undefined ? null : v;
-  });
-  return { text: t.text, values };
+  let text = texts.get(sql);
+  if (!text) {
+    if (texts.size > 5000) texts.clear();
+    texts.set(sql, text = numbered(sql));
+  }
+  // 資料表沒有小數欄位（都是毫秒、次數），BIGINT 不收小數
+  return { text, values: args.map(v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v)) };
 }
 const clean = rows => { for (const r of rows) if ('rowid' in r) delete r.rowid; return rows; }; // SELECT * 不帶出內部流水號
 
@@ -127,7 +121,6 @@ export function pgAdapter(pool) {
   const q = (client, sql, args) => client.query(toQuery(sql, args));
   const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.(sql); // 只有測試會裝檢查器
   return {
-    kind: 'postgres',
     async get(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows)[0] ?? null; },
     async all(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows); },
     async run(sql, ...args) { check(sql); return { changes: (await q(pool, sql, args)).rowCount ?? 0 }; },

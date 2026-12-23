@@ -132,10 +132,10 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     const asks = rows.filter(m => isAsk(m.text));
     if (!asks.length) return new Map();
     await memberReady(); // 誰能同意要排除唯讀的人
-    const ids = JSON.stringify(asks.map(m => m.id));
+    const ids = asks.map(m => m.id);
     const [recs, links, batches] = await Promise.all([
-      db.all('SELECT message_id, action, repo, target, participant_id FROM approvals WHERE message_id IN (SELECT value FROM json_each(?))', ids),
-      db.all('SELECT cm.message_id, c.seq, c.proj_no, c.type, c.owner_id, c.created_by, c.project, cf.snapshot FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq LEFT JOIN card_flows cf ON cf.card_seq = c.seq WHERE cm.message_id IN (SELECT value FROM json_each(?))', ids),
+      db.all('SELECT message_id, action, repo, target, participant_id FROM approvals WHERE message_id = ANY(?)', ids),
+      db.all('SELECT cm.message_id, c.seq, c.proj_no, c.type, c.owner_id, c.created_by, c.project, cf.snapshot FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq LEFT JOIN card_flows cf ON cf.card_seq = c.seq WHERE cm.message_id = ANY(?)', ids),
       releaseBatches.batchRows(asks),
     ]);
     const people = await peopleMap(ctx);
@@ -153,7 +153,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     // 卡上平台保護按的同意跟請示是同一筆，一起讀（只讀有平台保護請示的新版流程卡）
     const wanted = new Set(asks.flatMap(m => askItems(m.text, repos[m.project]?.items || []).length ? links.filter(l => l.message_id === m.id).map(l => l.seq) : []));
     const shaSeqs = [...v2cards.keys()].filter(seq => wanted.has(seq));
-    const shaEvents = shaSeqs.length ? await db.all("SELECT card_seq, seq, step_id, condition_id, ev, value, by_id, at FROM card_step_events WHERE card_seq IN (SELECT value FROM json_each(?)) AND (ev IN ('report', 'back', 'version', 'jump') OR condition_id = 'sys') ORDER BY seq", JSON.stringify(shaSeqs)) : [];
+    const shaEvents = shaSeqs.length ? await db.all("SELECT card_seq, seq, step_id, condition_id, ev, value, by_id, at FROM card_step_events WHERE card_seq = ANY(?) AND (ev IN ('report', 'back', 'version', 'jump') OR condition_id = 'sys') ORDER BY seq", shaSeqs) : [];
     // 這則請示的這一項，對到哪些卡上的平台保護步驟、卡上按過誰（綁同一個版本、退回與撤回的不算）
     const sameRecord = (m, i) => {
       const out = { steps: [], rows: [], withdrawn: [] };
@@ -267,7 +267,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     const typed = typedOk(reply.text) && asked.some(i => SHA_BOUND.has(i.action) && !items.includes(i));
     const early = await earlyActions(items, askRow);
     const rows = [...items.filter(i => !early.has(i.action)).map(i => [i.action, i.repo, i.sha]), ...[...early].map(a => [EARLY, a, reply.messageId]), ...(typed ? [[TYPED_OK, '', reply.messageId]] : [])];
-    if (rows.length) await db.batch(rows.map(([action, repo, target]) => ['INSERT OR IGNORE INTO approvals (message_id, reply_id, project, action, repo, target, participant_id, at) VALUES (?,?,?,?,?,?,?,?)',
+    if (rows.length) await db.batch(rows.map(([action, repo, target]) => ['INSERT INTO approvals (message_id, reply_id, project, action, repo, target, participant_id, at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
       [askRow.id, reply.messageId, askRow.project || null, action, repo, target, me.id, reply.createdAt]]));
     if (!rows.length && !typedOk(reply.text)) return;
     if (!await v2On(askRow.project)) return;
@@ -377,8 +377,8 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
       ['SELECT step_id, name, status, revision, reason, sha, by_id, at FROM card_steps WHERE card_seq = ? AND flow_id = ?', [c.seq, flow.id]],
     ];
     if (needAsks) queries.push(
-      ["SELECT DISTINCT a.message_id, a.action, a.repo, a.target, a.participant_id, a.at, m.text AS _msg_text, cm.card_seq AS _linked FROM approvals a JOIN messages m ON m.id = a.message_id LEFT JOIN card_msgs cm ON cm.message_id = a.message_id AND cm.card_seq = ? WHERE cm.card_seq IS NOT NULL OR (m.project = ? AND m.text LIKE '%[需確認]%' AND (m.text LIKE ? OR (? != '' AND m.text LIKE ?)))", [c.seq, c.project, `%${key}%`, leg, `%${leg}%`]],
-      ["SELECT DISTINCT m.id, m.text, m.author_id, m.created_at, m.seq, cm.card_seq AS _linked FROM messages m LEFT JOIN card_msgs cm ON cm.message_id = m.id AND cm.card_seq = ? WHERE m.text LIKE '%[需確認]%' AND (cm.card_seq IS NOT NULL OR (m.project = ? AND (m.text LIKE ? OR (? != '' AND m.text LIKE ?)))) ORDER BY m.seq DESC LIMIT 50", [c.seq, c.project, `%${key}%`, leg, `%${leg}%`]],
+      ["SELECT DISTINCT a.message_id, a.action, a.repo, a.target, a.participant_id, a.at, m.text AS _msg_text, cm.card_seq AS _linked FROM approvals a JOIN messages m ON m.id = a.message_id LEFT JOIN card_msgs cm ON cm.message_id = a.message_id AND cm.card_seq = ? WHERE cm.card_seq IS NOT NULL OR (m.project = ? AND m.text ILIKE '%[需確認]%' AND (m.text ILIKE ? OR (? != '' AND m.text ILIKE ?)))", [c.seq, c.project, `%${key}%`, leg, `%${leg}%`]],
+      ["SELECT DISTINCT m.id, m.text, m.author_id, m.created_at, m.seq, cm.card_seq AS _linked FROM messages m LEFT JOIN card_msgs cm ON cm.message_id = m.id AND cm.card_seq = ? WHERE m.text ILIKE '%[需確認]%' AND (cm.card_seq IS NOT NULL OR (m.project = ? AND (m.text ILIKE ? OR (? != '' AND m.text ILIKE ?)))) ORDER BY m.seq DESC LIMIT 50", [c.seq, c.project, `%${key}%`, leg, `%${leg}%`]],
     );
     if (needDiff) queries.push(
       ['SELECT round_id, version, manifest FROM review_change_sets WHERE card_seq = ?', [c.seq]],
@@ -706,7 +706,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
         if (!openEv) continue;
         let v = {}; try { v = openEv.value ? JSON.parse(openEv.value) : {}; } catch {}
         const txt = openEv.ev === 'draft' ? { text: v.text } : { points: v.points };
-        const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value LIKE '%\"version\":%'", c.seq)).n) + 1;
+        const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value ILIKE '%\"version\":%'", c.seq)).n) + 1;
         const at = nowIso(), byId = votes.at(-1)?.by?.participantId || me?.id || 'system';
         await db.batch([
           ["INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,'lock',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'lock' AND round = ?)",
@@ -904,8 +904,8 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
   async function repairUnlocked(states, ctx) {
     const waiting = states.filter(r => stateView(r.state, new Map())?.act === 'confirm').map(r => r.card_seq);
     if (!waiting.length) return false;
-    const half = await db.all(`SELECT DISTINCT e.card_seq FROM card_step_events e WHERE e.card_seq IN (SELECT value FROM json_each(?)) AND e.ev = 'confirm'
-      AND NOT EXISTS (SELECT 1 FROM card_step_events l WHERE l.card_seq = e.card_seq AND l.step_id = e.step_id AND l.condition_id = e.condition_id AND l.ev = 'lock' AND l.round = e.round)`, JSON.stringify(waiting));
+    const half = await db.all(`SELECT DISTINCT e.card_seq FROM card_step_events e WHERE e.card_seq = ANY(?) AND e.ev = 'confirm'
+      AND NOT EXISTS (SELECT 1 FROM card_step_events l WHERE l.card_seq = e.card_seq AND l.step_id = e.step_id AND l.condition_id = e.condition_id AND l.ev = 'lock' AND l.round = e.round)`, waiting);
     for (const { card_seq } of half) {
       const c = await db.get('SELECT * FROM cards WHERE seq = ?', card_seq);
       if (c) await cardWorkflow(c, ctx).catch(e => console.error('repair unlocked confirm failed:', e.message));
@@ -919,7 +919,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     const on = new Set(await v2Projects()), seqs = rows.filter(c => on.has(c.project)).map(c => c.seq);
     if (!seqs.length) return out;
     const people = await peopleMap(ctx);
-    const read = () => db.all('SELECT card_seq, state FROM card_flows WHERE state IS NOT NULL AND card_seq IN (SELECT value FROM json_each(?))', JSON.stringify(seqs));
+    const read = () => db.all('SELECT card_seq, state FROM card_flows WHERE state IS NOT NULL AND card_seq = ANY(?)', seqs);
     let states = await read();
     if (await repairUnlocked(states, ctx)) states = await read();
     for (const r of states) { const v = stateView(r.state, people); if (v) out.set(r.card_seq, v); }
@@ -928,7 +928,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
   // 張數用：這幾張裡哪些是流程管的（沒有專案開新版就不查）
   async function flowSeqs(rows) {
     const on = new Set(await v2Projects()), seqs = rows.filter(c => on.has(c.project)).map(c => c.seq);
-    return new Set(seqs.length ? (await db.all('SELECT card_seq FROM card_flows WHERE state IS NOT NULL AND card_seq IN (SELECT value FROM json_each(?))', JSON.stringify(seqs))).map(r => r.card_seq) : []);
+    return new Set(seqs.length ? (await db.all('SELECT card_seq FROM card_flows WHERE state IS NOT NULL AND card_seq = ANY(?)', seqs)).map(r => r.card_seq) : []);
   }
   // 流程管的卡：狀態不能手改。flow.column 就是卡片狀態
   async function flowManaged(c) {

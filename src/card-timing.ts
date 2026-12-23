@@ -157,14 +157,14 @@ export function cardTimingReports({
 
   async function evidence(cards: CardRow[], now: number) {
     if (!cards.length) return [];
-    const ids = JSON.stringify(cards.map((card) => card.seq));
+    const ids = cards.map((card) => card.seq);
     const [logs, steps] = await Promise.all([
       db.all<LogRow>(
-        "SELECT card_seq, at, by_id, via, text FROM card_log WHERE card_seq IN (SELECT value FROM json_each(?)) ORDER BY card_seq, id",
+        "SELECT card_seq, at, by_id, via, text FROM card_log WHERE card_seq = ANY(?) ORDER BY card_seq, id",
         ids,
       ),
       db.all<StepRow>(
-        "SELECT card_seq, flow_id, step_id, status, at FROM card_steps WHERE card_seq IN (SELECT value FROM json_each(?)) ORDER BY card_seq, at",
+        "SELECT card_seq, flow_id, step_id, status, at FROM card_steps WHERE card_seq = ANY(?) ORDER BY card_seq, at",
         ids,
       ),
     ]);

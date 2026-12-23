@@ -250,7 +250,7 @@ export function registerReleaseBatches({ db, route, projectsOf, reposMap, workfl
   async function batchRows(messages) {
     const ids = [...new Set(messages.map(m => batchReference(m.text)?.id).filter(Boolean))];
     if (!ids.length) return new Map();
-    return new Map((await db.all('SELECT * FROM batches WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))).map(row => [row.id, row]));
+    return new Map((await db.all('SELECT * FROM batches WHERE id = ANY(?)', ids)).map(row => [row.id, row]));
   }
   function approvalState(text, project, rows, items) {
     const ref = batchReference(text);

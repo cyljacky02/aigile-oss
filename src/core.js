@@ -115,7 +115,7 @@ function decodeCursor(c) {
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...API_HEADERS };
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 
-// 頭像整列換掉（SQLite、Postgres 都能跑的寫法；原本是 INSERT OR REPLACE）
+// 頭像整列換掉
 const AVATAR_UPSERT = 'INSERT INTO avatars (participant_id, mime, data, updated_at) VALUES (?,?,?,?) ON CONFLICT(participant_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at';
 
 // 開頁計時：Server-Timing 標頭（階段名;dur=毫秒，最後一段 total）。mark(name)＝從上一段結束到現在算一段。
@@ -350,7 +350,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const loadPeople = async ctx => {
     const now = Date.now(), gen = peopleGen, before = peopleCache;
     const [ver, rows] = await Promise.all([peopleVer(), db.all('SELECT * FROM participants ORDER BY rowid')]);
-    await markCloud(rows); // 雲端 AI // 依加入順序（SQLite 不寫也是這個順序；Postgres 改過的列會跑到後面，要寫明）
+    await markCloud(rows); // 雲端 AI // 依加入順序
     const map = new Map(rows.map(p => [p.id, p]));
     if (gen === peopleGen && peopleCache === before) peopleCache = { at: now, loadedAt: now, seenAt: now, ver, map };
     ctx.people = map;
@@ -428,7 +428,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     // 匯入備份中不自動建預設專案：備份的專案還沒寫進來
     if (!projectRows.length && !(await db.get("SELECT 1 AS x FROM app_settings WHERE key = 'restore_state'").catch(() => null))) { // 新站第一次啟動，自動建「預設專案」（之後管理員可改名）
       const id = randId('prj'), at = nowIso();
-      const initial = [['INSERT OR IGNORE INTO projects (id, name, archived, created_by, created_at) VALUES (?,?,0,?,?)', [id, '預設專案', 'system', at]],
+      const initial = [['INSERT INTO projects (id, name, archived, created_by, created_at) VALUES (?,?,0,?,?) ON CONFLICT DO NOTHING', [id, '預設專案', 'system', at]],
         ['INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', [id, at, 'system', '新站第一次啟動，系統自動建立']]];
       if (await workspaceActivationMatches(db, workspaceDeployment?.claimActivation)) {
         const slug = slugFree('main', await usedSlugs(null));
@@ -537,8 +537,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     args.push(workspaceOf(me));
     parts.push(`NOT EXISTS (SELECT 1 FROM projects removed WHERE removed.id = ${c ? c + 'project' : 'messages.project'} AND removed.deleted_at IS NOT NULL)`);
     if (hidden.length) {
-      parts.push(`(${c}project IS NULL OR ${c}project NOT IN (SELECT value FROM json_each(?)))`);
-      args.push(JSON.stringify(hidden));
+      parts.push(`(${c}project IS NULL OR ${c}project <> ALL(?))`);
+      args.push(hidden);
     }
     if (since) {
       parts.push(`(${mine.length ? `${c}project IN (${mine.map(() => '?').join(',')}) OR ` : ''}(${c}created_at >= ? AND ${c}project IS NULL) OR (${c}created_at < ? AND ${c}created_at >= ?))`);
@@ -606,28 +606,28 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (!rows.length) return [];
     rows = rows.map(row => row.deleted_at ? { ...row, text: '', file_id: null, doc_ids: null, reply_from: null } : row);
     const recRows = await db.all(
-      'SELECT message_id, participant_id FROM message_recipients WHERE message_id IN (SELECT value FROM json_each(?))',
-      JSON.stringify(rows.map(m => m.id)));
+      'SELECT message_id, participant_id FROM message_recipients WHERE message_id = ANY(?)',
+      rows.map(m => m.id));
     // [需確認] 被人類標「已處理」（沒有回覆）時附上 resolution，提問的 AI 讀得到、當暫緩；只查 [需確認] 那幾則
     const waitIds = rows.filter(m => inferState(m.text) === 'waiting').map(m => m.id);
-    const resRows = waitIds.length ? await db.all('SELECT message_id, resolved_by, resolved_at FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', JSON.stringify(waitIds)) : [];
+    const resRows = waitIds.length ? await db.all('SELECT message_id, resolved_by, resolved_at FROM decision_resolutions WHERE message_id = ANY(?)', waitIds) : [];
     const resBy = new Map(resRows.map(r => [r.message_id, r]));
     const people = await peopleMap(ctx, [...rows.map(m => m.author_id), ...recRows.map(r => r.participant_id), ...resRows.map(r => r.resolved_by)]);
     const fileIds = rows.map(m => m.file_id).filter(Boolean);
     const fileRows = fileIds.length
-      ? await db.all('SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(fileIds)) : [];
+      ? await db.all('SELECT * FROM files WHERE id = ANY(?)', fileIds) : [];
     const filesById = new Map(fileRows.map(x => [x.id, x]));
     // 一則訊息可掛多個檔（files.message_id）；file＝第一個（舊版照讀），files＝全部、照上傳順序
     const withFile = rows.filter(m => m.file_id).map(m => m.id);
     const moreRows = withFile.length
-      ? await db.all('SELECT * FROM files WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid', JSON.stringify(withFile)) : [];
+      ? await db.all('SELECT * FROM files WHERE message_id = ANY(?) ORDER BY created_at, rowid', withFile) : [];
     const filesByMsg = new Map();
     for (const x of moreRows) { if (!filesByMsg.has(x.message_id)) filesByMsg.set(x.message_id, []); filesByMsg.get(x.message_id).push(x); }
     const filesOf = m => filesByMsg.get(m.id).map(x => fileView(x));
     // 引用的專案文件（不另存、不過期）；文件區刪掉、搬出這個專案、後來被設成只給人看就顯示 available=false
     const docIdsOf = m => { try { const a = m.doc_ids ? JSON.parse(m.doc_ids) : null; return Array.isArray(a) && a.length ? a : null; } catch { return null; } };
     const allDocIds = [...new Set(rows.flatMap(m => docIdsOf(m) || []))];
-    const docRows = allDocIds.length ? await db.all(`SELECT d.id, d.project, d.name, d.ext, d.size, d.deleted_at, CASE WHEN ${DOC_HIDDEN_SQL} THEN 1 ELSE 0 END AS hidden FROM docs d WHERE d.id IN (SELECT value FROM json_each(?))`, JSON.stringify(allDocIds)) : [];
+    const docRows = allDocIds.length ? await db.all(`SELECT d.id, d.project, d.name, d.ext, d.size, d.deleted_at, CASE WHEN ${DOC_HIDDEN_SQL} THEN 1 ELSE 0 END AS hidden FROM docs d WHERE d.id = ANY(?)`, allDocIds) : [];
     const docsById = new Map(docRows.map(d => [d.id, d]));
     const docRef = (m, id) => { const d = docsById.get(id); return d && !d.deleted_at && !Number(d.hidden) && d.project === m.project
       ? { docId: d.id, name: d.name, ext: d.ext, size: d.size, available: true, downloadUrl: `/api/projects/${encodeURIComponent(d.project)}/docs/${d.id}` } : { docId: id, available: false }; };
@@ -687,8 +687,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const links = new Map();
     if (!messageIds.length) return links;
     const rows = await db.all(
-      'SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq WHERE cm.message_id IN (SELECT value FROM json_each(?)) ORDER BY c.seq',
-      JSON.stringify(messageIds),
+      'SELECT cm.message_id, c.project, c.proj_no FROM card_msgs cm JOIN cards c ON c.seq = cm.card_seq WHERE cm.message_id = ANY(?) ORDER BY c.seq',
+      messageIds,
     );
     for (const row of rows) {
       const key = cardKey(row);
@@ -702,24 +702,24 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function serializeNotifications(ctx, rows) {
     if (!rows.length) return [];
     const changedIds = rows.filter(n => n.reasons.includes('"memberRole"')).map(n => n.message_id);
-    const changes = new Map(changedIds.length ? (await db.all('SELECT * FROM human_intro_notices WHERE message_id IN (SELECT value FROM json_each(?))',JSON.stringify(changedIds))).map(r => [r.message_id,{role:r.new_role,responsibility:r.new_responsibility}]) : []);
+    const changes = new Map(changedIds.length ? (await db.all('SELECT * FROM human_intro_notices WHERE message_id = ANY(?)',changedIds)).map(r => [r.message_id,{role:r.new_role,responsibility:r.new_responsibility}]) : []);
     const dmIds = rows.filter(n => n.reasons === '["dm"]').map(n => n.message_id);
-    const msgs = new Map((await db.all('SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))',
-      JSON.stringify(rows.filter(n => n.reasons !== '["dm"]').map(n => n.message_id)))).map(m => [m.id, m]));
+    const msgs = new Map((await db.all('SELECT * FROM messages WHERE id = ANY(?)',
+      rows.filter(n => n.reasons !== '["dm"]').map(n => n.message_id))).map(m => [m.id, m]));
     // 私訊通知（只有收件的本人看得到自己的通知）
     const profileIds = rows.filter(n => n.reasons === '["profileIntro"]').map(n => n.id);
     if (profileIds.length) {
-      const notices = await db.all('SELECT n.message_id,p.author_id FROM human_intro_profile_notices p JOIN notifications n ON n.id=p.notification_id WHERE n.id IN (SELECT value FROM json_each(?))',JSON.stringify(profileIds));
+      const notices = await db.all('SELECT n.message_id,p.author_id FROM human_intro_profile_notices p JOIN notifications n ON n.id=p.notification_id WHERE n.id = ANY(?)',profileIds);
       for (const n of notices) msgs.set(n.message_id,{id:n.message_id,author_id:n.author_id,text:'[通知] 已更新你的介紹'});
     }
-    if (dmIds.length) for (const d of await db.all('SELECT * FROM dms WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(dmIds)))
+    if (dmIds.length) for (const d of await db.all('SELECT * FROM dms WHERE id = ANY(?)', dmIds))
       msgs.set(d.id, { id: d.id, author_id: d.from_id, ai_id: d.ai_id, reply_to: null, project: d.project, text: d.text, dm: true });
     const cardLinks = await cardsLinkedToMessages([...msgs.values()].filter(m => !m.dm).map(m => m.id));
     const askedIds = rows.filter(n => n.status === 'pending' && msgs.get(n.message_id)?.reply_from)
       .map(n => n.id);
     const waiting = new Set(askedIds.length ? (await db.all(
-      'SELECT notification_id FROM pending_response_messages WHERE notification_id IN (SELECT value FROM json_each(?))',
-      JSON.stringify(askedIds),
+      'SELECT notification_id FROM pending_response_messages WHERE notification_id = ANY(?)',
+      askedIds,
     )).map(n => n.notification_id) : []);
     const people = await peopleMap(ctx, [...msgs.values()].map(m => m.author_id).filter(id => id !== 'system')); // 平台通知不是成員，別為它重讀成員表
     return rows.filter(n => msgs.has(n.message_id) && !msgs.get(n.message_id).deleted_at).map(n => {
@@ -832,11 +832,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const cands = [...new Set(text.match(TOKENISH_RE) || [])].slice(0, 20);
     if (!cands.length) return;
     const keys = [...cands, ...await Promise.all(cands.map(tokenKey))]; // 存的是雜湊（h: 開頭）；還沒轉的舊資料是原文
-    if (await db.get('SELECT 1 AS x FROM participants WHERE token IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(keys))) leak('Token');
+    if (await db.get('SELECT 1 AS x FROM participants WHERE token = ANY(?) LIMIT 1', keys)) leak('Token');
     const dv = cands.filter(s => s.startsWith('dv_'));
-    if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(await Promise.all(dv.map(s => sha256(s)))))) leak('Token');
+    if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(dv.map(s => sha256(s))))) leak('Token');
     const lk = cands.filter(s => s.startsWith('lk_'));
-    if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(await Promise.all(lk.map(s => sha256(s)))))) leak('Token');
+    if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(lk.map(s => sha256(s))))) leak('Token');
   }
   // 知識庫抽出的長文字找密鑰（有就不建索引，不然 AI 一搜就把密鑰帶進對話）。回傳找到什麼或 null
   // 跟 assertNoSecret 同一套（接入連結、成員現在的 Token），但候選字串分批全查；再加常見金鑰樣式與連線字串裡的密碼
@@ -849,11 +849,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     for (let i = 0; i < cands.length; i += 50) {
       const part = cands.slice(i, i + 50);
       const keys = [...part, ...await Promise.all(part.map(tokenKey))]; // 存的是雜湊（h: 開頭）；還沒轉的舊資料是原文
-      if (await db.get('SELECT 1 AS x FROM participants WHERE token IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(keys))) return 'Token';
+      if (await db.get('SELECT 1 AS x FROM participants WHERE token = ANY(?) LIMIT 1', keys)) return 'Token';
       const dv = part.filter(s => s.startsWith('dv_'));
-      if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(await Promise.all(dv.map(s => sha256(s)))))) return 'Token';
+      if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(dv.map(s => sha256(s))))) return 'Token';
       const lk = part.filter(s => s.startsWith('lk_'));
-      if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(await Promise.all(lk.map(s => sha256(s)))))) return 'Token';
+      if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(lk.map(s => sha256(s))))) return 'Token';
     }
     return null;
   }
@@ -1172,7 +1172,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (['1', 'true'].includes(url.searchParams.get('brief')) && me) {
       const parentIds = rows.map(m => m.reply_to).filter(Boolean);
       const mine = new Set(parentIds.length
-        ? (await db.all('SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND +author_id = ?', JSON.stringify(parentIds), me.id)).map(r => r.id) // 用主鍵查，不把我所有訊息讀一遍
+        ? (await db.all('SELECT id FROM messages WHERE id = ANY(?) AND author_id = ?', parentIds, me.id)).map(r => r.id) // 用主鍵查，不把我所有訊息讀一遍
         : []);
       items = items.map(m => {
         const related = m.author.participantId === me.id || m.audience === 'all'
@@ -1193,7 +1193,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   };
   const NOTIF_SCAN_BATCH = 200;
   const wakeCandidateSql = me => ({
-    sql: ` AND (n.reasons = '["dm"]' OR EXISTS (SELECT 1 FROM messages mw WHERE mw.id = n.message_id AND ((mw.reply_from IS NOT NULL AND mw.reply_from LIKE ?) OR (mw.reply_from IS NULL AND n.reasons <> '["reply"]' AND mw.text NOT LIKE '[接單]%' AND mw.text NOT LIKE '[完成]%' AND mw.text NOT LIKE '[進度]%'))))`,
+    sql: ` AND (n.reasons = '["dm"]' OR EXISTS (SELECT 1 FROM messages mw WHERE mw.id = n.message_id AND ((mw.reply_from IS NOT NULL AND mw.reply_from ILIKE ?) OR (mw.reply_from IS NULL AND n.reasons <> '["reply"]' AND mw.text NOT ILIKE '[接單]%' AND mw.text NOT ILIKE '[完成]%' AND mw.text NOT ILIKE '[進度]%'))))`,
     args: [`%"${me.id}"%`],
   });
   const notifAfterCond = (afterRow, desc) => {
@@ -1204,7 +1204,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 看不到訊息的通知順手結掉；備份匯入中不寫（資料還沒搬完，訊息可能只是還沒進來）
   const ackOrphans = async ids => {
     if (await db.get("SELECT 1 AS x FROM app_settings WHERE key = 'restore_state'")) return;
-    await db.run("UPDATE notifications SET status = 'acked', acked_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND status = 'pending'", nowIso(), JSON.stringify(ids));
+    await db.run("UPDATE notifications SET status = 'acked', acked_at = ? WHERE id = ANY(?) AND status = 'pending'", nowIso(), ids);
   };
   async function scanWakePending(ctx, me, join, joinArgs, { desc = false, limit = Infinity, afterRow = null, cleanupOrphans = false } = {}) {
     const wakeItems = [], orphans = [];
@@ -1284,12 +1284,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (hasCursor) { if (typeof cursor !== 'string') throw invalid('cursor 需為 inbox 回的 nextCursor 字串'); decodeCursor(cursor); } // 先驗游標，錯了整個不確認
     if (!ids.length) { const messagesCursor = me.kind === 'ai' ? await advanceCursor(me, [], cursor) : null; return { confirmedIds: [], ...(messagesCursor ? { messagesCursor } : {}) }; }
     // 原本每則一個 UPDATE（100 則＝100 次資料庫往返），改成查一次＋更新一次
-    const list = JSON.stringify([...new Set(ids)]);
+    const list = [...new Set(ids)];
     // 用通知 ID（主鍵）查，不走收件人索引（那會把這個人所有通知都讀一遍）；+recipient_id 讓資料庫不選收件人索引
     const scope = await notificationScope(me);
-    const confirmedIds = (await db.all(`SELECT n.id FROM notifications n WHERE n.id IN (SELECT value FROM json_each(?)) AND +recipient_id = ?${scope.sql}`,
+    const confirmedIds = (await db.all(`SELECT n.id FROM notifications n WHERE n.id = ANY(?) AND recipient_id = ?${scope.sql}`,
       list, me.id, ...scope.args)).map(r => r.id);
-    if (confirmedIds.length) await db.run("UPDATE notifications SET status = 'acked', acked_at = COALESCE(acked_at, ?) WHERE id IN (SELECT value FROM json_each(?)) AND +recipient_id = ?", nowIso(), list, me.id);
+    if (confirmedIds.length) await db.run("UPDATE notifications SET status = 'acked', acked_at = COALESCE(acked_at, ?) WHERE id = ANY(?) AND recipient_id = ?", nowIso(), list, me.id);
     const messagesCursor = me.kind === 'ai' && (confirmedIds.length || cursor) ? await advanceCursor(me, confirmedIds, cursor) : null;
     return { confirmedIds, ...(messagesCursor ? { messagesCursor } : {}) };
   }
@@ -1298,7 +1298,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function advanceCursor(me, ackedIds, cursor) {
     let target = 0;
     if (cursor) target = decodeCursor(cursor);
-    else if (ackedIds.length) target = (await db.get("SELECT MAX(m.seq) AS s FROM notifications n JOIN messages m ON m.id = n.message_id WHERE n.id IN (SELECT value FROM json_each(?)) AND n.reasons <> '[\"dm\"]'", JSON.stringify(ackedIds)))?.s || 0;
+    else if (ackedIds.length) target = (await db.get("SELECT MAX(m.seq) AS s FROM notifications n JOIN messages m ON m.id = n.message_id WHERE n.id = ANY(?) AND n.reasons <> '[\"dm\"]'", ackedIds))?.s || 0;
     if (!target) return null;
     target = Math.min(target, (await db.get('SELECT COALESCE(MAX(seq), 0) AS s FROM messages')).s);
     const cur = await readState(me.id), state = cur?.state;
@@ -1347,7 +1347,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   let tokensHashed = false;
   async function hashOldTokens() {
     tokensHashed = true;
-    const rows = await db.all("SELECT id, token FROM participants WHERE token NOT LIKE 'h:%'").catch(() => []);
+    const rows = await db.all("SELECT id, token FROM participants WHERE token NOT ILIKE 'h:%'").catch(() => []);
     for (const r of rows) await db.run('UPDATE participants SET token = ? WHERE id = ? AND token = ?', await tokenKey(r.token), r.id, r.token);
     if (rows.length) { invalidatePeople(); console.log(`已把 ${rows.length} 個舊的登入碼／AI Token 改存雜湊`); }
   }
@@ -2190,7 +2190,7 @@ ${ending}`;
       ai: !!(await db.get("SELECT 1 AS x FROM participants WHERE owner_id = ? AND kind = 'ai' AND last_seen_at > 0 LIMIT 1", me.id)), // 名下 AI 簽到過
       walk: !!o.walkedAt, // 說明頁第 2 章（跟著走一遍）讀到最後時記
       // 回過一則指定他回覆的訊息（按「不用回」不算）：從他自己的通知找（有索引），不掃整張訊息表
-      todo: !!(await db.get("SELECT 1 AS x FROM notifications n JOIN messages q ON q.id = n.message_id WHERE n.recipient_id = ? AND q.reply_from LIKE ? AND EXISTS (SELECT 1 FROM messages m WHERE m.reply_to = q.id AND m.author_id = ?) LIMIT 1", me.id, `%"${me.id}"%`, me.id)),
+      todo: !!(await db.get("SELECT 1 AS x FROM notifications n JOIN messages q ON q.id = n.message_id WHERE n.recipient_id = ? AND q.reply_from ILIKE ? AND EXISTS (SELECT 1 FROM messages m WHERE m.reply_to = q.id AND m.author_id = ?) LIMIT 1", me.id, `%"${me.id}"%`, me.id)),
     };
     const done = Object.values(steps).every(Boolean);
     if (done) await turns.run('新手上路完成', async () => { const now = await rawPrefs(me); await setJson('prefs:' + me.id, { ...now, onboard: { ...now.onboard, doneAt: nowIso() } }); }); // 記下來，之後不用再查
@@ -2629,7 +2629,7 @@ ${ending}`;
         if (on && nextLeaders[pj].includes(p.id)) throw invalid(`${p.name} 是「${nameOf(pj)}」的專案負責人，先取消專案負責人再設唯讀`);
         nextRo[pj] = on ? [...nextRo[pj], p.id] : nextRo[pj].filter(x => x !== p.id);
         const ids = [p.id, ...[...people.values()].filter(a => a.kind === 'ai' && a.owner_id === p.id).map(a => a.id)];
-        const cards = on ? await db.all("SELECT seq, project, proj_no FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') AND owner_id IN (SELECT value FROM json_each(?)) ORDER BY seq", pj, JSON.stringify(ids)) : [];
+        const cards = on ? await db.all("SELECT seq, project, proj_no FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') AND owner_id = ANY(?) ORDER BY seq", pj, ids) : [];
         roChanges.push({ participantId: p.id, name: p.name, project: pj, readOnly: on, returnedCards: cards.map(pubNo), seqs: cards.map(c => c.seq) });
       }
     }
@@ -3332,7 +3332,7 @@ ${ending}`;
       AND seq IN (SELECT MAX(seq) FROM dms WHERE human_id = ? GROUP BY ai_id)`, me.id, workspaceOf(me), me.id);
     // 最後一則是頭像提案時，看它還沒處理就寫「🖼 有頭像提案」（只在最後一則是提案時多查那幾張的狀態）
     const propIds = rows.map(r => AP_RE.exec(r.text)?.[1]).filter(Boolean);
-    const props = propIds.length ? new Map((await db.all('SELECT id, status, created_at FROM avatar_proposals WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(propIds))).map(p => [p.id, apStatus(p)])) : new Map();
+    const props = propIds.length ? new Map((await db.all('SELECT id, status, created_at FROM avatar_proposals WHERE id = ANY(?)', propIds)).map(p => [p.id, apStatus(p)])) : new Map();
     const rpIds = rows.map(r => RP_RE.exec(r.text)?.[1]).filter(Boolean), rps = rpIds.length ? await rpGetMany(rpIds) : new Map();
     const textOf = r => { const rid = RP_RE.exec(r.text)?.[1]; if (rid) return rps.get(rid) && rpStatus(rps.get(rid)) === 'pending' ? '🧩 有角色提案' : '🧩 角色提案（已處理）'; const pid = AP_RE.exec(r.text)?.[1]; if (!pid) return String(r.text).slice(0, 80); return props.get(pid) === 'pending' ? '🖼 有頭像提案' : '🖼 頭像提案（已處理）'; };
     return { items: rows.map(r => ({ aiId: r.ai_id, fromMe: r.from_id === me.id, fromSystem: r.from_id === 'system', text: textOf(r), proposalPending: props.get(AP_RE.exec(r.text)?.[1]) === 'pending', createdAt: r.created_at, seq: r.seq })) };
@@ -3351,7 +3351,7 @@ ${ending}`;
     const views = items.map(d => dmView(d, people));
     const propIds = views.map(v => AP_RE.exec(v.text)?.[1]).filter(Boolean);
     if (propIds.length) {
-      const props = new Map((await db.all('SELECT id, human_id, status, created_at, decided_at FROM avatar_proposals WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(propIds))).map(p => [p.id, p]));
+      const props = new Map((await db.all('SELECT id, human_id, status, created_at, decided_at FROM avatar_proposals WHERE id = ANY(?)', propIds)).map(p => [p.id, p]));
       for (const v of views) { const p = props.get(AP_RE.exec(v.text)?.[1]); if (p) v.proposal = apView(p); }
     }
     const rpIds = views.map(v => RP_RE.exec(v.text)?.[1]).filter(Boolean); // 角色提案卡
@@ -3404,7 +3404,7 @@ ${ending}`;
     for (const id of list) { const seq = await seqOfCardId(id); if (Number.isInteger(seq) && seq >= 1) bySeq.set(id, seq); }
     if (!bySeq.size) return new Map();
     await loadProjects();
-    const rows = new Map((await db.all('SELECT seq, status, project, proj_no FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify([...new Set(bySeq.values())]))).map(r => [r.seq, r]));
+    const rows = new Map((await db.all('SELECT seq, status, project, proj_no FROM cards WHERE seq = ANY(?)', [...new Set(bySeq.values())])).map(r => [r.seq, r]));
     return new Map([...bySeq].filter(([, seq]) => rows.has(seq)).map(([id, seq]) => [id, { status: rows.get(seq).status, cardId: pubNo(rows.get(seq)) }]));
   }
 
@@ -3455,7 +3455,7 @@ ${ending}`;
   const rpStatus = p => (p.status === 'pending' && Date.now() - p.createdAt > RP_TTL ? 'expired' : p.status);
   async function rpGet(id) { const r = await db.get('SELECT value FROM app_settings WHERE key = ?', 'rprop:' + id); try { return r ? JSON.parse(r.value) : null; } catch { return null; } }
   async function rpGetMany(ids) {
-    const rows = await db.all('SELECT key, value FROM app_settings WHERE key IN (SELECT value FROM json_each(?))', JSON.stringify(ids.map(id => 'rprop:' + id)));
+    const rows = await db.all('SELECT key, value FROM app_settings WHERE key = ANY(?)', ids.map(id => 'rprop:' + id));
     const out = new Map();
     for (const r of rows) { try { const v = JSON.parse(r.value); out.set(v.id, v); } catch {} }
     return out;
@@ -3701,8 +3701,8 @@ ${ending}`;
         WHERE ${active} AND m.workspace_id = ? AND m.role = 'admin'`, me.id, workspace);
     const recipients = admins.filter(person => projectDiscoverable(project, { ...person, selectedWorkspaceId: workspace })).map(person => person.id);
     return [`INSERT INTO account_notices (id, participant_id, kind, detail, created_at)
-      SELECT ? || p.id, p.id, ?, ?, ? FROM participants p WHERE p.id IN (SELECT value FROM json_each(?))`,
-    [randId('ntc') + '_', kind, project?.name.slice(0, 200) || '', Date.parse(at), JSON.stringify(recipients)]];
+      SELECT ? || p.id, p.id, ?, ?, ? FROM participants p WHERE p.id = ANY(?)`,
+    [randId('ntc') + '_', kind, project?.name.slice(0, 200) || '', Date.parse(at), recipients]];
   }
   route('GET', '/api/projects/:id/delete-preview', async ({ ctx, me, params }) => {
     const { row, people, blockers, onlyHere } = await deletableProject(ctx, me, params.id);
@@ -3723,8 +3723,8 @@ ${ending}`;
     await recovery.adminWrite(me, recovery.event(me, 'project.delete', id, id, { days, purgeAt, counts }, at), [
       ['UPDATE projects SET deleted_at = ?, deleted_by = ?, purge_at = ?, paused_ais = ? WHERE id = ? AND deleted_at IS NULL',
         [at, me.id, purgeAt, JSON.stringify(paused), id]],
-      ["UPDATE participants SET status = 'paused', updated_at = ? WHERE status = 'active' AND id IN (SELECT value FROM json_each(?))",
-        [at, JSON.stringify(paused)]],
+      ["UPDATE participants SET status = 'paused', updated_at = ? WHERE status = 'active' AND id = ANY(?)",
+        [at, paused]],
       ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND message_id IN (SELECT id FROM messages WHERE project = ?)",
         [at, id]],
       await adminRecoveryNotice(me, id, 'project_deleted', at),
@@ -3766,9 +3766,9 @@ ${ending}`;
           options = '', impact = '', after_next = '', decision_note = ''
           WHERE project = ? AND parent_seq IS NULL AND NOT EXISTS (SELECT 1 FROM cards child WHERE child.parent_seq = cards.seq)
           AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.project = cards.project
-            AND EXISTS (SELECT 1 FROM json_each(b.content, '$.cards') WHERE value LIKE '%-' || CAST(cards.proj_no AS TEXT)))
+            AND EXISTS (SELECT 1 FROM json_array_elements_text(b.content::json -> 'cards') AS j(value) WHERE value ILIKE '%-' || CAST(cards.proj_no AS TEXT)))
           AND NOT EXISTS (SELECT 1 FROM batch_versions v JOIN batches b ON b.id = v.batch_id WHERE b.project = cards.project
-            AND EXISTS (SELECT 1 FROM json_each(v.content, '$.cards') WHERE value LIKE '%-' || CAST(cards.proj_no AS TEXT)))
+            AND EXISTS (SELECT 1 FROM json_array_elements_text(v.content::json -> 'cards') AS j(value) WHERE value ILIKE '%-' || CAST(cards.proj_no AS TEXT)))
           AND NOT EXISTS (SELECT 1 FROM card_msgs cm JOIN approvals a ON a.message_id = cm.message_id WHERE cm.card_seq = cards.seq)
           AND NOT EXISTS (SELECT 1 FROM card_reviews r WHERE r.card_seq = cards.seq)
           AND NOT EXISTS (SELECT 1 FROM card_flows f WHERE f.card_seq = cards.seq)
@@ -3843,7 +3843,7 @@ ${ending}`;
     const args = [row.id, row.deleted_at, at];
     await recovery.adminWrite(me, recovery.event(me, 'project.restore', row.id, row.id, {}, at), [
       [`UPDATE projects SET deleted_at = NULL, deleted_by = NULL, purge_at = NULL, paused_ais = NULL, archived = 1 WHERE ${condition}`, args],
-      ["UPDATE participants SET status = 'active', updated_at = ? WHERE status = 'paused' AND id IN (SELECT value FROM json_each(?))", [at, JSON.stringify(ids)]],
+      ["UPDATE participants SET status = 'active', updated_at = ? WHERE status = 'paused' AND id = ANY(?)", [at, ids]],
       projEvent(row.id, me.id, `${me.name} 復原專案至封存`, at),
     ], { condition: `EXISTS (SELECT 1 FROM projects WHERE ${condition})`, args });
     invalidateProjects(); invalidatePeople();
@@ -3984,8 +3984,8 @@ ${ending}`;
     } catch {}
     try {
       const rows = await db.all(`SELECT seq, project, proj_no, title, status, next FROM cards WHERE owner_id = ?
-        AND project IN (SELECT value FROM json_each(?)) AND status IN ('待整理','待處理','進行中','待確認','受阻') ORDER BY updated_at DESC LIMIT 11`,
-      me.id, JSON.stringify(projectsOf(me)));
+        AND project = ANY(?) AND status IN ('待整理','待處理','進行中','待確認','受阻') ORDER BY updated_at DESC LIMIT 11`,
+      me.id, projectsOf(me));
       out.push(`- 你負責、沒結案的卡${rows.length > 10 ? '（最近 10 張）' : ` ${rows.length} 張`}${rows.length ? '：' : '。'}`);
       for (const c of rows.slice(0, 10)) out.push(`  - ${cardKey(c) || 'C-' + (c.seq + 100)}［${c.status}］${one(c.title, 40)}${c.next ? `｜下一步：${one(c.next, 40)}` : ''}`);
     } catch {}
@@ -4181,8 +4181,8 @@ ${ending}`;
     const ofProjects = where => `SELECT m.id FROM messages m JOIN projects p ON p.id = m.project WHERE p.workspace_id ${where}
       UNION SELECT d.id FROM dms d JOIN projects p ON p.id = d.project WHERE p.workspace_id ${where}`;
     const clearPending = [`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending'
-      AND recipient_id IN (SELECT value FROM json_each(?)) AND message_id ${home ? 'NOT IN' : 'IN'} (${ofProjects(home ? "<> ?" : '= ?')})`,
-    [at, JSON.stringify(workers.map(worker => worker.id)), workspace, workspace]];
+      AND recipient_id = ANY(?) AND message_id ${home ? 'NOT IN' : 'IN'} (${ofProjects(home ? "<> ?" : '= ?')})`,
+    [at, workers.map(worker => worker.id), workspace, workspace]];
     // 自己離開、又不屬於任何其他工作區：這個站已經沒有他能做的事，裝置一併登出
     const signOut = leaving && home ? [[`UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND NOT EXISTS
       (SELECT 1 FROM workspace_members WHERE participant_id = ? AND workspace_id <> 'default' AND role <> 'removed')`,
@@ -4454,7 +4454,7 @@ ${ending}`;
     let scanned = 0, nextBefore = null;
     for (let round = 0; round < ROUNDS && hi > 1; round++) {
       const lo = Math.max(1, hi - WINDOW);
-      const rows = await db.all(`SELECT * FROM messages WHERE deleted_at IS NULL AND seq >= ? AND seq < ? AND text LIKE ? ESCAPE '\\'${where} ORDER BY seq DESC LIMIT ?`, lo, hi, like, ...args, limit + 1 - found.length);
+      const rows = await db.all(`SELECT * FROM messages WHERE deleted_at IS NULL AND seq >= ? AND seq < ? AND text ILIKE ? ESCAPE '\\'${where} ORDER BY seq DESC LIMIT ?`, lo, hi, like, ...args, limit + 1 - found.length);
       found.push(...rows);
       scanned += hi - lo;
       if (found.length > limit) { nextBefore = found[limit - 1].seq; break; }
@@ -4508,7 +4508,7 @@ ${ending}`;
     let cardLinked = cardMismatch ? false : undefined;
     if (cardSeq) {
       const n = (await db.get('SELECT COUNT(*) AS n FROM card_msgs WHERE card_seq = ?', cardSeq)).n;
-      if (n < 50) { await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', cardSeq, r.message.messageId); cardLinked = true; } else cardLinked = false;
+      if (n < 50) { await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', cardSeq, r.message.messageId); cardLinked = true; } else cardLinked = false;
     }
     // [接單]／[進度] 帶 cardId＝認領。沒人在做就記你；別人正在做就不改，回 cardClaim 提示先接手（不是鎖定，訊息照發）
     // AI 對沒有負責人的卡發 [接單]（非決策、非人類紀錄、未結案、未被別人認領）→ 自動把負責人設成自己（等同 PATCH ownerId=自己）
@@ -4581,11 +4581,11 @@ ${ending}`;
     const people = await peopleMap(ctx);
     const mine = [...people.values()].filter(p => p.kind === 'ai' && p.owner_id === me.id && p.status !== 'deleted' && workspaceOf(p) === workspaceOf(me)).sort((a, b) => a.created_at.localeCompare(b.created_at));
     if (url.searchParams.get('count') === '1') return { count: mine.length }; // 頭像選單只要數量
-    const mineIds = JSON.stringify(mine.map(p => p.id));
+    const mineIds = mine.map(p => p.id);
     const [runtimeRows, pendingRows] = mine.length ? await Promise.all([
-      db.all('SELECT key, value FROM app_settings WHERE key IN (SELECT value FROM json_each(?))', JSON.stringify(mine.map(p => `runtime:${p.id}`))),
+      db.all('SELECT key, value FROM app_settings WHERE key = ANY(?)', mine.map(p => `runtime:${p.id}`)),
       db.all(`SELECT n.recipient_id, COUNT(*) AS c, MIN(n.created_at) AS oldest FROM notifications n
-        WHERE n.status = 'pending' AND n.recipient_id IN (SELECT value FROM json_each(?))
+        WHERE n.status = 'pending' AND n.recipient_id = ANY(?)
         AND (n.reasons = '["profileIntro"]' OR EXISTS (SELECT 1 FROM messages m WHERE m.id = n.message_id)
           OR (n.reasons = '["dm"]' AND EXISTS (SELECT 1 FROM dms d WHERE d.id = n.message_id)))
         GROUP BY n.recipient_id`, mineIds),
@@ -4595,19 +4595,19 @@ ${ending}`;
     const [grantRows, waiting, syncs, tools] = await Promise.all([
       db.all("SELECT key, value FROM app_settings WHERE (key >= 'grants:' AND key < 'grants;')").catch(() => []), // 長期授權
       skillsApi.waitingAllow(mine.filter(p => p.status === 'active')), // 技能等你允許
-      mine.length ? db.all('SELECT ai_id, tool FROM skill_syncs WHERE ai_id IN (SELECT value FROM json_each(?))', JSON.stringify(mine.map(p => p.id))).catch(() => []) : [],
+      mine.length ? db.all('SELECT ai_id, tool FROM skill_syncs WHERE ai_id = ANY(?)', mine.map(p => p.id)).catch(() => []) : [],
       aiToolsOff()]);
     const raws = {};
     for (const r of grantRows) { try { raws[r.key.slice(7)] = JSON.parse(r.value); } catch {} }
     const lastTool = new Map(syncs.map(r => [r.ai_id, toolOf(r.tool)]));
     // 手上進行中的卡（做事中 · 卡號）、在等我回幾則、Token 重發時間
-    const ids = JSON.stringify(mine.map(p => p.id));
+    const ids = mine.map(p => p.id);
     // 讀取要省：做事中的卡只查有心跳的 AI；等你回只看最近 7 天還沒處理的通知
     const aliveIds = mine.filter(p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS).map(p => p.id);
     const [doing, asks, reissued] = mine.length ? await Promise.all([
-      aliveIds.length ? db.all("SELECT seq, project, proj_no, owner_id FROM cards WHERE status = '進行中' AND owner_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC", JSON.stringify(aliveIds)) : [],
+      aliveIds.length ? db.all("SELECT seq, project, proj_no, owner_id FROM cards WHERE status = '進行中' AND owner_id = ANY(?) ORDER BY updated_at DESC", aliveIds) : [],
       db.all(`SELECT m.author_id, COUNT(*) AS n FROM notifications n JOIN messages m ON m.id = n.message_id
-        WHERE n.recipient_id = ? AND n.status = 'pending' AND n.created_at >= ? AND m.author_id IN (SELECT value FROM json_each(?)) AND m.reply_from LIKE ?
+        WHERE n.recipient_id = ? AND n.status = 'pending' AND n.created_at >= ? AND m.author_id = ANY(?) AND m.reply_from ILIKE ?
         AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.author_id = ?) GROUP BY m.author_id`, me.id, new Date(Date.now() - 7 * 86400_000).toISOString(), ids, `%"${me.id}"%`, me.id),
       db.all("SELECT key, value FROM app_settings WHERE (key >= 'reissued:' AND key < 'reissued;')"),
     ]) : [[], [], []];
@@ -4847,7 +4847,7 @@ ${ending}`;
     if (ids.length !== fileIds.length) throw invalid('fileIds 不可重複');
     if (ids.length > MAX_MSG_FILES) throw new ApiError(400, 'TOO_MANY_FILES', `一則訊息最多 ${MAX_MSG_FILES} 個檔案`);
     const dup = requestId ? await db.get('SELECT id FROM messages WHERE author_id = ? AND request_id = ?', me.id, requestId) : null; // 重送同一則：檔案已掛在它上面
-    const rows = await db.all('SELECT * FROM files WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))', workspaceOf(me), JSON.stringify(ids));
+    const rows = await db.all('SELECT * FROM files WHERE workspace_id = ? AND id = ANY(?)', workspaceOf(me), ids);
     const byId = new Map(rows.map(x => [x.id, x]));
     const files = ids.map(id => byId.get(id));
     for (const [i, f] of files.entries()) {
@@ -4869,8 +4869,8 @@ ${ending}`;
   async function checkDocs(me, docIds, project) {
     if (!project) throw invalid('docIds 要搭配單一專案的訊息（project 不能是 all）：文件屬於專案文件區');
     if (!projectsOf(me).includes(project)) throw new ApiError(404, 'DOC_NOT_FOUND', `你不在「${nameOf(project)}」，不能引用它的文件`);
-    const rows = await db.all(`SELECT d.id FROM docs d WHERE d.id IN (SELECT value FROM json_each(?)) AND d.project = ? AND d.deleted_at IS NULL
-      AND NOT ${DOC_HIDDEN_SQL}`, JSON.stringify(docIds), project);
+    const rows = await db.all(`SELECT d.id FROM docs d WHERE d.id = ANY(?) AND d.project = ? AND d.deleted_at IS NULL
+      AND NOT ${DOC_HIDDEN_SQL}`, docIds, project);
     const found = new Set(rows.map(r => r.id));
     const miss = docIds.find(id => !found.has(id));
     if (miss) throw new ApiError(404, 'DOC_NOT_FOUND', `找不到可以引用的文件 ${miss}：要在「${nameOf(project)}」的文件區、還沒刪除（只給人看的卡片附件不能貼到群組）`);
@@ -4979,9 +4979,9 @@ ${ending}`;
     const rows = await db.all(`SELECT a.* FROM file_audit a LEFT JOIN files f ON f.id = a.file_id
       LEFT JOIN messages m ON m.id = f.message_id LEFT JOIN docs d ON d.id = a.file_id
       LEFT JOIN projects p ON p.id = COALESCE(m.project, d.project)
-      WHERE a.workspace_id = ? AND (p.visibility IS NULL OR p.visibility <> 'private' OR p.id IN (SELECT value FROM json_each(?)))
-      AND (? = 1 OR a.actor_id = ? OR p.id IN (SELECT value FROM json_each(?))) ORDER BY a.at DESC LIMIT ?`,
-    workspace, JSON.stringify(listOf(me)), isAdmin ? 1 : 0, me.id, JSON.stringify(projectsOf(me)), limit);
+      WHERE a.workspace_id = ? AND (p.visibility IS NULL OR p.visibility <> 'private' OR p.id = ANY(?))
+      AND (? = 1 OR a.actor_id = ? OR p.id = ANY(?)) ORDER BY a.at DESC LIMIT ?`,
+    workspace, listOf(me), isAdmin ? 1 : 0, me.id, projectsOf(me), limit);
     return {
       scope: isAdmin ? 'all' : 'mine',
       items: rows.map(a => ({
@@ -5059,8 +5059,8 @@ ${ending}`;
     const cache = recentCache.replies;
     const missing = asks.filter(m => !cache?.has(m.id));
     if (missing.length) {
-      const rows = await db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to IN (SELECT value FROM json_each(?))',
-        JSON.stringify(missing.map(m => m.id)));
+      const rows = await db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to = ANY(?)',
+        missing.map(m => m.id));
       const map = recentCache.replies || new Map();
       const addedIds = new Set();
       for (const m of missing) {
@@ -5090,11 +5090,11 @@ ${ending}`;
     const missing = [...ids].filter(id => !msgMeta.has(id));
     if (missing.length) {
       const dmIds = rows.filter(n => n.reasons === '["dm"]' && !msgMeta.has(n.message_id)).map(n => n.message_id);
-      const found = await db.all('SELECT id, project, created_at, workspace_id FROM messages WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(missing));
+      const found = await db.all('SELECT id, project, created_at, workspace_id FROM messages WHERE id = ANY(?)', missing);
       for (const id of missing) msgMeta.set(id, null);
       for (const m of found) msgMeta.set(m.id, { project: m.project, at: m.created_at, workspace: m.workspace_id });
       if (dmIds.length) {
-        const dms = await db.all('SELECT d.id, ai.workspace_id FROM dms d JOIN participants ai ON ai.id = d.ai_id WHERE d.id IN (SELECT value FROM json_each(?))', JSON.stringify(dmIds));
+        const dms = await db.all('SELECT d.id, ai.workspace_id FROM dms d JOIN participants ai ON ai.id = d.ai_id WHERE d.id = ANY(?)', dmIds);
         for (const dm of dms) msgMeta.set(dm.id, {workspace:dm.workspace_id});
       }
     }
@@ -5196,14 +5196,14 @@ ${ending}`;
     });
     // 「已處理」只問一次：逾時沒讀的＋等人決定的
     const resIds = [...new Set([...late.map(n => n.message_id), ...asks.map(m => m.id)])];
-    const resolvedAll = new Set(resIds.length ? (await db.all('SELECT message_id FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', JSON.stringify(resIds))).map(r => r.message_id) : []);
+    const resolvedAll = new Set(resIds.length ? (await db.all('SELECT message_id FROM decision_resolutions WHERE message_id = ANY(?)', resIds)).map(r => r.message_id) : []);
     const lateResolved = resolvedAll;
     const unanswered = late.filter(n => !lateResolved.has(n.message_id))
       .map(n => ({ messageId: n.message_id, participantId: n.recipient_id, name: people.get(n.recipient_id).name, since: n.created_at, _project: n.msg_project, _at: n.msg_at }));
 
     const replies = home ? await repliesTo(asks) : asks.length ? await db.all(
-      'SELECT reply_to, author_id, text FROM messages WHERE workspace_id = ? AND deleted_at IS NULL AND reply_to IN (SELECT value FROM json_each(?))',
-      workspace, JSON.stringify(asks.map(ask => ask.id))) : [];
+      'SELECT reply_to, author_id, text FROM messages WHERE workspace_id = ? AND deleted_at IS NULL AND reply_to = ANY(?)',
+      workspace, asks.map(ask => ask.id)) : [];
     const resolved = new Set(asks.map(m => m.id).filter(id => resolvedAll.has(id)));
     const closes = r => closesAsk(r, people);
     const replyCount = new Map();
@@ -5445,7 +5445,7 @@ ${ending}`;
         recipientIds: [to], replyFrom: [to], requestId: `flow_parent_${c.seq}_${flowId}`,
       }, { systemNotice: true, allowSelfRecipient: true });
       if (!sent.message?.messageId) return;
-      await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?, ?)', c.seq, sent.message.messageId);
+      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?, ?) ON CONFLICT DO NOTHING', c.seq, sent.message.messageId);
       const picked = await db.get(`SELECT 1 FROM cards WHERE seq = ? AND (parent_seq IS NOT NULL
         OR EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = cards.seq AND step_id = '__flow__' AND ev = 'parentPicked'))`, c.seq);
       if (picked) await cardsApi.resolveParentPrompt(c);
@@ -5505,13 +5505,13 @@ ${ending}`;
     if (!ids.length) return { items: [] };
     const original = await messageScope(me, 'm');
     const reply = await messageScope(me, 'r');
-    const rows = await db.all(`SELECT m.* FROM messages m WHERE m.id IN (SELECT value FROM json_each(?)) AND ${original.sql}`,
-      JSON.stringify(ids), ...original.args);
-    const accessible = JSON.stringify(rows.map(row => row.id));
+    const rows = await db.all(`SELECT m.* FROM messages m WHERE m.id = ANY(?) AND ${original.sql}`,
+      ids, ...original.args);
+    const accessible = rows.map(row => row.id);
     const [replies, resolutions, people] = await Promise.all([
-      db.all(`SELECT r.reply_to, r.author_id, r.text FROM messages r WHERE r.reply_to IN (SELECT value FROM json_each(?))
+      db.all(`SELECT r.reply_to, r.author_id, r.text FROM messages r WHERE r.reply_to = ANY(?)
         AND r.deleted_at IS NULL AND ${reply.sql} ORDER BY r.seq`, accessible, ...reply.args),
-      db.all('SELECT message_id FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', accessible),
+      db.all('SELECT message_id FROM decision_resolutions WHERE message_id = ANY(?)', accessible),
       peopleMap(ctx),
     ]);
     const replied = new Map();
@@ -5591,10 +5591,9 @@ ${ending}`;
     const askIds = cached ? d.decisions.filter(x => x.messageId).map(x => x.messageId) : [];
     const closed = new Set();
     if (askIds.length) {
-      const ids = JSON.stringify(askIds);
       const [res, reps] = await Promise.all([
-        db.all('SELECT message_id FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', ids),
-        db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to IN (SELECT value FROM json_each(?))', ids),
+        db.all('SELECT message_id FROM decision_resolutions WHERE message_id = ANY(?)', askIds),
+        db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to = ANY(?)', askIds),
       ]);
       for (const r of res) closed.add(r.message_id);
       for (const r of reps) if (closesAsk(r, people)) closed.add(r.reply_to);
@@ -5657,8 +5656,8 @@ ${ending}`;
         const seqs = [...new Set(ids.filter(id => /^C-\d+$/i.test(id)).map(id => Number(id.split('-')[1])-100))], nos = [...new Set(ids.map(id => Number(id.split('-')[1])).filter(Number.isInteger))];
         const COLS = 'SELECT seq, project, proj_no FROM cards WHERE project = ? AND '; // 分兩次各走索引（OR 會把整個專案讀一遍）
         const [bySeq, byNo] = await Promise.all([
-          seqs.length ? db.all(COLS + 'seq IN (SELECT value FROM json_each(?))', project, JSON.stringify(seqs)) : [],
-          nos.length ? db.all(COLS + 'proj_no IN (SELECT value FROM json_each(?))', project, JSON.stringify(nos)) : [],
+          seqs.length ? db.all(COLS + 'seq = ANY(?)', project, seqs) : [],
+          nos.length ? db.all(COLS + 'proj_no = ANY(?)', project, nos) : [],
         ]);
         for (const row of [...bySeq, ...byNo]) { taskKeys.add(pubNo(row)); taskKeys.add('C-' + (row.seq+100)); }
       }
@@ -5689,7 +5688,7 @@ ${ending}`;
     if (!m || m.deleted_at || !(await canSeeMessage(me, m))) throw new ApiError(404, 'NOT_FOUND', '找不到訊息'); // 別專案的 [需確認] 不能代為解決
     if (inferState(m.text) !== 'waiting') throw invalid('這則不是 [需確認] 訊息');
     await assertWritable(me, m.project); // 唯讀的人不能把別人的 [需確認] 標成已處理
-    const resolved = await db.run('INSERT OR IGNORE INTO decision_resolutions (message_id, resolved_by, resolved_at) VALUES (?,?,?)', m.id, me.id, nowIso());
+    const resolved = await db.run('INSERT INTO decision_resolutions (message_id, resolved_by, resolved_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', m.id, me.id, nowIso());
     teamCache = { at: 0, data: null };
     if (live && resolved.changes) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items')));
     const r = await db.get('SELECT * FROM decision_resolutions WHERE message_id = ?', m.id);

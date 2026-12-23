@@ -228,9 +228,9 @@ export function joinRequests({
     );
     if (!projects.length) return [];
     const rows = await db.all<Row<"join_requests">>(
-      `SELECT * FROM join_requests WHERE status = 'pending' AND project IN (SELECT value FROM json_each(?))
+      `SELECT * FROM join_requests WHERE status = 'pending' AND project = ANY(?)
       ORDER BY created_at LIMIT 200`,
-      JSON.stringify(projects),
+      projects,
     );
     if (!rows.length) return [];
     const rejected = await db.all<
@@ -240,8 +240,8 @@ export function joinRequests({
       >
     >(
       `SELECT participant_id, project, reason, decided_at FROM join_requests
-      WHERE status = 'rejected' AND participant_id IN (SELECT value FROM json_each(?)) ORDER BY decided_at DESC`,
-      JSON.stringify([...new Set(rows.map((row) => row.participant_id))]),
+      WHERE status = 'rejected' AND participant_id = ANY(?) ORDER BY decided_at DESC`,
+      [...new Set(rows.map((row) => row.participant_id))],
     );
     return rows.map((row) => {
       const applicant = people.get(row.participant_id);

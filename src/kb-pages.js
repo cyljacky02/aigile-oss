@@ -61,7 +61,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
   async function openCardFor(pj, aiId) {
     const rows = await db.all("SELECT kb_card AS seq, COUNT(*) AS n FROM docs WHERE project = ? AND deleted_at IS NULL AND kb_org = 'todo' AND kb_card IS NOT NULL GROUP BY kb_card", pj);
     if (!rows.length) return null;
-    const cards = await db.all(`SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?)) AND owner_id = ? AND status = '待處理' AND title LIKE '整理知識庫：%'`, JSON.stringify(rows.map(r => r.seq)), aiId);
+    const cards = await db.all(`SELECT * FROM cards WHERE seq = ANY(?) AND owner_id = ? AND status = '待處理' AND title ILIKE '整理知識庫：%'`, rows.map(r => r.seq), aiId);
     const claims = await claimsOf(db, cards.map(c => c.seq));
     const n = new Map(rows.map(r => [r.seq, r.n]));
     const c = cards.find(x => !claims.get(x.seq) && n.get(x.seq) < KB_CARD_DOCS);
@@ -99,13 +99,13 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
           recipientIds: [ai.id], replyFrom: [ai.id], project: pj, requestId: `kborg_${c.seq}`,
         }, { systemNotice: true });
         const mid = r?.message?.messageId;
-        if (mid) await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, mid);
+        if (mid) await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, mid);
       }
       out.push(c.key);
     }
     return { cards: out, queued: docs.length, ai: { participantId: ai.id, name: ai.name } };
   }
-  const docsOf = (pj, ids) => db.all(`SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.doc_id = docs.id AND (a.human_only = 1 OR c.type = '人類紀錄' OR c.project <> docs.project))`, pj, JSON.stringify(ids));
+  const docsOf = (pj, ids) => db.all(`SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id = ANY(?) AND NOT EXISTS (SELECT 1 FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.doc_id = docs.id AND (a.human_only = 1 OR c.type = '人類紀錄' OR c.project <> docs.project))`, pj, ids);
   // 手動「請 AI 整理」（leader／管理員）：勾選的文件，已整理過的也重整；含密鑰、抽字失敗、還沒抽完的跳過
   route('POST', '/api/projects/:id/kb/organize', async ({ ctx, me, req, params }) => {
     const pj = params.id;
@@ -127,7 +127,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
   // note 不寫時間：網頁用 staleAt 照看的人的時區顯示
   const staleBy = async (pj, docId, note) => {
     const t = at();
-    await db.run("UPDATE kb_pages SET status = 'stale', stale_note = ?, stale_at = ?, updated_at = ? WHERE project = ? AND deleted_at IS NULL AND sources LIKE ?", note, t, t, pj, `%"${docId}"%`);
+    await db.run("UPDATE kb_pages SET status = 'stale', stale_note = ?, stale_at = ?, updated_at = ? WHERE project = ? AND deleted_at IS NULL AND sources ILIKE ?", note, t, t, pj, `%"${docId}"%`);
   };
   const hooks = {
     // 抽完字（或只有原檔）：leader／管理員放進知識庫的才自動排進整理卡（by＝誰放進知識庫）
@@ -136,7 +136,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
       if (!d || !ORGANIZABLE.includes(d.kb_status) || ['todo', 'off'].includes(d.kb_org)) return; // off＝只抽字不整理
       const up = by || (await peopleMap({})).get(d.uploader_id), aiId = await kbAiOf(d.project);
       if (!up || !aiId || !(await kbManager({}, up, d.project))) return;
-      if (await db.get('SELECT id FROM kb_pages WHERE project = ? AND deleted_at IS NULL AND sources LIKE ? LIMIT 1', d.project, `%"${d.id}"%`)) return; // 已整理的不重整
+      if (await db.get('SELECT id FROM kb_pages WHERE project = ? AND deleted_at IS NULL AND sources ILIKE ? LIMIT 1', d.project, `%"${d.id}"%`)) return; // 已整理的不重整
       await queueDocs({}, up, d.project, [d], aiId, `${up.name} 放進知識庫`);
     },
     // 同名新文件取代舊的：引用舊文件的知識頁標可能過時
@@ -158,7 +158,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
       const st = new Map();
       for (const p of pages) for (const s of js(p.sources, [])) { const x = st.get(s.docId) || { pages: 0 }; x[p.status === 'stale' ? 'stale' : 'done'] = true; x.pages++; st.set(s.docId, x); }
       const seqs = [...new Set(docs.filter(d => d.kb_org === 'todo' && d.kb_card).map(d => d.kb_card))];
-      const cs = seqs.length ? new Map((await db.all('SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(seqs))).map(c => [c.seq, c])) : new Map();
+      const cs = seqs.length ? new Map((await db.all('SELECT * FROM cards WHERE seq = ANY(?)', seqs)).map(c => [c.seq, c])) : new Map();
       const people = cs.size ? await peopleMap({}) : new Map();
       // 整理卡進行中（AI 接單了）帶 AI 名字；有知識頁帶頁數（知識庫文件清單「整理中 · AI」「已整理 · n 頁」）
       const todo = c => (c ? { cardId: cardKey(c), ...(c.status === '進行中' ? { working: people.get(c.owner_id)?.name || '?' } : {}) } : { cardId: null });
@@ -190,7 +190,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
     const people = await peopleMap(ctx);
     const pages = await db.all('SELECT * FROM kb_pages WHERE project = ? AND deleted_at IS NULL ORDER BY title', pj);
     const todo = await db.all("SELECT id, name, ext, kb_status, kb_card FROM docs WHERE project = ? AND deleted_at IS NULL AND kb_org = 'todo' ORDER BY created_at", pj);
-    const cards = todo.length ? new Map((await db.all('SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify([...new Set(todo.map(d => d.kb_card))]))).map(c => [c.seq, cardKey(c)])) : new Map();
+    const cards = todo.length ? new Map((await db.all('SELECT * FROM cards WHERE seq = ANY(?)', [...new Set(todo.map(d => d.kb_card))])).map(c => [c.seq, cardKey(c)])) : new Map();
     const sorted = [...pages.filter(p => p.kind === 'topic'), ...pages.filter(p => p.kind !== 'topic')];
     return {
       project: pj, items: sorted.map(p => pageView(p, people)), canManage: await kbManager(ctx, me, pj),
@@ -202,8 +202,8 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
     memberOf(me, pj);
     const people = await peopleMap(ctx), p = await pageOf(pj, params.pageId);
     const ids = js(p.notices, []);
-    const msgs = ids.length ? await db.all('SELECT id, author_id, created_at FROM messages WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)) : [];
-    const rec = ids.length ? await db.all('SELECT message_id, participant_id FROM message_recipients WHERE message_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).catch(() => []) : [];
+    const msgs = ids.length ? await db.all('SELECT id, author_id, created_at FROM messages WHERE id = ANY(?)', ids) : [];
+    const rec = ids.length ? await db.all('SELECT message_id, participant_id FROM message_recipients WHERE message_id = ANY(?)', ids).catch(() => []) : [];
     const docs = new Map((await docsOf(pj, js(p.sources, []).map(s => s.docId))).map(d => [d.id, d]));
     const upd = p.update_card ? await db.get('SELECT * FROM cards WHERE seq = ?', p.update_card) : null;
     return {
@@ -238,7 +238,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
     if (body.notices !== undefined) {
       const ids = [...new Set(Array.isArray(body.notices) ? body.notices.map(String) : [])];
       if (ids.length > KB_PAGE_LIMITS.notices) throw invalid(`notices 最多 ${KB_PAGE_LIMITS.notices} 則`);
-      const ms = ids.length ? await db.all('SELECT id, project FROM messages WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)) : [];
+      const ms = ids.length ? await db.all('SELECT id, project FROM messages WHERE id = ANY(?)', ids) : [];
       const bad = ids.filter(id => ms.find(m => m.id === id)?.project !== pj);
       if (bad.length) throw invalid(`notices 要是這個專案的訊息 ID（通知專案負責人的那則 [需確認]）：${bad.join('、')}`);
       notices = ids;
@@ -250,7 +250,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
       kind, title, summary, text, JSON.stringify(sources), me.id, cardId, JSON.stringify(notices), t, id);
     else await db.run("INSERT INTO kb_pages (id, project, kind, title, summary, body, sources, status, author_id, card_id, notices, created_at, updated_at) VALUES (?,?,?,?,?,?,?,'published',?,?,?,?,?)",
       id, pj, kind, title, summary, text, JSON.stringify(sources), me.id, cardId, JSON.stringify(notices), t, t);
-    await db.run("UPDATE docs SET kb_org = NULL, kb_card = NULL WHERE project = ? AND kb_org = 'todo' AND id IN (SELECT value FROM json_each(?))", pj, JSON.stringify(sources.map(s => s.docId)));
+    await db.run("UPDATE docs SET kb_org = NULL, kb_card = NULL WHERE project = ? AND kb_org = 'todo' AND id = ANY(?)", pj, sources.map(s => s.docId));
     return { __status: old ? 200 : 201, ...pageView(await db.get('SELECT * FROM kb_pages WHERE id = ?', id), await peopleMap(ctx)) };
   }
   route('POST', '/api/projects/:id/kb/pages', writePage);
@@ -266,10 +266,10 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
       next: `用 aigile_kb_read（project=${pj}, pageId=${p.id}）讀原頁、aigile_doc_read 重讀來源，再用 aigile_kb_write 帶 pageId 改寫，寫完發 [完成]。`,
       criteria: `照${SKILL}重寫；改寫後頁面恢復成已發布。`, requestId: `kbupd_${randId('r', 10)}` });
     const live = (await docsOf(pj, js(p.sources, []).map(s => s.docId))).filter(d => d.in_kb && d.kb_org !== 'off'); // 移出知識庫、改成不整理的不再排整理
-    if (live.length) await db.run("UPDATE docs SET kb_org = 'todo', kb_card = ? WHERE id IN (SELECT value FROM json_each(?))", c.seq, JSON.stringify(live.map(d => d.id)));
+    if (live.length) await db.run("UPDATE docs SET kb_org = 'todo', kb_card = ? WHERE id = ANY(?)", c.seq, live.map(d => d.id));
     await db.run('UPDATE kb_pages SET update_card = ? WHERE id = ?', c.seq, p.id);
     const r = await createMessage(ctx, me, { text: `[交接] ${c.key} 請更新知識頁「${p.title}」（${why}）。\n\n${note}`.slice(0, 1900), recipientIds: [ai.id], replyFrom: [ai.id], project: pj, requestId: `kbupd_${c.seq}` }, { systemNotice: true });
-    if (r?.message?.messageId) await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, r.message.messageId);
+    if (r?.message?.messageId) await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, r.message.messageId);
     return { cardId: c.key, ai: { participantId: ai.id, name: ai.name } };
   }
   route('POST', '/api/projects/:id/kb/pages/:pageId/return', async ({ ctx, me, req, params }) => {
@@ -309,7 +309,7 @@ export function registerKbPages({ route, db, ApiError, invalid, readJson, randId
 
   // 搜知識頁（docs.js 的 /kb/search 一起用）：標題、一行說明、內文都比對；標題命中加權
   async function searchPages(pj, terms) {
-    const cond = terms.map(() => "(title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')").join(' AND ');
+    const cond = terms.map(() => "(title ILIKE ? ESCAPE '\\' OR summary ILIKE ? ESCAPE '\\' OR body ILIKE ? ESCAPE '\\')").join(' AND ');
     const rows = await db.all(`SELECT id, kind, title, summary, body, status, sources FROM kb_pages WHERE project = ? AND deleted_at IS NULL AND ${cond} LIMIT 200`, pj, ...terms.flatMap(t => [likeArg(t), likeArg(t), likeArg(t)]));
     const ts = terms.map(t => t.toLowerCase()), count = (h, n) => h.split(n).length - 1;
     return rows.map(p => ({ p, score: ts.reduce((a, t) => a + count(p.body.toLowerCase(), t) + 5 * count(p.title.toLowerCase(), t) + 3 * count(p.summary.toLowerCase(), t), 0) }))

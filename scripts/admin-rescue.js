@@ -27,7 +27,7 @@ const who = `${os.userInfo().username}@${os.hostname()}`.replace(/[^\w.@-]/g, '_
 const ADMIN_SQL = `SELECT id, name, ${RESCUE_SCOPE_SQL} AS scope FROM participants
   WHERE kind = 'human' AND status = 'active' AND workspace_removed_at IS NULL
   AND (NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'restore_state') OR id = (
-    SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$.by') END FROM app_settings WHERE key = 'restore_state'
+    SELECT CASE WHEN pg_input_is_valid(value, 'json') THEN value::json ->> 'by' END FROM app_settings WHERE key = 'restore_state'
   )) ORDER BY is_admin DESC, created_at, id LIMIT 1`;
 const recordScope = "INSERT INTO app_settings (key, value) VALUES (?, ?)";
 

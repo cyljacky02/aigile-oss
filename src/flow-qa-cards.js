@@ -32,7 +32,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
     const id = r?.message?.messageId;
     if (!id) return;
     const n = (await db.get('SELECT COUNT(*) AS n FROM card_msgs WHERE card_seq = ?', c.seq)).n;
-    if (n < 50) await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, id);
+    if (n < 50) await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, id);
   };
   const actionOf = (cur, id) => (cur.actions || []).find(a => a.id === id);
   async function load(id, stepId, actionId, me, ctx) {
@@ -177,14 +177,14 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
     const author = delegated ? `（${me.name} 代 ${x.loaded.people.get(principal)?.name || principal}）` : '';
     const stmts = [
       [INSERT + `SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND round = ?
-        AND (ev IN ('fix', 'lock') OR (ev = 'confirm' AND ((by_id = ? AND value NOT LIKE '%"onBehalf":%') OR value LIKE ? ESCAPE '!'))))`,
+        AND (ev IN ('fix', 'lock') OR (ev = 'confirm' AND ((by_id = ? AND value NOT ILIKE '%"onBehalf":%') OR value ILIKE ? ESCAPE '!'))))`,
         [x.c.seq, x.e.step_id, x.e.condition_id, 'confirm', x.e.seq, value, null, me.id, at, x.c.seq, x.e.step_id, x.e.condition_id, x.e.seq, principal, proxyPattern]],
       ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = ? AND round = ? AND by_id = ? AND at = ?)',
         [x.c.seq, at, me.id, via, `流程「${x.step.name}」確認${x.e.ev === 'draft' ? '收件草稿' : '整理的重點'}${author}`.slice(0, 500), x.c.seq, x.e.step_id, x.e.condition_id, 'confirm', x.e.seq, me.id, at]],
     ];
     if (willLock) {
       const v = valueOf(x.e.value), text = x.e.ev === 'draft' ? { text: v.text } : { points: v.points };
-      const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value LIKE '%\"version\":%'", x.c.seq)).n) + 1;
+      const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value ILIKE '%\"version\":%'", x.c.seq)).n) + 1;
       stmts.push(
         [INSERT + "SELECT ?,?,?,'lock',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev IN ('lock','fix') AND round = ?) AND EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'confirm' AND round = ? AND by_id = ? AND at = ?)",
           [x.c.seq, x.e.step_id, x.e.condition_id, x.e.seq, JSON.stringify({ to: x.e.seq, by, version: n, ...text }), null, me.id, at, x.c.seq, x.e.step_id, x.e.condition_id, x.e.seq, x.c.seq, x.e.step_id, x.e.condition_id, x.e.seq, me.id, at]],
@@ -213,7 +213,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
   // 鎖版：版本號照這張卡歷來鎖過的次數往上加；同一則只鎖一次（兩個人同時按）
   async function lock(x, me, by, release = null) {
     const v = valueOf(x.e.value), args = [x.c.seq, x.e.step_id, x.e.condition_id], text = x.e.ev === 'draft' ? { text: v.text } : { points: v.points };
-    const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value LIKE '%\"version\":%'", x.c.seq)).n) + 1;
+    const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value ILIKE '%\"version\":%'", x.c.seq)).n) + 1;
     const at = nowIso();
     await db.batch([
       [INSERT + "SELECT ?,?,?,'lock',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'lock' AND round = ?)",
@@ -300,7 +300,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
         stmts.push([INSERT + 'VALUES (?,?,?,?,?,?,?,?,?)', [c.seq, step.id, a.id, 'assume', e.seq, JSON.stringify({ to: e.seq }), reason, me.id, at]]);
       } else {
         const v = valueOf(e.value), text = e.ev === 'draft' ? { text: v.text } : { points: v.points };
-        const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value LIKE '%\"version\":%'", c.seq)).n) + 1;
+        const n = Number((await db.get("SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND ev = 'lock' AND value ILIKE '%\"version\":%'", c.seq)).n) + 1;
         stmts.push(
           [INSERT + "SELECT ?,?,?,'lock',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'lock' AND round = ?)",
             [c.seq, step.id, a.id, e.seq, JSON.stringify({ to: e.seq, by: [me.id], version: n, ...text, release: true }), reason, me.id, at, c.seq, step.id, a.id, e.seq]],
@@ -322,7 +322,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
     const on = await v2Projects();
     if (!on.length) return 0;
     await ready();
-    const cards = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot LIKE ? ORDER BY c.seq DESC LIMIT 200`, ...on, HAS_ACTIONS);
+    const cards = await db.all(`SELECT c.* FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE c.project IN (${on.map(() => '?').join(',')}) AND c.status IN ${OPEN} AND f.snapshot ILIKE ? ORDER BY c.seq DESC LIMIT 200`, ...on, HAS_ACTIONS);
     let n = 0;
     for (const c of cards) {
       try {
