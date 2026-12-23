@@ -33,13 +33,13 @@ export function openNodeDb(file, { legacyProjects = true, exclusive = false } = 
     async get(sql, ...args) { check(sql); return db.prepare(sql).get(...args) ?? null; },
     async all(sql, ...args) { check(sql); return db.prepare(sql).all(...args); },
     async run(sql, ...args) { check(sql); return { changes: Number(db.prepare(sql).run(...args).changes) }; },
-    async batch(stmts) {
+    async batch(stmts, { rows = false } = {}) { // rows：回傳每句 RETURNING 的資料列，不回改了幾列
       for (const [sql] of stmts) check(sql);
       db.exec('BEGIN');
       try {
-        const changes = stmts.map(([sql, args]) => db.prepare(sql).run(...args).changes);
+        const results = stmts.map(([sql, args]) => (rows ? db.prepare(sql).all(...args) : db.prepare(sql).run(...args).changes));
         db.exec('COMMIT');
-        return changes;
+        return results;
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     },
     close() {

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { guardedWrites } from './guarded-writes.js';
 import { CLAIM_ACTIVATION_KEY, workspaceActivationMatches } from './workspace-activation.js';
 
 const fence = `INSERT INTO app_settings (key, value) SELECT 'workspace_write_guard', NULL
@@ -6,11 +7,11 @@ const fence = `INSERT INTO app_settings (key, value) SELECT 'workspace_write_gua
 
 export function bindWorkspaceWrites(db, record) {
   const writeScope = new AsyncLocalStorage();
-  async function batch(statements) {
-    if (!writeScope.getStore()) return db.batch(statements);
+  async function batch(statements, options) {
+    if (!writeScope.getStore()) return db.batch(statements, options);
     try {
-      const [, ...counts] = await db.batch([[fence, [CLAIM_ACTIVATION_KEY, record]], ...statements]);
-      return counts;
+      const [, ...results] = await db.batch([[fence, [CLAIM_ACTIVATION_KEY, record]], ...statements], options);
+      return results;
     } catch (error) {
       if (!await workspaceActivationMatches(db, record)) {
         throw Object.assign(new Error('次工作區寫入需重新啟用'), { code: 'CLAIMS_REACTIVATION_REQUIRED' });
@@ -19,7 +20,7 @@ export function bindWorkspaceWrites(db, record) {
     }
   }
   return {
-    db: { ...db, batch, async run(sql, ...args) { return { changes: Number((await batch([[sql, args]]))[0]) }; } },
+    db: { ...db, ...guardedWrites(db, batch) },
     withinWrite: callback => writeScope.run(true, callback),
   };
 }

@@ -44,10 +44,11 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - Always return data with `c.json()`. `guard` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
 - To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `guard` checked the permissions of a different API, and answers 404 when no other path matches.
 - Read query parameters with `queryOf(c)` from `api.ts`, not `c.req.query()`. The two treat broken percent encoding differently.
-- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first.
+- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first. With `scripts/contract-kit.mjs`, run it once on each version with `CONTRACT_LOG` set and compare the two logs.
 - The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
 - `src/*.ts` runs on both Node and Workers: use Web standard APIs only, use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
-- `/api/response-items` calls the handlers of 9 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use.
+- `/api/response-items` calls the handlers of 8 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use (for example `pendingRequests` in `join.ts`).
+- Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
 - `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
 
 ## Dependencies
@@ -62,13 +63,21 @@ The rule is **minimal and justified**, not zero.
 
 ## Database schema changes
 
-Based on 1.0 `src/schema.sql`, schema changes must always update both places together:
+Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
 
 1. Add `migrations/NNN_description.sql` with the next three-digit number (starting at `001`) and lowercase English description (e.g., `001_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
 2. Update `src/schema.sql` to reflect the full current schema using `IF NOT EXISTS` everywhere (fresh installs run `schema.sql` directly and mark existing migrations as applied).
+3. Run `node scripts/db-tables.mjs` to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
 - Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
 - Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.
+- **Do not rebuild a table with a plain `DROP TABLE`.** Foreign keys are on during a migration, so rows that reference the table may be deleted or cleared, and not always with an error. Use `ALTER TABLE` when it can do the job. When SQLite really needs a rebuild, follow `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`:
+  1. Drop the views and triggers that use the table. `schema.sql` recreates them after the upgrade.
+  2. Move the rows that reference the table into `keep_…` tables and delete the originals, and save the autoincrement counter (`sqlite_sequence`). `PRAGMA defer_foreign_keys` is not enough.
+  3. Create `…_new`, copy, `DROP`, rename. List the columns in both `INSERT` and `SELECT`; **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
+  4. Put the rows and the counter back and drop the `keep_…` tables.
+  5. Write a separate `migrations/pg/NNN_description.sql` for PostgreSQL. One `ALTER TABLE` is usually enough.
+- `migration-safety-test` runs every new migration on sites that contain data, compares the data, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, copy the lines the test reports into `INTENDED` with the reason. The rows are generated, so a migration with a specific `WHERE` condition needs its own test.
 - Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
 
 ## Manual checks after release

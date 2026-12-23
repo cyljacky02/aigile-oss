@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { guardedWrites } from './guarded-writes.js';
 
 export const RESCUE_SCOPE_SQL = `COALESCE(
   (SELECT 'restore:' || value FROM app_settings WHERE key = 'restore_state'),
@@ -19,8 +20,8 @@ export function bindRestoreWrites(db) {
     if (!scope) return db.batch(statements, options);
     try {
       const assertion = scope.record ? [sessionGuard, [scope.record]] : [restoreGuard, [scope.generation]];
-      const [, ...counts] = await db.batch([assertion, ...statements], { restoreLock: 'shared' });
-      return counts;
+      const [, ...results] = await db.batch([assertion, ...statements], { ...options, restoreLock: 'shared' });
+      return results;
     } catch (error) {
       if (await restoreRecord(db) !== scope.record) {
         throw Object.assign(new Error('資料還原中，請稍後再試'), { code: 'RESTORE_IN_PROGRESS' });
@@ -31,10 +32,10 @@ export function bindRestoreWrites(db) {
       throw error;
     }
   }
+  const guarded = guardedWrites(db, batch);
   return {
     db: new Proxy(db, { get(target, key, receiver) {
-      if (key === 'batch') return batch;
-      if (key === 'run' && writes.getStore()) return async (sql, ...args) => ({ changes: Number((await batch([[sql, args]]))[0]) });
+      if (key === 'batch' || (writes.getStore() && Object.hasOwn(guarded, key))) return guarded[key];
       return Reflect.get(target, key, receiver);
     } }),
     snapshot: () => generation(db),

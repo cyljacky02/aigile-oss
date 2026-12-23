@@ -8,8 +8,10 @@ import {
   queryOf,
   type ApiEnv,
   type Db,
+  type Joined,
   type Person,
   type RequestScope,
+  type Row,
   type Viewer,
 } from "./api.ts";
 
@@ -39,34 +41,25 @@ declare global {
 const { cardTiming, aggregate, concurrency, time, closed } =
   globalThis.AigileCardTiming;
 
-interface CardRow {
-  seq: number;
-  project: string;
-  proj_no: number | null;
-  title: string;
-  status: string;
-  created_at: string;
-  done_at: string | null;
-  verified_at: string | null;
-  updated_at: string;
-  flow_id: string | null;
-  snapshot: string | null;
-  state: string | null;
-}
-interface LogRow {
-  card_seq: number;
-  at: string;
-  by_id: string;
-  via: string;
-  text: string;
-}
-interface StepRow {
-  card_seq: number;
-  flow_id: string;
-  step_id: string;
-  status: string;
-  at: string;
-}
+type CardRow = Row<
+  "cards",
+  | "seq"
+  | "project"
+  | "proj_no"
+  | "title"
+  | "type"
+  | "status"
+  | "created_at"
+  | "done_at"
+  | "verified_at"
+  | "updated_at"
+> &
+  Joined<Row<"card_flows", "flow_id" | "snapshot" | "state">>;
+type LogRow = Row<"card_log", "card_seq" | "at" | "by_id" | "via" | "text">;
+type StepRow = Row<
+  "card_steps",
+  "card_seq" | "flow_id" | "step_id" | "status" | "at"
+>;
 
 interface Deps {
   db: Db;

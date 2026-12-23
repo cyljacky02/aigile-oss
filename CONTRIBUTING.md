@@ -44,10 +44,11 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 回傳資料一律用 `c.json()`。`guard` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `guard` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
 - 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
-- 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬。
+- 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬（用 `scripts/contract-kit.mjs`，新舊各跑一次、設 `CONTRACT_LOG` 就能逐字比對）。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
-- `/api/response-items` 會直接呼叫另外 9 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用。
+- `/api/response-items` 會直接呼叫另外 8 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用（例如 `join.ts` 的 `pendingRequests`）。
+- 資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`，不要自己寫 interface。它只保證欄位名稱和型別跟 `schema.sql` 一致，不檢查 SQL 有沒有選這些欄位，所以每句 SQL 都要有測試跑過。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
 
 ## 相依套件
@@ -62,13 +63,21 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 ## 資料表變更
 
-以 1.0 的 `src/schema.sql` 為基準，改資料表一定要兩件一起做：
+以 1.0 的 `src/schema.sql` 為基準，改資料表一定要三件一起做：
 
 1. 在 `migrations/` 新增 `NNN_說明.sql`：三位數編號接著最後一個（001 起）、英文小寫說明，例 `001_add_nickname.sql`。已經發佈的升級檔只增不改；要修就再加一個。
 2. 把 `src/schema.sql` 改成最新的完整結構（全新的站直接用它建表，現有升級會標成已套、不重跑），全部用 `IF NOT EXISTS`。
+3. 執行 `node scripts/db-tables.mjs`，重新產生 TypeScript 用的 `src/db-tables.ts`。忘了的話 `npm run server:check` 和 CI 會失敗。
 
 - Docker／本機（`node server.js`）啟動時自動套沒套過的，每個升級一個交易；失敗會整個回復、印出檔名與原因、停止啟動。已套過的記在資料庫的 `schema_migrations` 表。
 - Cloudflare D1：`npm run cf:db:migrate` 一次套完（`npm run deploy` 也會先跑）；`-- --local` 對本機模擬的 D1。
+- **不要直接 `DROP TABLE` 重建。** 升級時外鍵是開著的，參照這張表的資料可能連帶被刪掉或清空，而且不一定會報錯。能用 `ALTER TABLE` 就用；SQLite 真的要重建時，照 `scripts/fixtures/rebuild-messages.sql` 和 `rebuild-cards.sql`：
+  1. 拿掉用到這張表的 view 和觸發器，升級後 `schema.sql` 會建回來。
+  2. 把參照這張表的資料搬到 `keep_…`，原本的清掉，並記下流水號（`sqlite_sequence`）。`PRAGMA defer_foreign_keys` 不夠。
+  3. 建 `…_new`、搬資料、`DROP`、改名。`INSERT` 和 `SELECT` 都要列出欄位，**不要用 `SELECT *`**：從舊版升級的站有 13 張表的欄位順序跟 `schema.sql` 不同，資料會放錯欄。
+  4. 把資料和流水號放回來，刪掉 `keep_…`。
+  5. Postgres 另外寫 `migrations/pg/NNN_說明.sql`，通常一句 `ALTER TABLE` 就夠。
+- `migration-safety-test` 會在有資料的站上跑每個新的升級檔，比對資料，再確認結構跟全新安裝一樣。升級檔本來就要刪改資料時，把測試回報的那幾行抄進 `INTENDED` 並寫原因。測試資料是產生的，升級檔有特定的 `WHERE` 條件時，另外寫測試驗證。
 - 測試：`migrations-test` 會檢查全新站、從 1.0 升級、重複啟動不重跑、失敗回復；`schema-test` 檢查 `schema.sql` 有包含升級檔加的每個欄位與索引。新增升級檔時在 `migrations-test` 或另一支測試裡驗一次「舊資料升級後還在、程式讀得到新欄位」。
 
 ## 發佈後要人工確認

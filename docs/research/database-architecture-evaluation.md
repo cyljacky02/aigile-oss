@@ -1,22 +1,26 @@
 # Database architecture evaluation: Drizzle, Kysely or the existing code
 
-Phase 2.0 of the backend modernization. Evaluated 2026-12-23 at `b7d7141` on `integrate/backend-modernization`. Nothing in `src/` or `migrations/` was changed. The prototypes, tests and raw results are in [`experiments/db-architecture`](../../experiments/db-architecture/README.md).
+Phase 2.0 of the backend modernization. Evaluated 2026-12-23 at `b7d7141` on `integrate/backend-modernization`. Nothing in `src/` or `migrations/` was changed.
+
+**Reproduce it:** the prototypes, tests and raw results are not on this branch. They are at commit [`dd3415c`](https://github.com/cyljacky02/aigile-oss/tree/dd3415c937544489ef4eaf85c723ed0633890be6/experiments/db-architecture) (`dd3415c937544489ef4eaf85c723ed0633890be6`) on the branch `cyljacky02/refactor/backend-modernization-phase-2`; its [README](https://github.com/cyljacky02/aigile-oss/blob/dd3415c937544489ef4eaf85c723ed0633890be6/experiments/db-architecture/README.md) has the commands. **Do not delete that branch:** no other branch contains the commit. Paths such as `shared/exec.ts` or `migrations/released-image.mjs` in this report are relative to that folder.
 
 ## 1. Recommendation
 
-**Keep the existing database architecture and add generated types (alternative D). Do not adopt Drizzle. Keep Kysely as the only library worth adding later, and decide on it after the next group of modules has moved to TypeScript.**
+**Keep the existing database architecture and add generated types (alternative D). Do not adopt Drizzle. Keep Kysely as the only library worth adding, and decide on it after the next group of modules has moved to TypeScript.**
+
+**Owner decision, 2026-12-23:** D is approved as the immediate direction, not necessarily as the final architecture. Drizzle and a new migration system are ruled out for this phase. Kysely as a compile-only query builder (B) stays open until step 2.5. Because AI coding agents write most of Aigile, compile-time SQL safety and long-term developer experience count as much as simple infrastructure and maintenance cost. The database architecture and the conventions for new code must be settled before this branch is merged into `main`; converting every existing statement is not required.
 
 | Alternative | Eligible? | Why |
 | --- | --- | --- |
 | A. Drizzle ORM + Drizzle Kit | **No** | An older program opens a newer database without complaint. Existing sites cannot be upgraded without custom code. The generated SQLite rebuilds of `messages` and `cards` fail, or lose rows once the first error is fixed. Drizzle's `node:sqlite` driver needs Node 22.16; Aigile supports 22.13 |
 | B. Kysely + generated types + existing migrations | Yes | Passes everything on all four databases. Adds one package and a second way to write queries |
 | C. Drizzle ORM + existing migrations | Yes, with workarounds | Two kinds of query compile and pass on SQLite, then fail on PostgreSQL. Needs a corrected 1,089-line schema file and a release candidate |
-| D. Existing architecture + generated types | **Yes, recommended** | Passes everything, adds 18 lines and no package |
+| D. Existing architecture + generated types | **Yes, recommended as the first step** | Passes everything, adds 18 lines and no package |
 
-Two numbers decide it:
+Two numbers matter most:
 
 - **All database infrastructure is 569 lines of code.** A query library could remove 53 of them (the query half of the PostgreSQL translator), and only after the last hand-written SQLite query is gone. Drizzle's drivers could also replace parts of the adapters, but the prototype needed 83 new lines to do that. There are 1,612 SQL statements in 55 files today, counted from the syntax tree; the older figure of about 1,280 is out of date.
-- **Kysely and Drizzle catch 10 of 11 kinds of SQL mistake while compiling. The existing SQL with generated types catches 1.** This is the real benefit of a library. It is priority 5, and it costs a dependency and two query styles side by side for as long as the move takes, which counts against priority 3.
+- **Kysely and Drizzle catch 10 of 11 kinds of SQL mistake while compiling. The existing SQL with generated types catches 1.** This is the real benefit of a library. It costs a dependency and two query styles side by side for as long as the move takes. This evaluation first ranked type safety below simple infrastructure; with the owner's weighting above, these two numbers no longer settle D against B. Step 2.5 does.
 
 The evaluation also found **two weak spots in the current product** (section 2). Neither is urgent; both should be fixed before more write-heavy modules move.
 
@@ -146,10 +150,11 @@ Drizzle has no API for collations ([#638](https://github.com/drizzle-team/drizzl
 | Repeated run | PASS | PASS | PASS |
 | Older program refuses a newer database | **FAIL** | PASS | PASS |
 | Released 2.1.0 refuses the upgraded database | **FAIL** | PASS | **FAIL** |
+| The same with the published 2.1.0 Docker image, SQLite only | **FAIL**, starts normally | PASS, stops and names the unknown migration | NOT RUN |
 | Two programs start together, PostgreSQL | **FAIL**, one crashes | PASS | PASS |
 | Existing `schema_migrations` history | Kept, but no longer updated | Kept and updated | Kept, but no longer updated |
 
-The real `scripts/migrate.js --local` was also run through the wrangler command line: 5 of 5 scenarios pass.
+The Docker image check was made after the first version of this report (`migrations/released-image.mjs`). The real `scripts/migrate.js --local` was also run through the wrangler command line: 5 of 5 scenarios pass.
 
 Four points about A:
 
@@ -157,6 +162,8 @@ Four points about A:
 - Drizzle's own way to adopt an existing database (`init`) refuses when more than one migration ships. A site that skips a version always has more than one.
 - The old runner and the table half of `sql-pg.js` have to stay as long as sites on older versions may upgrade. A adds a second migration system; it does not replace the first.
 - The generated rebuilds stop on the view, the triggers or the foreign keys. After the view is dropped by hand, the rebuild of `messages` commits and the related rows are gone.
+
+**Found in 2.2:** the hand-written rebuilds in this evaluation copied rows with `SELECT *`. On a site upgraded from 1.0, 13 tables (including `messages` and `cards`) have a different column order from `schema.sql`, so that copy puts values in the wrong columns. The tests here only used new databases and missed it. The working examples are now `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`.
 
 Rebuilding `cards` is hard for everyone: the working version is 18 statements that park the related rows first. The existing runner has one advantage, because it runs `schema.sql` after every upgrade and so restores triggers and views by itself.
 
@@ -202,9 +209,9 @@ Each step is one pull request into `integrate/backend-modernization`.
 | 2.2 | Make rebuilds safe: a test runs each new migration on related rows and fails if any disappear. The parked-rows recipe goes into `CONTRIBUTING.md` | The careless rebuild from this evaluation is stopped by the test |
 | 2.3 | Close the restore lock gap: adapters return rows from `batch`; the lock and the workspace fence cover `RETURNING`; the nine calls use it | The slice 5 tests are in `scripts/`, fail before the change, and pass on SQLite and PostgreSQL. `worker-smoke` covers D1 |
 | 2.4 | Move group 2 (`join`, `human-intros`, `force-stop`, `recovery`, 25 APIs) with the generated types. Write down every SQL mistake that review or tests catch | Same behavior on SQLite, D1 and PostgreSQL |
-| 2.5 | Decide on Kysely with that list. **Owner decision** | See below |
+| 2.5 | Final comparison of D and B, and the conventions for new database code. **Owner decision** | See below |
 
-**When to choose Kysely in 2.5:** if group 2 produced several mistakes that Kysely would have caught, or if queries with many optional filters became hard to read. It uses the same generated types and the same adapters, so waiting costs nothing. If neither happened, stop at D.
+**How 2.5 is decided:** by comparing D with B on the same modules, with compile-time SQL safety and developer experience weighted as in section 1. The evidence is the log from 2.4 (SQL mistakes and what caught them, readability, queries built from parts, type assertions, tests needed) and the same group 2 queries written in Kysely on the research branch. B uses the same generated types, adapters and migrations, so waiting until then costs nothing. The first version of this report would have stopped at D unless group 2 produced several mistakes; that bar no longer applies.
 
 **Rollback:** no step changes the schema or the migration history, so each one can be reverted on its own.
 

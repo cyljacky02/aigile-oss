@@ -9,7 +9,7 @@ import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
-import { registerForceStop } from './force-stop.js';
+import { forceStop } from './force-stop.ts';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
 import { registerApprovals } from './approvals.js';
@@ -33,17 +33,17 @@ import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from 
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
 import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
-import { registerJoin, joinOpen } from './join.js'; // 申請加入專案
+import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
 import { defaultColumns, insertColumns, readColumns, registerProjectBoard } from './project-board.js';
 import { projectTemplates, readVisibility } from './project-templates.ts';
-import { registerRecovery } from './recovery.js';
+import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { createDirectoryAccess } from './directory-auth.js';
 import { registerDocs, DOC_MAX_TOTAL_BYTES } from './docs.js'; // 專案文件區
 import { registerKbPages } from './kb-pages.js'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
 import { registerFlowExt } from './flow-ext.js';
-import { registerHumanIntros } from './human-intros.js';
+import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
 import { registerReviews } from './reviews.js'; // 審查者
@@ -5316,7 +5316,7 @@ ${ending}`;
     event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
   api.route('/', auditLog({ db, requireAdmin, workspaceOf }));
-  const recovery = registerRecovery({ route, db, ApiError, invalid, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
+  const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
     adminRecoveryNotice, expireRecoveryFiles,
     isAdmin: async (ctx, me) => {
@@ -5331,6 +5331,7 @@ ${ending}`;
       live.toPeople(viewers.filter(p => projectsOf(p).includes(row.project)).map(p => p.id), type, { project: row.project, id: row.id }, workspace);
     },
   });
+  api.route('/', recovery.routes);
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
@@ -5365,7 +5366,10 @@ ${ending}`;
       if (p && roIn(p, pj)) throw new ApiError(400, 'READ_ONLY_MEMBER', `${p.name} 在「${nameOf(pj)}」是唯讀，不能當負責人、交接對象或決策者。`);
     }
   }
-  const joinApi = registerJoin({ requireDiscoverable, workspaceAdmin, platformAdmin, liveTo: (ids, type, data) => live?.toPeople(ids, type, data), route, db, ApiError, invalid, readJson, randId, nowIso, requireHuman, peopleMap, projectsOf, PROJECTS, nameOf, loadProjects, projectRows: () => projectRows, loadLeaders, adminOf, applyMembership, loadProjectRoles, saveProjectRoles, projRoles: () => projRoles, readRole, loadReadOnly, invalidatePeople, projEvent });
+  const joinApi = joinRequests({ db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
+    projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
+    liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
+  api.route('/', joinApi.routes);
   // 知識庫管理（補建索引、整理 AI 設定）：群組管理員或這個專案的 leader（人類）
   const kbHooks = {}; // 文件區抽字、上傳、刪除時通知知識頁模組（卡片模組建好後才填）
   const kbManager = async (ctx, me, pj) => {
@@ -5426,7 +5430,8 @@ ${ending}`;
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ db, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
-  const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
+  const introsApi = memberIntros({ db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
+  api.route('/', introsApi.routes);
   const legacyStages = registerFlowStage({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
     cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn,
     peopleMap, createMessage, ApiError, invalid, readJson, nowIso });
@@ -5468,7 +5473,8 @@ ${ending}`;
     return onboardingText(base, { ...ai, token_expires_at: expires }, { consent: true, oneLine: true, tool, token });
   }
   let flowExt = null;
-  forceStopApi = registerForceStop({ route, db, ApiError, requireHuman, readJson, peopleMap, ring: ringDoorbell, realtime: !!live || !!(SB_URL && SB_KEY) });
+  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live || !!(SB_URL && SB_KEY) });
+  api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
   flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), guard: config.cloudGuard, net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
@@ -5533,8 +5539,9 @@ ${ending}`;
     onlyParams(url, ['project'], 'GET /api/response-items');
     const project = url.searchParams.get('project');
     if (project && !projectsOf(me).includes(project)) throw new ApiError(403, 'FORBIDDEN', '無法檢視這個專案');
+    const inScope = path => workspaceOf(me) === 'default' || scopedWorkspaceRoute(path);
     const source = (path, params = '') => {
-      if (workspaceOf(me) !== 'default' && !scopedWorkspaceRoute(path)) return { items: [] };
+      if (!inScope(path)) return { items: [] };
       return jsRoutes.get(`GET ${path}`).handler({ ...args, url: new URL(path + params, url) });
     };
     const human = me.kind === 'human';
@@ -5548,7 +5555,7 @@ ${ending}`;
       human ? source('/api/flow-qa') : { items: [] },
       human ? source('/api/flow-v2/overdue') : { items: [] },
       human ? source('/api/flow-v2/delegated') : { items: [] },
-      human ? source('/api/join-requests') : { items: [] },
+      human && inScope('/api/join-requests') ? joinApi.pendingRequests(ctx, me) : [],
       human ? source('/api/skills') : { items: [] },
       human ? source('/api/reviews/mine') : { items: [] },
       human ? source('/api/suggestions', '?limit=200') : { items: [] },
@@ -5576,7 +5583,7 @@ ${ending}`;
       recipientId: me.id, human, notices,
       decisions: team.decisions,
       cards: cards.items, steps, flow: [...qa.items, ...late.items, ...delegated.items],
-      joins: joins.items.filter(row => due(row.project, row.createdAt)),
+      joins: joins.filter(row => due(row.project, row.createdAt)),
       skills: skills.items.filter(row => row.canReview && due(row.project, row.uploadedAt)),
       reviews: reviews.items, suggestions: suggestions.items, projectRequests: projectRequests.items,
     });
@@ -5674,7 +5681,7 @@ ${ending}`;
     })) : [];
     // AI 詳情的「工具・模型」（模型是 AI 接上、送審、審查時自己回報的；列表不顯示）
     const aiTm = await reviewsApi.aiInfo();
-    const intros = await introSummaries(me, people, project);
+    const intros = await introsApi.summaries(me, people, project);
     const toolModel = m => (m.memberType !== 'ai' ? m : { ...m, aiTool: aiTm.tools.get(m.participantId) || null, aiModel: (r => (r ? { model: r.model, via: r.via, at: r.at } : null))(aiTm.reported.get(m.participantId)) });
     // 強制停止狀態不跟團隊快取走，按下去馬上看得到
     const forced = await forceStopApi.all();
