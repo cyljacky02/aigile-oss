@@ -54,7 +54,8 @@ export async function assertNoSqliteLeftBehind({ url, schema = 'public' }, file)
 /** 一條不進連線池的專用連線 */
 export async function connectPg(url) {
   const client = new pg.Client({ connectionString: url, keepAlive: true, connectionTimeoutMillis: 10_000 });
-  await client.connect();
+  try { await client.connect(); }
+  catch (e) { throw new Error(`連不上 Postgres（${describeUrl(url)}）：${e.message || e.code}`, { cause: e }); }
   return client;
 }
 
