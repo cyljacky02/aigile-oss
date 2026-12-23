@@ -46,10 +46,10 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
 - 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬（用 `scripts/contract-kit.mjs`，新舊各跑一次、設 `CONTRACT_LOG` 就能逐字比對）。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
-- `src/*.ts` 在 Node 和 Workers 都要能跑，只用 Web 標準 API；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
+- `src/*.ts` 只用 Web 標準 API（沒有放 Node 的型別）；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
 - `/api/response-items` 會直接呼叫另外 8 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用（例如 `join.ts` 的 `pendingRequests`）。
 - 資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`，不要自己寫 interface。它只保證欄位名稱和型別跟 `schema.sql` 一致，不檢查 SQL 有沒有選這些欄位，所以每句 SQL 都要有測試跑過。
-- `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱；`node scripts/worker-smoke.mjs` 用本機 workerd 跑一遍 Workers 版。
+- `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
 
 ## 相依套件
 
@@ -58,7 +58,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 平台內建的功能夠用就用內建的，例如 `fetch`、Web Crypto、`node:sqlite`。
 - 維護良好的套件能明顯改善可維護性、正確性、安全性或開發效率時，就用套件，不要自己重寫一份。
 - PR 要寫清楚為什麼需要這個套件、為什麼內建功能不夠。
-- 伺服器執行要用的放 `dependencies`，版本寫死，而且要能在 Node 和 Workers 上跑。只有某個功能才用到的放 `optionalDependencies`，沒裝時要說清楚怎麼裝。其餘放 `devDependencies`。
+- 伺服器執行要用的放 `dependencies`，版本寫死。只有某個功能才用到的放 `optionalDependencies`，沒裝時要說清楚怎麼裝。其餘放 `devDependencies`。
 - 例外：`public/*.mjs` 和 `packages/aigile-launcher` 會下載到成員的電腦直接執行，那裡沒有 `npm install`，所以只能用 Node 內建功能。
 
 ## 資料表變更
@@ -70,7 +70,6 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 3. 執行 `node scripts/db-tables.mjs`，重新產生 TypeScript 用的 `src/db-tables.ts`。忘了的話 `npm run server:check` 和 CI 會失敗。
 
 - Docker／本機（`node server.js`）啟動時自動套沒套過的，每個升級一個交易；失敗會整個回復、印出檔名與原因、停止啟動。已套過的記在資料庫的 `schema_migrations` 表。
-- Cloudflare D1：`npm run cf:db:migrate` 一次套完（`npm run deploy` 也會先跑）；`-- --local` 對本機模擬的 D1。
 - **不要直接 `DROP TABLE` 重建。** 升級時外鍵是開著的，參照這張表的資料可能連帶被刪掉或清空，而且不一定會報錯。能用 `ALTER TABLE` 就用；SQLite 真的要重建時，照 `scripts/fixtures/rebuild-messages.sql` 和 `rebuild-cards.sql`：
   1. 拿掉用到這張表的 view 和觸發器，升級後 `schema.sql` 會建回來。
   2. 把參照這張表的資料搬到 `keep_…`，原本的清掉，並記下流水號（`sqlite_sequence`）。`PRAGMA defer_foreign_keys` 不夠。
@@ -82,15 +81,9 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 ## 發佈後要人工確認
 
-測試沒辦法真的按「部署到 Cloudflare」與連 GitHub，第一次公開 push 或改了 `wrangler.toml`、`package.json` 的 `deploy`／`cloudflare` 後，用一個沒部署過的 Cloudflare 帳號實際走一次：
+測試不會真的查 GitHub 的新版本，發佈後看一次：
 
-1. 打開 README 的「Deploy to Cloudflare」按鈕，確認它讀到這個 repo，並列出 D1（`DB`）與 R2（`DOCS`）要新建、說明文字是 `package.json` 的 `cloudflare.bindings`。
-2. 確認有要你填 `ADMIN_PASSWORD`、`ROOM_CODE`（來自 `.dev.vars.example`）。
-3. 建置紀錄裡 `npm run deploy` 有跑 `node scripts/migrate.js`（印出「全新的 D1：建立資料表」與「完成：資料庫版本 N」），而且成功。
-4. 部署完開網址，用 admin 和你填的密碼登入，會要你改帳號密碼，改完出現「第一次設定」。
-5. 上傳一份專案文件、下載回來（確認 R2 綁定有效）；發一則訊息、建一張卡。
-6. 帳號沒開通 R2 時按鈕會怎樣：照 README 刪掉 `[[r2_buckets]]` 後能部署、其他功能正常。
-7. 管理頁「有新版本」：在 GitHub 發一個比目前版本新的 release，管理員打開「成員與權限 › 系統」看得到提示（一天查一次，可設 `UPDATE_CHECK=0` 關掉）。
+- 管理頁「有新版本」：在 GitHub 發一個比目前版本新的 release，管理員打開「成員與權限 › 系統」看得到提示（一天查一次，可設 `UPDATE_CHECK=0` 關掉）。
 
 ## 授權
 

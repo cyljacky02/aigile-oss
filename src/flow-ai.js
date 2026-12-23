@@ -172,7 +172,7 @@ const projectArgs = pj => {
 };
 export const clearFlowAiHistory = pj => [`DELETE FROM app_settings WHERE ${inProject}`, projectArgs(pj)];
 
-export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles, v2On, workflowRead, hosted = false, cloud, writeDm, readJson, ApiError, invalid, randId, nowIso }) {
+export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles, v2On, workflowRead, cloud, writeDm, readJson, ApiError, invalid, randId, nowIso }) {
   const path = '/api/projects/:id/flow-ai';
   const day = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10); // 台北時間
   async function gate(ctx, me, pj) {
@@ -216,7 +216,7 @@ export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isMana
     const prefix = historyPrefix(pj);
     const count = await db.get(`SELECT COUNT(*) AS n FROM app_settings WHERE ${inHistory}`, prefix.length, prefix);
     const { info } = await baseline(pj, s.flowId, ctx);
-    return { ready: models.length > 0 || ais.some(a => a.online) || !!s.wait, hosted, models, talkers: ais, limits: { turns: FLOW_AI_LIMITS.turns, tokens: FLOW_AI_LIMITS.tokens, dayTokens: FLOW_AI_LIMITS.dayTokens, files: FLOW_AI_LIMITS.files, fileChars: FLOW_AI_LIMITS.fileChars }, today: await used(pj), session: pub(s), baseline: info, historyCount: Number(count.n) };
+    return { ready: models.length > 0 || ais.some(a => a.online) || !!s.wait, models, talkers: ais, limits: { turns: FLOW_AI_LIMITS.turns, tokens: FLOW_AI_LIMITS.tokens, dayTokens: FLOW_AI_LIMITS.dayTokens, files: FLOW_AI_LIMITS.files, fileChars: FLOW_AI_LIMITS.fileChars }, today: await used(pj), session: pub(s), baseline: info, historyCount: Number(count.n) };
   }
   route('GET', path, async ({ ctx, me, params }) => {
     await gate(ctx, me, params.id);

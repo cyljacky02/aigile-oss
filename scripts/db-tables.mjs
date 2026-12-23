@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-// 三種資料庫讀出來的值。BLOB：Node 與 Postgres 是 Uint8Array，D1 是一般陣列
-const TYPES = { TEXT: 'string', INTEGER: 'number', BIGINT: 'number', BLOB: 'Uint8Array | ArrayBuffer | number[]' };
+// SQLite 和 Postgres 讀出來的值一樣
+const TYPES = { TEXT: 'string', INTEGER: 'number', BIGINT: 'number', BLOB: 'Uint8Array' };
 const file = new URL('../src/db-tables.ts', import.meta.url);
 
 const db = new DatabaseSync(':memory:');

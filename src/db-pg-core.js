@@ -1,4 +1,4 @@
-// Postgres 查詢轉接（Node 的 db-pg.js 與 Worker 的 db-pg-hyperdrive.js 共用）：不讀檔，兩邊都能打包。
+// Postgres 查詢轉接（db-pg.js 與 scripts/admin-rescue.js 共用）：不讀檔、不做資料庫升級。
 import { queryToPg } from './sql-pg.js';
 
 // Postgres 回傳的型別換成跟 node:sqlite 一樣：bigint／numeric → Number、boolean → 1／0、bytea → Uint8Array

@@ -22,7 +22,6 @@ body:
       options:
         - Docker (docker compose)
         - Node locally (npm start)
-        - Cloudflare Workers
     validations:
       required: true
   - type: textarea

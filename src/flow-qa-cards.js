@@ -151,7 +151,7 @@ export function registerFlowQa({ route, db, approvals, after, v2Projects, ready,
     const x = await open(params.id, me, ctx, 'canAnswer');
     const items = cleanAnswers(body?.answers, valueOf(x.e.value).questions, invalid);
     const at = nowIso();
-    // 同時送出：同一人只收一份；「其中一位」只收第一份；包成一次 D1 batch
+    // 同時送出：同一人只收一份；「其中一位」只收第一份；包成一次 batch
     const [r] = await db.batch([
       [INSERT + `SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'answer' AND round = ?${x.def.mode === 'all' ? ' AND by_id = ?' : ''})`,
         [x.c.seq, x.e.step_id, x.e.condition_id, 'answer', x.e.seq, JSON.stringify({ to: x.e.seq, items }), null, me.id, at, x.c.seq, x.e.step_id, x.e.condition_id, x.e.seq, ...(x.def.mode === 'all' ? [me.id] : [])]],

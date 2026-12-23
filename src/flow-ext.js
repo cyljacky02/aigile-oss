@@ -64,10 +64,10 @@ const sameTo = (a, b) => !!a && !!b && a.kind === b.kind && (a.id || '') === (b.
 const parse = (v, d = {}) => { try { return JSON.parse(v) ?? d; } catch { return d; } };
 const settingKey = p => 'flowExt:' + p, scriptKey = id => 'launcherScripts:' + id, statKey = p => 'flowExtStat:' + p;
 const day = (t = Date.now()) => new Date(t + 8 * 3600_000).toISOString().slice(0, 10); // 「今天幾則」照台灣時間
-// 對外網址的規則，兩版共用，用設定切：
-// cloud（平台版）：公開的 https、http 網域；不能直接打 IP（Cloudflare Workers 的 fetch 只能連網域，設得起來也永遠失敗）、不能打內網
-// lan（開源版預設）：http、內網、IP 都可以，因為站台跟要打的系統常在同一個網路
-// strict（開源版，管理員在啟動設定 FLOW_NET=strict 關掉）：只能公開的 https，IP 可以；不能 http、不能打內網
+// 對外網址的規則，管理員在啟動設定用 FLOW_NET 切：
+// cloud：公開的 https、http 網域；不能直接打 IP、不能打內網
+// lan（預設）：http、內網、IP 都可以，因為站台跟要打的系統常在同一個網路
+// strict：只能公開的 https，IP 可以；不能 http、不能打內網
 // 雲端 metadata、帳密寫在網址裡，三種都擋
 export const FLOW_NETS = { cloud: { http: true, ip: false, lan: false }, strict: { http: false, ip: true, lan: false }, lan: { http: true, ip: true, lan: true } };
 export function checkFlowUrl(raw, net = 'cloud') {
@@ -85,7 +85,7 @@ export function checkFlowUrl(raw, net = 'cloud') {
 }
 export const hasExt = flow => !!flow?.steps?.some(s => s.hooks?.length || s.auto);
 
-export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, guard, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
   const deliveries = deliveryStore(db);
   const human = me => { if (me?.kind !== 'human') throw new ApiError(403, 'HUMAN_ONLY', '連線、腳本、開關只有專案負責人能在網頁設，AI 不能動；需要新的連線就發 [需確認] 請專案負責人加'); };
   const extOf = async pj => ({ on: false, sendTitle: false, failTo: null, conns: [], ...(await getJson(settingKey(pj)) || {}) });
@@ -144,7 +144,6 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const snapshot = deliveryRequest({ method, url: `${new URL(chk.url).protocol}//${chk.host}/••••`, headers: h, payload, mask });
     const out = o => ({ ...o, ms: Date.now() - t0, targetHash, ...snapshot });
     try {
-      if (!test && guard) await guard(chk.url);
       const [r, response] = await whileWaiting(async () => {
         const got = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
         return [got, await captureDeliveryResponse(got, mask)];
@@ -1018,8 +1017,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
   // ---- 排程：重送、撿回送到一半的、逾時 ----
   async function tick(now = Date.now()) {
     const rows = await db.all(`SELECT * FROM flow_runs WHERE state IN ${OPEN} AND next_at <= ? ORDER BY next_at LIMIT ${BATCH}`, now);
-    // 免費 Worker 的 D1 查詢與 fetch 額度共享單次調用。卡片背景有既有流量，
-    // 新投遞佇列每輪最多四筆，避免同一輪盡量把上限用滿。
+    // 投遞一筆一筆送，每筆可能等到逾時：每輪最多四筆，不拖住同一輪的其他排程工作。
     const outbound = await deliveries.due(now, Math.max(1, Math.min(4, BATCH - rows.length)));
     await deliveries.expire(now);
     if (!rows.length && !outbound.length) return 0;

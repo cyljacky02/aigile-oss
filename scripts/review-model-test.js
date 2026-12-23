@@ -15,7 +15,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { DatabaseSync } from 'node:sqlite';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rvmodel-'));

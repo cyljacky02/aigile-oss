@@ -1,7 +1,7 @@
 // 驗收測試：專案文件區（每個專案一個長期保存的文件區，有資料夾、可多選上傳）
 // 修正前：檔案只能掛在訊息上、單檔 2 MB、1 小時自動刪除、一次一個，沒有地方放長期共用的文件（/api/projects/:id/docs 404）
 // 修正後：專案成員可在文件區建資料夾（兩層內）、放檔、改名、搬移、刪除，留紀錄；別專案的人（含 API）看不到；
-//         唯讀成員只能看／下載；單檔 20 MB、類型白名單與巨集檢查照舊；文件不會自動消失；本體存 R2（測試用記憶體假儲存）
+//         唯讀成員只能看／下載；單檔 20 MB、類型白名單與巨集檢查照舊；文件不會自動消失；本體存 docStorage（測試用記憶體）
 // 用法：node scripts/project-docs-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +10,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { dirStorage } from '../src/storage-dir.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
@@ -111,8 +111,8 @@ try {
   let list = (await req(chen.token, `/api/projects/${pj}/docs`)).body;
   const doc = list.items.find(d => d.name === '需求.pdf');
   assert.equal(list.items.length, 4); assert.equal(doc.folderId, spec.folderId); assert.equal(doc.uploader.name, '陳昭宇');
-  assert.equal(store.map.size, 4, '本體存在文件儲存（R2），不在 D1');
-  assert.equal((await db.get('SELECT COUNT(*) AS n FROM file_chunks')).n, 0, 'D1 沒有文件本體');
+  assert.equal(store.map.size, 4, '本體存在文件儲存，不在資料庫');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM file_chunks')).n, 0, '資料庫沒有文件本體');
 
   // 下載
   r = await req(chen.token, doc.downloadUrl);
@@ -170,7 +170,7 @@ try {
   assert.equal(list.items.length, 3, '排程清除後文件都還在');
   assert.equal((await req(chen.token, list.items[0].downloadUrl)).status, 200);
 
-  // 沒綁 R2：文件區回 503（清單照常、標示未開通），其他功能不受影響
+  // 沒給 docStorage：文件區回 503（清單照常、標示未開通），其他功能不受影響
   const app2 = createApp({ db, storage: dbStorage(db), docText, config: { openJoin: '1', rateLimitPerMin: '100000' } });
   const r2 = await app2(new Request(`${BASE}/api/projects/${pj}/docs?name=a.pdf&declared=true`, { method: 'POST', headers: { Authorization: `Bearer ${chen.token}` }, body: pdf }), BASE);
   assert.equal(r2.status, 503); assert.equal((await r2.json()).error.code, 'DOCS_DISABLED');
@@ -189,8 +189,6 @@ try {
   assert.match(docText, /\/api\/projects\/:id\/docs/, '規格寫明專案文件區 API');
   const web = fs.readFileSync(new URL('../web/src/features/docs/components/docs-tab.tsx', import.meta.url), 'utf8');
   assert.match(web, /\/docs`/, '網頁有文件區'); assert.match(web, /multiple/, '可多選上傳'); assert.match(web, /專案文件/);
-  const wr = fs.readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(wr, /binding = "DOCS"/, 'wrangler 有 R2 綁定設定（開通前註解）');
   for (const type of ['工作', '人類紀錄']) {
     const project = decodeURIComponent(pj);
     const card = await req(chen.token, '/api/cards', 'POST', { type, project, title: 'Attachments', requestId: 'files-' + type });

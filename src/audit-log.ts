@@ -1,6 +1,6 @@
 // 管理稽核查詢：目前工作區內、只有管理員能讀
 import { Hono } from "hono";
-import * as z from "zod"; // 用 * 才能去掉沒用到的部分，Workers 版小 80 KB
+import * as z from "zod";
 import {
   ApiError,
   invalid,

@@ -1,15 +1,12 @@
 // 主機救援：產生一次性管理員登入連結（15 分鐘、用一次就失效）。網頁沒有按鈕、也沒有 API 可以叫，
-// 只有拿著主機部署權限的人能跑（正式環境要 wrangler 已登入那個 Cloudflare 帳號）。只救管理員；其他人忘記密碼請管理員「重設登入」。
-// 用法：
-//   npm run admin-rescue                                   正式環境（Cloudflare D1）
-//   DATABASE_URL=postgres://… npm run admin-rescue         正式環境（Worker 接 Postgres；用資料庫直連字串，不做升級）
-//   npm run admin-rescue -- --local [資料夾] [--base 網址]   本機 node server.js（預設 ./data、http://localhost:3000）
-//     本機版用 Postgres 時（有設 DATABASE_URL）照同一組設定連 Postgres，資料夾參數不用給
+// 只有拿著主機部署權限的人能跑。只救管理員；其他人忘記密碼請管理員「重設登入」。
+// 用法（資料庫設定跟伺服器同一組：有設 DATABASE_URL 就連 Postgres，沒設就開 DATA_DIR 的 SQLite，預設 ./data）：
+//   APP_URL=https://你的網址 npm run admin-rescue             連結用對外網址（或加 --base https://你的網址）；Postgres 不做升級
+//   npm run admin-rescue -- --local [資料夾] [--base 網址]   連結用 http://localhost:3000
 // 每次產生都記在 rescue_links（誰＝主機使用者@主機名稱、何時），並在管理員的收件匣發一則安全通知。
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.js';
 
@@ -34,23 +31,13 @@ const ADMIN_SQL = `SELECT id, name, ${RESCUE_SCOPE_SQL} AS scope FROM participan
   )) ORDER BY is_admin DESC, created_at, id LIMIT 1`;
 const recordScope = "INSERT INTO app_settings (key, value) VALUES (?, ?)";
 
-// 正式環境：透過 wrangler 對 D1 下指令（跟 scripts/migrate.js 一樣用 --command）
-function d1(sql) {
-  const win = process.platform === 'win32';
-  const arg = win ? `"${sql.replace(/"/g, '\\"')}"` : sql;
-  const r = spawnSync('npx', ['--yes', 'wrangler@4', 'd1', 'execute', 'aigile-switch', '--remote', '--json', '--command', arg], { cwd: ROOT, shell: win, encoding: 'utf8' });
-  if (r.status !== 0) { console.error(r.stderr || r.stdout); throw new Error('wrangler 執行失敗：要有這個 Cloudflare 帳號的部署權限（npx wrangler login）'); }
-  const out = JSON.parse(r.stdout.slice(r.stdout.indexOf('[')));
-  return out.flatMap(x => x.results || []);
-}
-
 const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
 const now = Date.now();
 const hash = await sha256(token);
 const linkId = randId('rsc'), noticeId = randId('ntc');
 let admin;
-const dataDir = path.resolve(opt('--local') && !opt('--local').startsWith('--') ? opt('--local') : path.join(ROOT, 'data'));
-if (local && (process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL)) { // 本機版用 Postgres（DATABASE_URL，跟 server.js 同一組設定）
+const dataDir = path.resolve(opt('--local') && !opt('--local').startsWith('--') ? opt('--local') : process.env.DATA_DIR || path.join(ROOT, 'data'));
+if (process.env.DATABASE_URL ? local : process.env.AIGILE_TEST_PG_URL) { // 跟 server.js 同一組設定
   const { openPgDb, pgTarget } = await import('../src/db-pg.js');
   const pg = pgTarget(process.env, dataDir);
   const db = await openPgDb(pg.url, { legacyProjects: false, schema: pg.schema, max: 1 });
@@ -63,7 +50,7 @@ if (local && (process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL)) { // 
       [recordScope, ['rescue_scope:' + linkId, admin.scope]],
     ]);
   } finally { await db.close(); }
-} else if (process.env.DATABASE_URL) { // 正式環境接 Postgres：只讀寫救援要用的三張表，不跑資料庫升級（用舊版工作樹救援也不動結構）
+} else if (process.env.DATABASE_URL) { // 只讀寫救援要用的三張表，不跑資料庫升級（用舊版工作樹救援也不動結構）
   const pg = (await import('pg')).default;
   const { typesFor, pgAdapter } = await import('../src/db-pg-core.js');
   const { describeUrl } = await import('../src/db-pg.js');
@@ -80,7 +67,7 @@ if (local && (process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL)) { // 
       [recordScope, ['rescue_scope:' + linkId, admin.scope]],
     ]);
   } finally { await db.close(); }
-} else if (local) {
+} else {
   const { DatabaseSync } = await import('node:sqlite');
   const file = path.join(dataDir, 'switch.db');
   if (!fs.existsSync(file)) throw new Error('找不到資料庫：' + file);
@@ -94,14 +81,6 @@ if (local && (process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL)) { // 
     db.prepare(recordScope).run('rescue_scope:' + linkId, admin.scope);
     db.exec('COMMIT');
   } finally { db.close(); }
-} else {
-  admin = d1(ADMIN_SQL)[0];
-  if (!admin) throw new Error('群組還沒有管理員');
-  // 值都是這支程式產生的（id、雜湊、時間、已過濾的主機名稱），沒有外部輸入
-  const quoted = value => "'" + String(value).replaceAll("'", "''") + "'";
-  d1(`INSERT INTO rescue_links (id, token_hash, participant_id, created_by, created_at, expires_at) VALUES ('${linkId}', '${hash}', ${quoted(admin.id)}, '${who}', ${now}, ${now + TTL_MS}); `
-    + `INSERT INTO account_notices (id, participant_id, kind, detail, created_at) VALUES ('${noticeId}', ${quoted(admin.id)}, 'rescue_link', '${who}', ${now}); `
-    + `INSERT INTO app_settings (key, value) VALUES ('rescue_scope:${linkId}', ${quoted(admin.scope)});`);
 }
 console.log(`一次性管理員登入連結（15 分鐘有效，用一次就失效）：\n${base}/rescue/${token}\n`);
 console.log(`管理員：${admin.name}。已記錄（${who}，${new Date(now).toLocaleString('zh-TW')}），並在管理員的收件匣發安全通知。`);

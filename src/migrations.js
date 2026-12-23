@@ -2,7 +2,7 @@
 // 同時把 src/schema.sql 改成最新的完整結構。已經套過的升級記在 schema_migrations 表。
 // - 全新的站：直接用最新的 schema.sql 建表，現有升級全部標成「已套過」（schema.sql 已經包含它們）
 // - 舊站：照編號套還沒套過的，每個一個交易；失敗就回復、丟出 MigrationError（說哪個檔、什麼錯），不帶著壞資料啟動
-// Docker／本機（node:sqlite）用 migrateNode；Cloudflare D1 用 scripts/migrate.js（同一份 planMigrations）
+// SQLite 用 migrateNode，Postgres 用 db-pg.js 的 migratePg（同一份 planMigrations）
 import fs from 'node:fs';
 import path from 'node:path';
 

@@ -1,5 +1,17 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — PostgreSQL only, Node.js only
+
+The owner decided that PostgreSQL is the only supported runtime database and Node.js the only backend runtime. SQLite as a runtime database, Cloudflare Workers, D1, Hyperdrive and their deployment tooling are discontinued. This is approved, not up for evaluation. It replaces "SQLite on a single host is the primary deployment" (2026-12-22) and "Generated types now, Kysely decided in 2.5, no Drizzle" (2026-12-23, below).
+
+- **Fixed:** Node.js, TypeScript for new and moved modules, Hono, Zod, PostgreSQL through `pg` and `DATABASE_URL`, native PostgreSQL SQL. PostgreSQL 18 for new installations and development. Older supported versions are not dropped without the owner.
+- **Open, owner decides from an ADR:** ORM or query builder, who owns the schema, migration tooling. Drizzle is evaluated again because its constraints changed. Nothing that depends on the answer is built before that.
+- **Keep:** the upgrade path of every existing PostgreSQL site, released migrations, and a tested way to move SQLite and D1 sites to PostgreSQL. Migration tools may keep SQLite as an isolated dependency.
+- **Not part of this:** JSONB, UUID or timestamp redesigns, product or frontend rewrites, a bundled PostgreSQL installer.
+- PRs go into `integrate/backend-modernization`. Merging into `main`, releasing and deploying still need the owner.
+
+Reopen if existing data cannot be moved safely, or a supported PostgreSQL version would have to be dropped.
+
 ## 2026-12-23 — Generated types now, Kysely decided in 2.5, no Drizzle
 
 The owner approved alternative D of the [database evaluation](../research/database-architecture-evaluation.md) as the immediate direction, not necessarily as the final architecture: keep the SQL, adapters and migration system, and add row types generated from `src/schema.sql`. Do not adopt Drizzle or replace the migration system. Whether to add Kysely as a compile-only query builder is decided by the owner in step 2.5, with compile-time SQL safety and long-term developer experience weighted significantly because AI agents write most of the code. The prototypes stay on `cyljacky02/refactor/backend-modernization-phase-2`, which must not be deleted. Reopen Drizzle only under the conditions in section 8 of the evaluation.
