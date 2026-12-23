@@ -1,0 +1,10 @@
+# 用自己的 Postgres（自架或雲端），不開內附的資料庫。.env 設好 DATABASE_URL 之後：
+#   docker compose -f docker-compose.yml -f docker-compose.external.yml up -d
+# Use your own PostgreSQL instead of the bundled one. Set DATABASE_URL in .env first.
+services:
+  aigile:
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - PGPASSWORD=${PGPASSWORD:-}
+    depends_on: !reset {}
+  postgres: !reset null
