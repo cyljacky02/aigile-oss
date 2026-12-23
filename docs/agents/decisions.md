@@ -1,5 +1,13 @@
 # Fork maintenance decisions
 
+## 2026-12-23 — Backend modernization collects on its own branch
+
+The owner chose to merge every backend modernization PR into `integrate/backend-modernization` and merge that branch into `main` once, when the whole modernization is done. Agents may merge backend modernization PRs into it after review and checks. Merge `main` into it regularly so the final merge stays small. The final merge into `main` still needs the owner. Reopen if part of the work has to ship earlier.
+
+## 2026-12-23 — Record flaky tests, do not rerun CI for them
+
+When the only failures in a CI run are tests that passed on the automatic retry and are unrelated to the change, record them in #44 and continue. Do not rerun CI or wait for it. A test that fails twice, or a failure the change could have caused, still has to be investigated before merging. This covers development branches; release tags still need a passing CI run because `release.yml` requires it. Reopen if a recorded test turns out to hide a product defect.
+
 ## 2026-12-23 — Minimal, justified dependencies instead of zero
 
 The owner accepted `hono` and `zod` as required packages and replaced the zero-dependency rule with "minimal, justified dependencies": prefer native platform capabilities, and introduce a well-maintained library when it meaningfully improves maintainability, correctness, security or developer productivity. This covers the server and the web UI. Scripts downloaded to members' computers (`public/*.mjs`, `packages/aigile-launcher`) still use Node built-ins only, because nothing installs packages there. The working rules are in `CONTRIBUTING.md`. Reopen if a required package stops being maintained or cannot run on both Node and Workers.
