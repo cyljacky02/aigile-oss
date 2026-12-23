@@ -1,0 +1,5 @@
+import fs from 'node:fs'; const [a,b]=process.argv.slice(2).map(f=>fs.readFileSync(f,'utf8').trim().split('\n').map(JSON.parse)); let calls=0, rows=0; const bad=new Map();
+if(a.length!==b.length) console.log('LENGTH',a.length,b.length);
+a.forEach((x,i)=>{const y=b[i]; if(!x.table){calls++; for(const z of [x,y]) if(z.result?.fields) z.result.fields.sort((p,q)=>JSON.stringify(p)<JSON.stringify(q)?-1:1); if(JSON.stringify(x)!==JSON.stringify(y)) bad.set('call '+x.method+' '+x.url,[JSON.stringify(x).slice(0,300),JSON.stringify(y).slice(0,300)]); return;}
+ if(x.rows.length!==y.rows.length) bad.set(x.table+' count',[x.rows.length,y.rows.length]); x.rows.forEach((r,j)=>{rows++; for(const k in r) if(JSON.stringify(r[k])!==JSON.stringify(y.rows[j]?.[k])) { if(x.table==='messages'&&k==='payload_hash') continue; if(/_ver$/.test(r.key??'')||x.table==='app_settings'&&/_ver$|runtime:/.test(r.key)) continue; bad.set(x.table+'.'+k+(r.key?' '+r.key:''),[r[k],y.rows[j]?.[k]]);}});});
+console.log(JSON.stringify({calls,rows,different:bad.size})); for(const [k,v] of [...bad].slice(0,6)) console.log(k,JSON.stringify(v).slice(0,400));
