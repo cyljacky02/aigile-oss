@@ -221,7 +221,7 @@ export function memberIntros({
       const admin = adminOf.is(people, me);
       if (!admin && !projectsOf(me).includes(project))
         throw forbidden("Project membership required");
-      const leaders = (await loadLeaders(true))[project] ?? [];
+      const leaders = (await loadLeaders(true))[project];
       const roles = await loadProjectRoles(true);
       const rows = await db.all<
         Row<
@@ -253,12 +253,12 @@ export function memberIntros({
             updatedByOther: !!row && row.updated_by !== person.id,
             canEdit:
               me.kind === "human" &&
-              (admin || person.id === me.id || leaders.includes(me.id)),
+              (admin || person.id === me.id || leaders?.includes(me.id)),
           };
         });
       return c.json({
         members,
-        leaderNames: leaders.flatMap(
+        leaderNames: (leaders ?? []).flatMap(
           (id) => members.find((member) => member.id === id)?.name || [],
         ),
         untrusted_content: [

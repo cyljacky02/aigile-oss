@@ -79,6 +79,7 @@ try {
   assert.deepEqual(row(table, amy), { id: amy.id, name: 'Amy', kind: 'human', role: 'QA', responsibility: 'API', updatedBy: 'Lead', updatedByOther: true, canEdit: false });
   assert.deepEqual(row(await ok(lead, members(A)), lead), { id: lead.id, name: 'Lead', kind: 'human', role: '', responsibility: '', updatedByOther: false, canEdit: true });
   assert.equal(row(await ok(amy, members(A)), lead).canEdit, false);
+  assert.ok(!('canEdit' in row(await ok(amy, members(B)), admin)), '專案沒有負責人時不帶這一欄');
 
   // 同時有人改了角色：整批取消、回 409
   const get = db.get;

@@ -209,7 +209,6 @@ export function forceStop({
           ? current
           : withLog(
               {
-                log: [],
                 ...current,
                 on: true,
                 at: now,
@@ -220,6 +219,7 @@ export function forceStop({
                 firstBeatAt: 0,
                 ackAt: 0,
                 reconnectedAt: 0,
+                log: current?.log ?? [],
               },
               {
                 at: now,
