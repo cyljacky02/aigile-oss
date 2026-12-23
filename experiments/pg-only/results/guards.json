@@ -1,0 +1,500 @@
+[
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: insert refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: insert … returning refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: update, delete refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: raw db.batch, db.run in the same request refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: orm.execute(sql`insert …`) and \"with x as (insert …) select\" refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "restore running: reads still work",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "orm.transaction() cannot be used by accident: it throws",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function())",
+  "status": "FAIL",
+  "note": "the write was saved (4 -> 5)"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "bypass: query returned from the request without await, awaited outside",
+  "status": "FAIL",
+  "note": "the write was saved"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "the same, with one changed line in the guard: run(scope, async () => await work())",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "the same mistake with raw db.run is stopped (it starts immediately)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "bypass: a second drizzle(…) made from the pool itself",
+  "status": "FAIL",
+  "note": "the write was saved (6 -> 7)"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "bypass: orm.$client / pool.query() directly",
+  "status": "FAIL",
+  "note": "the write was saved (7 -> 8)"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "bypass: a new pool or drizzle(DATABASE_URL)",
+  "status": "FAIL",
+  "note": "the write was saved (8 -> 9)"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "a restore commits while a Drizzle write waits for the lock: the write is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore",
+  "status": "PASS",
+  "note": "1 before, 39 refused"
+ },
+ {
+  "group": "1 proxy | stable pg17",
+  "name": "workspace fence (production code) covers Drizzle, RETURNING included",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: insert refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: insert … returning refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: update, delete refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: raw db.batch, db.run in the same request refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: orm.execute(sql`insert …`) and \"with x as (insert …) select\" refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: reads still work",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "restore running: orm.transaction() refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function())",
+  "status": "FAIL",
+  "note": "the write was saved (4 -> 5)"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "bypass: query returned from the request without await, awaited outside",
+  "status": "FAIL",
+  "note": "the write was saved"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "the same, with one changed line in the guard: run(scope, async () => await work())",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "the same mistake with raw db.run is stopped (it starts immediately)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "bypass: a second drizzle(…) made from the pool itself",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "bypass: orm.$client / pool.query() directly",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "bypass: a new pool or drizzle(DATABASE_URL)",
+  "status": "FAIL",
+  "note": "the write was saved (6 -> 7)"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "a restore commits while a Drizzle write waits for the lock: the write is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore",
+  "status": "PASS",
+  "note": "4 before, 36 refused"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "interactive transaction: raw db.run() inside it rolls back with it",
+  "status": "FAIL",
+  "note": "1 row stays: db.run() used another connection"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "interactive transaction: orm (not tx) inside it while a restore waits for the lock",
+  "status": "FAIL",
+  "note": "still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error"
+ },
+ {
+  "group": "2 pool | stable pg17",
+  "name": "interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once",
+  "status": "FAIL",
+  "note": "still waiting after 4000 ms"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: insert refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: insert … returning refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: update, delete refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: raw db.batch, db.run in the same request refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: orm.execute(sql`insert …`) and \"with x as (insert …) select\" refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "restore running: reads still work",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "orm.transaction() cannot be used by accident: it throws",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function())",
+  "status": "FAIL",
+  "note": "the write was saved (4 -> 5)"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "bypass: query returned from the request without await, awaited outside",
+  "status": "FAIL",
+  "note": "the write was saved"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "the same, with one changed line in the guard: run(scope, async () => await work())",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "the same mistake with raw db.run is stopped (it starts immediately)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "bypass: a second drizzle(…) made from the pool itself",
+  "status": "FAIL",
+  "note": "the write was saved (6 -> 7)"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "bypass: orm.$client / pool.query() directly",
+  "status": "FAIL",
+  "note": "the write was saved (7 -> 8)"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "bypass: a new pool or drizzle(DATABASE_URL)",
+  "status": "FAIL",
+  "note": "the write was saved (8 -> 9)"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "a restore commits while a Drizzle write waits for the lock: the write is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore",
+  "status": "PASS",
+  "note": "5 before, 35 refused"
+ },
+ {
+  "group": "1 proxy | rc pg17",
+  "name": "workspace fence (production code) covers Drizzle, RETURNING included",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: insert refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: insert … returning refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: update, delete refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: raw db.batch, db.run in the same request refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: orm.execute(sql`insert …`) and \"with x as (insert …) select\" refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: reads still work",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "restore running: orm.transaction() refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function())",
+  "status": "FAIL",
+  "note": "the write was saved (4 -> 5)"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "bypass: query returned from the request without await, awaited outside",
+  "status": "FAIL",
+  "note": "the write was saved"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "the same, with one changed line in the guard: run(scope, async () => await work())",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "the same mistake with raw db.run is stopped (it starts immediately)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "bypass: a second drizzle(…) made from the pool itself",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "bypass: orm.$client / pool.query() directly",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "bypass: a new pool or drizzle(DATABASE_URL)",
+  "status": "FAIL",
+  "note": "the write was saved (6 -> 7)"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "a restore commits while a Drizzle write waits for the lock: the write is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore",
+  "status": "PASS",
+  "note": "5 before, 35 refused"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "interactive transaction: raw db.run() inside it rolls back with it",
+  "status": "FAIL",
+  "note": "1 row stays: db.run() used another connection"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "interactive transaction: orm (not tx) inside it while a restore waits for the lock",
+  "status": "FAIL",
+  "note": "still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error"
+ },
+ {
+  "group": "2 pool | rc pg17",
+  "name": "interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once",
+  "status": "FAIL",
+  "note": "still waiting after 4000 ms"
+ },
+ {
+  "group": "pool wrapper | stable",
+  "name": "30 orm.transaction() at once, every second one throws, client = pg.Pool itself: exactly 15 rows are saved",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "pool wrapper | stable",
+  "name": "30 orm.transaction() at once, every second one throws, client = a plain object with query() and connect(): exactly 15 rows are saved",
+  "status": "FAIL",
+  "note": "Expected values to be strictly deep-equal: + actual - expected   [     [       0, +     11"
+ },
+ {
+  "group": "pool wrapper | rc",
+  "name": "30 orm.transaction() at once, every second one throws, client = pg.Pool itself: exactly 15 rows are saved",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "pool wrapper | rc",
+  "name": "30 orm.transaction() at once, every second one throws, client = a plain object with query() and connect(): exactly 15 rows are saved",
+  "status": "FAIL",
+  "note": "Expected values to be strictly deep-equal: + actual - expected   [     [       0, +     9"
+ },
+ {
+  "group": "connection lost | production db.batch",
+  "name": "the call fails, the process goes on",
+  "status": "FAIL",
+  "note": "process ended with code 1:  Error: Connection terminated unexpectedly"
+ },
+ {
+  "group": "connection lost | orm.transaction() 0.45.4",
+  "name": "the call fails, the process goes on",
+  "status": "FAIL",
+  "note": "process ended with code 1:  error: terminating connection due to administrator command"
+ },
+ {
+  "group": "connection lost | orm.transaction() 1.0.0-rc.6",
+  "name": "the call fails, the process goes on",
+  "status": "PASS",
+  "note": "error seen by the caller: Client has encountered a connection error and is not queryable\nstill alive, next query: 1"
+ }
+]
