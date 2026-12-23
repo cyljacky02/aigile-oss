@@ -1,6 +1,6 @@
 # 後端架構：TypeScript 與 Hono
 
-狀態：第一階段已實作（PR #45），第 5 節的第 1 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完、資料庫的做法定案後合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段建議。
+狀態：第一階段已實作（PR #45），第 5 節的第 1 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完、資料庫的做法定案後合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
 
 ## 1. 決定
 
