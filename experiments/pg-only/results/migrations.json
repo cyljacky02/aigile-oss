@@ -1,0 +1,758 @@
+{
+ "notes": {
+  "stable": {
+   "renameWithoutTerminal": {
+    "exitCode": 0,
+    "wroteMigration": false,
+    "message": "Error: Interactive prompts require a TTY terminal (process.stdin.isTTY or process.stdout.isTTY is false). This can happen when running in CI, piped input, or non-interactive shells."
+   },
+   "snapshotBytes": {
+    "files": 11,
+    "base": 257970,
+    "lastChange": 259292,
+    "total": 2587823
+   },
+   "exportExitCode": 0
+  },
+  "rc": {
+   "renameWithoutTerminal": {
+    "exitCode": 2,
+    "wroteMigration": false,
+    "message": "missing_hints: 1 unresolved decisions"
+   },
+   "snapshotBytes": {
+    "files": 11,
+    "base": 544556,
+    "lastChange": 836,
+    "total": 552640
+   },
+   "exportExitCode": 0
+  }
+ },
+ "generated": {
+  "stable": {
+   "nickname": "ALTER TABLE \"participants\" ADD COLUMN \"nickname\" text COLLATE \"C\" DEFAULT '' NOT NULL;",
+   "nickname_index": "CREATE INDEX \"idx_participants_nickname\" ON \"participants\" USING btree (\"nickname\");",
+   "release_check": "ALTER TABLE \"cards\" ADD CONSTRAINT \"cards_is_release_check\" CHECK (is_release in (0, 1));",
+   "template_unique": "ALTER TABLE \"project_templates\" ADD CONSTRAINT \"project_templates_workspace_id_name_key\" UNIQUE(\"workspace_id\",\"name\");",
+   "log_card_fk": "ALTER TABLE \"card_log\" ADD CONSTRAINT \"card_log_card_seq_fkey\" FOREIGN KEY (\"card_seq\") REFERENCES \"public\".\"cards\"(\"seq\") ON DELETE no action ON UPDATE no action;",
+   "audit_target": "ALTER TABLE \"audit_log\" ALTER COLUMN \"target_id\" SET NOT NULL;",
+   "notice_body": "ALTER TABLE \"account_notices\" RENAME COLUMN \"detail\" TO \"body\";",
+   "nickname_data": "UPDATE participants SET nickname = lower(name) WHERE kind = 'human';"
+  },
+  "rc": {
+   "nickname": "ALTER TABLE \"participants\" ADD COLUMN \"nickname\" text COLLATE \"C\" DEFAULT '' NOT NULL;",
+   "nickname_index": "CREATE INDEX \"idx_participants_nickname\" ON \"participants\" (\"nickname\");",
+   "release_check": "ALTER TABLE \"cards\" ADD CONSTRAINT \"cards_is_release_check\" CHECK (is_release in (0, 1));",
+   "template_unique": "ALTER TABLE \"project_templates\" ADD CONSTRAINT \"project_templates_workspace_id_name_key\" UNIQUE(\"workspace_id\",\"name\");",
+   "log_card_fk": "ALTER TABLE \"card_log\" ADD CONSTRAINT \"card_log_card_seq_fkey\" FOREIGN KEY (\"card_seq\") REFERENCES \"cards\"(\"seq\");",
+   "audit_target": "ALTER TABLE \"audit_log\" ALTER COLUMN \"target_id\" SET NOT NULL;",
+   "notice_body": "ALTER TABLE \"account_notices\" RENAME COLUMN \"detail\" TO \"body\";",
+   "nickname_data": "UPDATE participants SET nickname = lower(name) WHERE kind = 'human';"
+  }
+ },
+ "results": [
+  {
+   "group": "A pg17",
+   "name": "new installation = today's production catalog",
+   "status": "PASS",
+   "note": "1071 facts"
+  },
+  {
+   "group": "A pg17",
+   "name": "running it again changes nothing",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "existing site at 051: works without extra code",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "index",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "CHECK",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "UNIQUE",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "foreign key",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "NOT NULL on a populated table",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "rename column",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "data migration",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "schema_migrations keeps its 51 rows and records the new changes",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "upgraded site = new installation with the same changes",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "A pg17",
+   "name": "failure in the middle leaves nothing; fixed file then works",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "older version of the program refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "released 2.1.0 (from git) refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "a branch merged late: its migration is older than one that is already applied",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "two processes start a new installation at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "two processes start an upgrade with 8 changes at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "A pg17",
+   "name": "site last run with v1.0.6 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 3 applied migrations, 1076 facts"
+  },
+  {
+   "group": "A pg17",
+   "name": "site last run with v2.0.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 45 applied migrations, 1076 facts"
+  },
+  {
+   "group": "A pg17",
+   "name": "site last run with v2.1.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 51 applied migrations, 1076 facts"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "new installation = today's production catalog",
+   "status": "PASS",
+   "note": "1071 facts"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "running it again changes nothing",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "new installation in a schema other than public, SQL exactly as generated",
+   "status": "FAIL",
+   "note": "relation \"public.docs\" does not exist <- Failed query:  ALTER TABLE \"card_attachments\" ADD CONSTRAINT \"card_attachments_doc_id_fkey\" FOREIGN KEY (\"doc_id\") REFERENCES \"public\".\"docs\"(\"id\") ON DELETE no action ON UPDATE no action; params: "
+  },
+  {
+   "group": "C stable pg17",
+   "name": "existing site at 051: works without extra code",
+   "status": "FAIL",
+   "note": "relation \"access_grants_rowid_seq\" already exists <- Failed query: CREATE TABLE \"access_grants\" ( \t\"rowid\" bigint GENERATED ALWAYS AS IDENTITY (sequence name \"access_grants_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"subject_id\" text COLLATE \"C\" NOT NULL, \t\"resource_type\" text COLLATE \"C\" NOT NULL, \t\"resource_id\" text COLLATE \"C\" NOT NULL, \t\"source\" text COLLATE \"C\" NOT NULL,"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "existing site at 051: works with custom baseline code",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "index",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "CHECK",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "UNIQUE",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "foreign key",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "NOT NULL on a populated table: file exactly as generated, table has NULL rows",
+   "status": "FAIL",
+   "note": "column \"target_id\" of relation \"audit_log\" contains null values <- Failed query: ALTER TABLE \"audit_log\" ALTER COLUMN \"target_id\" SET NOT NULL; params: "
+  },
+  {
+   "group": "C stable pg17",
+   "name": "NOT NULL on a populated table, UPDATE added by hand",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "rename column (question answered \"rename\")",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "data migration",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "schema_migrations keeps its 51 rows and records the new changes",
+   "status": "FAIL",
+   "note": "51 rows, new changes are recorded elsewhere 51 !== 59"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "upgraded site = new installation with the same changes",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "failure in the middle leaves nothing; fixed file then works",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "older version of the program refuses the newer database",
+   "status": "FAIL",
+   "note": "Missing expected rejection: it started without an error"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "released 2.1.0 (from git) refuses the newer database",
+   "status": "FAIL",
+   "note": "Missing expected rejection: it started without an error"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "a branch merged late: its migration is older than one that is already applied",
+   "status": "FAIL",
+   "note": "skipped without a message"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "two processes start a new installation at the same moment (5 tries)",
+   "status": "FAIL",
+   "note": "1 of 2 failed: duplicate key value violates unique constraint \"pg_class_relname_nsp_index\""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "two processes start an upgrade with 8 changes at the same moment (5 tries)",
+   "status": "FAIL",
+   "note": "1 of 2 failed: column \"nickname\" of relation \"participants\" already exists"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "site last run with v1.0.6 jumps to the newest version",
+   "status": "FAIL",
+   "note": "Got unwanted rejection. Actual message: \"Failed query:  CREATE TABLE \"account_notices\" ( \t\"rowid\" bigint GENERATED ALWAYS AS IDENTITY (sequence name \"account_notices_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"id\" text COLLATE \"C\" PRIMARY KEY NOT NULL, \t\"participant_id\" text COLLATE \"C\" NOT NULL,"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "site last run with v2.0.0 jumps to the newest version",
+   "status": "FAIL",
+   "note": "Got unwanted rejection. Actual message: \"Failed query:  CREATE TABLE \"account_notices\" ( \t\"rowid\" bigint GENERATED ALWAYS AS IDENTITY (sequence name \"account_notices_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"id\" text COLLATE \"C\" PRIMARY KEY NOT NULL, \t\"participant_id\" text COLLATE \"C\" NOT NULL,"
+  },
+  {
+   "group": "C stable pg17",
+   "name": "site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C stable pg17",
+   "name": "site last run with v2.1.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 51 applied migrations, 1076 facts"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "new installation = today's production catalog",
+   "status": "PASS",
+   "note": "1071 facts"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "running it again changes nothing",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "existing site at 051: works without extra code",
+   "status": "FAIL",
+   "note": "relation \"access_grants_rowid_seq\" already exists <- Failed query: CREATE TABLE \"access_grants\" ( \t\"rowid\" bigint CONSTRAINT \"access_grants_rowid_key\" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name \"access_grants_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"subject_id\" text COLLATE \"C\", \t\"resource_type\" text COLLATE \"C\", \t\"resource_id\" text COLLATE \"C\", \t\"source\" text COLLATE \"C\","
+  },
+  {
+   "group": "C rc pg17",
+   "name": "existing site at 051: official migrate({ init: true })",
+   "status": "FAIL",
+   "note": "{\"exitCode\":\"localMigrations\"}"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "existing site at 051: works with custom baseline code",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "index",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "CHECK",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "UNIQUE",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "foreign key",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "NOT NULL on a populated table: file exactly as generated, table has NULL rows",
+   "status": "FAIL",
+   "note": "column \"target_id\" of relation \"audit_log\" contains null values <- Failed query: ALTER TABLE \"audit_log\" ALTER COLUMN \"target_id\" SET NOT NULL;"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "NOT NULL on a populated table, UPDATE added by hand",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "rename column (question answered \"rename\")",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "data migration",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "schema_migrations keeps its 51 rows and records the new changes",
+   "status": "FAIL",
+   "note": "51 rows, new changes are recorded elsewhere 51 !== 59"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "upgraded site = new installation with the same changes",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "failure in the middle leaves nothing; fixed file then works",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "older version of the program refuses the newer database",
+   "status": "FAIL",
+   "note": "Missing expected rejection: it started without an error"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "released 2.1.0 (from git) refuses the newer database",
+   "status": "FAIL",
+   "note": "Missing expected rejection: it started without an error"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "a branch merged late: its migration is older than one that is already applied",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "two processes start a new installation at the same moment (5 tries)",
+   "status": "FAIL",
+   "note": "1 of 2 failed: duplicate key value violates unique constraint \"pg_type_typname_nsp_index\""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "two processes start an upgrade with 8 changes at the same moment (5 tries)",
+   "status": "FAIL",
+   "note": "1 of 2 failed: column \"nickname\" of relation \"participants\" already exists"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "site last run with v1.0.6 jumps to the newest version",
+   "status": "FAIL",
+   "note": "Got unwanted rejection. Actual message: \"Failed query:  CREATE TABLE \"account_notices\" ( \t\"rowid\" bigint CONSTRAINT \"account_notices_rowid_key\" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name \"account_notices_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"id\" text COLLATE \"C\" PRIMARY KEY, \t\"participant_id\" text COLLATE \"C\" NOT NULL,"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "site last run with v2.0.0 jumps to the newest version",
+   "status": "FAIL",
+   "note": "Got unwanted rejection. Actual message: \"Failed query:  CREATE TABLE \"account_notices\" ( \t\"rowid\" bigint CONSTRAINT \"account_notices_rowid_key\" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name \"account_notices_rowid_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), \t\"id\" text COLLATE \"C\" PRIMARY KEY, \t\"participant_id\" text COLLATE \"C\" NOT NULL,"
+  },
+  {
+   "group": "C rc pg17",
+   "name": "site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "C rc pg17",
+   "name": "site last run with v2.1.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 51 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "new installation = today's production catalog",
+   "status": "PASS",
+   "note": "1071 facts"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "running it again changes nothing",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "existing site at 051: works without extra code",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "index",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "CHECK",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "UNIQUE",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "foreign key",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "NOT NULL on a populated table: file exactly as generated, table has NULL rows",
+   "status": "FAIL",
+   "note": "057_audit_target.sql: column \"target_id\" of relation \"audit_log\" contains null values"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "NOT NULL on a populated table, UPDATE added by hand",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "rename column (question answered \"rename\")",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "data migration",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "schema_migrations keeps its 51 rows and records the new changes",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "upgraded site = new installation with the same changes",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "failure in the middle leaves nothing; fixed file then works",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "older version of the program refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "released 2.1.0 (from git) refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "a branch merged late: its migration is older than one that is already applied",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "two processes start a new installation at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "two processes start an upgrade with 8 changes at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "site last run with v1.0.6 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 3 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "site last run with v2.0.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 45 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid stable pg17",
+   "name": "site last run with v2.1.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 51 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "new installation = today's production catalog",
+   "status": "PASS",
+   "note": "1071 facts"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "running it again changes nothing",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "existing site at 051: works without extra code",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "index",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "CHECK",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "UNIQUE",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "foreign key",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "NOT NULL on a populated table: file exactly as generated, table has NULL rows",
+   "status": "FAIL",
+   "note": "057_audit_target.sql: column \"target_id\" of relation \"audit_log\" contains null values"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "NOT NULL on a populated table, UPDATE added by hand",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "rename column (question answered \"rename\")",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "data migration",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "schema_migrations keeps its 51 rows and records the new changes",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "upgraded site = new installation with the same changes",
+   "status": "PASS",
+   "note": "1076 facts"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "failure in the middle leaves nothing; fixed file then works",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "older version of the program refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "released 2.1.0 (from git) refuses the newer database",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "a branch merged late: its migration is older than one that is already applied",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "two processes start a new installation at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "two processes start an upgrade with 8 changes at the same moment (5 tries)",
+   "status": "PASS",
+   "note": ""
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "site last run with v1.0.6 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 3 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "site last run with v2.0.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 45 applied migrations, 1076 facts"
+  },
+  {
+   "group": "hybrid rc pg17",
+   "name": "site last run with v2.1.0 jumps to the newest version",
+   "status": "PASS",
+   "note": "from 51 applied migrations, 1076 facts"
+  }
+ ]
+}

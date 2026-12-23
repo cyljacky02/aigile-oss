@@ -1,0 +1,236 @@
+PASS  1 proxy | stable pg16 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | stable pg16 | restore running: insert refused
+PASS  1 proxy | stable pg16 | restore running: insert … returning refused
+PASS  1 proxy | stable pg16 | restore running: update, delete refused
+PASS  1 proxy | stable pg16 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | stable pg16 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | stable pg16 | restore running: reads still work
+PASS  1 proxy | stable pg16 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | stable pg16 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | stable pg16 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | stable pg16 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | stable pg16 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | stable pg16 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | stable pg16 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | stable pg16 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | stable pg16 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | stable pg16 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 5 before, 35 refused
+PASS  1 proxy | stable pg16 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | stable pg16 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | stable pg16 | restore running: insert refused
+PASS  2 pool | stable pg16 | restore running: insert … returning refused
+PASS  2 pool | stable pg16 | restore running: update, delete refused
+PASS  2 pool | stable pg16 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | stable pg16 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | stable pg16 | restore running: reads still work
+PASS  2 pool | stable pg16 | restore running: orm.transaction() refused
+FAIL  2 pool | stable pg16 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | stable pg16 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | stable pg16 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | stable pg16 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | stable pg16 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | stable pg16 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | stable pg16 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | stable pg16 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | stable pg16 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 5 before, 35 refused
+FAIL  2 pool | stable pg16 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | stable pg16 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | stable pg16 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  1 proxy | rc pg16 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | rc pg16 | restore running: insert refused
+PASS  1 proxy | rc pg16 | restore running: insert … returning refused
+PASS  1 proxy | rc pg16 | restore running: update, delete refused
+PASS  1 proxy | rc pg16 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | rc pg16 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | rc pg16 | restore running: reads still work
+PASS  1 proxy | rc pg16 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | rc pg16 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | rc pg16 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | rc pg16 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | rc pg16 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | rc pg16 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | rc pg16 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | rc pg16 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | rc pg16 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | rc pg16 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+PASS  1 proxy | rc pg16 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | rc pg16 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | rc pg16 | restore running: insert refused
+PASS  2 pool | rc pg16 | restore running: insert … returning refused
+PASS  2 pool | rc pg16 | restore running: update, delete refused
+PASS  2 pool | rc pg16 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | rc pg16 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | rc pg16 | restore running: reads still work
+PASS  2 pool | rc pg16 | restore running: orm.transaction() refused
+FAIL  2 pool | rc pg16 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | rc pg16 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | rc pg16 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | rc pg16 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | rc pg16 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | rc pg16 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | rc pg16 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | rc pg16 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | rc pg16 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+FAIL  2 pool | rc pg16 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | rc pg16 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | rc pg16 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  1 proxy | stable pg17 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | stable pg17 | restore running: insert refused
+PASS  1 proxy | stable pg17 | restore running: insert … returning refused
+PASS  1 proxy | stable pg17 | restore running: update, delete refused
+PASS  1 proxy | stable pg17 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | stable pg17 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | stable pg17 | restore running: reads still work
+PASS  1 proxy | stable pg17 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | stable pg17 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | stable pg17 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | stable pg17 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | stable pg17 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | stable pg17 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | stable pg17 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | stable pg17 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | stable pg17 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | stable pg17 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 13 before, 27 refused
+PASS  1 proxy | stable pg17 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | stable pg17 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | stable pg17 | restore running: insert refused
+PASS  2 pool | stable pg17 | restore running: insert … returning refused
+PASS  2 pool | stable pg17 | restore running: update, delete refused
+PASS  2 pool | stable pg17 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | stable pg17 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | stable pg17 | restore running: reads still work
+PASS  2 pool | stable pg17 | restore running: orm.transaction() refused
+FAIL  2 pool | stable pg17 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | stable pg17 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | stable pg17 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | stable pg17 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | stable pg17 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | stable pg17 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | stable pg17 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | stable pg17 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | stable pg17 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 8 before, 32 refused
+FAIL  2 pool | stable pg17 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | stable pg17 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | stable pg17 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  1 proxy | rc pg17 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | rc pg17 | restore running: insert refused
+PASS  1 proxy | rc pg17 | restore running: insert … returning refused
+PASS  1 proxy | rc pg17 | restore running: update, delete refused
+PASS  1 proxy | rc pg17 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | rc pg17 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | rc pg17 | restore running: reads still work
+PASS  1 proxy | rc pg17 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | rc pg17 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | rc pg17 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | rc pg17 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | rc pg17 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | rc pg17 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | rc pg17 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | rc pg17 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | rc pg17 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | rc pg17 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 9 before, 31 refused
+PASS  1 proxy | rc pg17 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | rc pg17 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | rc pg17 | restore running: insert refused
+PASS  2 pool | rc pg17 | restore running: insert … returning refused
+PASS  2 pool | rc pg17 | restore running: update, delete refused
+PASS  2 pool | rc pg17 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | rc pg17 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | rc pg17 | restore running: reads still work
+PASS  2 pool | rc pg17 | restore running: orm.transaction() refused
+FAIL  2 pool | rc pg17 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | rc pg17 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | rc pg17 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | rc pg17 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | rc pg17 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | rc pg17 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | rc pg17 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | rc pg17 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | rc pg17 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 11 before, 29 refused
+FAIL  2 pool | rc pg17 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | rc pg17 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | rc pg17 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  1 proxy | stable pg18 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | stable pg18 | restore running: insert refused
+PASS  1 proxy | stable pg18 | restore running: insert … returning refused
+PASS  1 proxy | stable pg18 | restore running: update, delete refused
+PASS  1 proxy | stable pg18 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | stable pg18 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | stable pg18 | restore running: reads still work
+PASS  1 proxy | stable pg18 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | stable pg18 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | stable pg18 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | stable pg18 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | stable pg18 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | stable pg18 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | stable pg18 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | stable pg18 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | stable pg18 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | stable pg18 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+PASS  1 proxy | stable pg18 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | stable pg18 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | stable pg18 | restore running: insert refused
+PASS  2 pool | stable pg18 | restore running: insert … returning refused
+PASS  2 pool | stable pg18 | restore running: update, delete refused
+PASS  2 pool | stable pg18 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | stable pg18 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | stable pg18 | restore running: reads still work
+PASS  2 pool | stable pg18 | restore running: orm.transaction() refused
+FAIL  2 pool | stable pg18 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | stable pg18 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | stable pg18 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | stable pg18 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | stable pg18 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | stable pg18 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | stable pg18 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | stable pg18 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | stable pg18 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+FAIL  2 pool | stable pg18 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | stable pg18 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | stable pg18 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  1 proxy | rc pg18 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  1 proxy | rc pg18 | restore running: insert refused
+PASS  1 proxy | rc pg18 | restore running: insert … returning refused
+PASS  1 proxy | rc pg18 | restore running: update, delete refused
+PASS  1 proxy | rc pg18 | restore running: raw db.batch, db.run in the same request refused
+PASS  1 proxy | rc pg18 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  1 proxy | rc pg18 | restore running: reads still work
+PASS  1 proxy | rc pg18 | orm.transaction() cannot be used by accident: it throws
+FAIL  1 proxy | rc pg18 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  1 proxy | rc pg18 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  1 proxy | rc pg18 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  1 proxy | rc pg18 | the same mistake with raw db.run is stopped (it starts immediately)
+FAIL  1 proxy | rc pg18 | bypass: a second drizzle(…) made from the pool itself | the write was saved (6 -> 7)
+FAIL  1 proxy | rc pg18 | bypass: orm.$client / pool.query() directly | the write was saved (7 -> 8)
+FAIL  1 proxy | rc pg18 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (8 -> 9)
+PASS  1 proxy | rc pg18 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  1 proxy | rc pg18 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+PASS  1 proxy | rc pg18 | workspace fence (production code) covers Drizzle, RETURNING included
+PASS  2 pool | rc pg18 | normal request: Drizzle write, Drizzle RETURNING and raw db.batch side by side
+PASS  2 pool | rc pg18 | restore running: insert refused
+PASS  2 pool | rc pg18 | restore running: insert … returning refused
+PASS  2 pool | rc pg18 | restore running: update, delete refused
+PASS  2 pool | rc pg18 | restore running: raw db.batch, db.run in the same request refused
+PASS  2 pool | rc pg18 | restore running: orm.execute(sql`insert …`) and "with x as (insert …) select" refused
+PASS  2 pool | rc pg18 | restore running: reads still work
+PASS  2 pool | rc pg18 | restore running: orm.transaction() refused
+FAIL  2 pool | rc pg18 | bypass: raw sql that starts with SELECT but writes (select setval(…), select a_function()) | the write was saved (4 -> 5)
+FAIL  2 pool | rc pg18 | bypass: query returned from the request without await, awaited outside | the write was saved
+PASS  2 pool | rc pg18 | the same, with one changed line in the guard: run(scope, async () => await work())
+PASS  2 pool | rc pg18 | the same mistake with raw db.run is stopped (it starts immediately)
+PASS  2 pool | rc pg18 | bypass: a second drizzle(…) made from the pool itself
+PASS  2 pool | rc pg18 | bypass: orm.$client / pool.query() directly
+FAIL  2 pool | rc pg18 | bypass: a new pool or drizzle(DATABASE_URL) | the write was saved (6 -> 7)
+PASS  2 pool | rc pg18 | a restore commits while a Drizzle write waits for the lock: the write is refused
+PASS  2 pool | rc pg18 | 40 writes (Drizzle and raw mixed) against a restore: none is saved after the restore | 16 before, 24 refused
+FAIL  2 pool | rc pg18 | interactive transaction: raw db.run() inside it rolls back with it | 1 row stays: db.run() used another connection
+FAIL  2 pool | rc pg18 | interactive transaction: orm (not tx) inside it while a restore waits for the lock | still waiting after 4000 ms; PostgreSQL shows 1 waiting locks and no deadlock error
+FAIL  2 pool | rc pg18 | interactive transaction: 4 requests at once, pool of 4, each also uses orm (not tx) once | still waiting after 4000 ms
+PASS  pool wrapper | stable | 30 orm.transaction() at once, every second one throws, client = pg.Pool itself: exactly 15 rows are saved
+FAIL  pool wrapper | stable | 30 orm.transaction() at once, every second one throws, client = a plain object with query() and connect(): exactly 15 rows are saved | Expected values to be strictly deep-equal: + actual - expected   [     [       0, +     3
+PASS  pool wrapper | rc | 30 orm.transaction() at once, every second one throws, client = pg.Pool itself: exactly 15 rows are saved
+FAIL  pool wrapper | rc | 30 orm.transaction() at once, every second one throws, client = a plain object with query() and connect(): exactly 15 rows are saved | Expected values to be strictly deep-equal: + actual - expected   [     [       0, +     6
+FAIL  connection lost | production db.batch | the call fails, the process goes on | process ended with code 1:  Error: Connection terminated unexpectedly
+FAIL  connection lost | orm.transaction() 0.45.4 | the call fails, the process goes on | process ended with code 1:  error: terminating connection due to administrator command
+PASS  connection lost | orm.transaction() 1.0.0-rc.6 | the call fails, the process goes on | error seen by the caller: Client has encountered a connection error and is not queryable
+still alive, next query: 1
