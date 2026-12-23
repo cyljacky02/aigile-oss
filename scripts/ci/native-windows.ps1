@@ -7,7 +7,8 @@ $bin = 'C:\pgsql\bin'; $data = 'C:\aigile-pgdata'; $site = Join-Path $work 'data
 
 Write-Host '== 安裝'
 curl.exe -sSfL --retry 3 -o "$work\pg.zip" 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-tar -xf "$work\pg.zip" -C C:\ pgsql/bin pgsql/lib pgsql/share
+New-Item -ItemType Directory -Force C:\pgsql | Out-Null
+tar -xf "$work\pg.zip" -C C:\pgsql --strip-components 1 pgsql/bin pgsql/lib pgsql/share
 Set-Content -NoNewline "$work\pw.txt" 'postgres-admin-pass'
 & "$bin\initdb.exe" -D $data -U postgres --pwfile "$work\pw.txt" -E UTF8 --locale=C -A scram-sha-256
 Remove-Item "$work\pw.txt"

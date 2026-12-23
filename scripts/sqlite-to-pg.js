@@ -45,11 +45,20 @@ function toPg(v) {
 // 比對用：兩邊化成同一種寫法。Postgres 的 bigint 讀出來是文字
 const plain = v => (Buffer.isBuffer(v) ? 'b:' + v.toString('base64') : v === null || v === undefined ? null : String(v));
 
+/** 有 NUL 字元的文字欄位。Node 22 讀這種文字只會讀到 NUL 為止，後面的不見了也不報錯，所以要另外當位元組讀 */
+function columnsWithNul(src, table, cols) {
+  const has = c => `MAX(typeof(${q(c)}) = 'text' AND instr(${q(c)}, char(0)) > 0) AS ${q(c)}`;
+  const found = src.prepare(`SELECT ${cols.map(has).join(', ')} FROM ${q(table)}`).get();
+  return new Set(cols.filter(c => found[c]));
+}
+
 /** 來源的資料列照 rowid 一頁一頁給；大的附件不會一次全部讀進記憶體 */
 function* pages(src, table, cols) {
+  const nul = columnsWithNul(src, table, cols), text = new TextDecoder();
+  const read = c => (nul.has(c) ? `CASE typeof(${q(c)}) WHEN 'text' THEN CAST(${q(c)} AS BLOB) ELSE ${q(c)} END AS ${q(c)}` : q(c));
   let rows = [], bytes = 0;
-  for (const row of src.prepare(`SELECT ${cols.map(q).join(', ')} FROM ${q(table)} ORDER BY rowid`).iterate()) {
-    const values = cols.map(c => toPg(row[c]));
+  for (const row of src.prepare(`SELECT ${cols.map(read).join(', ')} FROM ${q(table)} ORDER BY rowid`).iterate()) {
+    const values = cols.map(c => toPg(nul.has(c) && row[c] instanceof Uint8Array ? text.decode(row[c]) : row[c]));
     rows.push(values);
     bytes += values.reduce((n, v) => n + (typeof v === 'string' || Buffer.isBuffer(v) ? v.length : 8), 0);
     if (rows.length >= PAGE_ROWS || bytes >= PAGE_BYTES) { yield rows; rows = []; bytes = 0; }
