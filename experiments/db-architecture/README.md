@@ -37,6 +37,7 @@ docker run -d --rm --name aigile-eval-pg17 -e POSTGRES_PASSWORD=test -e POSTGRES
 | `node measure/compile-cost.mjs` | CPU time to build one query |
 | `node measure/infrastructure.mjs` | Lines of code now, added and generated |
 | `node measure/count-sql.mjs` | SQL statements in `src/`, tables, indexes, triggers |
+| `node migrations/released-image.mjs` | Whether the released 2.1.0 image refuses a database upgraded by the existing runner, and by Drizzle |
 | `node migrations/d1-script.mjs` | The real `scripts/migrate.js --local` through the wrangler command line |
 
 `EVAL_PLATFORMS=sqlite,d1,pg16,pg17` limits the databases. Results are written to `results/`. A `FAIL` in the output is a finding about an alternative, not a broken script; the report explains each one.
