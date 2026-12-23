@@ -1,6 +1,6 @@
 // 用真的 Docker 走一遍每一種安裝和升級（CI 的 docker 工作；本機也能跑）。照 docs/postgresql.md、docs/migrate-to-postgres.md 的指令。
 //   node scripts/ci/docker.mjs            全部
-//   node scripts/ci/docker.mjs sqlite     只跑名稱含這些字的
+//   node scripts/ci/docker.mjs sqlite     只跑名稱含這些字的；--no-build：用現成的 aigile-switch:local 映像
 // 用自己的 compose 專案名稱和埠，不碰其他容器和 volume。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -153,10 +153,10 @@ const scenarios = {
   },
 };
 
-const wanted = process.argv.slice(2);
+const args = process.argv.slice(2), wanted = args.filter(arg => arg !== '--no-build');
 try {
   reset();
-  compose(['build'], {});
+  if (!args.includes('--no-build')) compose(['build']);
   for (const [name, work] of Object.entries(scenarios)) {
     if (wanted.length && !wanted.some(word => name.includes(word))) continue;
     const started = Date.now();
