@@ -1,4 +1,4 @@
-ALTER TABLE cards ADD COLUMN parent_seq INTEGER REFERENCES cards(seq);
+ALTER TABLE cards ADD COLUMN parent_seq BIGINT REFERENCES cards(seq);
 CREATE INDEX IF NOT EXISTS idx_cards_parent ON cards (parent_seq);
 
 -- Keep the most recent active collection link for each card, excluding cycles.
@@ -7,7 +7,7 @@ WITH RECURSIVE ranked AS (
          ROW_NUMBER() OVER (PARTITION BY child.seq ORDER BY joined.seq DESC) AS priority
   FROM card_step_events joined
   JOIN cards parent ON parent.seq = joined.card_seq
-  JOIN cards child ON child.seq = CAST(json_extract(joined.value, '$.from') AS INTEGER)
+  JOIN cards child ON child.seq = CAST((joined.value::json ->> 'from') AS BIGINT)
   WHERE joined.step_id = '_stage' AND joined.ev = 'stageJoin'
     AND parent.project = child.project AND parent.seq <> child.seq
     AND parent.status NOT IN ('已完成', '已取消', '已封存')
