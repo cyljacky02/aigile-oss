@@ -8,6 +8,7 @@ export function wrapD1(d1) {
     async get(sql, ...args) { return (await prep(sql, args).first()) ?? null; },
     async all(sql, ...args) { return (await prep(sql, args).all()).results; },
     async run(sql, ...args) { return { changes: (await prep(sql, args).run()).meta.changes }; },
-    async batch(stmts) { return (await d1.batch(stmts.map(([sql, args]) => prep(sql, args)))).map(r => r.meta.changes); }, // D1 batch 為交易
+    // D1 batch 為交易。rows：回傳每句 RETURNING 的資料列，不回改了幾列
+    async batch(stmts, { rows = false } = {}) { return (await d1.batch(stmts.map(([sql, args]) => prep(sql, args)))).map(r => (rows ? r.results : r.meta.changes)); },
   };
 }

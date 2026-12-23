@@ -103,6 +103,12 @@ try {
   const project = ok(await call(token, '/api/projects')).items[0].id;
   ok(await call(token, '/api/messages', 'POST', { text: 'from workerd', requestId: 'smoke-1', project, recipientIds: [] }), 201);
   assert.ok(ok(await call(token, '/api/messages?limit=5')).items.some(m => m.text === 'from workerd'));
+  // 寫入時用 RETURNING 拿回資料：D1 的 batch 要回傳資料列
+  const card = ok(await call(token, '/api/cards', 'POST', { requestId: 'smoke-2', project, type: '工作', title: 'from workerd' }), 201);
+  const { noteId, notes } = ok(await call(token, `/api/cards/${card.cardId}/notes`, 'POST', { text: 'note' }));
+  assert.ok(Number.isInteger(noteId) && notes.some(n => n.text === 'note'), JSON.stringify({ noteId, notes }));
+  const wrong = []; for (let i = 0; i < 5; i++) wrong.push((await call(null, '/api/auth/password', 'POST', { username: 'nobody', password: 'wrong-pass-1' })).status);
+  assert.deepEqual(wrong, [400, 400, 400, 400, 429], '輸錯次數有算到');
   assert.equal((await call(null, '/api/nope')).body.error.code, 'NOT_FOUND');
   assert.equal((await fetch(`${base}/api/health`, { method: 'HEAD' })).status, 404);
   assert.equal((await call(token, '/api/live')).body.error.code, 'LIVE_DISABLED');
@@ -110,7 +116,7 @@ try {
   assert.equal((await fetch(`${base}/__scheduled?cron=*%2F10+*+*+*+*`)).status, 200);
   await new Promise(resolve => setTimeout(resolve, 1000));
   assert.doesNotMatch(log, /\[ERROR\]|Uncaught|500 (GET|POST|PUT)/, log);
-  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、D1 升級、登入、稽核 API、訊息、路由、網頁、排程）');
+  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、D1 升級、登入、稽核 API、訊息、RETURNING 寫入、路由、網頁、排程）');
 } finally {
   if (server?.pid) {
     const closed = new Promise(resolve => server.on('close', resolve));
