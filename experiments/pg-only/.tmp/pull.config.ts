@@ -1,1 +1,0 @@
-export default {"dialect":"postgresql","out":"/tmp/pull-stable","introspect":{"casing":"preserve"},"schemaFilter":["evalpg_96449_1_mxzum0gb"],"dbCredentials":{"url":"postgres://postgres:test@127.0.0.1:55417/aigile_test"}}
