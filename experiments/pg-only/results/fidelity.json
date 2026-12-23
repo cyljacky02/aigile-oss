@@ -32,7 +32,7 @@
   },
   {
    "group": "stable pg16",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   },
@@ -50,7 +50,7 @@
   },
   {
    "group": "stable pg17",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   },
@@ -68,7 +68,7 @@
   },
   {
    "group": "stable pg18",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   },
@@ -104,7 +104,7 @@
   },
   {
    "group": "rc pg16",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   },
@@ -122,7 +122,7 @@
   },
   {
    "group": "rc pg17",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   },
@@ -140,7 +140,7 @@
   },
   {
    "group": "rc pg18",
-   "name": "drizzle-kit sees no difference between its own schema and this database (push --explain / generate again)",
+   "name": "generating a second time writes nothing",
    "status": "PASS",
    "note": ""
   }

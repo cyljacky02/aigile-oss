@@ -1,0 +1,5 @@
+// Are the faults of `drizzle-kit pull` 0.31.11 real, or caused by the many schemas with equal names on this shared server? One table with names that exist nowhere else.
+import fs from 'node:fs'; import path from 'node:path'; import { emptySchema, save } from '../lib/lab.mjs'; import { FLAVOURS, kit, work, rel } from '../lib/kit.mjs';
+const out = {}; for (const flavour of FLAVOURS) { const db = await emptySchema('pg17'), u = 'only_' + Date.now().toString(36); await db.pool.query(`CREATE TABLE ${u} (${u}_n BIGINT NOT NULL, ${u}_t TEXT NOT NULL DEFAULT '', ${u}_b BYTEA); CREATE INDEX ${u}_i ON ${u} (${u}_n, ${u}_t); CREATE INDEX ${u}_j ON ${u} (${u}_t, ${u}_n)`);
+  const dir = work(flavour, 'pull-check'); kit(flavour, 'pull', { out: rel(flavour, dir), introspect: { casing: 'preserve' }, schemaFilter: [db.schema], dbCredentials: { url: db.url } }); out[flavour] = fs.readFileSync(path.join(dir, 'schema.ts'), 'utf8').split('\n').filter(l => /index\(|default\(|bytea|unknown/.test(l) && !/^import/.test(l)).map(l => l.trim().replaceAll(u, 'x')); await db.close(); }
+console.log(out); save('pull-check.json', out);

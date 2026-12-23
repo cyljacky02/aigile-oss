@@ -1,0 +1,15 @@
+{
+ "stable": [
+  "x_t: text().default(').notNull(),",
+  "// TODO: failed to parse database type 'bytea'",
+  "x_b: unknown(\"x_b\"),",
+  "index(\"x_i\").using(\"btree\", table.x_n.asc().nullsLast().op(\"int8_ops\"), table.x_t.asc().nullsLast().op(\"int8_ops\")),",
+  "index(\"x_j\").using(\"btree\", table.x_t.asc().nullsLast().op(\"int8_ops\"), table.x_n.asc().nullsLast().op(\"int8_ops\")),"
+ ],
+ "rc": [
+  "x_t: text().default(\"\").notNull(),",
+  "x_b: customType({ dataType: () => 'bytea' })(),",
+  "index(\"x_i\").using(\"btree\", table.x_n.asc().nullsLast(), table.x_t.asc().nullsLast()),",
+  "index(\"x_j\").using(\"btree\", table.x_t.asc().nullsLast(), table.x_n.asc().nullsLast()),"
+ ]
+}

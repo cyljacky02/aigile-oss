@@ -1,0 +1,68 @@
+[
+ {
+  "group": ".ts",
+  "name": "a correct query is accepted",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": ".ts",
+  "name": "misspelled column",
+  "status": "PASS",
+  "note": "Invalid Query: column \"nane\" does not exist Hint: Perhaps you meant to reference the column \"project_templates.name\"."
+ },
+ {
+  "group": ".ts",
+  "name": "value of the wrong type",
+  "status": "PASS",
+  "note": "Invalid Query: operator does not exist: text = integer Hint: No operator matches the given name and argument types. You might need to add explicit type casts."
+ },
+ {
+  "group": ".ts",
+  "name": "LEFT JOIN: row type says the column cannot be null",
+  "status": "PASS",
+  "note": "Type annotation doesn't match the query (- annotation, + query): { ...1 matching column - platform: string; + platform: string | null; }[]"
+ },
+ {
+  "group": ".ts",
+  "name": "row type without a selected column / with one that is not selected",
+  "status": "PASS",
+  "note": "Type annotation doesn't match the query (- annotation, + query): { ...1 matching column - name: string; }[]"
+ },
+ {
+  "group": ".ts",
+  "name": "INSERT that leaves out a required column",
+  "status": "PASS",
+  "note": "Invalid Query: null value in column \"value\" violates not-null constraint Hint: Column \"value\" is not nullable and has no default value."
+ },
+ {
+  "group": ".ts",
+  "name": "NULL into a NOT NULL column",
+  "status": "FAIL",
+  "note": "nothing reported"
+ },
+ {
+  "group": ".ts",
+  "name": "condition from a constant with a literal type is accepted (${ACTIVE})",
+  "status": "FAIL",
+  "note": "Invalid Query: invalid input syntax for type boolean: \"retired_at IS NULL\""
+ },
+ {
+  "group": ".ts",
+  "name": "nested sql fragment is accepted",
+  "status": "FAIL",
+  "note": "Invalid Query: syntax error at or near \"retired_at\""
+ },
+ {
+  "group": ".ts",
+  "name": "mistake inside today's db.get(\"… $1\", value) is reported",
+  "status": "FAIL",
+  "note": "nothing reported"
+ },
+ {
+  "group": ".js",
+  "name": "misspelled column in a .js file",
+  "status": "FAIL",
+  "note": "nothing reported"
+ }
+]

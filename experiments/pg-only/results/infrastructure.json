@@ -1,0 +1,485 @@
+{
+ "retirement": {
+  "src/db-node.js": 47,
+  "src/db-d1.js": 10,
+  "src/db-pg-hyperdrive.js": 16,
+  "src/sql-pg.js (translator)": 99,
+  "scripts/migrate.js (D1)": 38,
+  "scripts/migrate-pg.js (before a Worker deploy)": 11,
+  "scripts/d1-to-pg.js": 74,
+  "src/migrations.js migrateNode()": 31,
+  "src/db-pg-core.js translate, toQuery": 19,
+  "src/schema.sql SQLite triggers": 51
+ },
+ "retirementTotal": 396,
+ "remaining": [
+  {
+   "what": "Connection, DATABASE_URL, test database rules (src/db-pg.js)",
+   "now": 45,
+   "A": [
+    45,
+    "retained"
+   ],
+   "B": [
+    45,
+    "retained"
+   ],
+   "C": [
+    45,
+    "retained"
+   ],
+   "hybrid": [
+    45,
+    "retained"
+   ]
+  },
+  {
+   "what": "Type parsers and syncIds (src/db-pg-core.js)",
+   "now": 16,
+   "A": [
+    16,
+    "retained"
+   ],
+   "B": [
+    16,
+    "retained"
+   ],
+   "C": [
+    16,
+    "retained"
+   ],
+   "hybrid": [
+    16,
+    "retained"
+   ]
+  },
+  {
+   "what": "get, all, run, batch (lib/pg-db.mjs)",
+   "now": 46,
+   "A": [
+    46,
+    "retained"
+   ],
+   "B": [
+    46,
+    "retained"
+   ],
+   "C": [
+    46,
+    "retained"
+   ],
+   "hybrid": [
+    46,
+    "retained"
+   ]
+  },
+  {
+   "what": "Restore lock (restore-write-guard.js, guarded-writes.js)",
+   "now": 51,
+   "A": [
+    51,
+    "retained"
+   ],
+   "B": [
+    51,
+    "retained"
+   ],
+   "C": [
+    51,
+    "retained"
+   ],
+   "hybrid": [
+    51,
+    "retained"
+   ]
+  },
+  {
+   "what": "Workspace fence (workspace-write-node.js); cannot be switched on with PostgreSQL today",
+   "now": 24,
+   "A": [
+    24,
+    "retained"
+   ],
+   "B": [
+    24,
+    "retained"
+   ],
+   "C": [
+    24,
+    "retained"
+   ],
+   "hybrid": [
+    24,
+    "retained"
+   ]
+  },
+  {
+   "what": "Migration runner (native-runner.mjs + planning)",
+   "now": 81,
+   "A": [
+    81,
+    "retained"
+   ],
+   "B": [
+    81,
+    "retained"
+   ],
+   "C": [
+    81,
+    "retained for sites below 051"
+   ],
+   "hybrid": [
+    81,
+    "retained"
+   ]
+  },
+  {
+   "what": "Delivery triggers and functions (flow-delivery-pg.sql)",
+   "now": 65,
+   "A": [
+    65,
+    "retained"
+   ],
+   "B": [
+    65,
+    "retained"
+   ],
+   "C": [
+    65,
+    "retained"
+   ],
+   "hybrid": [
+    65,
+    "retained"
+   ]
+  },
+  {
+   "what": "Old migrations as PostgreSQL SQL (51 files, frozen)",
+   "now": 707,
+   "A": [
+    707,
+    "retained"
+   ],
+   "B": [
+    707,
+    "retained"
+   ],
+   "C": [
+    707,
+    "retained"
+   ],
+   "hybrid": [
+    707,
+    "retained"
+   ]
+  },
+  {
+   "what": "Tables, indexes, view (schema.sql)",
+   "now": 1059,
+   "A": [
+    1059,
+    "retained"
+   ],
+   "B": [
+    1059,
+    "retained"
+   ],
+   "C": [
+    0,
+    "removed"
+   ],
+   "hybrid": [
+    0,
+    "removed"
+   ]
+  },
+  {
+   "what": "One-way import of a SQLite file (scripts/sqlite-to-pg.js); needs node:sqlite, not db-node.js",
+   "now": 109,
+   "A": [
+    109,
+    "retained"
+   ],
+   "B": [
+    109,
+    "retained"
+   ],
+   "C": [
+    109,
+    "retained"
+   ],
+   "hybrid": [
+    109,
+    "retained"
+   ]
+  },
+  {
+   "what": "Row type generator (scripts/db-tables.mjs, reading PostgreSQL instead of node:sqlite)",
+   "now": 22,
+   "A": [
+    22,
+    "retained"
+   ],
+   "B": [
+    22,
+    "retained until the last raw SQL module is moved"
+   ],
+   "C": [
+    22,
+    "retained until the last raw SQL module is moved"
+   ],
+   "hybrid": [
+    22,
+    "retained until the last raw SQL module is moved"
+   ]
+  },
+  {
+   "what": "SQL checker (check-pg.mjs)",
+   "now": 0,
+   "A": [
+    515,
+    "introduced"
+   ],
+   "B": [
+    0,
+    "raw SQL stays unchecked, or introduced as in A"
+   ],
+   "C": [
+    0,
+    "raw SQL stays unchecked, or introduced as in A"
+   ],
+   "hybrid": [
+    0,
+    "raw SQL stays unchecked, or introduced as in A"
+   ]
+  },
+  {
+   "what": "$1 numbering helper / Drizzle wiring (sql.ts / orm.ts)",
+   "now": 0,
+   "A": [
+    6,
+    "introduced"
+   ],
+   "B": [
+    30,
+    "introduced, with array rows in the adapter"
+   ],
+   "C": [
+    30,
+    "introduced, with array rows in the adapter"
+   ],
+   "hybrid": [
+    30,
+    "introduced, with array rows in the adapter"
+   ]
+  },
+  {
+   "what": "Drizzle schema (TypeScript)",
+   "now": 0,
+   "A": [
+    0,
+    "—"
+   ],
+   "B": [
+    1298,
+    "introduced, a second copy of schema.sql"
+   ],
+   "C": [
+    1298,
+    "introduced, replaces schema.sql"
+   ],
+   "hybrid": [
+    1298,
+    "introduced, replaces schema.sql"
+   ]
+  },
+  {
+   "what": "Keeping the copy equal: pull + corrections, comparison",
+   "now": 0,
+   "A": [
+    0,
+    "—"
+   ],
+   "B": [
+    164,
+    "introduced"
+   ],
+   "C": [
+    0,
+    "—"
+   ],
+   "hybrid": [
+    0,
+    "—"
+   ]
+  },
+  {
+   "what": "Lock, baseline, downgrade check around the Drizzle migrator",
+   "now": 0,
+   "A": [
+    0,
+    "—"
+   ],
+   "B": [
+    0,
+    "—"
+   ],
+   "C": [
+    84,
+    "introduced"
+   ],
+   "hybrid": [
+    0,
+    "—"
+   ]
+  },
+  {
+   "what": "Copying generated SQL into migrations/, removing \"public\".",
+   "now": 0,
+   "A": [
+    0,
+    "—"
+   ],
+   "B": [
+    0,
+    "—"
+   ],
+   "C": [
+    0,
+    "—"
+   ],
+   "hybrid": [
+    10,
+    "introduced (estimate; it is a few expressions in migrations/run.mjs)"
+   ]
+  },
+  {
+   "what": "Snapshots for drizzle-kit (generated, bytes for 11 migrations)",
+   "now": 0,
+   "A": [
+    0,
+    "—"
+   ],
+   "B": [
+    0,
+    "—"
+   ],
+   "C": [
+    "2,588 KB with 0.31, 553 KB with 1.0-rc.6",
+    "introduced"
+   ],
+   "hybrid": [
+    "the same",
+    "introduced"
+   ]
+  }
+ ],
+ "totals": {
+  "A": {
+   "programCode": 915,
+   "schemaAndMigrations": 1831
+  },
+  "B": {
+   "programCode": 588,
+   "schemaAndMigrations": 3129
+  },
+  "C": {
+   "programCode": 508,
+   "schemaAndMigrations": 2070
+  },
+  "hybrid": {
+   "programCode": 434,
+   "schemaAndMigrations": 2070
+  }
+ },
+ "modules": {
+  "audit-log": {
+   "production": {
+    "lines": 92,
+    "characters": 2996,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "A": {
+    "lines": 91,
+    "characters": 3018,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "B": {
+    "lines": 89,
+    "characters": 3144,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   }
+  },
+  "project-templates": {
+   "production": {
+    "lines": 157,
+    "characters": 5007,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "A": {
+    "lines": 157,
+    "characters": 5115,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "B": {
+    "lines": 167,
+    "characters": 5485,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   }
+  },
+  "recovery": {
+   "production": {
+    "lines": 615,
+    "characters": 22125,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "A": {
+    "lines": 614,
+    "characters": 22638,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "B": {
+    "lines": 841,
+    "characters": 26058,
+    "rawSqlFragments": 3,
+    "typeCasts": 0
+   }
+  },
+  "login-attempts": {
+   "production": null,
+   "A": {
+    "lines": 63,
+    "characters": 2389,
+    "rawSqlFragments": 0,
+    "typeCasts": 0
+   },
+   "B": {
+    "lines": 70,
+    "characters": 2594,
+    "rawSqlFragments": 4,
+    "typeCasts": 0
+   }
+  }
+ },
+ "checkerLinesAsWrittenPrettierCharacters": {
+  "check-pg.mjs": [
+   102,
+   515,
+   14998
+  ],
+  "prototype check-sql.mjs + read-sql.mjs": [
+   152,
+   676,
+   19864
+  ]
+ },
+ "poolGuardLines": 111
+}

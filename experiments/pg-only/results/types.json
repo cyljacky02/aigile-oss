@@ -1,0 +1,20 @@
+[
+ {
+  "group": "pg16",
+  "name": "types from the PostgreSQL catalog = src/db-tables.ts (apart from schema_migrations and the three BLOB types)",
+  "status": "PASS",
+  "note": "871 lines"
+ },
+ {
+  "group": "pg17",
+  "name": "types from the PostgreSQL catalog = src/db-tables.ts (apart from schema_migrations and the three BLOB types)",
+  "status": "PASS",
+  "note": "871 lines"
+ },
+ {
+  "group": "pg18",
+  "name": "types from the PostgreSQL catalog = src/db-tables.ts (apart from schema_migrations and the three BLOB types)",
+  "status": "PASS",
+  "note": "871 lines"
+ }
+]

@@ -1,0 +1,74 @@
+[
+ {
+  "group": ".ts",
+  "name": "tagged query with named parameters: types are generated",
+  "status": "PASS",
+  "note": "exit 0"
+ },
+ {
+  "group": ".ts",
+  "name": "misspelled column: the command fails",
+  "status": "PASS",
+  "note": "Error in query. Details: {"
+ },
+ {
+  "group": ".ts",
+  "name": "BIGINT is a number, as our adapter returns it (with typesOverrides)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": ".ts",
+  "name": "LEFT JOIN: the joined column can be null",
+  "status": "FAIL",
+  "note": "got: /** Types generated for queries found in \".tmp/pgtyped/src/a.ts\" */ /** 'P' parameters type */ export type IPParams = void; /** 'P' return type */ export interface IPResult { id: string; platform: string; } /** 'P' query type */ export interface IPQuery { params: IPParams; result: IPResult; } "
+ },
+ {
+  "group": ".ts",
+  "name": "MIN() without rows can be null",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": ".ts",
+  "name": "NULL into a NOT NULL column is refused by the parameter type, without marking the parameter with !",
+  "status": "FAIL",
+  "note": "got: /** Types generated for queries found in \".tmp/pgtyped/src/a.ts\" */ /** 'P' parameters type */ export interface IPParams { key?: string | null | void; value?: string | null | void; } /** 'P' return type */ export type IPResult = void; /** 'P' query type */ export interface IPQuery { params: IPParams; result: IPResult; } "
+ },
+ {
+  "group": ".ts",
+  "name": "INSERT that leaves out a required column is reported",
+  "status": "FAIL",
+  "note": "exit 0, types were generated"
+ },
+ {
+  "group": ".ts",
+  "name": "query put together with ${…} (the audit log filter)",
+  "status": "FAIL",
+  "note": "exit 0 and nothing generated: 2 | const where = [\"workspace_id = 1\"]; 3 | export const p = sql`SELECT id FROM evalpg_1812_1_mxzxr5w7.project_templates WHERE ${where.join(\" AND \")}`; Errors: - (1:63) Parse error: no viable alternative at input '${' Skipped .tmp/pgtyped/src/a.ts: no changes "
+ },
+ {
+  "group": ".ts",
+  "name": "fragment shared by several queries (${NOT_EVIDENCE})",
+  "status": "FAIL",
+  "note": "exit 0 and nothing generated: 2 | const ACTIVE = \"retired_at IS NULL\"; 3 | export const p = sql`SELECT id FROM evalpg_1812_1_mxzxr5w7.project_templates WHERE ${ACTIVE}`; Errors: - (1:63) Parse error: no viable alternative at input '${' Skipped .tmp/pgtyped/src/a.ts: no changes or no querie"
+ },
+ {
+  "group": ".ts",
+  "name": "today's db.get(\"… $1\", value) calls are found (mode ts-implicit)",
+  "status": "FAIL",
+  "note": "exit 0, the misspelled column is not reported; generated 0 bytes"
+ },
+ {
+  "group": ".js",
+  "name": "tagged query in a .js file: checked",
+  "status": "PASS",
+  "note": "Error in query. Details: {"
+ },
+ {
+  "group": ".js",
+  "name": "types reach a .js file without checkJs",
+  "status": "FAIL",
+  "note": "not possible: the generated interface is only used through sql<IFindQuery>, a TypeScript generic"
+ }
+]

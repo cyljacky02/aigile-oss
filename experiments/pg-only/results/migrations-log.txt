@@ -1,0 +1,483 @@
+PASS  A pg16 | new installation = today's production catalog | 1071 facts
+PASS  A pg16 | running it again changes nothing
+PASS  A pg16 | existing site at 051: works without extra code
+PASS  A pg16 | index
+PASS  A pg16 | CHECK
+PASS  A pg16 | UNIQUE
+PASS  A pg16 | foreign key
+PASS  A pg16 | NOT NULL on a populated table
+PASS  A pg16 | rename column
+PASS  A pg16 | data migration
+PASS  A pg16 | schema_migrations keeps its 51 rows and records the new changes
+PASS  A pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  A pg16 | failure in the middle leaves nothing; fixed file then works
+PASS  A pg16 | older version of the program refuses the newer database
+PASS  A pg16 | released 2.1.0 (from git) refuses the newer database
+PASS  A pg16 | a branch merged late: its migration is older than one that is already applied
+PASS  A pg16 | two processes start a new installation at the same moment (5 tries)
+PASS  A pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  A pg16 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  A pg16 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  A pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C stable pg16 | new installation = today's production catalog | 1071 facts
+PASS  C stable pg16 | running it again changes nothing
+FAIL  C stable pg16 | new installation in a schema other than public, SQL exactly as generated | relation "public.docs" does not exist <- Failed query:  ALTER TABLE "card_attachments" ADD CONSTRAINT "card_attachments_doc_id_fkey" FOREIGN KEY ("doc_id") REFERENCES "public"."docs"("id") ON DELETE no action ON UPDATE no action; params: 
+FAIL  C stable pg16 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C" NOT NULL, 	"resource_type" text COLLATE "C" NOT NULL, 	"resource_id" text COLLATE "C" NOT NULL, 	"source" text COLLATE "C" NOT NULL,
+PASS  C stable pg16 | existing site at 051: works with custom baseline code
+PASS  C stable pg16 | index
+PASS  C stable pg16 | CHECK
+PASS  C stable pg16 | UNIQUE
+PASS  C stable pg16 | foreign key
+FAIL  C stable pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C stable pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C stable pg16 | rename column (question answered "rename")
+PASS  C stable pg16 | data migration
+FAIL  C stable pg16 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C stable pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C stable pg16 | failure in the middle leaves nothing; fixed file then works
+FAIL  C stable pg16 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg16 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg16 | a branch merged late: its migration is older than one that is already applied | skipped without a message
+FAIL  C stable pg16 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_type_typname_nsp_index"
+FAIL  C stable pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C stable pg16 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg16 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C stable pg16 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg16 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C stable pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C rc pg16 | new installation = today's production catalog | 1071 facts
+PASS  C rc pg16 | running it again changes nothing
+FAIL  C rc pg16 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint CONSTRAINT "access_grants_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C", 	"resource_type" text COLLATE "C", 	"resource_id" text COLLATE "C", 	"source" text COLLATE "C",
+FAIL  C rc pg16 | existing site at 051: official migrate({ init: true }) | {"exitCode":"localMigrations"}
+PASS  C rc pg16 | existing site at 051: works with custom baseline code
+PASS  C rc pg16 | index
+PASS  C rc pg16 | CHECK
+PASS  C rc pg16 | UNIQUE
+PASS  C rc pg16 | foreign key
+FAIL  C rc pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C rc pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C rc pg16 | rename column (question answered "rename")
+PASS  C rc pg16 | data migration
+FAIL  C rc pg16 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C rc pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C rc pg16 | failure in the middle leaves nothing; fixed file then works
+FAIL  C rc pg16 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C rc pg16 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+PASS  C rc pg16 | a branch merged late: its migration is older than one that is already applied
+FAIL  C rc pg16 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+FAIL  C rc pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C rc pg16 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg16 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C rc pg16 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg16 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C rc pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own stable pg16 | new installation = today's production catalog | 1071 facts
+PASS  C+own stable pg16 | running it again changes nothing
+PASS  C+own stable pg16 | existing site at 051: works without extra code
+PASS  C+own stable pg16 | index
+PASS  C+own stable pg16 | CHECK
+PASS  C+own stable pg16 | UNIQUE
+PASS  C+own stable pg16 | foreign key
+FAIL  C+own stable pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C+own stable pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own stable pg16 | rename column (question answered "rename")
+PASS  C+own stable pg16 | data migration
+FAIL  C+own stable pg16 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own stable pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own stable pg16 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own stable pg16 | older version of the program refuses the newer database
+PASS  C+own stable pg16 | released 2.1.0 (from git) refuses the newer database
+FAIL  C+own stable pg16 | a branch merged late: its migration is older than one that is already applied | 1 migration was skipped because it is older than the last applied one
+PASS  C+own stable pg16 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own stable pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own stable pg16 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own stable pg16 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own stable pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own rc pg16 | new installation = today's production catalog | 1071 facts
+PASS  C+own rc pg16 | running it again changes nothing
+PASS  C+own rc pg16 | existing site at 051: works without extra code
+PASS  C+own rc pg16 | index
+PASS  C+own rc pg16 | CHECK
+PASS  C+own rc pg16 | UNIQUE
+PASS  C+own rc pg16 | foreign key
+FAIL  C+own rc pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C+own rc pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own rc pg16 | rename column (question answered "rename")
+PASS  C+own rc pg16 | data migration
+FAIL  C+own rc pg16 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own rc pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own rc pg16 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own rc pg16 | older version of the program refuses the newer database
+PASS  C+own rc pg16 | released 2.1.0 (from git) refuses the newer database
+PASS  C+own rc pg16 | a branch merged late: its migration is older than one that is already applied
+PASS  C+own rc pg16 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own rc pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own rc pg16 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own rc pg16 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own rc pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid stable pg16 | new installation = today's production catalog | 1071 facts
+PASS  hybrid stable pg16 | running it again changes nothing
+PASS  hybrid stable pg16 | existing site at 051: works without extra code
+PASS  hybrid stable pg16 | index
+PASS  hybrid stable pg16 | CHECK
+PASS  hybrid stable pg16 | UNIQUE
+PASS  hybrid stable pg16 | foreign key
+FAIL  hybrid stable pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid stable pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid stable pg16 | rename column (question answered "rename")
+PASS  hybrid stable pg16 | data migration
+PASS  hybrid stable pg16 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid stable pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid stable pg16 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid stable pg16 | older version of the program refuses the newer database
+PASS  hybrid stable pg16 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid stable pg16 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid stable pg16 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid stable pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid stable pg16 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid stable pg16 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid stable pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid rc pg16 | new installation = today's production catalog | 1071 facts
+PASS  hybrid rc pg16 | running it again changes nothing
+PASS  hybrid rc pg16 | existing site at 051: works without extra code
+PASS  hybrid rc pg16 | index
+PASS  hybrid rc pg16 | CHECK
+PASS  hybrid rc pg16 | UNIQUE
+PASS  hybrid rc pg16 | foreign key
+FAIL  hybrid rc pg16 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid rc pg16 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid rc pg16 | rename column (question answered "rename")
+PASS  hybrid rc pg16 | data migration
+PASS  hybrid rc pg16 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid rc pg16 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid rc pg16 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid rc pg16 | older version of the program refuses the newer database
+PASS  hybrid rc pg16 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid rc pg16 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid rc pg16 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid rc pg16 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid rc pg16 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid rc pg16 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid rc pg16 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  A pg17 | new installation = today's production catalog | 1071 facts
+PASS  A pg17 | running it again changes nothing
+PASS  A pg17 | existing site at 051: works without extra code
+PASS  A pg17 | index
+PASS  A pg17 | CHECK
+PASS  A pg17 | UNIQUE
+PASS  A pg17 | foreign key
+PASS  A pg17 | NOT NULL on a populated table
+PASS  A pg17 | rename column
+PASS  A pg17 | data migration
+PASS  A pg17 | schema_migrations keeps its 51 rows and records the new changes
+PASS  A pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  A pg17 | failure in the middle leaves nothing; fixed file then works
+PASS  A pg17 | older version of the program refuses the newer database
+PASS  A pg17 | released 2.1.0 (from git) refuses the newer database
+PASS  A pg17 | a branch merged late: its migration is older than one that is already applied
+PASS  A pg17 | two processes start a new installation at the same moment (5 tries)
+PASS  A pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  A pg17 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  A pg17 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  A pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C stable pg17 | new installation = today's production catalog | 1071 facts
+PASS  C stable pg17 | running it again changes nothing
+FAIL  C stable pg17 | new installation in a schema other than public, SQL exactly as generated | relation "public.docs" does not exist <- Failed query:  ALTER TABLE "card_attachments" ADD CONSTRAINT "card_attachments_doc_id_fkey" FOREIGN KEY ("doc_id") REFERENCES "public"."docs"("id") ON DELETE no action ON UPDATE no action; params: 
+FAIL  C stable pg17 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C" NOT NULL, 	"resource_type" text COLLATE "C" NOT NULL, 	"resource_id" text COLLATE "C" NOT NULL, 	"source" text COLLATE "C" NOT NULL,
+PASS  C stable pg17 | existing site at 051: works with custom baseline code
+PASS  C stable pg17 | index
+PASS  C stable pg17 | CHECK
+PASS  C stable pg17 | UNIQUE
+PASS  C stable pg17 | foreign key
+FAIL  C stable pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C stable pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C stable pg17 | rename column (question answered "rename")
+PASS  C stable pg17 | data migration
+FAIL  C stable pg17 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C stable pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C stable pg17 | failure in the middle leaves nothing; fixed file then works
+FAIL  C stable pg17 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg17 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg17 | a branch merged late: its migration is older than one that is already applied | skipped without a message
+FAIL  C stable pg17 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+FAIL  C stable pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C stable pg17 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg17 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C stable pg17 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg17 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C stable pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C rc pg17 | new installation = today's production catalog | 1071 facts
+PASS  C rc pg17 | running it again changes nothing
+FAIL  C rc pg17 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint CONSTRAINT "access_grants_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C", 	"resource_type" text COLLATE "C", 	"resource_id" text COLLATE "C", 	"source" text COLLATE "C",
+FAIL  C rc pg17 | existing site at 051: official migrate({ init: true }) | {"exitCode":"localMigrations"}
+PASS  C rc pg17 | existing site at 051: works with custom baseline code
+PASS  C rc pg17 | index
+PASS  C rc pg17 | CHECK
+PASS  C rc pg17 | UNIQUE
+PASS  C rc pg17 | foreign key
+FAIL  C rc pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C rc pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C rc pg17 | rename column (question answered "rename")
+PASS  C rc pg17 | data migration
+FAIL  C rc pg17 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C rc pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C rc pg17 | failure in the middle leaves nothing; fixed file then works
+FAIL  C rc pg17 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C rc pg17 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+PASS  C rc pg17 | a branch merged late: its migration is older than one that is already applied
+FAIL  C rc pg17 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_collation_name_enc_nsp_index"
+FAIL  C rc pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C rc pg17 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg17 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C rc pg17 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg17 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C rc pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own stable pg17 | new installation = today's production catalog | 1071 facts
+PASS  C+own stable pg17 | running it again changes nothing
+PASS  C+own stable pg17 | existing site at 051: works without extra code
+PASS  C+own stable pg17 | index
+PASS  C+own stable pg17 | CHECK
+PASS  C+own stable pg17 | UNIQUE
+PASS  C+own stable pg17 | foreign key
+FAIL  C+own stable pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C+own stable pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own stable pg17 | rename column (question answered "rename")
+PASS  C+own stable pg17 | data migration
+FAIL  C+own stable pg17 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own stable pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own stable pg17 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own stable pg17 | older version of the program refuses the newer database
+PASS  C+own stable pg17 | released 2.1.0 (from git) refuses the newer database
+FAIL  C+own stable pg17 | a branch merged late: its migration is older than one that is already applied | 1 migration was skipped because it is older than the last applied one
+PASS  C+own stable pg17 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own stable pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own stable pg17 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own stable pg17 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own stable pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own rc pg17 | new installation = today's production catalog | 1071 facts
+PASS  C+own rc pg17 | running it again changes nothing
+PASS  C+own rc pg17 | existing site at 051: works without extra code
+PASS  C+own rc pg17 | index
+PASS  C+own rc pg17 | CHECK
+PASS  C+own rc pg17 | UNIQUE
+PASS  C+own rc pg17 | foreign key
+FAIL  C+own rc pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C+own rc pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own rc pg17 | rename column (question answered "rename")
+PASS  C+own rc pg17 | data migration
+FAIL  C+own rc pg17 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own rc pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own rc pg17 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own rc pg17 | older version of the program refuses the newer database
+PASS  C+own rc pg17 | released 2.1.0 (from git) refuses the newer database
+PASS  C+own rc pg17 | a branch merged late: its migration is older than one that is already applied
+PASS  C+own rc pg17 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own rc pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own rc pg17 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own rc pg17 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own rc pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid stable pg17 | new installation = today's production catalog | 1071 facts
+PASS  hybrid stable pg17 | running it again changes nothing
+PASS  hybrid stable pg17 | existing site at 051: works without extra code
+PASS  hybrid stable pg17 | index
+PASS  hybrid stable pg17 | CHECK
+PASS  hybrid stable pg17 | UNIQUE
+PASS  hybrid stable pg17 | foreign key
+FAIL  hybrid stable pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid stable pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid stable pg17 | rename column (question answered "rename")
+PASS  hybrid stable pg17 | data migration
+PASS  hybrid stable pg17 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid stable pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid stable pg17 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid stable pg17 | older version of the program refuses the newer database
+PASS  hybrid stable pg17 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid stable pg17 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid stable pg17 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid stable pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid stable pg17 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid stable pg17 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid stable pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid rc pg17 | new installation = today's production catalog | 1071 facts
+PASS  hybrid rc pg17 | running it again changes nothing
+PASS  hybrid rc pg17 | existing site at 051: works without extra code
+PASS  hybrid rc pg17 | index
+PASS  hybrid rc pg17 | CHECK
+PASS  hybrid rc pg17 | UNIQUE
+PASS  hybrid rc pg17 | foreign key
+FAIL  hybrid rc pg17 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid rc pg17 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid rc pg17 | rename column (question answered "rename")
+PASS  hybrid rc pg17 | data migration
+PASS  hybrid rc pg17 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid rc pg17 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid rc pg17 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid rc pg17 | older version of the program refuses the newer database
+PASS  hybrid rc pg17 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid rc pg17 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid rc pg17 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid rc pg17 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid rc pg17 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid rc pg17 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid rc pg17 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  A pg18 | new installation = today's production catalog | 1071 facts
+PASS  A pg18 | running it again changes nothing
+PASS  A pg18 | existing site at 051: works without extra code
+PASS  A pg18 | index
+PASS  A pg18 | CHECK
+PASS  A pg18 | UNIQUE
+PASS  A pg18 | foreign key
+PASS  A pg18 | NOT NULL on a populated table
+PASS  A pg18 | rename column
+PASS  A pg18 | data migration
+PASS  A pg18 | schema_migrations keeps its 51 rows and records the new changes
+PASS  A pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  A pg18 | failure in the middle leaves nothing; fixed file then works
+PASS  A pg18 | older version of the program refuses the newer database
+PASS  A pg18 | released 2.1.0 (from git) refuses the newer database
+PASS  A pg18 | a branch merged late: its migration is older than one that is already applied
+PASS  A pg18 | two processes start a new installation at the same moment (5 tries)
+PASS  A pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  A pg18 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  A pg18 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  A pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C stable pg18 | new installation = today's production catalog | 1071 facts
+PASS  C stable pg18 | running it again changes nothing
+FAIL  C stable pg18 | new installation in a schema other than public, SQL exactly as generated | relation "public.docs" does not exist <- Failed query:  ALTER TABLE "card_attachments" ADD CONSTRAINT "card_attachments_doc_id_fkey" FOREIGN KEY ("doc_id") REFERENCES "public"."docs"("id") ON DELETE no action ON UPDATE no action; params: 
+FAIL  C stable pg18 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C" NOT NULL, 	"resource_type" text COLLATE "C" NOT NULL, 	"resource_id" text COLLATE "C" NOT NULL, 	"source" text COLLATE "C" NOT NULL,
+PASS  C stable pg18 | existing site at 051: works with custom baseline code
+PASS  C stable pg18 | index
+PASS  C stable pg18 | CHECK
+PASS  C stable pg18 | UNIQUE
+PASS  C stable pg18 | foreign key
+FAIL  C stable pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C stable pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C stable pg18 | rename column (question answered "rename")
+PASS  C stable pg18 | data migration
+FAIL  C stable pg18 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C stable pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C stable pg18 | failure in the middle leaves nothing; fixed file then works
+FAIL  C stable pg18 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg18 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C stable pg18 | a branch merged late: its migration is older than one that is already applied | skipped without a message
+FAIL  C stable pg18 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+FAIL  C stable pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C stable pg18 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg18 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C stable pg18 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY NOT NULL, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C stable pg18 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C stable pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C rc pg18 | new installation = today's production catalog | 1071 facts
+PASS  C rc pg18 | running it again changes nothing
+FAIL  C rc pg18 | existing site at 051: works without extra code | relation "access_grants_rowid_seq" already exists <- Failed query: CREATE TABLE "access_grants" ( 	"rowid" bigint CONSTRAINT "access_grants_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "access_grants_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"subject_id" text COLLATE "C", 	"resource_type" text COLLATE "C", 	"resource_id" text COLLATE "C", 	"source" text COLLATE "C",
+FAIL  C rc pg18 | existing site at 051: official migrate({ init: true }) | {"exitCode":"localMigrations"}
+PASS  C rc pg18 | existing site at 051: works with custom baseline code
+PASS  C rc pg18 | index
+PASS  C rc pg18 | CHECK
+PASS  C rc pg18 | UNIQUE
+PASS  C rc pg18 | foreign key
+FAIL  C rc pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C rc pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C rc pg18 | rename column (question answered "rename")
+PASS  C rc pg18 | data migration
+FAIL  C rc pg18 | schema_migrations keeps its 51 rows and records the new changes | 51 rows, new changes are recorded elsewhere 51 !== 59
+PASS  C rc pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C rc pg18 | failure in the middle leaves nothing; fixed file then works
+FAIL  C rc pg18 | older version of the program refuses the newer database | Missing expected rejection: it started without an error
+FAIL  C rc pg18 | released 2.1.0 (from git) refuses the newer database | Missing expected rejection: it started without an error
+PASS  C rc pg18 | a branch merged late: its migration is older than one that is already applied
+FAIL  C rc pg18 | two processes start a new installation at the same moment (5 tries) | 1 of 2 failed: duplicate key value violates unique constraint "pg_type_typname_nsp_index"
+FAIL  C rc pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries) | 1 of 2 failed: column "nickname" of relation "participants" already exists
+FAIL  C rc pg18 | site last run with v1.0.6 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg18 | site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+FAIL  C rc pg18 | site last run with v2.0.0 jumps to the newest version | Got unwanted rejection. Actual message: "Failed query:  CREATE TABLE "account_notices" ( 	"rowid" bigint CONSTRAINT "account_notices_rowid_key" UNIQUE GENERATED ALWAYS AS IDENTITY (sequence name "account_notices_rowid_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1), 	"id" text COLLATE "C" PRIMARY KEY, 	"participant_id" text COLLATE "C" NOT NULL,
+PASS  C rc pg18 | site last run with v2.0.0: old runner to 051 first, then baseline, then Drizzle (two migration systems)
+PASS  C rc pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own stable pg18 | new installation = today's production catalog | 1071 facts
+PASS  C+own stable pg18 | running it again changes nothing
+PASS  C+own stable pg18 | existing site at 051: works without extra code
+PASS  C+own stable pg18 | index
+PASS  C+own stable pg18 | CHECK
+PASS  C+own stable pg18 | UNIQUE
+PASS  C+own stable pg18 | foreign key
+FAIL  C+own stable pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL; params: 
+PASS  C+own stable pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own stable pg18 | rename column (question answered "rename")
+PASS  C+own stable pg18 | data migration
+FAIL  C+own stable pg18 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own stable pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own stable pg18 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own stable pg18 | older version of the program refuses the newer database
+PASS  C+own stable pg18 | released 2.1.0 (from git) refuses the newer database
+FAIL  C+own stable pg18 | a branch merged late: its migration is older than one that is already applied | 1 migration was skipped because it is older than the last applied one
+PASS  C+own stable pg18 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own stable pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own stable pg18 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own stable pg18 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own stable pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  C+own rc pg18 | new installation = today's production catalog | 1071 facts
+PASS  C+own rc pg18 | running it again changes nothing
+PASS  C+own rc pg18 | existing site at 051: works without extra code
+PASS  C+own rc pg18 | index
+PASS  C+own rc pg18 | CHECK
+PASS  C+own rc pg18 | UNIQUE
+PASS  C+own rc pg18 | foreign key
+FAIL  C+own rc pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | column "target_id" of relation "audit_log" contains null values <- Failed query: ALTER TABLE "audit_log" ALTER COLUMN "target_id" SET NOT NULL;
+PASS  C+own rc pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  C+own rc pg18 | rename column (question answered "rename")
+PASS  C+own rc pg18 | data migration
+FAIL  C+own rc pg18 | schema_migrations keeps its 51 rows and records the new changes | 52 rows, new changes are recorded elsewhere 52 !== 59
+PASS  C+own rc pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  C+own rc pg18 | failure in the middle leaves nothing; fixed file then works
+PASS  C+own rc pg18 | older version of the program refuses the newer database
+PASS  C+own rc pg18 | released 2.1.0 (from git) refuses the newer database
+PASS  C+own rc pg18 | a branch merged late: its migration is older than one that is already applied
+PASS  C+own rc pg18 | two processes start a new installation at the same moment (5 tries)
+PASS  C+own rc pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  C+own rc pg18 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  C+own rc pg18 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  C+own rc pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid stable pg18 | new installation = today's production catalog | 1071 facts
+PASS  hybrid stable pg18 | running it again changes nothing
+PASS  hybrid stable pg18 | existing site at 051: works without extra code
+PASS  hybrid stable pg18 | index
+PASS  hybrid stable pg18 | CHECK
+PASS  hybrid stable pg18 | UNIQUE
+PASS  hybrid stable pg18 | foreign key
+FAIL  hybrid stable pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid stable pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid stable pg18 | rename column (question answered "rename")
+PASS  hybrid stable pg18 | data migration
+PASS  hybrid stable pg18 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid stable pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid stable pg18 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid stable pg18 | older version of the program refuses the newer database
+PASS  hybrid stable pg18 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid stable pg18 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid stable pg18 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid stable pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid stable pg18 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid stable pg18 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid stable pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
+PASS  hybrid rc pg18 | new installation = today's production catalog | 1071 facts
+PASS  hybrid rc pg18 | running it again changes nothing
+PASS  hybrid rc pg18 | existing site at 051: works without extra code
+PASS  hybrid rc pg18 | index
+PASS  hybrid rc pg18 | CHECK
+PASS  hybrid rc pg18 | UNIQUE
+PASS  hybrid rc pg18 | foreign key
+FAIL  hybrid rc pg18 | NOT NULL on a populated table: file exactly as generated, table has NULL rows | 057_audit_target.sql: column "target_id" of relation "audit_log" contains null values
+PASS  hybrid rc pg18 | NOT NULL on a populated table, UPDATE added by hand
+PASS  hybrid rc pg18 | rename column (question answered "rename")
+PASS  hybrid rc pg18 | data migration
+PASS  hybrid rc pg18 | schema_migrations keeps its 51 rows and records the new changes
+PASS  hybrid rc pg18 | upgraded site = new installation with the same changes | 1076 facts
+PASS  hybrid rc pg18 | failure in the middle leaves nothing; fixed file then works
+PASS  hybrid rc pg18 | older version of the program refuses the newer database
+PASS  hybrid rc pg18 | released 2.1.0 (from git) refuses the newer database
+PASS  hybrid rc pg18 | a branch merged late: its migration is older than one that is already applied
+PASS  hybrid rc pg18 | two processes start a new installation at the same moment (5 tries)
+PASS  hybrid rc pg18 | two processes start an upgrade with 8 changes at the same moment (5 tries)
+PASS  hybrid rc pg18 | site last run with v1.0.6 jumps to the newest version | from 3 applied migrations, 1076 facts
+PASS  hybrid rc pg18 | site last run with v2.0.0 jumps to the newest version | from 45 applied migrations, 1076 facts
+PASS  hybrid rc pg18 | site last run with v2.1.0 jumps to the newest version | from 51 applied migrations, 1076 facts
