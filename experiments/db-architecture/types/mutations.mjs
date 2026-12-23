@@ -74,6 +74,9 @@ for (const alt of ['D', 'B']) {
   }
 }
 const runTest = r => new Promise(done => { const child = spawn(process.execPath, ['--import', path.join(HERE, 'types/mutant-hook.mjs'), ...(r.alt === 'B' ? ['--import', path.join(HERE, 'group2/register.mjs')] : []), `scripts/${r.test}-contract-test.js`], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, MUTANT_URL: r.url, MUTANT_FILE: r.mutant } }); const stop = setTimeout(() => child.kill('SIGKILL'), 20000); child.on('close', code => { clearTimeout(stop); r.tests = code !== 0; done(); }); });
+for (const alt of ['D', 'B']) for (const [name, test] of Object.entries(TESTS)) { // a test that already fails would count every mistake as caught
+  const file = path.join(alt === 'D' ? path.join(ROOT, 'src') : path.join(HERE, 'group2'), `${name}.ts`), unchanged = { alt, test, mutant: file, url: pathToFileURL(file).href }; await runTest(unchanged); if (unchanged.tests) throw new Error(`${alt} ${name}: the contract test fails without any mistake`);
+}
 const queue = [...results]; await Promise.all(Array.from({ length: 6 }, async () => { for (let r; (r = queue.shift());) await runTest(r); }));
 fs.rmSync(tmp, { recursive: true, force: true });
 const table = {}; for (const r of results) { const t = ((table[r.kind] ??= {})[r.alt] ??= { mistakes: 0, compiler: 0, checker: 0, compilerOrChecker: 0, contractTest: 0, nobody: 0 }); t.mistakes++; t.compiler += r.compiler; t.checker += !!r.checker; t.compilerOrChecker += r.compiler || !!r.checker; t.contractTest += r.tests;  t.nobody += !r.compiler && !r.checker && !r.tests; }

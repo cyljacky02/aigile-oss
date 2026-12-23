@@ -50,7 +50,7 @@
     "compiler": 149,
     "checker": 0,
     "compilerOrChecker": 149,
-    "contractTest": 132,
+    "contractTest": 123,
     "nobody": 0
    }
   },
@@ -96,7 +96,7 @@
     "compiler": 41,
     "checker": 0,
     "compilerOrChecker": 41,
-    "contractTest": 40,
+    "contractTest": 39,
     "nobody": 0
    }
   },
@@ -132,8 +132,8 @@
     "compiler": 22,
     "checker": 0,
     "compilerOrChecker": 22,
-    "contractTest": 26,
-    "nobody": 0
+    "contractTest": 24,
+    "nobody": 1
    }
   }
  },
@@ -9996,7 +9996,7 @@
    "line": 98,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
@@ -10236,7 +10236,7 @@
    "line": 105,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
@@ -10386,7 +10386,7 @@
    "line": 142,
    "compiler": false,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
@@ -10576,7 +10576,7 @@
    "line": 194,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
@@ -10746,7 +10746,7 @@
    "line": 212,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
@@ -10773,7 +10773,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "\"project_roles\" -> 42",
-   "line": 276,
+   "line": 277,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10783,7 +10783,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "app_settings -> app_settingx",
-   "line": 276,
+   "line": 277,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10793,7 +10793,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux",
-   "line": 276,
+   "line": 277,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10803,7 +10803,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "key -> kex",
-   "line": 276,
+   "line": 277,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10813,37 +10813,37 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "\"responsibility\" -> 42",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "project -> 42",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "target.id -> 42",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_fields -> human_intro_fieldx",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10853,7 +10853,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10863,7 +10863,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "participant_id -> participant_ix",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10873,7 +10873,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10883,7 +10883,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "field -> fielx",
-   "line": 281,
+   "line": 282,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10893,7 +10893,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "\"project_roles\" -> 42",
-   "line": 308,
+   "line": 309,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10903,7 +10903,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "app_settings -> app_settingx",
-   "line": 308,
+   "line": 309,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10913,7 +10913,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux",
-   "line": 308,
+   "line": 309,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10923,7 +10923,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "key -> kex",
-   "line": 308,
+   "line": 309,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10933,7 +10933,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "messages -> messagex",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10943,7 +10943,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix: id",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10953,7 +10953,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "id -> id: 42",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10963,7 +10963,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "id -> id: null",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10973,7 +10973,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "id,  -> ",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -10983,7 +10983,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "id, author_id: me.id -> id: me.id, author_id: id",
-   "line": 321,
+   "line": 322,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -10993,7 +10993,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "author_id -> author_ix",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11003,7 +11003,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "author_id: me.id -> author_id: 42",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11013,7 +11013,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "author_id: me.id -> author_id: null",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11023,7 +11023,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "author_id: me.id,  -> ",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11033,7 +11033,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "author_id: me.id, text: `[通知] 已更新 ${target.name} 的專案角色與分工` -> author_id: `[通知] 已更新 ${target.name} 的專案角色與分工`, text: me.id",
-   "line": 321,
+   "line": 322,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11043,7 +11043,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "text -> texx",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11053,7 +11053,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "text: `[通知] 已更新 ${target.name} 的專案角色與分工` -> text: 42",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11063,7 +11063,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "text: `[通知] 已更新 ${target.name} 的專案角色與分工` -> text: null",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11073,7 +11073,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "text: `[通知] 已更新 ${target.name} 的專案角色與分工`,  -> ",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11083,7 +11083,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "text: `[通知] 已更新 ${target.name} 的專案角色與分工`, project -> text: project, project: `[通知] 已更新 ${target.name} 的專案角色與分工`",
-   "line": 321,
+   "line": 322,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11093,7 +11093,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "project -> projecx: project",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11103,7 +11103,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "project -> project: 42",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11113,7 +11113,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "project, created_at: at -> project: at, created_at: project",
-   "line": 321,
+   "line": 322,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11123,7 +11123,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "created_at -> created_ax",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11133,17 +11133,17 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "created_at: at -> created_at: 42",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "created_at: at -> created_at: null",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11153,7 +11153,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "created_at: at -> ",
-   "line": 321,
+   "line": 322,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11163,7 +11163,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_notices -> human_intro_noticex",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11173,7 +11173,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "message_id -> message_ix",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11183,7 +11183,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "message_id: id -> message_id: 42",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11193,7 +11193,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "message_id: id -> message_id: null",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11203,7 +11203,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "message_id: id, new_role: roleChanged ? role : null -> message_id: roleChanged ? role : null, new_role: id",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11213,7 +11213,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "new_role -> new_rolx",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11223,7 +11223,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "new_role: roleChanged ? role : null -> new_role: 42",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11233,7 +11233,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "new_role: roleChanged ? role : null, new_responsibility: val -> new_role: valueChanged ? edit.value : null, new_responsibili",
-   "line": 329,
+   "line": 330,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11243,7 +11243,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "new_responsibility -> new_responsibilitx",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11253,7 +11253,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "new_responsibility: valueChanged ? edit.value : null -> new_responsibility: 42",
-   "line": 329,
+   "line": 330,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11263,7 +11263,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_suggestions -> human_intro_suggestionx",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11273,7 +11273,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix: id",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11283,7 +11283,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "id -> id: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11293,7 +11293,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "id -> id: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11303,7 +11303,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "id, participant_id: target.id -> id: target.id, participant_id: id",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11313,7 +11313,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "participant_id -> participant_ix",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11323,7 +11323,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "participant_id: target.id -> participant_id: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11333,7 +11333,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "participant_id: target.id -> participant_id: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11343,7 +11343,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "participant_id: target.id,  -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11353,7 +11353,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "participant_id: target.id, proposed_by: me.id -> participant_id: me.id, proposed_by: target.id",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11363,7 +11363,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "proposed_by -> proposed_bx",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11373,7 +11373,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "proposed_by: me.id -> proposed_by: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11383,7 +11383,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "proposed_by: me.id -> proposed_by: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11393,7 +11393,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "proposed_by: me.id,  -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11403,7 +11403,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "proposed_by: me.id, project -> proposed_by: project, project: me.id",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11413,7 +11413,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "project -> projecx: project",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11423,7 +11423,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "project -> project: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11433,7 +11433,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "project -> project: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11443,7 +11443,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "project,  -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11453,7 +11453,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "project, field -> project: field, field: project",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11463,7 +11463,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "field -> fielx: field",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11473,7 +11473,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "field -> field: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11483,7 +11483,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "field -> field: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11493,7 +11493,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "field,  -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11503,7 +11503,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "field, value -> field: value, value: field",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11513,7 +11513,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux: value",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11523,7 +11523,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "value -> value: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11533,7 +11533,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "value -> value: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11543,7 +11543,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "value,  -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11553,7 +11553,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "value, reason: reason.trim() -> value: reason.trim(), reason: value",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11563,7 +11563,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "reason -> reasox",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11573,7 +11573,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "reason: reason.trim() -> reason: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11583,7 +11583,7 @@
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "reason: reason.trim() -> reason: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11593,7 +11593,7 @@
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "reason: reason.trim(), created_at: nowIso() -> reason: nowIso(), created_at: reason.trim()",
-   "line": 362,
+   "line": 363,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11603,7 +11603,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "created_at -> created_ax",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11613,17 +11613,17 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "created_at: nowIso() -> created_at: 42",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "NULL into a NOT NULL column",
    "change": "created_at: nowIso() -> created_at: null",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11633,7 +11633,7 @@
    "module": "human-intros",
    "kind": "required column left out of an INSERT",
    "change": "created_at: nowIso() -> ",
-   "line": 362,
+   "line": 363,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11643,7 +11643,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 371,
+   "line": 372,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11653,7 +11653,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "id -> 42",
-   "line": 372,
+   "line": 373,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11663,7 +11663,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 372,
+   "line": 373,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11673,7 +11673,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 372,
+   "line": 373,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11683,7 +11683,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "me.id -> 42",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11693,7 +11693,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "id -> 42",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11703,7 +11703,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_suggestions -> human_intro_suggestionx",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11713,7 +11713,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "resolved_at -> resolved_ax",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11723,17 +11723,17 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "resolved_at: at -> resolved_at: 42",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "two values swapped",
    "change": "resolved_at: at, resolution -> resolved_at: resolution, resolution: at",
-   "line": 381,
+   "line": 382,
    "compiler": false,
    "checker": null,
    "tests": true
@@ -11743,7 +11743,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "resolution -> resolutiox: resolution",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11753,7 +11753,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "resolution -> resolution: 42",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11763,7 +11763,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11773,7 +11773,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "participant_id -> participant_ix",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11783,7 +11783,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "resolved_at -> resolved_ax",
-   "line": 381,
+   "line": 382,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11793,7 +11793,7 @@
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_fields -> human_intro_fieldx",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11803,7 +11803,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "participant_id -> participant_ix",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11813,7 +11813,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11823,7 +11823,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "field -> fielx",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11833,7 +11833,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11843,7 +11843,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "updated_by -> updated_bx",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11853,7 +11853,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "updated_at -> updated_ax",
-   "line": 386,
+   "line": 387,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11863,7 +11863,7 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "id -> 42",
-   "line": 387,
+   "line": 388,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11873,7 +11873,7 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 387,
+   "line": 388,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11883,57 +11883,17 @@
    "module": "human-intros",
    "kind": "value of the wrong type",
    "change": "\"\" -> 42",
-   "line": 413,
+   "line": 414,
    "compiler": true,
    "checker": null,
-   "tests": true
+   "tests": false
   },
   {
    "alt": "B",
    "module": "human-intros",
    "kind": "misspelled table",
    "change": "human_intro_fields -> human_intro_fieldx",
-   "line": 411,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "misspelled column",
-   "change": "participant_id -> participant_ix",
-   "line": 411,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "column missing from SELECT",
-   "change": "\"participant_id\",  -> ",
-   "line": 411,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "misspelled column",
-   "change": "value -> valux",
-   "line": 411,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "column missing from SELECT",
-   "change": ", \"value\" -> ",
-   "line": 411,
+   "line": 412,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11951,39 +11911,9 @@
   {
    "alt": "B",
    "module": "human-intros",
-   "kind": "value of the wrong type",
-   "change": "\"\" -> 42",
-   "line": 413,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "misspelled column",
-   "change": "project -> projecx",
-   "line": 413,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "value of the wrong type",
-   "change": "project || \"\" -> 42",
-   "line": 413,
-   "compiler": true,
-   "checker": null,
-   "tests": true
-  },
-  {
-   "alt": "B",
-   "module": "human-intros",
-   "kind": "misspelled column",
-   "change": "project -> projecx",
-   "line": 413,
+   "kind": "column missing from SELECT",
+   "change": "\"participant_id\",  -> ",
+   "line": 412,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -11993,7 +11923,57 @@
    "module": "human-intros",
    "kind": "misspelled column",
    "change": "value -> valux",
+   "line": 412,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "column missing from SELECT",
+   "change": ", \"value\" -> ",
+   "line": 412,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "misspelled column",
+   "change": "participant_id -> participant_ix",
    "line": 413,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "value of the wrong type",
+   "change": "\"\" -> 42",
+   "line": 414,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "misspelled column",
+   "change": "project -> projecx",
+   "line": 414,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "value of the wrong type",
+   "change": "project || \"\" -> 42",
+   "line": 414,
    "compiler": true,
    "checker": null,
    "tests": true
@@ -12012,8 +11992,28 @@
    "alt": "B",
    "module": "human-intros",
    "kind": "misspelled column",
-   "change": "field -> fielx",
+   "change": "value -> valux",
+   "line": 414,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "misspelled column",
+   "change": "project -> projecx",
    "line": 415,
+   "compiler": true,
+   "checker": null,
+   "tests": true
+  },
+  {
+   "alt": "B",
+   "module": "human-intros",
+   "kind": "misspelled column",
+   "change": "field -> fielx",
+   "line": 416,
    "compiler": true,
    "checker": null,
    "tests": true
