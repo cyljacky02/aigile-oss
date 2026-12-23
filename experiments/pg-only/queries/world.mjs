@@ -4,7 +4,8 @@ import { ROOT, emptySchema } from '../lib/lab.mjs'; import { pgDb } from '../lib
 import { pgAdapter } from '../../../src/db-pg-core.js'; import { NATIVE } from '../lib/lab.mjs'; import { ApiError } from '../../../src/api.ts';
 import * as prodAudit from '../../../src/audit-log.ts'; import * as prodTemplates from '../../../src/project-templates.ts'; import * as prodRecovery from '../../../src/recovery.ts';
 import * as aAudit from './a/audit-log.ts'; import * as aTemplates from './a/project-templates.ts'; import * as aRecovery from './a/recovery.ts'; import { loginAttempts as aLogin } from './a/login-attempts.ts';
-import * as bAudit from './b/audit-log.ts'; import * as bTemplates from './b/project-templates.ts'; import * as bRecovery from './b/recovery.ts'; import { loginAttempts as bLogin } from './b/login-attempts.ts'; import { ormOver } from './b/orm.ts';
+// EVAL_B=rc: option B on Drizzle 1.0.0-rc.6 (rc/queries is a copy, one type name differs)
+const B = process.env.EVAL_B === 'rc' ? '../rc/queries/' : './b/', [bAudit, bTemplates, bRecovery, { loginAttempts: bLogin }, { ormOver }] = await Promise.all(['audit-log', 'project-templates', 'recovery', 'login-attempts', 'orm'].map(n => import(`${B}${n}.ts`)));
 
 export const LOCK_MS = 15 * 60_000, PAIR_TTL_MS = 5 * 60_000;
 /** The production functions, taken from the text of src/login.js (they live inside a large closure). Fails when that text changes. */

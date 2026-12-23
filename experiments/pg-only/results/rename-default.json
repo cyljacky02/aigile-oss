@@ -1,0 +1,4 @@
+{
+ "stable": "ALTER TABLE \"account_notices\" ADD COLUMN \"body\" text COLLATE \"C\" DEFAULT '' NOT NULL;--> statement-breakpoint\nALTER TABLE \"account_notices\" DROP COLUMN \"detail\";",
+ "rc": "ALTER TABLE \"account_notices\" ADD COLUMN \"body\" text COLLATE \"C\" DEFAULT '' NOT NULL;--> statement-breakpoint\nALTER TABLE \"account_notices\" DROP COLUMN \"detail\";"
+}

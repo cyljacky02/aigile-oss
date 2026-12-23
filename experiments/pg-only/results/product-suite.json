@@ -1,56 +1,8 @@
 [
  {
-  "group": "production pg16",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 0 calls from the ported modules"
- },
- {
-  "group": "A pg16",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
- },
- {
-  "group": "B pg16",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
- },
- {
   "group": "production pg17",
   "name": "product test files",
-  "status": "FAIL",
-  "note": "18/19 files, 0 calls from the ported modules; failed: launcher-pairing-test.js"
- },
- {
-  "group": "A pg17",
-  "name": "product test files",
   "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
- },
- {
-  "group": "B pg17",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
- },
- {
-  "group": "production pg18",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 0 calls from the ported modules"
- },
- {
-  "group": "A pg18",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
- },
- {
-  "group": "B pg18",
-  "name": "product test files",
-  "status": "PASS",
-  "note": "19/19 files, 1092 calls from the ported modules"
+  "note": "1/1 files, 0 calls from the ported modules"
  }
 ]

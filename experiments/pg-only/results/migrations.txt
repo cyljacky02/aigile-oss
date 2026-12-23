@@ -2,42 +2,56 @@ new installation = today's production catalog
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 running it again changes nothing
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 existing site at 051: works without extra code
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 index
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 CHECK
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 UNIQUE
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 foreign key
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 NOT NULL on a populated table
@@ -48,72 +62,96 @@ data migration
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 schema_migrations keeps its 51 rows and records the new changes
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   FAIL
+    C+own rc       FAIL
     hybrid stable  PASS
     hybrid rc      PASS
 upgraded site = new installation with the same changes
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 failure in the middle leaves nothing; fixed file then works
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 older version of the program refuses the newer database
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 released 2.1.0 (from git) refuses the newer database
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 a branch merged late: its migration is older than one that is already applied
     A              PASS
     C stable       FAIL
     C rc           PASS
+    C+own stable   FAIL
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 two processes start a new installation at the same moment (5 tries)
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 two processes start an upgrade with 8 changes at the same moment (5 tries)
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 site last run with v1.0.6 jumps to the newest version
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 site last run with v2.0.0 jumps to the newest version
     A              PASS
     C stable       FAIL
     C rc           FAIL
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 site last run with v2.1.0 jumps to the newest version
     A              PASS
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 new installation in a schema other than public, SQL exactly as generated
@@ -124,16 +162,22 @@ existing site at 051: works with custom baseline code
 NOT NULL on a populated table: file exactly as generated, table has NULL rows
     C stable       FAIL
     C rc           FAIL
+    C+own stable   FAIL
+    C+own rc       FAIL
     hybrid stable  FAIL
     hybrid rc      FAIL
 NOT NULL on a populated table, UPDATE added by hand
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 rename column (question answered "rename")
     C stable       PASS
     C rc           PASS
+    C+own stable   PASS
+    C+own rc       PASS
     hybrid stable  PASS
     hybrid rc      PASS
 site last run with v1.0.6: old runner to 051 first, then baseline, then Drizzle (two migration systems)

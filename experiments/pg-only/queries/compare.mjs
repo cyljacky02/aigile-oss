@@ -49,4 +49,4 @@ for (const version of VERSIONS) {
     stats[version] = { queriesPerRequest: Object.fromEntries(Object.entries(queries).map(([k, by]) => [k, Object.fromEntries(Object.entries(by).map(([w, [n, c]]) => [w, +(n / c).toFixed(2)]))])) };
   } finally { await close(); }
 }
-const q = stats[VERSIONS[0]]?.queriesPerRequest; if (q) console.table(q); if (!process.env.CONTROL) save('queries-compare.json', { requests: N, seed: SEED, results, stats });
+const q = stats[VERSIONS[0]]?.queriesPerRequest; if (q) console.table(q); if (!process.env.CONTROL) save(process.env.EVAL_B === 'rc' ? 'queries-compare-rc.json' : 'queries-compare.json', { requests: N, seed: SEED, results, stats });

@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.json", "include": ["rc/queries/*.ts", "rc/schema.ts"] }
