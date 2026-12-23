@@ -107,6 +107,18 @@ try {
   const card = ok(await call(token, '/api/cards', 'POST', { requestId: 'smoke-2', project, type: '工作', title: 'from workerd' }), 201);
   const { noteId, notes } = ok(await call(token, `/api/cards/${card.cardId}/notes`, 'POST', { text: 'note' }));
   assert.ok(Number.isInteger(noteId) && notes.some(n => n.text === 'note'), JSON.stringify({ noteId, notes }));
+  // 第 2 組 TypeScript 模組：刪除復原、介紹、申請加入、強制停止（詳細內容在各自的 *-contract-test）
+  const sent = ok(await call(token, '/api/messages', 'POST', { text: 'recover me', requestId: 'smoke-3', project, recipientIds: [] }), 201).messageId;
+  assert.equal(ok(await call(token, `/api/messages/${sent}`, 'DELETE')).message.text, '');
+  assert.equal(ok(await call(token, `/api/messages/${sent}/restore`, 'POST', {})).message.text, 'recover me');
+  ok(await call(token, `/api/participants/${me}/intro`, 'PATCH', { edits: [{ field: 'skills', value: 'D1' }] }));
+  assert.equal(ok(await call(token, '/api/me/intro')).fields[0].value, 'D1');
+  const applied = ok(await call(other.token, `/api/projects/${project}/join-requests`, 'POST', { note: 'hi' }));
+  assert.equal(ok(await call(token, '/api/join-requests')).items[0].id, applied.id);
+  assert.equal(ok(await call(token, `/api/join-requests/${applied.id}/approve`, 'POST', { role: 'QA', readOnly: true })).status, 'approved');
+  const bot = ok(await call(token, '/api/my-ais', 'POST', { projects: [project], roleKey: 'PG', role: 'PG', name: 'Bot', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' }), 201).participantId;
+  assert.equal(ok(await call(token, `/api/my-ais/${bot}/force-stop`, 'POST', {})).forceStop.byName, '管理員');
+  assert.equal(ok(await call(token, `/api/my-ais/${bot}/resume`, 'POST', {})).forceStop.state, null);
   const wrong = []; for (let i = 0; i < 5; i++) wrong.push((await call(null, '/api/auth/password', 'POST', { username: 'nobody', password: 'wrong-pass-1' })).status);
   assert.deepEqual(wrong, [400, 400, 400, 400, 429], '輸錯次數有算到');
   assert.equal((await call(null, '/api/nope')).body.error.code, 'NOT_FOUND');
@@ -116,7 +128,7 @@ try {
   assert.equal((await fetch(`${base}/__scheduled?cron=*%2F10+*+*+*+*`)).status, 200);
   await new Promise(resolve => setTimeout(resolve, 1000));
   assert.doesNotMatch(log, /\[ERROR\]|Uncaught|500 (GET|POST|PUT)/, log);
-  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、D1 升級、登入、稽核 API、訊息、RETURNING 寫入、路由、網頁、排程）');
+  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、D1 升級、登入、稽核 API、訊息、RETURNING 寫入、訊息復原、介紹、申請加入、強制停止、路由、網頁、排程）');
 } finally {
   if (server?.pid) {
     const closed = new Promise(resolve => server.on('close', resolve));
