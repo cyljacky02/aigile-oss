@@ -11,7 +11,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openNodeDb } from '../src/db-node.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.js';
 
 const KEY = 'ghp_fakeReadKeyXAAAAAAAAAAAAAAAAAAAA', KEY2 = 'github_pat_fakeKeySecondKeyBBBBBBBB', WRONG = 'ghp_wrongKeyX';

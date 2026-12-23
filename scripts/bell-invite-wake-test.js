@@ -64,8 +64,6 @@ try {
   assert.ok(wPost.waits.length >= 1, '發文的請求用自己的 waitUntil 等門鈴（修正前沒有）');
   await Promise.all(wPost.waits);
   assert.ok(bells.some(b => b.ids.includes(ai.participantId)), '門鈴送到');
-  assert.ok(fs.readFileSync(new URL('../worker.js', import.meta.url), 'utf8').includes('app(env)(request, url.origin, ctx)'), 'worker 把這次請求的 ctx 傳進去');
-  assert.ok(!/currentCtx/.test(fs.readFileSync(new URL('../worker.js', import.meta.url), 'utf8')), '不再用模組變數記目前的請求');
 
   // B8：檢查名稱之後、建人之前名稱被搶走 → 409，邀請還能用，換名稱重試成功
   const invRes = (await call(boss.token, '/api/invites', 'POST', { name: '王小明', projects: ['預設專案'] })).body;

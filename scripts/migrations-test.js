@@ -5,8 +5,7 @@
 // 4. 升級失敗：整個回復、錯誤訊息寫出檔名與原因、不記錄成已套
 // 5. 資料庫比程式新（套過程式沒有的升級）：停下
 // 6. 檔名不合規則、編號重複：停下
-// 7. Cloudflare 版（scripts/migrate.js）送出的 SQL：只測純函式，不連正式庫
-// 8. 程式附的 migrations/ 都合規則；openNodeDb 用的就是這套
+// 7. 程式附的 migrations/ 都合規則；openNodeDb 用的就是這套
 // 用法：node scripts/migrations-test.js
 import './test-home.mjs';
 import fs from 'node:fs';
@@ -16,7 +15,6 @@ import assert from 'node:assert';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { migrateNode, listMigrations, planMigrations, versionOf, MigrationError } from '../src/migrations.js';
-import { d1Steps } from './migrate.js';
 import { openNodeDb } from '../src/db-node.js';
 
 const BASE = fs.readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8'); // 1.0 的結構
@@ -80,22 +78,7 @@ try {
   assert.equal(versionOf(['001_a.sql', '010_b.sql']), 10);
   assert.deepEqual(planMigrations({ fresh: false, applied: ['001_a.sql'], files: [{ name: '001_a.sql' }, { name: '002_b.sql' }] }).apply.map(f => f.name), ['002_b.sql']);
 
-  // 7. Cloudflare 版送出的 SQL
-  const files = listMigrations(good);
-  const f1 = d1Steps({ fresh: true, applied: [], files, schema: NEW, now: 'T' });
-  assert.equal(f1.version, 2);
-  assert.ok(f1.steps.some(s => /CREATE TABLE IF NOT EXISTS participants/.test(s.sql)), '全新 D1：建表');
-  assert.ok(f1.steps.some(s => /INSERT OR IGNORE INTO schema_migrations .*'001_add_nickname\.sql'.*'002_notes\.sql'/.test(s.sql)), '全新 D1：標記已套');
-  assert.ok(!f1.steps.some(s => /ALTER TABLE/.test(s.sql)), '全新 D1：不跑 ALTER');
-  const o1 = d1Steps({ fresh: false, applied: ['001_add_nickname.sql'], files, schema: NEW, now: 'T' });
-  assert.deepEqual(o1.steps.map(s => s.label), ['確認升級紀錄表', '套用 migrations/002_notes.sql', '補新的表與索引']);
-  assert.match(o1.steps[1].sql, /CREATE TABLE IF NOT EXISTS notes .*; INSERT INTO schema_migrations \(name, applied_at\) VALUES \('002_notes\.sql', 'T'\)$/, '升級與記錄同一批');
-  assert.ok(!/--/.test(o1.steps.at(-1).sql), 'SQL 註解拿掉（接成一行才不會吃掉後面）');
-  assert.throws(() => d1Steps({ fresh: false, applied: ['009_future.sql'], files, schema: NEW }), /009_future\.sql/);
-  const src = fs.readFileSync(new URL('./migrate.js', import.meta.url), 'utf8');
-  assert.ok(/fileURLToPath\(import\.meta\.url\) === fs\.realpathSync\(process\.argv\[1\]\)/.test(src), '被 import 時不連 wrangler');
-
-  // 8. 程式附的升級檔、openNodeDb
+  // 7. 程式附的升級檔、openNodeDb
   const builtinDir = fileURLToPath(new URL('../migrations/', import.meta.url));
   const builtin = listMigrations(builtinDir);
   const odb = openNodeDb(path.join(tmp, 'open.db'), { legacyProjects: false });
@@ -241,9 +224,6 @@ try {
       await pgPool.end();
     }
   }
-  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.match(pkg.scripts['cf:db:migrate'], /scripts\/migrate\.js/);
-  assert.match(pkg.scripts.deploy, /scripts\/migrate\.js/, 'deploy 先套升級');
   console.log('migrations-test：全部通過');
 } catch (e) {
   console.error('migrations-test 失敗：', e.stack || e.message);

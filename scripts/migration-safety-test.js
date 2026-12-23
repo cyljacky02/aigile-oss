@@ -2,8 +2,7 @@
 // 每張表先放四列資料（填滿的、只填必填的），升級後比對，再確認結構（欄位、索引、外鍵、觸發器、view、表的寫法）跟全新安裝一樣。
 // 會抓到：DROP TABLE 連帶刪掉或清空關聯資料、SELECT * 搬資料時欄位錯位、流水號倒退、重建後少了觸發器或 COLLATE、
 // 加 NOT NULL 或唯一索引時既有資料過不了。抓不到：只影響特定內容的刪改（WHERE 條件剛好沒有測試資料），那要另外寫測試。
-// SQLite 用正式的升級程式；D1 用 scripts/migrate.js 產生的 SQL，但在 node:sqlite 上跑（本機 workerd 的 D1 見 worker-smoke）；
-// 設了 AIGILE_TEST_PG_URL 再加跑 Postgres。
+// SQLite 用正式的升級程式；設了 AIGILE_TEST_PG_URL 再加跑 Postgres。
 // 用法：node scripts/migration-safety-test.js
 import './test-home.mjs';
 import fs from 'node:fs';
@@ -13,7 +12,6 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { listMigrations, migrateNode } from '../src/migrations.js';
-import { d1Steps } from './migrate.js';
 import { damage, describe, RELEASED, seed, snapshot } from './migration-safety.mjs';
 
 // 本來就要刪改既有資料的升級檔：把這支測試回報的每一行照抄進來，並寫原因。多一行、少一行都會失敗
@@ -54,13 +52,13 @@ function sqliteStructure(db) {
   return found.sort();
 }
 
-const sqliteSite = migrate => ({
-  async open() {
+const platforms = {
+  SQLite: { async open() {
     const db = new DatabaseSync(':memory:');
     return {
       twin: db,
       all: async sql => db.prepare(sql).all(),
-      migrate: async (dir, schema) => migrate(db, dir, schema),
+      migrate: async (dir, schema) => migrateNode(db, { schema, dir }),
       structure: async () => sqliteStructure(db),
       async sequences(raise = true) {
         if (raise) db.exec('UPDATE sqlite_sequence SET seq = seq + 1000');
@@ -69,18 +67,7 @@ const sqliteSite = migrate => ({
       orphans: async () => db.prepare('PRAGMA foreign_key_check').all(),
       close: async () => db.close(),
     };
-  },
-});
-const platforms = {
-  SQLite: sqliteSite((db, dir, schema) => migrateNode(db, { schema, dir })),
-  'D1（SQL 相同，在 node:sqlite 上跑）': sqliteSite((db, dir, schema) => {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => row.name);
-    const applied = tables.includes('schema_migrations') ? db.prepare('SELECT name FROM schema_migrations').all().map(row => row.name) : [];
-    for (const { sql } of d1Steps({ fresh: !tables.includes('participants'), applied, files: listMigrations(dir), schema }).steps) {
-      db.exec('BEGIN');
-      try { db.exec(sql); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-    }
-  }),
+  } },
 };
 if (process.env.AIGILE_TEST_PG_URL) {
   const { assertTestPgUrl, migratePg, testSchemaFor } = await import('../src/db-pg.js');

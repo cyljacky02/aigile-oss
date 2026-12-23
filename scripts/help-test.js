@@ -83,8 +83,6 @@ try {
   const j = await fetch(kit.BASE + '/help.json');
   assert.equal(j.status, 200); assert.match(j.headers.get('content-type'), /application\/json/, 'help.json 是 JSON');
   for (const l of ['zh', 'en']) { const r = await fetch(`${kit.BASE}/help-img/${l}/2-1.webp`); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/webp', l + ' 圖是 image/webp'); }
-  // Cloudflare：.webp 跟 .png 一樣直接給靜態檔，不經過 Worker
-  assert.match(fs.readFileSync(new URL('wrangler.toml', root), 'utf8'), /"!\/\*\.webp"/, 'wrangler.toml 的 run_worker_first 排除 .webp');
   // 導覽框架：不從外部載入任何東西
   const tour = fs.readFileSync(new URL('public/tour.js', root), 'utf8');
   assert.ok(!/https?:\/\//.test(tour.replace(/\/\/.*$/gm, '')), 'tour.js 不從外部載入任何東西');

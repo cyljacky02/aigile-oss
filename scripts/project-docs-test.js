@@ -10,7 +10,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 import { dirStorage } from '../src/storage-dir.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
@@ -170,7 +170,7 @@ try {
   assert.equal(list.items.length, 3, '排程清除後文件都還在');
   assert.equal((await req(chen.token, list.items[0].downloadUrl)).status, 200);
 
-  // 沒綁 R2：文件區回 503（清單照常、標示未開通），其他功能不受影響
+  // 沒給 docStorage：文件區回 503（清單照常、標示未開通），其他功能不受影響
   const app2 = createApp({ db, storage: dbStorage(db), docText, config: { openJoin: '1', rateLimitPerMin: '100000' } });
   const r2 = await app2(new Request(`${BASE}/api/projects/${pj}/docs?name=a.pdf&declared=true`, { method: 'POST', headers: { Authorization: `Bearer ${chen.token}` }, body: pdf }), BASE);
   assert.equal(r2.status, 503); assert.equal((await r2.json()).error.code, 'DOCS_DISABLED');
@@ -189,8 +189,6 @@ try {
   assert.match(docText, /\/api\/projects\/:id\/docs/, '規格寫明專案文件區 API');
   const web = fs.readFileSync(new URL('../web/src/features/docs/components/docs-tab.tsx', import.meta.url), 'utf8');
   assert.match(web, /\/docs`/, '網頁有文件區'); assert.match(web, /multiple/, '可多選上傳'); assert.match(web, /專案文件/);
-  const wr = fs.readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(wr, /binding = "DOCS"/, 'wrangler 有 R2 綁定設定（開通前註解）');
   for (const type of ['工作', '人類紀錄']) {
     const project = decodeURIComponent(pj);
     const card = await req(chen.token, '/api/cards', 'POST', { type, project, title: 'Attachments', requestId: 'files-' + type });
