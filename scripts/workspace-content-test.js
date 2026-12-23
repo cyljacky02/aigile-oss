@@ -136,7 +136,7 @@ try {
   const concurrentName = 'concurrent.txt';
   const concurrentText = 'Concurrent workspace file.';
   const finalWorkspaceTotal = scopedDoc.doc.size + Buffer.byteLength(concurrentText);
-  let uploading;
+  let uploading, deleting;
   db.batch = async function (statements) {
     const result = await originalBatch.call(this, statements);
     if (statements.some(([sql, args]) => sql.startsWith('INSERT INTO docs ') && args.includes(concurrentName))) {
@@ -148,12 +148,14 @@ try {
   try {
     uploading = call(scoped, `/api/projects/${second}/docs?name=${concurrentName}`, 'POST', concurrentText, 201, true);
     await Promise.race([inserted.promise, uploading.then(() => { throw new Error('文件上傳沒有停在資料寫入後'); })]);
-    await call(scoped, `/api/projects/${privateProject}/docs/${privateDoc.doc.docId}`, 'DELETE');
-    assert.equal((await call(other, `/api/projects/${second}/docs`)).workspaceUsedBytes, finalWorkspaceTotal);
+    let deleted = false;
+    deleting = call(scoped, `/api/projects/${privateProject}/docs/${privateDoc.doc.docId}`, 'DELETE').then(() => { deleted = true; });
+    await call(other, `/api/projects/${second}/docs`); // 讀取不用等；刪除要等上傳做完才開始
+    assert.equal(deleted, false);
   } finally {
     db.batch = originalBatch;
     finishUpload.resolve();
-    await uploading;
+    await Promise.all([uploading, deleting]);
   }
   const afterUpload = await call(other, `/api/projects/${second}/docs`);
   assert.equal(afterUpload.workspaceUsedBytes, finalWorkspaceTotal);

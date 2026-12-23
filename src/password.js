@@ -1,14 +1,16 @@
-// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto）。
+// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto）。算的時候讓別的請求先寫入（whileWaiting）。
 // 存的格式：pbkdf2-sha256$次數$鹽$雜湊，次數寫在裡面，之後要調整也不影響舊密碼。
+import { whileWaiting } from './write-turns.js';
+
 const ITER = 100_000;
 const enc = s => new TextEncoder().encode(s);
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-async function derive(password, salt, iterations) {
+const derive = (password, salt, iterations) => whileWaiting(async () => {
   const key = await crypto.subtle.importKey('raw', enc(password), 'PBKDF2', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
-}
+});
 
 export async function hashPassword(password, iterations = ITER) {
   const salt = crypto.getRandomValues(new Uint8Array(16));

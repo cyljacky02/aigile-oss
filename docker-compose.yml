@@ -65,6 +65,9 @@ services:
       - AD_CA_FILE
       # 1＝並行比對新舊權限規則，只記錄差異
       - ACCESS_SHADOW
+      # 次工作區（選用，見 docs/claim-activation.md）
+      - WORKSPACE_SELECTION
+      - PROJECT_CLAIM_WRITES
       # Postgres（選用）：沒設＝SQLite（資料在 volume）；設了 postgres://… 就改用 Postgres，專案文件照樣放 volume
       - DATABASE_URL
       - DATABASE_SCHEMA

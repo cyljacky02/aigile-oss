@@ -10,7 +10,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
 import { dbStorage } from '../src/storage-db.js';
 import { APP_VERSION } from '../src/version.js';
 import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.js';
@@ -75,11 +74,12 @@ async function restoreLock(name, extra) {
 }
 
 async function workspaceFence() {
-  const raw = openNodeDb(path.join(dir, 'fence.db'), { exclusive: true }); // 次工作區寫入只支援獨佔的 SQLite
+  const raw = await openTestDb(path.join(dir, 'fence.db'), { exclusive: true });
+  if (raw.kind === 'postgres') raw.exclusive = true; // 伺服器拿到獨占鎖後才會設（server-lock-test）
   open.push(raw);
   const record = await activateWorkspaceWrites(raw);
   const { db, before, waiting } = interruptible(raw);
-  const bound = bindWorkspaceWrites(db, record);
+  const bound = bindWorkspaceWrites(db, () => record);
   const app = createApp({ db: bound.db, storage: dbStorage(db), docText: '', config,
     workspaceDeployment: { selection: true, claimActivation: record, withinWorkspaceWrite: bound.withinWrite } });
   const inWorkspace = workspace => appCaller((request, base) => {

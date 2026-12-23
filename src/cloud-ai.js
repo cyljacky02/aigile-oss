@@ -5,6 +5,7 @@
 // - 被叫醒時建一輪（cloud_runs），一步＝一次模型呼叫＋執行它要的工具；狀態存資料表，重開服務後排程會接著跑
 // - 工具與一般 AI 相同（走 MCP 工具、用它自己的 Token 打平台 API），只是少了寫程式相關的
 import { MCP_TOOLS, mcpDispatch } from './mcp.js';
+import { whileWaiting } from './write-turns.js';
 
 export const KINDS = ['gemini', 'openai', 'anthropic', 'ollama', 'custom'];
 export const OFFICIAL_URL = {
@@ -140,14 +141,18 @@ export function createModelClient(fetchImpl = (...a) => fetch(...a)) {
   async function send(url, init, ms, model, key) {
     const chk = checkModelUrl(url); // 每次送出前再檢查一次（設定存好後規則或資料可能變了）
     if (!chk.ok) throw new ModelError('blocked', 0, chk.error);
-    let r;
-    try { r = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(ms) }); }
+    let r, text;
+    try {
+      await whileWaiting(async () => {
+        r = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(ms) });
+        text = await r.text().catch(() => '');
+      });
+    }
     catch (e) {
       if (e instanceof ModelError) throw e; // 連線那一層擋下的受限位址
       const timeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
       throw new ModelError('unreachable', 0, timeout ? `連不到這個網址（逾時 ${Math.round(ms / 1000)} 秒）` : '連不到這個網址（找不到主機或被拒絕）');
     }
-    const text = await r.text().catch(() => '');
     if (!r.ok) throw classify(r.status, text, model, key);
     try { return JSON.parse(text); } catch { throw new ModelError('bad', r.status, '供應者回的不是 JSON，請確認網址是不是 API 網址'); }
   }
@@ -708,7 +713,7 @@ export function registerCloudAi(d) {
 
   const kick = base => {
     if (config.cloudAuto === '0') return;
-    background(drain({ base, maxSteps: 40 }));
+    background(() => drain({ base, maxSteps: 40 }));
   };
 
   async function claim() {

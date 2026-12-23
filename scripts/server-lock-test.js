@@ -1,0 +1,132 @@
+// Postgres 的獨占：PROJECT_CLAIM_WRITES=1 的伺服器確定只有自己在用資料庫才寫次工作區；鎖的連線斷掉就先擋下，拿回來再繼續。
+// 用真的 server.js 跑，資料庫連線由 Postgres 端切斷。
+import './test-home.mjs';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { adminSession } from './test-admin.js';
+import { TEST_PG_URL } from './test-db.js';
+import { freePort, until } from './browser-kit.js';
+import { stopChild } from './test-process.js';
+
+if (!TEST_PG_URL) {
+  console.log('server-lock-test：只在 Postgres 跑（設 AIGILE_TEST_PG_URL）');
+  process.exit(0);
+}
+const { connectPg, testSchemaFor } = await import('../src/db-pg.js');
+const { holdServerLock } = await import('../src/server-lock.js');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-server-lock-')), kids = [];
+const pg = await connectPg(TEST_PG_URL);
+const holders = async () => (await pg.query(`SELECT pid, mode FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139
+  AND objid::bigint = hashtext($1)::bigint & 4294967295`, [testSchemaFor(dir)])).rows;
+
+/** 回傳 { base } 或 { failed: 輸出 } */
+async function start(env = {}) {
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], { stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, PORT: String(port), DATA_DIR: dir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', ...env } });
+  kids.push(child);
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });
+  await until(() => output.includes(':' + port) || child.exitCode !== null, 15000, '伺服器啟動或結束');
+  return child.exitCode === null ? { base, child, output: () => output } : { failed: output };
+}
+const claims = { PROJECT_CLAIM_WRITES: '1', WORKSPACE_SELECTION: '1' };
+
+try {
+  // 有一般伺服器在跑：不能獨占
+  const plain = await start();
+  assert.ok(plain.base, plain.failed);
+  const refused = await start(claims);
+  assert.match(refused.failed ?? '', /還有其他伺服器在用這個資料庫/);
+  // 兩個一般伺服器可以同時開，後開的會提醒
+  const second = await start();
+  assert.match(second.output?.() ?? second.failed, /只留一個/);
+  await stopChild(second.child);
+  await stopChild(plain.child);
+  await until(async () => !(await holders()).length, 5000, '關掉後鎖要放掉');
+
+  const owner = await start(claims);
+  assert.ok(owner.base, owner.failed);
+  assert.match((await start()).failed ?? '', /另一個伺服器正在獨占/);
+  const call = async (token, url, method = 'GET', body, workspace) => {
+    const response = await fetch(owner.base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(workspace ? { 'X-Aigile-Workspace': workspace } : {}) }, body: body && JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const admin = await adminSession(call, (await call(null, '/api/join', 'POST', { name: 'Admin' })).body.token);
+  const workspace = await call(admin.token, '/api/workspaces', 'POST', { name: 'Second' });
+  assert.equal(workspace.status, 201, JSON.stringify(workspace.body));
+  const save = () => call(admin.token, '/api/workspace/settings', 'PUT', { createProjects: 'members' }, workspace.body.id);
+  assert.equal((await save()).status, 200);
+  const state = async () => (await call(null, '/api/health')).body.workspaceWrites.claimActivation;
+  assert.equal(await state(), 'active');
+
+  // 鎖的連線被切斷：先擋下寫入，拿回鎖之後自動恢復
+  const [lock] = await holders();
+  assert.equal(lock.mode, 'ExclusiveLock');
+  await pg.query('SELECT pg_terminate_backend($1)', [lock.pid]);
+  await until(async () => (await state()) === 'inactive', 5000, '斷線後停用');
+  const blocked = await save();
+  assert.deepEqual([blocked.status, blocked.body.error?.code], [503, 'CLAIMS_REACTIVATION_REQUIRED']);
+  await until(async () => (await state()) === 'active', 10000, '拿回鎖後恢復');
+  assert.equal((await save()).status, 200);
+  assert.notEqual((await holders())[0].pid, lock.pid);
+
+  // 以下直接用 holdServerLock，經過一個可以動手腳的轉接，模擬防火牆和負載平衡
+  const target = new URL(TEST_PG_URL), links = [];
+  const relay = net.createServer(client => {
+    const link = { client, server: net.connect(Number(target.port || 5432), target.hostname), frozen: false };
+    links.push(link);
+    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {});
+    link.server.on('data', data => { if (!link.frozen && !client.destroyed) client.write(data); }).on('error', () => {}).on('close', () => { if (!link.frozen) client.destroy(); });
+  });
+  await new Promise(done => relay.listen(0, '127.0.0.1', done));
+  const through = new URL(TEST_PG_URL);
+  Object.assign(through, { hostname: '127.0.0.1', port: relay.address().port });
+  const others = async name => Number((await pg.query("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139 AND objid::bigint = hashtext($1)::bigint & 4294967295", [name])).rows[0].n);
+  async function scenario(name, prepare = async () => {}) {
+    let state = 'off', prepared = 0;
+    const lock = await holdServerLock({ connect: () => connectPg(through.href), schema: name, exclusive: true, onLost: () => { state = 'lost'; }, onRefused: () => { state = 'refused'; } });
+    await lock.whenHeld(async () => { const n = ++prepared; await prepare(n); return () => { state = 'active' + n; }; });
+    assert.equal(state, 'active1');
+    return { state: () => state, link: links.at(-1), lock };
+  }
+
+  // 只有自己這邊被切斷，資料庫還留著舊連線：不會被自己的舊鎖擋住
+  const ghost = await scenario('ghost');
+  ghost.link.client.resetAndDestroy();
+  await until(() => ghost.state() === 'lost', 3000, '斷線就停用');
+  await until(() => ghost.state() === 'active2', 8000, '關掉自己的舊連線後拿回鎖');
+  assert.equal(await others('ghost'), 1);
+
+  // 連線沒有斷，只是再也沒有回應：定期檢查會發現
+  const silent = await scenario('silent');
+  silent.link.frozen = true;
+  await until(() => silent.state() === 'lost', 15000, '沒有回應也算斷線');
+  await until(() => silent.state() === 'active2', 8000, '恢復');
+
+  // 重新核對失敗會再試；核對途中鎖又斷了，那一次的結果不能生效
+  const flaky = await scenario('flaky', async n => {
+    if (n === 2) throw new Error('核對失敗');
+    if (n === 3) { links.at(-1).client.resetAndDestroy(); await wait(300); }
+  });
+  flaky.link.client.resetAndDestroy();
+  const seen = new Set();
+  await until(() => { seen.add(flaky.state()); return flaky.state() === 'active4'; }, 15000, '最後恢復');
+  assert.ok(!seen.has('active3') && !seen.has('refused'), [...seen].join());
+  await Promise.all([ghost, silent, flaky].map(({ lock }) => lock.close()));
+  relay.close();
+  for (const link of links) link.server.destroy();
+  console.log('server-lock-test：獨占、互斥、斷線擋下與恢復都正常');
+} finally {
+  await Promise.all(kids.map(stopChild));
+  await pg.query(`DROP SCHEMA IF EXISTS "${testSchemaFor(dir)}" CASCADE`);
+  await pg.end();
+  fs.rmSync(dir, { recursive: true, force: true });
+}

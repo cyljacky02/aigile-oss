@@ -277,7 +277,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     if (toKb) await setKb(id, indexText ? 'pending' : 'original');
     // 先讀上傳回覆的初始狀態，再啟動背景工作，避免快速抽字覆蓋回覆的 pending。
     const d = await db.get('SELECT * FROM docs WHERE id = ?', id);
-    if (toKb) background(indexText ? indexDoc(d, bytes, me) : kbHooks.afterIndex?.(id, me));
+    if (toKb) background(() => (indexText ? indexDoc(d, bytes, me) : kbHooks.afterIndex?.(id, me)));
     await audit('upload', me, { ...d, declared: declared ? 1 : 0 }, {});
     if (!card) await kbHooks.afterUpload?.(d, me); // 同名新文件取代舊的 → 引用舊文件的知識頁標可能過時
     if (!card || card.type !== '人類紀錄') await event(pj, me, `${me.name} 上傳文件「${name}」到 ${await pathOf(pj, folderId)}（${formatBytes(bytes.length)}${toKb ? (noCurate ? '，放進知識庫、不整理' : '，放進知識庫') : ''}）`);
@@ -469,13 +469,13 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const all = one ? [one] : (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND in_kb = 1 ORDER BY created_at', pj)).filter(d => ['none', 'failed'].includes(kbState(d)));
     const batch = all.slice(0, 10);
     for (const d of batch) await setKb(d.id, KB_TEXT_EXTS.includes(d.ext) ? 'pending' : 'original');
-    background((async () => {
+    background(async () => {
       for (const d of batch) {
         if (!KB_TEXT_EXTS.includes(d.ext)) continue;
         const bytes = await docStorage.get(`docs/${d.id}`).catch(() => null);
         if (bytes) await indexDoc(d, bytes, me); else await setKb(d.id, 'failed');
       }
-    })());
+    });
     if (batch.length) await event(pj, me, `${me.name} 補建知識庫索引（${batch.length} 份）`);
     return { started: batch.length, remaining: all.length - batch.length };
   });
@@ -503,13 +503,13 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     } else if (add) {
       await db.run('UPDATE docs SET in_kb = 1, kb_org = ? WHERE id IN (SELECT value FROM json_each(?))', body.curate === false ? 'off' : null, JSON.stringify(done));
       for (const d of docs) await setKb(d.id, KB_TEXT_EXTS.includes(d.ext) ? 'pending' : 'original');
-      background((async () => {
+      background(async () => {
         for (const d of docs) {
           if (!KB_TEXT_EXTS.includes(d.ext)) { await kbHooks.afterIndex?.(d.id, me); continue; }
           const bytes = await docStorage.get(`docs/${d.id}`).catch(() => null);
           if (bytes) await indexDoc(d, bytes, me); else await setKb(d.id, 'failed');
         }
-      })());
+      });
     } else {
       await db.batch([
         ['DELETE FROM kb_chunks WHERE doc_id IN (SELECT value FROM json_each(?))', [JSON.stringify(done)]],

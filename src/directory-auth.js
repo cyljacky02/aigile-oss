@@ -1,3 +1,5 @@
+import { whileWaiting } from './write-turns.js';
+
 const MAX_AGE = 15 * 60_000;
 const CHECK_MS = 60_000;
 // 每個目錄登入都要在 MAX_AGE 內重新確認一次。每輪至少處理總數的 1/5，約 5 分鐘輪完一次，留兩倍以上餘裕。
@@ -5,7 +7,7 @@ const REFRESH_ROUNDS = 5, REFRESH_MIN = 25, REFRESH_CONCURRENCY = 5;
 const ACCOUNT_NAME_MAX = 40;
 
 export function createDirectoryAccess({ directory, db, route, ApiError, invalid, readJson, requireHuman, isPlatformAdmin,
-  requireReauth, tokenKey, newToken, nowIso, auditEvent, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent }) {
+  requireReauth, tokenKey, newToken, nowIso, auditEvent, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent, inTurn }) {
   const enabled = !!directory;
   const unavailable = () => new ApiError(503, 'DIRECTORY_UNAVAILABLE', '公司目錄暫時無法使用');
   const notAdmitted = () => new ApiError(403, 'DIRECTORY_INVITE_REQUIRED', '此公司身分尚未獲准入，請聯絡工作區管理員');
@@ -20,7 +22,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     await checkHttp(req);
     const login = typeof body.username === 'string' ? body.username.trim() : '', password = body.password;
     if (!login || login.length > 256 || typeof password !== 'string' || !password || password.length > 1024) return null;
-    try { return await directory.verify({ login, password }); }
+    try { return await whileWaiting(() => directory.verify({ login, password })); }
     catch { throw unavailable(); }
   }
   async function inviteRecipient(value, req) {
@@ -28,7 +30,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const login = typeof value === 'string' ? value.trim() : '';
     if (!login || login.length > 256) throw invalid('請提供公司登入名稱');
     let identity;
-    try { identity = await directory.lookupByLogin(login); } catch { throw unavailable(); }
+    try { identity = await whileWaiting(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return { scope: directory.scope, id: identity.id };
   }
@@ -127,7 +129,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const login = (url.searchParams.get('login') || '').trim();
     if (!login || login.length > 256) throw invalid('請提供公司登入名稱');
     let identity;
-    try { identity = await directory.lookupByLogin(login); } catch { throw unavailable(); }
+    try { identity = await whileWaiting(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return { id: identity.id, displayName: identity.displayName };
   });
@@ -141,7 +143,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const participant = await db.get("SELECT id FROM participants WHERE id = ? AND status = 'active' AND kind = 'human'", params.id);
     if (!participant) throw new ApiError(404, 'NOT_FOUND', '找不到成員');
     let identity;
-    try { identity = await directory.lookupById(directoryId); } catch { throw unavailable(); }
+    try { identity = await whileWaiting(() => directory.lookupById(directoryId)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return link(me, participant, identity);
   });
@@ -164,7 +166,8 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     // 目錄整個連不上時提早收工，不逐人等逾時；只有個別查詢失敗則繼續查其他人
     await Promise.all(Array.from({ length: REFRESH_CONCURRENCY }, async () => {
       while (queue.length && (answered || failed < REFRESH_CONCURRENCY)) {
-        const outcome = await refreshOne(queue.shift());
+        const row = queue.shift();
+        const outcome = await inTurn(() => refreshOne(row)); // 各排各的：有一個人查得慢，不擋別人寫入
         if (outcome === 'failed') failed++;
         else if (outcome) answered++;
       }
@@ -177,7 +180,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
       now, row.scope, row.directory_id, row.checked_at);
     if (!changes) return null;
     let result;
-    try { result = await directory.lookupById(row.directory_id); } catch { return 'failed'; }
+    try { result = await whileWaiting(() => directory.lookupById(row.directory_id)); } catch { return 'failed'; }
     if (result?.enabled) {
       await db.run('UPDATE directory_identities SET confirmed_at = ?, disabled_at = NULL WHERE scope = ? AND directory_id = ?', now, row.scope, row.directory_id);
       return 'enabled';
