@@ -10,6 +10,8 @@ CREATE TABLE keep_attachments AS SELECT * FROM card_attachments;
 DELETE FROM card_attachments;
 CREATE TABLE keep_parents AS SELECT seq, parent_seq, release_card_seq FROM cards;
 UPDATE cards SET parent_seq = NULL, release_card_seq = NULL;
+-- 流水號也要記下來，不然最後幾筆刪掉過的站會重複使用編號
+CREATE TABLE keep_sequence AS SELECT seq FROM sqlite_sequence WHERE name = 'cards';
 -- 3. 建新表、搬資料、換名字。欄位一定要列出來：從舊版升級的站，欄位順序跟 schema.sql 不同
 CREATE TABLE cards_new (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,7 +57,10 @@ INSERT INTO cards_new (
 FROM cards;
 DROP TABLE cards;
 ALTER TABLE cards_new RENAME TO cards;
--- 4. 放回來
+-- 4. 放回來。keep_… 是照原表複製的，欄位順序一定相同，可以用 SELECT *
+DELETE FROM sqlite_sequence WHERE name = 'cards';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'cards', seq FROM keep_sequence;
+DROP TABLE keep_sequence;
 UPDATE cards SET parent_seq = (SELECT k.parent_seq FROM keep_parents k WHERE k.seq = cards.seq),
   release_card_seq = (SELECT k.release_card_seq FROM keep_parents k WHERE k.seq = cards.seq);
 INSERT INTO card_links SELECT * FROM keep_links;

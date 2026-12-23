@@ -71,13 +71,13 @@ Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
 
 - Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
 - Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.
-- **Do not rebuild a table with a plain `DROP TABLE`.** Foreign keys are on during a migration, so it deletes or clears rows in other tables without an error. Use `ALTER TABLE` when it can do the job. When SQLite really needs a rebuild, follow `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`:
+- **Do not rebuild a table with a plain `DROP TABLE`.** Foreign keys are on during a migration, so rows that reference the table may be deleted or cleared, and not always with an error. Use `ALTER TABLE` when it can do the job. When SQLite really needs a rebuild, follow `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`:
   1. Drop the views and triggers that use the table. `schema.sql` recreates them after the upgrade.
-  2. Move the rows that reference the table into `keep_…` tables and delete the originals. `PRAGMA defer_foreign_keys` is not enough.
+  2. Move the rows that reference the table into `keep_…` tables and delete the originals, and save the autoincrement counter (`sqlite_sequence`). `PRAGMA defer_foreign_keys` is not enough.
   3. Create `…_new`, copy, `DROP`, rename. List the columns in both `INSERT` and `SELECT`; **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
-  4. Put the rows back and drop the `keep_…` tables.
+  4. Put the rows and the counter back and drop the `keep_…` tables.
   5. Write a separate `migrations/pg/NNN_description.sql` for PostgreSQL. One `ALTER TABLE` is usually enough.
-- `migration-safety-test` runs every new migration on sites that contain data, compares every column, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, list the tables in `INTENDED` in that test with the reason.
+- `migration-safety-test` runs every new migration on sites that contain data, compares the data, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, copy the lines the test reports into `INTENDED` with the reason. The rows are generated, so a migration with a specific `WHERE` condition needs its own test.
 - Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
 
 ## Manual checks after release

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { freePort } from './browser-kit.js';
 import { d1Steps } from './migrate.js';
-import { damage, describe, seed, snapshot } from './migration-safety.mjs';
+import { damage, describe, RELEASED, seed, snapshot } from './migration-safety.mjs';
 import { listMigrations } from '../src/migrations.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -27,7 +27,7 @@ const wrangler = (...args) => run('npx', ['--yes', 'wrangler@4', ...args]);
 // 有資料的 2.1.0 在 D1 上升級：重建資料表的範例不弄丟資料，2.1.0 之後的升級檔都跑得過（逐欄比對在 migration-safety-test）
 async function upgradeD1() {
   const file = name => fs.readFileSync(path.join(ROOT, name), 'utf8');
-  const all = listMigrations(path.join(ROOT, 'migrations')), released = all.filter(({ name }) => name <= '051_access_grants.sql');
+  const all = listMigrations(path.join(ROOT, 'migrations')), released = all.filter(({ name }) => name <= RELEASED);
   const v2 = file('scripts/fixtures/schema-v2.1.0.sql'), twin = new DatabaseSync(':memory:');
   twin.exec(v2);
   const tables = describe(twin);
@@ -42,13 +42,13 @@ async function upgradeD1() {
       const queries = [];
       await snapshot(tables, async sql => { queries.push(sql); return []; });
       const results = JSON.parse(execute(queries.join(';\n'), '--json'));
-      return new Map([...tables.keys()].map((table, index) => [table, results[index].results]));
+      return new Map([...tables].map(([table, { columns }], index) => [table, { columns: columns.map(({ name }) => name), rows: results[index].results }]));
     };
     return { upgrade, read };
   };
   const names = released.map(({ name }) => name);
   const rebuilt = await site('rebuild'), before = await rebuilt.read();
-  assert.ok([...before.values()].every(rows => rows.length >= 2), '每張表都有資料');
+  assert.ok([...before.values()].every(({ rows }) => rows.length >= 4), '每張表都有資料');
   const examples = ['messages', 'cards'].map((table, index) => ({ name: `05${index + 2}_rebuild_${table}.sql`, sql: file(`scripts/fixtures/rebuild-${table}.sql`) }));
   rebuilt.upgrade(names, [...released, ...examples], v2);
   assert.deepEqual(damage(before, await rebuilt.read()), []);
