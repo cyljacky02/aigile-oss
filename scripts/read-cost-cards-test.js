@@ -98,7 +98,7 @@ try {
   const pick = re => { const q = qs.find(x => re.test(flat(x.sql))); assert.ok(q, '有送出這條查詢：' + re); return q; };
   const expectPlan = async (re, idx) => { const q = pick(re); const p = await planOf(q.sql, q.args); assert.match(p, idx, flat(q.sql).slice(0, 80) + ' 的查詢計畫：' + p); };
   await expectPlan(/^SELECT c\.seq AS seq, \(SELECT m\.created_at \|\| ' ' \|\| m\.id FROM card_msgs cm JOIN messages m ON m\.id = cm\.message_id WHERE cm\.card_seq = c\.seq AND m\.text NOT I?LIKE/, /idx_card_msgs_card[\s\S]*Index Cond: \(card_seq = c\.seq\)/);
-  await expectPlan(/FROM card_log WHERE via IN \('認領', '交接'\) AND card_seq IN/, /idx_card_log_claims/);
+  await expectPlan(/FROM card_log WHERE via IN \('認領', '交接'\) AND card_seq (IN|= ANY)/, /idx_card_log_claims/);
   await expectPlan(/text (~~|LIKE) '已整理到 %'\) ORDER BY seq/, /idx_card_log_merged/);
   await expectPlan(/FROM card_attachments a CROSS JOIN docs d/, /idx_card_attachments_card/);
   assert.ok(!qs.some(x => /cm\.card_seq (IN|= ANY)/.test(flat(x.sql))), '不再把每張卡的全部關聯訊息讀出來');

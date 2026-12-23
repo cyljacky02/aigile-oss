@@ -65,12 +65,12 @@ try {
   // 待處理數有自己的快取，改卡等寫入讓團隊狀態重算時不跟著重讀通知
   // 修正前：每次都 JOIN 訊息，改一張卡團隊狀態就整批重讀
   const log = [];
-  const spy = { ...raw, all: (sql, ...a) => { const rows = raw.all(sql, ...a); const s = sql.replace(/\s+/g, ' ').trim(); if (/notifications|FROM messages WHERE id IN|card_msgs/.test(s)) Promise.resolve(rows).then(r => log.push({ s, n: r.length })); return rows; } };
+  const spy = { ...raw, all: (sql, ...a) => { const rows = raw.all(sql, ...a); const s = sql.replace(/\s+/g, ' ').trim(); if (/notifications|FROM messages WHERE id (IN|= ANY)|card_msgs/.test(s)) Promise.resolve(rows).then(r => log.push({ s, n: r.length })); return rows; } };
   const T = createApp({ db: spy, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '1000' } });
   const say = i => call(T, boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'pend' + i, recipientIds: [C], text: '[通知] 給陳的第 ' + i + ' 則' });
   const team = async () => { log.length = 0; const r = await call(T, boss.token, '/api/team-status'); await sleep(5); return r.body.members.find(m => m.participantId === C); };
   const notifQ = () => log.filter(x => /FROM notifications/.test(x.s) && /status = 'pending'/.test(x.s) && !/recipient_id = \?/.test(x.s));
-  const msgQ = () => log.filter(x => /FROM messages WHERE id IN/.test(x.s));
+  const msgQ = () => log.filter(x => /FROM messages WHERE id (IN|= ANY)/.test(x.s));
   for (let i = 1; i <= 5; i++) await say(i);
   await sleep(1100);
   let mb = await team();
