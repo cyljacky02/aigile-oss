@@ -4,6 +4,5 @@
 
 - **Node／SQLite** 可在本機磁碟或本機 Docker volume 啟用。伺服器先取得資料庫獨占鎖，確認其他程序已關閉，再核對全站的專案網址、現用代號和歷史代號。發生鎖衝突或識別碼衝突時，啟動會停止。SQLite 獨占期間，需要直接開檔的維運工具須在伺服器關閉後執行。
 - **Node／PostgreSQL** 無法證明舊 writer 已排空，要求啟用時會在開啟連線前結束。可開放選取及讀取其他工作區。
-- **Workers／D1** 可開放選取及讀取其他工作區。`GET /api/health` 會以 `workspaceWrites.claimActivation: "refused"` 回報無法證明舊版本已排空。
 
 還原清除舊啟用記錄，次工作區的寫入會回 503 `CLAIMS_REACTIVATION_REQUIRED`。若還原中途須重啟，以關閉 `PROJECT_CLAIM_WRITES` 的設定啟動，繼續完成還原，再重啟核對並啟用。備份檔不包含主機啟用記錄、救援範圍或物件儲存的暫存位置。

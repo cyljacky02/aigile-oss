@@ -49,7 +49,7 @@
 | `admin` | `project-governance`、`workspace-admission` 驗主區與次區管理員任免、審核權變動。待任免顯示與安全條件全組合。 |
 | `ai-polling` | 次區已支援限定範圍的 SSE，`workspace-content` 驗事件隔離。待即時通道不可用時的實際 watcher 輪詢。 |
 | `ais` | `workspace-content` 驗在次區建立 AI、AI 所屬工作區、工作記憶與重接隔離。待停用與設備的所有組合。 |
-| `b-gate-acceptance` | `workspace-deployment` 驗 SQLite 獨占鎖、PostgreSQL 啟動拒絕、Worker 唯讀准入與啟用憑據在寫入前失效。 |
+| `b-gate-acceptance` | `workspace-deployment` 驗 SQLite 獨占鎖、PostgreSQL 啟動拒絕、沒啟用寫入時唯讀准入與啟用憑據在寫入前失效。 |
 | `background-restore` | `backup` 驗還原中跳過全站排程、拒絕其他帳號讀取中間狀態、拒絕落到舊還原回合的文件物件。 |
 | `board` | `project-governance`、`workspace-content` 驗跨區卡片、通知和欄位。待跨區建議、搜尋及團隊狀態同一測試。 |
 | `content` | `workspace-content` 驗通知、訊息附件、技能、工作記憶、決策、SSE、專案文件、文件搜尋、錯區文件讀取及工作區文件用量。另驗上傳和刪除交錯時不重複計入用量。待檢查殘缺關聯。 |

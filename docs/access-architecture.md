@@ -125,7 +125,7 @@ CREATE TABLE access_grants (
 
 [OpenFGA](https://openfga.dev/docs/fga) 是獨立的開源授權服務，源自 Google Zanzibar 的設計，屬於 CNCF 孵化專案。應用程式把「誰和哪個資源有什麼關係」寫進去，再用 HTTP 或 gRPC 問它能不能做某件事。
 
-- 本產品同時跑在 SQLite、Postgres 和 Cloudflare D1。OpenFGA 支援前兩者，沒有列出 D1；而且每個部署都要多維運一個服務，它停擺時整站都無法判斷權限。
+- 每個部署都要多維運一個服務，它停擺時整站都無法判斷權限。
 - 層級固定為三層，不需要任意深度的關係圖。
 - 授權和內容在同一個資料庫，就能在同一筆交易裡檢查。[Zanzibar](https://www.usenix.org/conference/atc19/presentation/pang) 需要額外的一致性權杖，正是因為兩者分開存放。
 
@@ -167,5 +167,4 @@ CREATE TABLE access_grants (
 ## 5. 尚未驗證
 
 - 微軟 Active Directory。已用 Samba 4.17 網域控制站驗證巢狀群組篩選、改名、移出群組與停用撤權，但程式用 `{GUID}` 驗證密碼，Samba 不接受這個格式，測試時暫時換成 `<GUID=…>`。[微軟規格](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adts/6a5891b8-928e-4b75-a4a5-0e3b77eaca52)列出 `{GUID}` 為有效格式。上線前用 `npm run ad:check -- --auth` 確認。
-- Cloudflare D1 上的並發授權。寫法與 Postgres 相同，推測也會遺失。
 - 線上站的實際規模、資料庫種類和實例數，這會影響缺陷 1、2 的急迫性。

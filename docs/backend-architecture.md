@@ -7,7 +7,7 @@
 **Hono 取代 `core.js` 自製的路由比對，447 支 API 都從同一個 Hono 進來（MCP 入口和規格文件照舊在它前面處理）。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
 
 ```text
-server.js / worker.js          平台差異：代理標頭、請求大小、SSE、靜態檔、排程（不變）
+server.js                      HTTP：代理標頭、請求大小、SSE、靜態檔、排程（不變）
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
           ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
@@ -43,17 +43,16 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 ## 3. TypeScript 怎麼執行
 
-沒有編譯步驟。Node 直接去掉型別執行，Workers 由 wrangler 打包。
+沒有編譯步驟。Node 直接去掉型別執行。
 
 | 環境 | 做法 |
 | --- | --- |
 | Node 22.18 以上、Docker | 內建支援 |
 | Node 22.13–22.17 | 伺服器由 `src/ts-loader.js` 補上（用 Node 內建的 `stripTypeScriptTypes`），啟動時會多印一行實驗功能警告。`npm test` 由 `run-all.js` 補上 |
-| Workers | wrangler 內建 |
 
 最低版本提高到 22.18 之後，刪掉 `ts-loader.js` 和 `run-all.js` 的那一行，並把 `server.js` 的 `core.js` 改回一般 import。
 
-**安裝方式有一個改變：** `hono` 和 `zod` 是必要套件，負責人已同意（見 [decisions.md](agents/decisions.md)，原則見 [CONTRIBUTING.md](../CONTRIBUTING.md#相依套件)）。`npm start`、Docker 和 `npm run deploy` 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。沒裝套件就直接 `node server.js`，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
+**安裝方式有一個改變：** `hono` 和 `zod` 是必要套件，負責人已同意（見 [decisions.md](agents/decisions.md)，原則見 [CONTRIBUTING.md](../CONTRIBUTING.md#相依套件)）。`npm start` 和 Docker 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。沒裝套件就直接 `node server.js`，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
 
 ## 4. 保留與暫時的部分
 
@@ -62,7 +61,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | `server.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
 | 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
 | MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
-| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js`；Workers 的靜態檔另外用 `public/_headers` |
+| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js` |
 | `route()` | 暫時 | 讓還沒搬的 JavaScript API 不用改。搬完就刪 |
 | `src/ts-loader.js` | 暫時 | 見第 3 節 |
 | `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
@@ -91,7 +90,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | --- | --- | --- |
 | 先決 | PostgreSQL 補上 SQLite 原本就有的保證：同時寫入不互相覆蓋、次工作區寫入保護 | 修正前失敗、修正後通過的測試 |
 | 2.5 | 在只有 PostgreSQL 的條件下，重新比較原生 SQL、Drizzle ORM、Drizzle Kit。**由負責人決定** | ADR 核准 |
-| 2.6 | 移除 Workers、D1、Hyperdrive 和部署工具 | 保留的功能測試全過 |
+| 2.6（完成） | 移除 Workers、D1、Hyperdrive 和部署工具 | 保留的功能測試全過 |
 | 2.7 | 移除 SQLite 執行環境；SQL 改成原生 PostgreSQL；舊站有測過的搬家步驟 | 執行時不再翻譯 SQL；從歷史版本升級和搬家都測過 |
 | 2.8 | 照核准的 ADR 做 | 一份 schema、一套升級流程 |
 

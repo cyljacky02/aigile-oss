@@ -46,10 +46,10 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - Read query parameters with `queryOf(c)` from `api.ts`, not `c.req.query()`. The two treat broken percent encoding differently.
 - Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first. With `scripts/contract-kit.mjs`, run it once on each version with `CONTRACT_LOG` set and compare the two logs.
 - The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
-- `src/*.ts` runs on both Node and Workers: use Web standard APIs only, use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
+- `src/*.ts` uses Web standard APIs only (Node types are not included). Use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
 - `/api/response-items` calls the handlers of 8 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use (for example `pendingRequests` in `join.ts`).
 - Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
-- `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`. `node scripts/worker-smoke.mjs` runs the Workers build in local workerd.
+- `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`.
 
 ## Dependencies
 
@@ -58,7 +58,7 @@ The rule is **minimal and justified**, not zero.
 - Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:sqlite`.
 - Use a well-maintained library when it clearly improves maintainability, correctness, security or developer productivity. Do not write your own copy instead.
 - Say in the PR why the package is needed and why built-in features are not enough.
-- Packages the server needs to run go in `dependencies` with an exact version, and must work on both Node and Workers. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
+- Packages the server needs to run go in `dependencies` with an exact version. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
 - Exception: `public/*.mjs` and `packages/aigile-launcher` are downloaded to members' computers and run without `npm install`, so they use Node built-ins only.
 
 ## Database schema changes
@@ -70,7 +70,6 @@ Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
 3. Run `node scripts/db-tables.mjs` to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
 - Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
-- Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.
 - **Do not rebuild a table with a plain `DROP TABLE`.** Foreign keys are on during a migration, so rows that reference the table may be deleted or cleared, and not always with an error. Use `ALTER TABLE` when it can do the job. When SQLite really needs a rebuild, follow `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`:
   1. Drop the views and triggers that use the table. `schema.sql` recreates them after the upgrade.
   2. Move the rows that reference the table into `keep_…` tables and delete the originals, and save the autoincrement counter (`sqlite_sequence`). `PRAGMA defer_foreign_keys` is not enough.
@@ -82,15 +81,9 @@ Based on 1.0 `src/schema.sql`, schema changes must always do all three together:
 
 ## Manual checks after release
 
-Automated tests cannot press "Deploy to Cloudflare" or verify GitHub integration directly. After the first public push or changes to `wrangler.toml` / `package.json` `deploy` / `cloudflare` config, verify with a fresh Cloudflare account:
+Automated tests do not query GitHub for new versions, so check this once after a release:
 
-1. Open the README "Deploy to Cloudflare" button and verify it binds `DB` (D1) and `DOCS` (R2) with descriptions matching `package.json`.
-2. Verify it prompts for `ADMIN_PASSWORD` and `ROOM_CODE` (from `.dev.vars.example`).
-3. Confirm `npm run deploy` runs `node scripts/migrate.js` successfully in the build log.
-4. Open the deployed site, sign in as `admin`, update username/password, and complete first-run setup.
-5. Upload and download a project document to verify R2, post a message, and create a card.
-6. Verify deployment without `[[r2_buckets]]` works as documented in the README.
-7. Verify update notifications in Admin › Settings › System (set `UPDATE_CHECK=0` to disable).
+- Verify update notifications in Admin › Settings › System (set `UPDATE_CHECK=0` to disable).
 
 ## License
 
