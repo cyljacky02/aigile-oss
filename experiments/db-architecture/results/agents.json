@@ -1,0 +1,95 @@
+[
+ {
+  "name": "B-1.ts",
+  "lines": 126,
+  "casts": 10,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": null,
+  "failed": {}
+ },
+ {
+  "name": "B-2.ts",
+  "lines": 135,
+  "casts": 12,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": null,
+  "failed": {}
+ },
+ {
+  "name": "B-3.ts",
+  "lines": 232,
+  "casts": 14,
+  "rawSql": 1,
+  "compile": [],
+  "sqlChecker": null,
+  "failed": {}
+ },
+ {
+  "name": "B-4.ts",
+  "lines": 236,
+  "casts": 11,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": null,
+  "failed": {}
+ },
+ {
+  "name": "D-1.ts",
+  "lines": 195,
+  "casts": 0,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": {
+   "problems": [],
+   "notChecked": 1,
+   "of": 11
+  },
+  "failed": {}
+ },
+ {
+  "name": "D-2.ts",
+  "lines": 184,
+  "casts": 0,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": {
+   "problems": [],
+   "notChecked": 1,
+   "of": 11
+  },
+  "failed": {}
+ },
+ {
+  "name": "D-3.ts",
+  "lines": 228,
+  "casts": 0,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": {
+   "problems": [],
+   "notChecked": 1,
+   "of": 10
+  },
+  "failed": {}
+ },
+ {
+  "name": "D-4.ts",
+  "lines": 228,
+  "casts": 2,
+  "rawSql": 0,
+  "compile": [],
+  "sqlChecker": {
+   "problems": [],
+   "notChecked": 1,
+   "of": 10
+  },
+  "failed": {
+   "claimInvite": [
+    "sqlite: Expected values to be strictly deep-equal: + actual - expected   { +   projects: [ +     'A',",
+    "pg16: Expected values to be strictly deep-equal: + actual - expected   { +   projects: [ +     'A',"
+   ]
+  }
+ }
+]
