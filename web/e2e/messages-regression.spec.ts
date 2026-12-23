@@ -338,7 +338,15 @@ test('auth-bar-parity-ui-test：授權列只給所屬人類、送出文字逐字
   await expect(page.locator(`#msg-${mPushZh.messageId} .auth-confirm`)).toContainText(
     '授權只綁這個 SHA 與這一次',
   );
+  // 等送出完成再重新載入，不然瀏覽器會取消還沒送完的請求
+  const pushSent = page.waitForResponse(
+    r =>
+      r.request().method() === 'POST' &&
+      r.url().endsWith('/api/messages') &&
+      r.request().postDataJSON().replyToMessageId === mPushZh.messageId,
+  );
   await page.locator(`#msg-${mPushZh.messageId} [data-auth-send]`).click();
+  expect((await pushSent).status()).toBe(201);
 
   // 3. 英文介面送出仍是中文原句
   await page.evaluate(() => localStorage.setItem('aigile-lang', 'en'));
