@@ -84,7 +84,7 @@ export function checkFlowUrl(raw, net = 'cloud') {
 }
 export const hasExt = flow => !!flow?.steps?.some(s => s.hooks?.length || s.auto);
 
-export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, guard, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
   const deliveries = deliveryStore(db);
   const human = me => { if (me?.kind !== 'human') throw new ApiError(403, 'HUMAN_ONLY', '連線、腳本、開關只有專案負責人能在網頁設，AI 不能動；需要新的連線就發 [需確認] 請專案負責人加'); };
   const extOf = async pj => ({ on: false, sendTitle: false, failTo: null, conns: [], ...(await getJson(settingKey(pj)) || {}) });
@@ -143,7 +143,6 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const snapshot = deliveryRequest({ method, url: `${new URL(chk.url).protocol}//${chk.host}/••••`, headers: h, payload, mask });
     const out = o => ({ ...o, ms: Date.now() - t0, targetHash, ...snapshot });
     try {
-      if (!test && guard) await guard(chk.url);
       const r = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
       const response = await captureDeliveryResponse(r, mask);
       const result = r.status >= 200 && r.status < 300 ? { ok: true, status: r.status } : { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? '對方要轉到別的網址，不跟' : r.status === 401 || r.status === 403 ? `對方拒收（${r.status}）：金鑰不對` : r.status === 404 ? '網址找不到（404）' : `對方回 ${r.status}`, stop: r.status >= 300 && r.status < 500 && ![408, 425, 429].includes(r.status) };

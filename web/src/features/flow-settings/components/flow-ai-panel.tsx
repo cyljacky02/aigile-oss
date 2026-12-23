@@ -31,7 +31,6 @@ interface FlowAiMessage {
 
 interface FlowAiView {
   ready: boolean;
-  hosted?: boolean;
   models: Array<{ connectionId: string; name: string; model: string }>;
   talkers: Array<{ aiId: string; name: string; online: boolean }>;
   limits: { turns: number; tokens: number; dayTokens: number; files: number; fileChars: number };

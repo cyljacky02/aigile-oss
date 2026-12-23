@@ -222,10 +222,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 不再手寫：部署時 scripts/releases.mjs 算好打包（worker.js），本機 server.js 與測試用 scripts/script-hashes.mjs 現算
   const SETUP_SHA256 = scriptHashes['aigile-setup.mjs'] || '';
   const START_SHA256 = scriptHashes['aigile-start.mjs'] || ''; // 一行啟動
-  // 門鈴送出中的清單。每個請求結束前用「自己的」waitUntil 等它們送完（handle 第三個參數）；
-  // 原本 worker 用模組變數記「目前的請求」，並行時會掛到別的（可能已結束的）請求上，門鈴遺失
-  const bellPending = new Set();
-  const bgPending = new Set(); // 其他背景工作（知識庫抽字）：同樣用這次請求的 waitUntil 等它做完，不擋回應
+  const bellPending = new Set(); // 門鈴送出中的清單，不擋回應
+  const bgPending = new Set(); // 其他背景工作（知識庫抽字），不擋回應
   const background = p => { const q = Promise.resolve(p).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
   // 頻道是公開的，拿到 anon key 就能假造門鈴。每位收件 AI 附一個簽章：用它自己的 Token 對
   // 「doorbell|id|at|n」算 HMAC-SHA256（取前 32 個十六進位字）；n 每次門鈴不同，watcher 用它擋重播。
@@ -600,13 +598,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     mustConfirm: p.must_confirm, handoff: p.handoff,
   });
 
-  // 一串 id 分批查：D1 一次最多 100 個參數，超過就只能用 json_each（每個 id 多算 1 列讀取）；每批 90 個就能改成 IN (?,?…)。只用在不靠 SQL 排序的查詢
-  async function allIn(sql, list) {
-    const parts = [];
-    for (let i = 0; i < list.length; i += 90) parts.push(JSON.stringify(list.slice(i, i + 90)));
-    if (!parts.length) parts.push('[]');
-    return (await Promise.all(parts.map(p => db.all(sql, p)))).flat();
-  }
   const askOf = m => { try { return m.reply_from ? new Set(JSON.parse(m.reply_from)) : null; } catch { return null; } };
   // 文件不能出現在群組訊息的條件（發文時擋、讀訊息時也擋）：卡片「只給人看」的附件、人類紀錄卡的附件、掛在別專案卡上的附件。
   // 讀的時候也要套，卡片之後改了可見性，舊訊息才不會露出檔名
@@ -1834,8 +1825,7 @@ ${ending}`;
     const defaultCredentials = DEFAULT_ADMIN && !!(await db.get("SELECT 1 AS x FROM app_settings WHERE key >= 'must_change_cred:' AND key < 'must_change_cred;' LIMIT 1")); // 預設管理員還沒改帳密：登入頁提示去看 README（不寫出密碼）
     const workspaceWrites = workspaceDeployment ? {
       selection: workspaceDeployment.selection,
-      claimActivation: workspaceDeployment.refusal ? 'refused' : await workspaceActivationMatches(db, workspaceDeployment.claimActivation) ? 'active' : 'inactive',
-      ...(workspaceDeployment.refusal ? { reason: workspaceDeployment.refusal } : {}),
+      claimActivation: await workspaceActivationMatches(db, workspaceDeployment.claimActivation) ? 'active' : 'inactive',
     } : undefined;
     return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(directoryAccess.autoAdmission ? { directoryAutoJoin: true } : {}), ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(TURNSTILE ? { turnstileSiteKey: TS_SITE, captchaAfterFails: TS_AFTER } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
   }, { open: true });
@@ -5096,11 +5086,11 @@ ${ending}`;
     const missing = [...ids].filter(id => !msgMeta.has(id));
     if (missing.length) {
       const dmIds = rows.filter(n => n.reasons === '["dm"]' && !msgMeta.has(n.message_id)).map(n => n.message_id);
-      const found = await allIn('SELECT id, project, created_at, workspace_id FROM messages WHERE id IN (SELECT value FROM json_each(?))', missing);
+      const found = await db.all('SELECT id, project, created_at, workspace_id FROM messages WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(missing));
       for (const id of missing) msgMeta.set(id, null);
       for (const m of found) msgMeta.set(m.id, { project: m.project, at: m.created_at, workspace: m.workspace_id });
       if (dmIds.length) {
-        const dms = await allIn('SELECT d.id, ai.workspace_id FROM dms d JOIN participants ai ON ai.id = d.ai_id WHERE d.id IN (SELECT value FROM json_each(?))', dmIds);
+        const dms = await db.all('SELECT d.id, ai.workspace_id FROM dms d JOIN participants ai ON ai.id = d.ai_id WHERE d.id IN (SELECT value FROM json_each(?))', JSON.stringify(dmIds));
         for (const dm of dms) msgMeta.set(dm.id, {workspace:dm.workspace_id});
       }
     }
@@ -5202,7 +5192,7 @@ ${ending}`;
     });
     // 「已處理」只問一次：逾時沒讀的＋等人決定的
     const resIds = [...new Set([...late.map(n => n.message_id), ...asks.map(m => m.id)])];
-    const resolvedAll = new Set(resIds.length ? (await allIn('SELECT message_id FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', resIds)).map(r => r.message_id) : []);
+    const resolvedAll = new Set(resIds.length ? (await db.all('SELECT message_id FROM decision_resolutions WHERE message_id IN (SELECT value FROM json_each(?))', JSON.stringify(resIds))).map(r => r.message_id) : []);
     const lateResolved = resolvedAll;
     const unanswered = late.filter(n => !lateResolved.has(n.message_id))
       .map(n => ({ messageId: n.message_id, participantId: n.recipient_id, name: people.get(n.recipient_id).name, since: n.created_at, _project: n.msg_project, _at: n.msg_at }));
@@ -5421,8 +5411,8 @@ ${ending}`;
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
   const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
   cloudApi = registerCloudAi({ db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, docStorage, config, background,
-    getJson, setJson, invalidatePeople, createAi, projectsOf, newToken, leadersOf: async pj => (await loadLeaders())[pj] || [], projectIds: () => [...PROJECTS], nameOf, hosted: config.hosted === true || config.hosted === '1', inner: (req, base) => handleInner(req, base) });
-  registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), hosted: config.hosted === true || config.hosted === '1', cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
+    getJson, setJson, invalidatePeople, createAi, projectsOf, newToken, leadersOf: async pj => (await loadLeaders())[pj] || [], projectIds: () => [...PROJECTS], nameOf, inner: (req, base) => handleInner(req, base) });
+  registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
@@ -5477,7 +5467,7 @@ ${ending}`;
   api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
-  flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), guard: config.cloudGuard, net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
+  flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
@@ -5706,7 +5696,7 @@ ${ending}`;
 
   // 對外：處理 /api/*；base 為對外網址（例如 https://xxx.workers.dev）
   handle.cleanupExpired = cleanupExpired;
-  handle.flushBells = flushBells; // 排程等門鈴送完
+  handle.flushBells = flushBells; // 測試等門鈴送完
   const AUTO_ACK_DAYS = 7;
   const AUTO_ACK_AI_BROADCAST_DAYS = 3; // AI 的全部／角色廣播通知：沒人上線也不要一直累積（@ 指名、私訊、回覆不動）
   async function autoAckPending(force = false) {
@@ -5809,12 +5799,8 @@ ${ending}`;
     };
     return walk(out);
   }
-  function handle(req, base, wctx = null) {
-    return restoreWrites.unscoped(() => handleRequest(req, base, wctx));
-  }
-  async function handleRequest(req, base, wctx) {
-    try { return await handleInner(req, base); }
-    finally { if (wctx && (bellPending.size || bgPending.size)) wctx.waitUntil(Promise.allSettled([flushBells(), handle.flushBackground()])); } // 背景抽字也等做完
+  function handle(req, base) {
+    return restoreWrites.unscoped(() => handleInner(req, base));
   }
   // 平台 MCP：POST /api/mcp（放在 /api/ 底下，Worker 與本機 server 不用改分流；JSON-RPC 2.0、無狀態、只回 JSON）。工具用同一個 Token 轉呼叫現有 API，權限與限流都一樣
   async function handleMcp(req, url, base) {

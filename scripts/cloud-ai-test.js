@@ -1,5 +1,5 @@
 // 雲端 AI 第一階段驗收測試，用假的模型伺服器（不需要真金鑰）
-// 1. 網址規則：https 照常、公網 http 擋、內網 http 標未加密、metadata 位址兩版都擋、平台版擋內網
+// 1. 網址規則：https 照常、公網 http 擋、內網 http 標未加密、metadata 位址一律擋
 // 2. 模型設定只有管理員能看能改；金鑰加密存、只回末 4 碼，任何回應與資料表都沒有完整金鑰；主密鑰不在資料庫
 // 3. 測試連線：成功、金鑰被拒（401）；讀模型清單
 // 4. 只有管理員能新增雲端 AI；成員表標 ☁️ 雲端、隨時可叫醒；Token 不會過期
@@ -17,12 +17,12 @@ import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
 import http from 'node:http';
-import { checkModelUrl, createModelClient, dohGuard, ModelError } from '../src/cloud-ai.js';
+import { checkModelUrl, createModelClient, ModelError } from '../src/cloud-ai.js';
 import { nodeModelFetch } from '../src/cloud-fetch-node.js';
 
 // ---------- 1. 網址規則 ----------
 {
-  const ok = (u, o) => checkModelUrl(u, o);
+  const ok = u => checkModelUrl(u);
   assert.equal(ok('https://api.openai.com/v1').ok, true);
   assert.equal(ok('http://api.example.com').code, 'NEED_HTTPS', '公網 http 擋');
   const lan = ok('http://10.0.0.5:11434/v1');
@@ -31,7 +31,7 @@ import { nodeModelFetch } from '../src/cloud-fetch-node.js';
   for (const u of ['http://169.254.169.254/latest', 'https://metadata.google.internal/', 'http://[::ffff:169.254.169.254]/', 'http://0.0.0.0:80', 'http://2852039166/'])
     assert.equal(ok(u).code, 'BLOCKED', 'metadata 位址擋：' + u);
   for (const u of ['http://localhost:11434/v1', 'https://10.0.0.5/v1', 'https://192.168.1.2/v1', 'http://[::1]:8080'])
-    assert.equal(ok(u, { hosted: true }).code, 'HOSTED_PRIVATE', '平台版擋內網：' + u);
+    assert.ok(ok(u).ok && ok(u).privateNet, 'localhost／內網可以，標成內網：' + u);
   assert.equal(ok('ftp://x.com').ok, false);
   assert.equal(ok('https://user:pw@api.openai.com').ok, false, '網址不能帶帳密');
 }
@@ -66,7 +66,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-cloud-ai-'));
 const openDb = openTestDb;
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const docStorage = memStorage();
-const app = createApp({ db, storage: dbStorage(db), docStorage, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch, hosted: true } });
+const app = createApp({ db, storage: dbStorage(db), docStorage, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined }), 'http://localhost');
   const text = await r.text();
@@ -92,11 +92,9 @@ try {
   assert.equal((await call(member.token, MC, 'POST', { kind: 'gemini', name: 'x' })).status, 403);
   const list0 = (await call(admin.token, MC)).body;
   assert.equal(list0.masterKey, 'ok', '有地方放主密鑰（自動產生）');
-  assert.equal(list0.hosted, true);
-  assert.equal(list0.customUrl, false, '平台版不能自訂網址');
-  assert.deepEqual(list0.kinds.map(k => k.key), ['gemini', 'openai', 'anthropic'], '平台版只列三家官方');
-  assert.equal((await call(admin.token, MC, 'POST', { kind: 'ollama', name: '地端' })).body.error.code, 'OFFICIAL_ONLY', '平台版不能用 Ollama');
-  assert.equal((await call(admin.token, MC, 'POST', { kind: 'custom', name: '代理', url: 'http://proxy.example.com/v1' })).body.error.code, 'OFFICIAL_ONLY');
+  assert.deepEqual(list0.kinds.map(k => k.key), ['gemini', 'openai', 'anthropic', 'ollama', 'custom'], '三家官方、Ollama、自訂都能選');
+  assert.equal((await call(admin.token, MC, 'POST', { kind: 'custom', name: '代理', url: 'http://proxy.example.com/v1' })).body.error.code, 'NEED_HTTPS', '公網 http 不能存');
+  assert.equal((await call(admin.token, MC, 'POST', { kind: 'custom', name: '代理', url: 'http://169.254.169.254/v1' })).body.error.code, 'BLOCKED', 'metadata 位址不能存');
   const created = await call(admin.token, MC, 'POST', { kind: 'gemini', name: 'Gemini 免費額度', key: KEY, models: ['gemini-2.5-flash'] });
   assert.equal(created.status, 201, created.text);
   const conn = created.body.connection;
@@ -109,19 +107,14 @@ try {
   assert.ok(await docStorage.get('_secrets/model-master-key'), '主密鑰存在資料庫以外（文件儲存區）');
   const settingsDump = JSON.stringify(await sqlAll('SELECT * FROM app_settings'));
   assert.ok(!settingsDump.includes('SECRET'), 'app_settings 也沒有金鑰');
-  // 私人模型：改網址
-  // 平台版只准官方網址（自訂網址延後）：新增、改網址都擋；舊資料裡的自訂網址，送出前也擋、不會連出去
-  const priv = await call(admin.token, MC, 'POST', { kind: 'custom', name: 'Azure 代理', url: 'https://demo-proxy.example.com/v1', models: ['gpt-4o'] });
-  assert.equal(priv.status, 400);
-  assert.equal(priv.body.error.code, 'OFFICIAL_ONLY');
-  assert.equal((await call(admin.token, MC, 'POST', { kind: 'gemini', name: 'G2', url: 'https://gemini-proxy.example.com/v1beta/openai/', models: ['m'] })).body.error.code, 'OFFICIAL_ONLY', '官方種類改網址也擋');
-  assert.equal((await call(admin.token, `${MC}/${conn.id}`, 'PATCH', { url: 'https://evil.example.com/v1' })).body.error.code, 'OFFICIAL_ONLY', '改網址擋');
-  await db.run("INSERT INTO model_connections (id, project, name, kind, url, key_enc, key_last4, models, status, created_at, updated_at) VALUES ('mc_old', '預設專案', '舊自訂', 'custom', 'https://old-proxy.example.com/v1', '', '', '[\"m\"]', 'ok', 'x', 'x')");
+  // 改網址也照規則檢查；存進去之後規則或資料可能變了，送出前再擋一次、不會連出去
+  assert.equal((await call(admin.token, `${MC}/${conn.id}`, 'PATCH', { url: 'http://evil.example.com/v1' })).body.error.code, 'NEED_HTTPS', '改成公網 http 擋');
+  await db.run("INSERT INTO model_connections (id, project, name, kind, url, key_enc, key_last4, models, status, created_at, updated_at) VALUES ('mc_old', '預設專案', '舊自訂', 'custom', 'http://169.254.169.254/v1', '', '', '[\"m\"]', 'ok', 'x', 'x')");
   const before463 = calls.length;
   const oldTest = (await call(admin.token, MC + '/mc_old/test', 'POST', {})).body;
   assert.equal(oldTest.ok, false);
-  assert.match(oldTest.message, /平台版只能用官方網址/);
-  assert.equal(calls.length, before463, '舊的自訂網址沒有連出去');
+  assert.match(oldTest.message, /這個位址不能用/);
+  assert.equal(calls.length, before463, '不能用的網址沒有連出去');
   await db.run("DELETE FROM model_connections WHERE id = 'mc_old'");
 
   // ---------- 3. 讀模型清單、測試連線 ----------
@@ -351,7 +344,7 @@ try {
     const store = { ...base,
       async read(k) { if (failRead) throw new Error('storage timeout'); if (slow) await new Promise(r => setTimeout(r, 30)); return base.read(k); },
       create: (k, b) => base.create(k, b) };
-    const app2 = createApp({ db: db2, storage: dbStorage(db2), docStorage: store, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch, hosted: true } });
+    const app2 = createApp({ db: db2, storage: dbStorage(db2), docStorage: store, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch } });
     const call2 = async (token, p, method = 'GET', body) => { const r = await app2(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined }), 'http://localhost'); return { status: r.status, body: await r.json().catch(() => ({})) }; };
     const adm2 = (await call2(null, '/api/join', 'POST', { name: '管理員二', role: 'PO' })).body;
     slow = true; // 兩個請求都先讀到「沒有」，再同時建立
@@ -367,7 +360,7 @@ try {
     assert.deepEqual(calls.map(c => c.headers.Authorization), ['Bearer key-aaaa-1111', 'Bearer key-bbbb-2222'], '兩組都用同一把主密鑰解出原本的金鑰');
     const before = new TextDecoder().decode(await base.read('_secrets/model-master-key'));
     // 換一份程式（沒有快取）、儲存區暫時讀不到：不能當成沒有而產生新的
-    const app3 = createApp({ db: db2, storage: dbStorage(db2), docStorage: store, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch, hosted: true } });
+    const app3 = createApp({ db: db2, storage: dbStorage(db2), docStorage: store, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch } });
     failRead = true;
     const r3 = await app3(new Request('http://localhost' + MC, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + adm2.token }, body: JSON.stringify({ kind: 'gemini', name: 'C 組', key: 'key-cccc-3333', models: ['m1'] }) }), 'http://localhost');
     assert.equal(r3.status, 503);
@@ -387,34 +380,19 @@ try {
     const to = ip => (host, opts, cb) => cb(null, [{ address: ip, family: 4 }]);
     try {
       const okFetch = nodeModelFetch({ hosted: false, resolve: to('127.0.0.1') });
-      assert.equal((await okFetch(`http://gpu-box:${port}/v1/models`)).status, 200, '開源版：內網照常連（對照組）');
+      assert.equal((await okFetch(`http://gpu-box:${port}/v1/models`)).status, 200, '內網照常連（對照組）');
       assert.equal(hits, 1);
       const metaFetch = nodeModelFetch({ hosted: false, resolve: to('169.254.169.254') });
       await assert.rejects(metaFetch(`http://gpu-box:${port}/v1/models`), e => e instanceof ModelError && e.kind === 'blocked' && /metadata/.test(e.message), '名稱指到 metadata：擋');
       const hostedFetch = nodeModelFetch({ hosted: true, resolve: to('127.0.0.1') });
-      await assert.rejects(hostedFetch(`https://looks-public.example.com:${port}/v1/models`), e => e.kind === 'blocked', '平台版：公網名稱指到內網也擋');
+      await assert.rejects(hostedFetch(`https://looks-public.example.com:${port}/v1/models`), e => e.kind === 'blocked' && /關掉了內網連線/.test(e.message), 'FLOW_NET=cloud／strict：公網名稱指到內網也擋');
       await assert.rejects(nodeModelFetch({ hosted: false })('http://169.254.169.254/latest/meta-data'), e => e.kind === 'blocked', '網址直接寫 metadata IP：不連');
       assert.equal(hits, 1, '被擋的都沒有連到伺服器');
       // 經過模型呼叫那一層：一樣擋、分類成 blocked
-      const cl = createModelClient(metaFetch, { hosted: false });
+      const cl = createModelClient(metaFetch);
       await assert.rejects(cl.listModels({ kind: 'custom', url: `http://gpu-box:${port}/v1` }, ''), e => e.kind === 'blocked');
       assert.equal(hits, 1);
     } finally { local.close(); }
-    // 平台版：DNS over HTTPS 查到內網或 metadata 就不連
-    const dohCalls = [];
-    const fakeDoh = answers => async u => { dohCalls.push(String(u)); return new Response(JSON.stringify({ Status: 0, Answer: answers })); };
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: fakeDoh([{ type: 1, data: '10.0.0.5' }]) })('https://evil.example.com/v1'), e => e.kind === 'blocked');
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: fakeDoh([{ type: 5, data: 'x.example.' }, { type: 1, data: '169.254.169.254' }]) })('https://evil.example.com/v1'), e => e.kind === 'blocked');
-    await dohGuard({ hosted: true, fetchImpl: fakeDoh([{ type: 1, data: '93.184.216.34' }]) })('https://api.example.com/v1');
-    // 判斷不了就不連：DNS 查詢失敗、查無此主機、沒有任何 A／AAAA、DoH 服務出錯
-    const rawDoh = body => async () => new Response(JSON.stringify(body));
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: rawDoh({ Status: 2 }) })('https://api.example.com/v1'), e => e.kind === 'unreachable', 'SERVFAIL 不連');
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: rawDoh({ Status: 3 }) })('https://nope.example.com/v1'), e => e.kind === 'unreachable', 'NXDOMAIN 不連');
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: rawDoh({ Status: 0, Answer: [{ type: 5, data: 'only-cname.example.' }] }) })('https://api.example.com/v1'), e => e.kind === 'unreachable', '沒有 A／AAAA 不連');
-    await assert.rejects(dohGuard({ hosted: true, fetchImpl: async () => new Response('busy', { status: 503 }) })('https://api.example.com/v1'), e => e.kind === 'unreachable', 'DoH 服務出錯不連');
-    dohCalls.length = 0;
-    await dohGuard({ hosted: true, fetchImpl: fakeDoh([]) })('https://8.8.8.8/v1');
-    assert.equal(dohCalls.length, 0, 'IP 直接寫在網址裡不查 DNS（由網址規則擋）');
   }
 
   // 刪除整組設定：用它的 AI 叫不醒
@@ -422,7 +400,7 @@ try {
   assert.equal(del.affected, 1);
   assert.equal((await call(admin.token, '/api/my-ais')).body.items.find(x => x.participantId === ai2.participantId).cloud.state, 'error');
 
-  console.log('cloud-ai-test：全部通過（網址規則、只有管理員、金鑰加密只回末 4 碼、測試連線、新增雲端 AI、被 @ 跑一輪、替它回覆、不並行、每輪上限與再跑一輪、金鑰錯誤只通知一次並自動恢復、連不到 10 分鐘後重試、Token 遺失自己重發、Anthropic 格式、平台版只准官方網址、刪除設定、錯誤訊息先遮金鑰、400 金鑰錯附供應者原文、主密鑰讀取出錯不覆寫與同時建立、連線層擋 metadata／內網、DNS over HTTPS 檢查）');
+  console.log('cloud-ai-test：全部通過（網址規則、只有管理員、金鑰加密只回末 4 碼、測試連線、新增雲端 AI、被 @ 跑一輪、替它回覆、不並行、每輪上限與再跑一輪、金鑰錯誤只通知一次並自動恢復、連不到 10 分鐘後重試、Token 遺失自己重發、Anthropic 格式、舊資料的網址送出前再檢查、刪除設定、錯誤訊息先遮金鑰、400 金鑰錯附供應者原文、主密鑰讀取出錯不覆寫與同時建立、連線層擋 metadata／內網）');
 } finally {
   await db.close?.();
   fs.rmSync(dataDir, { recursive: true, force: true });

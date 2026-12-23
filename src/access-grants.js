@@ -5,7 +5,7 @@ import { returnsRows } from './guarded-writes.js';
 export const LEGACY = 'legacy';
 const KEYS = ['project_leaders', 'read_only'];
 const ACTIONS = ['discover', 'read', 'write', 'manage'];
-const INSERT_ROWS = 16; // D1 一句最多 100 個參數
+const INSERT_ROWS = 500; // 每列 6 個參數；一句的參數有上限（SQLite 32,766、Postgres 65,535）
 const list = value => String(value ?? '').split(',').map(id => id.trim()).filter(Boolean);
 
 // 純函式：現行資料 → 應有的授權列

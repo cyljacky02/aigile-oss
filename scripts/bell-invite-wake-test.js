@@ -1,6 +1,5 @@
-// 驗收測試：門鈴掛對請求、邀請撞名可重試、watcher 喚醒啟動失敗不卡住、舊腳本不再公開
+// 驗收測試：門鈴不擋回應、邀請撞名可重試、watcher 喚醒啟動失敗不卡住、舊腳本不再公開
 // 修正前：
-//   - worker 用模組變數記「目前的請求」，並行時門鈴掛到別的（可能已結束的）請求上 → 這次發文的請求沒等門鈴
 //   - 邀請先標已用、再建人；中間名稱被搶走 → 500，邀請燒掉
 //   - 喚醒指令啟動失敗（沒有 exit 事件）後 running 一直是 true，之後每次門鈴都只「排隊補跑」
 //   - public/wait-for-bell.js、public/wake-qa.mjs 仍公開可下載
@@ -42,9 +41,8 @@ globalThis.fetch = async (url, opts) => {
   return realFetch(url, opts);
 };
 const app = createApp({ db, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', authFailLimit: '1000', supabaseUrl: 'https://sb.test', supabaseKey: 'k' } });
-const wctx = () => { const waits = []; return { waits, waitUntil: p => waits.push(p) }; };
-const call = async (token, p, method = 'GET', body, w = null) => {
-  const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost', w);
+const call = async (token, p, method = 'GET', body) => {
+  const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 let server, watcher;
@@ -54,15 +52,13 @@ try {
   const ai = (await call(boss.token, '/api/my-ais', 'POST', { projects: ['預設專案'], roleKey: 'PG', role: 'PG', name: '程式助手', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' })).body;
   const aiTok = (await testToken(raw, ai.participantId));
 
-  // B6：發文的請求自己等門鈴送完；同時進行的別的請求先結束也沒關係
-  const wPost = wctx(), wOther = wctx();
+  // B6：門鈴在背景送，發文不等它；同時進行的別的請求先結束也送得到
   const [post] = await Promise.all([
-    call(boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'b6', recipientIds: [ai.participantId], text: '請看' }, wPost),
-    call(boss.token, '/api/me', 'GET', null, wOther),
+    call(boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'b6', recipientIds: [ai.participantId], text: '請看' }),
+    call(boss.token, '/api/me'),
   ]);
   assert.equal(post.status, 201);
-  assert.ok(wPost.waits.length >= 1, '發文的請求用自己的 waitUntil 等門鈴（修正前沒有）');
-  await Promise.all(wPost.waits);
+  await app.flushBells();
   assert.ok(bells.some(b => b.ids.includes(ai.participantId)), '門鈴送到');
 
   // B8：檢查名稱之後、建人之前名稱被搶走 → 409，邀請還能用，換名稱重試成功
