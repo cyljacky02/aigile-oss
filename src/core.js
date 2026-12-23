@@ -9,7 +9,7 @@ import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
 import { startLine } from './start-line.js';
 import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
-import { registerForceStop } from './force-stop.js';
+import { forceStop } from './force-stop.ts';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
 import { registerApprovals } from './approvals.js';
@@ -5472,7 +5472,8 @@ ${ending}`;
     return onboardingText(base, { ...ai, token_expires_at: expires }, { consent: true, oneLine: true, tool, token });
   }
   let flowExt = null;
-  forceStopApi = registerForceStop({ route, db, ApiError, requireHuman, readJson, peopleMap, ring: ringDoorbell, realtime: !!live || !!(SB_URL && SB_KEY) });
+  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live || !!(SB_URL && SB_KEY) });
+  api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
   flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), guard: config.cloudGuard, net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
