@@ -46,17 +46,20 @@ export function pgAdapter(pool) {
     async get(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows)[0] ?? null; },
     async all(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows); },
     async run(sql, ...args) { check(sql); return { changes: (await q(pool, sql, args)).rowCount ?? 0 }; },
-    async batch(stmts, { restoreLock } = {}) {
+    async batch(stmts, { restoreLock, rows = false } = {}) { // rows：回傳每句 RETURNING 的資料列，不回改了幾列
       for (const [sql] of stmts) check(sql);
       const c = await pool.connect();
       try {
         await c.query(restoreLock ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN');
         if (restoreLock === 'shared') await c.query('SELECT pg_advisory_xact_lock_shared(764138, hashtext(current_schema()))');
         if (restoreLock === 'exclusive') await c.query('SELECT pg_advisory_xact_lock(764138, hashtext(current_schema()))');
-        const changes = [];
-        for (const [sql, args] of stmts) changes.push((await q(c, sql, args)).rowCount);
+        const results = [];
+        for (const [sql, args] of stmts) {
+          const result = await q(c, sql, args);
+          results.push(rows ? clean(result.rows) : result.rowCount);
+        }
         await c.query('COMMIT');
-        return changes;
+        return results;
       } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
       finally { c.release(); }
     },

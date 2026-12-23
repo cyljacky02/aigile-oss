@@ -1,5 +1,6 @@
 // 授權列的投影與新舊比對。投影來源是現行欄位；比對結果只記錄，不影響權限。
 import { projectAccess } from './access-policy.js';
+import { returnsRows } from './guarded-writes.js';
 
 export const LEGACY = 'legacy';
 const KEYS = ['project_leaders', 'read_only'];
@@ -42,6 +43,8 @@ export function createAccessShadow({ db, onDifference = () => {} }) {
   // 寫入完成後才標記：先標記的話，別的請求可能拿寫入前的資料投影完又清掉標記
   observed.run = async (sql, ...args) => { try { return await db.run(sql, ...args); } finally { watch([[sql, args]]); } };
   observed.batch = async (statements, ...rest) => { try { return await db.batch(statements, ...rest); } finally { watch(statements); } };
+
+  for (const read of ['get', 'all']) observed[read] = async (sql, ...args) => { try { return await db[read](sql, ...args); } finally { if (returnsRows(sql)) watch([[sql, args]]); } }; // 用 RETURNING 的寫入
 
   async function expected() {
     const [participants, memberships, projects, settings] = await Promise.all([
