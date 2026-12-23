@@ -163,6 +163,8 @@ Four points about A:
 - The old runner and the table half of `sql-pg.js` have to stay as long as sites on older versions may upgrade. A adds a second migration system; it does not replace the first.
 - The generated rebuilds stop on the view, the triggers or the foreign keys. After the view is dropped by hand, the rebuild of `messages` commits and the related rows are gone.
 
+**Found in 2.2:** the hand-written rebuilds in this evaluation copied rows with `SELECT *`. On a site upgraded from 1.0, 13 tables (including `messages` and `cards`) have a different column order from `schema.sql`, so that copy puts values in the wrong columns. The tests here only used new databases and missed it. The working examples are now `scripts/fixtures/rebuild-messages.sql` and `rebuild-cards.sql`.
+
 Rebuilding `cards` is hard for everyone: the working version is 18 statements that park the related rows first. The existing runner has one advantage, because it runs `schema.sql` after every upgrade and so restores triggers and views by itself.
 
 ### Developer workflow for one added column

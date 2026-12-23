@@ -7,7 +7,11 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { freePort } from './browser-kit.js';
+import { d1Steps } from './migrate.js';
+import { damage, describe, seed, snapshot } from './migration-safety.mjs';
+import { listMigrations } from '../src/migrations.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-worker-smoke-'));
@@ -20,12 +24,45 @@ const run = (command, args) => {
 };
 const wrangler = (...args) => run('npx', ['--yes', 'wrangler@4', ...args]);
 
+// 有資料的 2.1.0 在 D1 上升級：重建資料表的範例不弄丟資料，2.1.0 之後的升級檔都跑得過（逐欄比對在 migration-safety-test）
+async function upgradeD1() {
+  const file = name => fs.readFileSync(path.join(ROOT, name), 'utf8');
+  const all = listMigrations(path.join(ROOT, 'migrations')), released = all.filter(({ name }) => name <= '051_access_grants.sql');
+  const v2 = file('scripts/fixtures/schema-v2.1.0.sql'), twin = new DatabaseSync(':memory:');
+  twin.exec(v2);
+  const tables = describe(twin);
+  const site = async name => {
+    const input = path.join(temp, `${name}.sql`);
+    const execute = (sql, ...args) => { fs.writeFileSync(input, sql); return wrangler('d1', 'execute', 'DB', '--local', '--persist-to', path.join(temp, name), '--yes', '--file', input, ...args); };
+    const upgrade = (applied, files, schema) => { for (const { sql } of d1Steps({ fresh: !applied, applied: applied ?? [], files, schema }).steps) execute(sql); };
+    upgrade(null, released, v2);
+    execute(seed(tables, new Map()).join(';\n'));
+    // 一次讀完全部的表：每次呼叫 wrangler 要好幾秒
+    const read = async () => {
+      const queries = [];
+      await snapshot(tables, async sql => { queries.push(sql); return []; });
+      const results = JSON.parse(execute(queries.join(';\n'), '--json'));
+      return new Map([...tables.keys()].map((table, index) => [table, results[index].results]));
+    };
+    return { upgrade, read };
+  };
+  const names = released.map(({ name }) => name);
+  const rebuilt = await site('rebuild'), before = await rebuilt.read();
+  assert.ok([...before.values()].every(rows => rows.length >= 2), '每張表都有資料');
+  const examples = ['messages', 'cards'].map((table, index) => ({ name: `05${index + 2}_rebuild_${table}.sql`, sql: file(`scripts/fixtures/rebuild-${table}.sql`) }));
+  rebuilt.upgrade(names, [...released, ...examples], v2);
+  assert.deepEqual(damage(before, await rebuilt.read()), []);
+  if (all.length > released.length) (await site('newer')).upgrade(names, all, file('src/schema.sql'));
+}
+
 let server;
 try {
   run(process.execPath, ['scripts/releases.mjs']);
   console.log(wrangler('deploy', '--dry-run', '--outdir', path.join(temp, 'out')).match(/Total Upload:.*/)?.[0]);
   const state = path.join(temp, 'state');
   wrangler('d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', 'src/schema.sql', '--yes');
+
+  await upgradeD1();
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -73,7 +110,7 @@ try {
   assert.equal((await fetch(`${base}/__scheduled?cron=*%2F10+*+*+*+*`)).status, 200);
   await new Promise(resolve => setTimeout(resolve, 1000));
   assert.doesNotMatch(log, /\[ERROR\]|Uncaught|500 (GET|POST|PUT)/, log);
-  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、登入、稽核 API、訊息、路由、網頁、排程）');
+  console.log('worker-smoke：全部通過（打包、workerd 啟動、D1、D1 升級、登入、稽核 API、訊息、路由、網頁、排程）');
 } finally {
   if (server?.pid) {
     const closed = new Promise(resolve => server.on('close', resolve));

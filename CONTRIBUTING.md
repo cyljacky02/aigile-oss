@@ -71,6 +71,13 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 - Docker／本機（`node server.js`）啟動時自動套沒套過的，每個升級一個交易；失敗會整個回復、印出檔名與原因、停止啟動。已套過的記在資料庫的 `schema_migrations` 表。
 - Cloudflare D1：`npm run cf:db:migrate` 一次套完（`npm run deploy` 也會先跑）；`-- --local` 對本機模擬的 D1。
+- **不要直接 `DROP TABLE` 重建。** 升級時外鍵是開著的，會連帶刪掉或清空其他表的資料，而且不報錯。能用 `ALTER TABLE` 就用；SQLite 真的要重建時，照 `scripts/fixtures/rebuild-messages.sql` 和 `rebuild-cards.sql`：
+  1. 拿掉用到這張表的 view 和觸發器，升級後 `schema.sql` 會建回來。
+  2. 把參照這張表的資料搬到 `keep_…`，原本的清掉。`PRAGMA defer_foreign_keys` 不夠。
+  3. 建 `…_new`、搬資料、`DROP`、改名。`INSERT` 和 `SELECT` 都要列出欄位，**不要用 `SELECT *`**：從舊版升級的站有 13 張表的欄位順序跟 `schema.sql` 不同，資料會放錯欄。
+  4. 把資料放回來，刪掉 `keep_…`。
+  5. Postgres 另外寫 `migrations/pg/NNN_說明.sql`，通常一句 `ALTER TABLE` 就夠。
+- `migration-safety-test` 會在有資料的站上跑每個新的升級檔，逐欄比對，再確認結構跟全新安裝一樣。升級檔本來就要刪改資料時，在測試的 `INTENDED` 列出表名並寫原因。
 - 測試：`migrations-test` 會檢查全新站、從 1.0 升級、重複啟動不重跑、失敗回復；`schema-test` 檢查 `schema.sql` 有包含升級檔加的每個欄位與索引。新增升級檔時在 `migrations-test` 或另一支測試裡驗一次「舊資料升級後還在、程式讀得到新欄位」。
 
 ## 發佈後要人工確認
