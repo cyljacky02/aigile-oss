@@ -1,5 +1,5 @@
 // 知識庫底層：上傳的文件抽成純文字、分段存進 kb_chunks，可搜尋、可分段讀。
-// Office 檔（docx／pptx／xlsx）是 zip：只用內建的 DecompressionStream('deflate-raw') 解壓，不裝套件；Node 與 Workers 共用。
+// Office 檔（docx／pptx／xlsx）是 zip：只用內建的 DecompressionStream('deflate-raw') 解壓，不裝套件。
 // 無法抽字的 PDF 與圖片（標「只有原檔」），整理時由 AI 讀原檔。
 
 export const KB_TEXT_EXTS = ['md', 'txt', 'docx', 'pptx', 'xlsx', 'pdf'];

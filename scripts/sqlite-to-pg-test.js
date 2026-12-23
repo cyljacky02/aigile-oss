@@ -4,7 +4,7 @@
 //    搬完逐表筆數一樣、內容一樣、流水號接得下去，用 Postgres 啟動伺服器登入看得到原本的資料
 // 3. 目標已經有資料就停（不蓋掉）；來源還沒套這版的升級就停
 // 4. 子母卡與卡片關聯搬得過去；最後幾則訊息刪掉過時流水號不重用
-// 5. D1 匯出檔（scripts/d1-to-pg.js）：平台版多的表、欄位要明講 --skip 才搬，搬完逐欄一致
+// 5. D1 匯出檔（scripts/d1-to-pg.js）：這版沒有的表、欄位要明講 --skip 才搬，搬完逐欄一致
 // 用法：node scripts/sqlite-to-pg-test.js（AIGILE_TEST_PG_URL=postgres://…@127.0.0.1/… 另外跑實際搬家）
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -142,7 +142,7 @@ fs.copyFileSync(file, old);
 { const d = new DatabaseSync(old); d.exec("DELETE FROM schema_migrations WHERE name = '002_wake_counts.sql'"); d.close(); }
 await assert.rejects(migrate({ from: old, to: PG_URL, schema: testSchemaFor(path.join(tmp, 'target2')), log: () => {} }), /還沒套這版的資料庫升級/);
 
-// 5. D1 匯出檔：用 SQLite 的內容做一份同格式的 SQL，再加平台版才有的表與欄位
+// 5. D1 匯出檔：用 SQLite 的內容做一份同格式的 SQL，再加這版沒有的表與欄位
 {
   const { d1ToPg } = await import('./d1-to-pg.js');
   const d = new DatabaseSync(file, { readOnly: true });

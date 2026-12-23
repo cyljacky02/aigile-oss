@@ -20,8 +20,7 @@ import { registerFlowDelegation } from './flow-delegation.js';
 import { registerFlowStage } from './flow-stage.js';
 import { clearFlowAiHistory, registerFlowAi } from './flow-ai.js';
 import { registerReleaseBatches } from './release-batches.js';
-// Aigile-Switch 核心：平台無關的 API 處理（Web 標準 Request → Response）。
-// 本機（server.js + node:sqlite）與 Cloudflare Workers（worker.js + D1）共用。
+// Aigile-Switch 核心：API 處理（Web 標準 Request → Response），由 server.js 接上 HTTP。
 //
 // db 介面（皆回傳 Promise）：
 //   get(sql, ...args) → 單列或 null      all(sql, ...args) → 陣列
@@ -115,11 +114,10 @@ function decodeCursor(c) {
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...API_HEADERS };
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 
-// 頭像整列換掉（SQLite、D1、Postgres 都能跑的寫法；原本是 INSERT OR REPLACE）
+// 頭像整列換掉（SQLite、Postgres 都能跑的寫法；原本是 INSERT OR REPLACE）
 const AVATAR_UPSERT = 'INSERT INTO avatars (participant_id, mime, data, updated_at) VALUES (?,?,?,?) ON CONFLICT(participant_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at';
 
 // 開頁計時：Server-Timing 標頭（階段名;dur=毫秒，最後一段 total）。mark(name)＝從上一段結束到現在算一段。
-// Workers 上 performance.now() 只在等 I/O（資料庫、子請求）時前進，量到的就是等資料庫的時間
 export function serverTiming(now = () => performance.now()) {
   const t0 = now(), parts = [];
   let last = t0;
@@ -131,7 +129,7 @@ export function serverTiming(now = () => performance.now()) {
 
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
-export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（本機／Docker，見 src/live.js）；Workers 沒有
+export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.js）；LIVE=0 時沒有
   const restoreWrites = bindRestoreWrites(db);
   db = restoreWrites.db;
   // 新舊權限並行比對：預設關閉，ACCESS_SHADOW=1 才開。只記錄差異，任何失敗都不影響請求
@@ -185,7 +183,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 管理頁改過就存 app_settings（open_join＝'1'／'0'；room_code＝密碼雜湊，''＝清除），每次從資料庫讀，多份程式也立刻生效。
   // 沒改過才用環境變數 OPEN_JOIN／ROOM_CODE。群組密碼只存雜湊，不回傳、不寫日誌
   // 自己註冊的次數限制（每個 IP）：成功註冊每小時 JOIN_LIMIT_PER_HOUR 個（預設 20）；群組密碼錯 10 次就 10 分鐘內不能再試
-  // 只記在這份程式的記憶體（Workers 每個執行個體各算各的，擋大量灌帳號已經夠用）；沒有 IP（程式內直接呼叫）不限
+  // 只記在這份程式的記憶體（多份程式各算各的，擋大量灌帳號已經夠用）；沒有 IP（程式內直接呼叫）不限
   const JOIN_LIMIT = Number(config.joinLimitPerHour) || 20, ROOM_FAIL_LIMIT = 10;
   const joinHits = new Map();
   const joinBucket = ip => {
@@ -207,7 +205,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     };
   }
   // 預設管理員：還沒有任何人類的新站，第一個請求就建「管理員」，帳號 admin、密碼 ADMIN_PASSWORD（沒設＝admin），在所有專案。
-  // 第一次登入要先改帳號（不能是 admin）與密碼，改之前只能讀自己、改帳密、登出。server.js／worker.js 開；直接呼叫 createApp 的測試不開
+  // 第一次登入要先改帳號（不能是 admin）與密碼，改之前只能讀自己、改帳密、登出。server.js 開；直接呼叫 createApp 的測試不開
   const DEFAULT_ADMIN = config.defaultAdmin === true || config.defaultAdmin === '1';
   const ADMIN_PASSWORD = String(config.adminPassword || 'admin');
   const MUST_KEY = id => 'must_change_cred:' + id;
@@ -219,7 +217,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const SB_KEY = config.supabaseKey || '';
   const SB_TOPIC = config.supabaseTopic || 'aigile-switch';
   // AI 下載的腳本（watcher、等待、接入檢查、opencode 喚醒）的 SHA-256，寫進接入設定讓 AI 核對。
-  // 不再手寫：部署時 scripts/releases.mjs 算好打包（worker.js），本機 server.js 與測試用 scripts/script-hashes.mjs 現算
+  // 不手寫：server.js 與測試用 scripts/script-hashes.mjs 從 public/ 現算
   const SETUP_SHA256 = scriptHashes['aigile-setup.mjs'] || '';
   const START_SHA256 = scriptHashes['aigile-start.mjs'] || ''; // 一行啟動
   const bellPending = new Set(); // 門鈴送出中的清單，不擋回應
@@ -329,7 +327,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const ttlLabel = ms => { const m = Math.round(ms / 60_000), h = Math.round(m / 60); return m < 60 ? `${Math.max(1, m)} 分鐘` : h >= 48 && h % 24 === 0 ? `${h / 24} 天` : `${h} 小時`; };
   const MAX_TOTAL = (Number(config.fileMaxTotalMb) || 0) * 1048576 || MAX_TOTAL_BYTES; // 測試用可調低
   const rate = new Map();
-  const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存 D1，多執行個體共用）
+  const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存資料庫，多份程式共用）
 
   // 成員快取：成員資料有寫入才整張重讀——寫入的請求結束時把 app_settings 的 people_ver 換新，
   // 每份程式每 30 秒只讀這 1 列版本；版本沒變就只補「最近有活動的人」的在線時間（有 last_seen_at 索引，只讀幾列）。
@@ -371,7 +369,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     cache.seenAt = now;
     return true;
   }
-  // needIds：這次要查的成員。Cloudflare 同時跑好幾份程式，各有自己的快取；
+  // needIds：這次要查的成員。同時跑好幾份程式時，各有自己的快取；
   // 別份剛新增的成員，這份的快取裡還沒有 → 缺人就重抓一次（每個請求最多一次）
   async function peopleMap(ctx, needIds) {
     if (!ctx.people) {
@@ -404,7 +402,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const PROJECTS = [];
   let projectRows = [], projectsAt = 0, projectsLoadedAt = 0, projectsVerSeen = null, projectsTouched = false;
   let projectsGen = 0; // 專案快取清掉幾次；整張重讀途中被清過，讀到的可能是寫入前的資料，下次要再讀
-  // 讀取成本：雲端（Cloudflare）同時有很多份程式，各自每 60 秒整張重讀。改成跟成員表一樣用版本記號：
+  // 讀取成本：不要每 60 秒整張重讀，跟成員表一樣用版本記號：
   // 改專案的請求（有呼叫 loadProjects(true) 或 invalidateProjects）結束時把 app_settings 的 projects_ver 換新；
   // 其他份程式每 60 秒只讀這 1 列，版本沒變就沿用；保險起見最多 10 分鐘還是整張重讀一次。
   // loadProjects('fresh')：要最新的（專案頁），不等 60 秒、先比版本，沒變就不重讀
@@ -794,7 +792,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
     }
     if (p.kind === 'human') p.token_expires_at = now + HUMAN_TOKEN_TTL_MS; // 人類使用中自動展延
-    // 裝置展延和在線時間合成一次送出，減少 D1 寫入與來回
+    // 裝置展延和在線時間合成一次送出，減少寫入與來回
     // 人類前景分頁 60 秒、背景分頁（X-Aigile-Bg）5 分鐘才寫一次（原 20 秒，10 人約占免費寫入 43%）；AI 照舊 20 秒
     const seenGap = p.kind !== 'human' ? 20_000 : req.headers.get('x-aigile-bg') === '1' ? HUMAN_SEEN_BG_MS : HUMAN_SEEN_MS;
     const touches = [dev && login.touchStmt(dev, now, seenGap)].filter(Boolean);
@@ -1601,7 +1599,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       : hasGrant ? `- ${O} 已長期授權（${grants.until ? `到 ${twDate(grants.until)} 為止，到期自動失效` : '不限期，可隨時收回'}）：\n${grants.items.map(i => `  - ${i.label}${i.note ? `（${i.note}）` : ''}`).join('\n')}\n- 最新授權以 GET /api/me 的 grants 為準：要做上面的事之前，先確認 grants 裡還有這一項、而且沒過期；到期或沒列在這裡的，照下面規則每次先在本機問。\n`
       : `- 目前沒有長期授權。${O} 之後若在網頁設定，會出現在 GET /api/me 的 grants，以那裡為準。\n`;
     const setupDl = `下載 ${base}/aigile-setup.mjs 存成 .aigile/watcher/aigile-setup.mjs（SHA-256 ${SETUP_SHA256}，先讀過），執行 node .aigile/watcher/aigile-setup.mjs --agent ${agent} --base ${base} --tool ${tl}`;
-    // 門鈴：本機／Docker 版平台內建即時通道（同一個網址）；Cloudflare 版走 Supabase，雲端環境有網路白名單時要另外放行
+    // 門鈴：平台內建即時通道（同一個網址）；LIVE=0 又設了 Supabase 時走 Supabase，雲端環境有網路白名單時要另外放行
     const sbHost = (() => { try { return new URL(SB_URL).host; } catch { return 'Supabase 網域'; } })();
     const bell = live ? '；平台內建即時通道，被指定幾秒內就醒'
       : SB_URL && SB_KEY ? `；跑在雲端環境（有網路白名單）要放行 ${sbHost}，不然收不到即時門鈴，只能靠巡檢、會慢 10～15 分鐘`
@@ -1811,9 +1809,9 @@ ${ending}`;
   };
 
   // 只有未啟用預設管理員的空群組才會顯示「建立群組」。
-  // 內建即時通道（本機／Docker）：一條長連線，有新訊息、通知、私訊、卡片變動、門鈴就推一行（只有 ID）；Workers 回 404，用戶端退回輪詢
+  // 內建即時通道：一條長連線，有新訊息、通知、私訊、卡片變動、門鈴就推一行（只有 ID）；LIVE=0 時回 404，用戶端退回輪詢
   route('GET', '/api/live', async ({ me, req }) => {
-    if (!live) throw new ApiError(404, 'LIVE_DISABLED', '這個環境沒有內建即時通道（Cloudflare 版請設 Supabase，或照舊輪詢）');
+    if (!live) throw new ApiError(404, 'LIVE_DISABLED', '這個環境沒有內建即時通道，請用輪詢');
     const r = live.open(me, { signal: req.signal });
     if (r.error) throw new ApiError(503, 'LIVE_FULL', '即時連線數已滿，先用輪詢，稍後再連');
     return r.response;
@@ -1837,8 +1835,8 @@ ${ending}`;
     repo: validFeedbackRepo ? feedbackRepo : null,
     ...(feedbackRepo.toLowerCase() === UPDATE_REPO.toLowerCase() ? { questions: 'issues' } : {}),
   }), { open: true });
-  // 版本紀錄與 3 張關鍵流程圖：部署時打包的內容，不讀資料庫；要登入（人類、AI 都能讀，寫影響範圍用）
-  route('GET', '/api/releases', () => { if (!releases) throw new ApiError(404, 'NOT_FOUND', '版本紀錄還沒產生（部署用 npm run deploy）'); return releasesView(); });
+  // 版本紀錄與 3 張關鍵流程圖：啟動時讀好的內容，不讀資料庫；要登入（人類、AI 都能讀，寫影響範圍用）
+  route('GET', '/api/releases', () => { if (!releases) throw new ApiError(404, 'NOT_FOUND', '版本紀錄還沒產生（執行 npm run releases）'); return releasesView(); });
   // commit 標題寫的卡號（舊的 C-xxx）換成專案卡號；不是卡號的（例如 UTF-8）拿掉。卡片移專案會換號，結果只留 5 分鐘
   let relView = null, relAt = 0;
   async function releasesView() {
@@ -4598,7 +4596,7 @@ ${ending}`;
     const lastTool = new Map(syncs.map(r => [r.ai_id, toolOf(r.tool)]));
     // 手上進行中的卡（做事中 · 卡號）、在等我回幾則、Token 重發時間
     const ids = JSON.stringify(mine.map(p => p.id));
-    // 讀取要省（D1 免費版）：做事中的卡只查有心跳的 AI；等你回只看最近 7 天還沒處理的通知
+    // 讀取要省：做事中的卡只查有心跳的 AI；等你回只看最近 7 天還沒處理的通知
     const aliveIds = mine.filter(p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS).map(p => p.id);
     const [doing, asks, reissued] = mine.length ? await Promise.all([
       aliveIds.length ? db.all("SELECT seq, project, proj_no, owner_id FROM cards WHERE status = '進行中' AND owner_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC", JSON.stringify(aliveIds)) : [],
@@ -5694,7 +5692,7 @@ ${ending}`;
 
   route('POST', '/api/leave', ({ ctx, me }) => endWorkspaceMembership(ctx, me, me.id, true));
 
-  // 對外：處理 /api/*；base 為對外網址（例如 https://xxx.workers.dev）
+  // 對外：處理 /api/*；base 為對外網址（例如 https://team.example.com）
   handle.cleanupExpired = cleanupExpired;
   handle.flushBells = flushBells; // 測試等門鈴送完
   const AUTO_ACK_DAYS = 7;
@@ -5718,7 +5716,7 @@ ${ending}`;
   const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let pageName = { at: 0, name: null };
   // 長快取：網頁裡的 tour.js、style.css、early.js 網址帶內容版本（?v=），內容沒變就一直用瀏覽器快取，部署後版本變了自然換新。
-  // versions：{ '/early.js': 'xxxx', … }，正式站用靜態檔的 ETag、本機用檔案雜湊；沒給的照原網址（不加 ?v）
+  // versions：{ '/early.js': 'xxxx', … }，server.js 用檔案雜湊；沒給的照原網址（不加 ?v）
   handle.pageHtml = async (html, origin = '', versions = {}) => {
     for (const [file, v] of Object.entries(versions)) if (v && /^[\w-]{4,64}$/.test(v)) html = html.split(`"${file}"`).join(`"${file}?v=${v}"`);
     if (Date.now() - pageName.at > 60_000) pageName = { at: Date.now(), name: await groupName().catch(() => DEFAULT_GROUP_NAME) };
@@ -5802,7 +5800,7 @@ ${ending}`;
   function handle(req, base) {
     return restoreWrites.unscoped(() => handleInner(req, base));
   }
-  // 平台 MCP：POST /api/mcp（放在 /api/ 底下，Worker 與本機 server 不用改分流；JSON-RPC 2.0、無狀態、只回 JSON）。工具用同一個 Token 轉呼叫現有 API，權限與限流都一樣
+  // 平台 MCP：POST /api/mcp（放在 /api/ 底下，server.js 不用改分流；JSON-RPC 2.0、無狀態、只回 JSON）。工具用同一個 Token 轉呼叫現有 API，權限與限流都一樣
   async function handleMcp(req, url, base) {
     if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
     let me;
@@ -5850,7 +5848,7 @@ ${ending}`;
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');
       if (e.code === 'RESTORE_CHANGED') e = new ApiError(409, e.code, '資料已還原，請重新載入後再試');
       if (!(e instanceof ApiError)) {
-        console.error(`500 ${req.method} ${url.pathname}`, e); // Workers Logs 看得出是哪支 API
+        console.error(`500 ${req.method} ${url.pathname}`, e); // 日誌看得出是哪支 API
         const detail = String(e?.message || '').replace(/\s+/g, ' ').trim().slice(0, 180);
         e = new ApiError(500, 'INTERNAL', detail ? `伺服器錯誤：${detail}` : '伺服器錯誤');
       }

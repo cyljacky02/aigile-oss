@@ -1,6 +1,5 @@
-// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto，Workers 與 Node 都能跑）。
+// 密碼雜湊：PBKDF2-SHA256 加鹽慢雜湊（WebCrypto）。
 // 存的格式：pbkdf2-sha256$次數$鹽$雜湊，次數寫在裡面，之後要調整也不影響舊密碼。
-// Workers 的 PBKDF2 最多 100000 次。
 const ITER = 100_000;
 const enc = s => new TextEncoder().encode(s);
 const b64 = bytes => btoa(String.fromCharCode(...bytes));

@@ -1,4 +1,4 @@
-// Postgres 轉接（選用）：設了 DATABASE_URL 才會載入。包成跟 db-node.js、db-d1.js 一樣的非同步介面（get／all／run／batch），
+// Postgres 轉接（選用）：設了 DATABASE_URL 才會載入。包成跟 db-node.js 一樣的非同步介面（get／all／run／batch），
 // 業務程式照寫 SQLite 的 SQL，這裡用 sql-pg.js 轉成 Postgres 寫法。需要選用套件 pg。
 import fs from 'node:fs';
 import path from 'node:path';
