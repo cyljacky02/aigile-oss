@@ -6,9 +6,9 @@ import http from 'node:http';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { createHash, randomBytes } from 'node:crypto';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -75,29 +75,30 @@ export function findBrowser() {
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean).find(p => fs.existsSync(p)) || null;
 }
 
-// 測試直接查／改伺服器的暫存庫（同步）：SQLite 直接開檔；Postgres 模式（AIGILE_TEST_PG_URL）在子程序跑同一句，schema 跟伺服器一樣由資料夾決定
-const PG = !!process.env.AIGILE_TEST_PG_URL;
-const sqliteDo = (dir, fn) => {
-  const d = new DatabaseSync(path.join(dir, 'data', 'switch.db'));
-  try {
-    d.exec('PRAGMA busy_timeout = 5000');
-    return fn(d);
-  } finally { d.close(); }
-};
-function pgSync(dir, op, q, args) {
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./pg-sync.mjs', import.meta.url))], { input: JSON.stringify({ dir: path.join(dir, 'data'), op, sql: q, args }), encoding: 'utf8', timeout: 30_000 });
-  if (r.status !== 0) {
-    const msg = (r.stderr || r.error?.message || '').trim().split('\n').slice(-3).join(' ');
-    throw new Error(`Postgres 查詢失敗（status=${r.status}${r.signal ? ' signal=' + r.signal : ''}）：${msg}`);
+// 測試直接查／改伺服器的暫存庫（同步）：查詢在 worker 執行緒跑（pg-sync.mjs），這裡停著等它做完。第一次用到才開，之後一直用同一個
+let sync = null;
+function query(dataDir, op, sql, args) {
+  if (!sync) {
+    const { port1, port2 } = new MessageChannel(), done = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(new URL('./pg-sync.mjs', import.meta.url), { workerData: { done, port: port2 }, transferList: [port2] });
+    worker.unref(); // 測試結束時不用特地關
+    sync = { worker, port: port1, done };
   }
-  return JSON.parse(r.stdout);
+  Atomics.store(sync.done, 0, 0);
+  sync.port.postMessage({ file: path.join(dataDir, 'switch.db'), op, sql, args });
+  if (Atomics.wait(sync.done, 0, 0, 30_000) === 'timed-out') {
+    void sync.worker.terminate(); // 晚到的結果會被當成下一句的，所以整個換掉
+    sync = null;
+    throw new Error(`Postgres 查詢 30 秒沒回來：${sql}`);
+  }
+  const { value, error } = receiveMessageOnPort(sync.port).message;
+  if (error) throw new Error(`Postgres 查詢失敗：${error}`);
+  return value;
 }
 
-// 畫面測試直接開伺服器的暫存庫，介面跟 DatabaseSync 一樣（prepare().run／get／all、close）：SQLite 開檔，Postgres 模式走子程序（dataDir ＝ 伺服器的 DATA_DIR）
+/** 直接開伺服器的暫存庫（同步）：prepare().run／get／all、close。dataDir ＝ 伺服器的 DATA_DIR */
 export function openStageDb(dataDir) {
-  const dir = path.dirname(dataDir);
-  if (!PG) return new DatabaseSync(path.join(dataDir, 'switch.db'), { timeout: 2000 });
-  return { prepare: q => ({ run: (...v) => pgSync(dir, 'run', q, v), get: (...v) => pgSync(dir, 'get', q, v), all: (...v) => pgSync(dir, 'all', q, v) }), close() {} };
+  return { prepare: sql => ({ run: (...args) => query(dataDir, 'run', sql, args), get: (...args) => query(dataDir, 'get', sql, args), all: (...args) => query(dataDir, 'all', sql, args) }), close() {} };
 }
 
 export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服器環境變數（例如 AIGILE_TEST_PROJECTS: '0' ＝一般模式，有預設管理員）
@@ -111,7 +112,7 @@ export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服�
     await stop();
     throw err;
   }
-  // 不用 keep-alive 連線池：測試中間穿插同步阻塞的子程序（如 Postgres 查詢）時，不會在 Windows 上重用已被伺服器收掉的連線而 ECONNRESET
+  // 不用 keep-alive 連線池：測試中間穿插同步等待的 Postgres 查詢時，不會在 Windows 上重用已被伺服器收掉的連線而 ECONNRESET
   const call = (t, p, m = 'GET', b) => new Promise((resolve, reject) => {
     const payload = b ? JSON.stringify(b) : undefined;
     const req = http.request(BASE + p, {
@@ -138,8 +139,8 @@ export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服�
     if (payload) req.write(payload);
     req.end();
   });
-  const get = (q, ...v) => (PG ? pgSync(dir, 'get', q, v) : sqliteDo(dir, d => d.prepare(q).get(...v))); // 測試唯讀查暫存庫
-  const sql = (q, ...v) => (PG ? pgSync(dir, 'run', q, v) : sqliteDo(dir, d => d.prepare(q).run(...v))); // 測試直接改本機暫存庫（例如讓 Token 過期）
+  const get = (q, ...v) => query(path.join(dir, 'data'), 'get', q, v); // 測試唯讀查暫存庫
+  const sql = (q, ...v) => query(path.join(dir, 'data'), 'run', q, v); // 測試直接改本機暫存庫（例如讓 Token 過期）
   // 資料庫只存 Token 的雜湊：測試要以 AI 打 API 時，換一組已知的 Token（同一位只換一次，之後拿同一組）
   const toks = new Map();
   const aiToken = id => { if (toks.has(id)) return toks.get(id); const t = 'tt_' + randomBytes(24).toString('base64url'); sql('UPDATE participants SET token = ? WHERE id = ?', 'h:' + createHash('sha256').update(t).digest('hex'), id); toks.set(id, t); return t; };
@@ -210,11 +211,9 @@ export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服�
   };
   // 模擬寫到一半中斷：之後往 table 新增符合 when（NEW.欄位 的條件式）的那一筆時直接失敗；healInsert 拿掉
   const breakInsert = (table, when = 'TRUE') => {
-    if (PG) {
-      sql("CREATE OR REPLACE FUNCTION test_broken_fn() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'interrupted'; END $$ LANGUAGE plpgsql");
-      sql(`CREATE TRIGGER broken BEFORE INSERT ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION test_broken_fn()`);
-    } else sql(`CREATE TRIGGER broken BEFORE INSERT ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
+    sql("CREATE OR REPLACE FUNCTION test_broken_fn() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'interrupted'; END $$ LANGUAGE plpgsql");
+    sql(`CREATE TRIGGER broken BEFORE INSERT ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION test_broken_fn()`);
   };
-  const healInsert = (table) => sql(PG ? `DROP TRIGGER broken ON ${table}` : 'DROP TRIGGER broken');
+  const healInsert = table => sql(`DROP TRIGGER broken ON ${table}`);
   return { BASE, call, deviceJoin, aiToken, sql, get, breakInsert, healInsert, browser, stop, dir }; // dir：測試另開一份伺服器讀同一個暫存庫
 }
