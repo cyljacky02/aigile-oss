@@ -60,6 +60,7 @@ try {
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, {}));
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, { role: 'x'.repeat(11) }));
   await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, { role: 'PG', responsibility: 'x'.repeat(201) }));
+  await fails(400, 'INVALID_REQUEST', ...assign(lead, A, amy, { role: 'PG', responsibility: null }));
   const messages = async () => (await db.all('SELECT m.author_id, m.text, m.project, i.new_role, i.new_responsibility FROM messages m JOIN human_intro_notices i ON i.message_id = m.id ORDER BY m.seq')).map(row => ({ ...row }));
   assert.deepEqual(await ok(...assign(lead, A, amy, { role: ' PG ', responsibility: ' API ' })), { ok: true });
   assert.deepEqual(await messages(), [{ author_id: lead.id, text: '[通知] 已更新 Amy 的專案角色與分工', project: A, new_role: 'PG', new_responsibility: 'API' }]);
@@ -82,7 +83,7 @@ try {
   // 同時有人改了角色：整批取消、回 409
   const get = db.get;
   db.get = async (sql, ...args) => {
-    if (!sql.includes("field='responsibility'")) return get(sql, ...args);
+    if (!/FROM human_intro_fields[\s\S]*field\s*=\s*'responsibility'/.test(sql)) return get(sql, ...args);
     db.get = get;
     await db.run("UPDATE app_settings SET value = value || ' ' WHERE key = 'project_roles'");
     return get(sql, ...args);

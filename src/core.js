@@ -43,7 +43,7 @@ import { registerDocs, DOC_MAX_TOTAL_BYTES } from './docs.js'; // 專案文件�
 import { registerKbPages } from './kb-pages.js'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
 import { registerFlowExt } from './flow-ext.js';
-import { registerHumanIntros } from './human-intros.js';
+import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
 import { registerReviews } from './reviews.js'; // 審查者
@@ -5429,7 +5429,8 @@ ${ending}`;
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ db, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
-  const introSummaries = registerHumanIntros({ route, db, readJson, invalid, requireHuman, assertWritable, projectsOf, nowIso, peopleMap, adminOf, loadLeaders, randId, ApiError, readRole, loadProjectRoles, projEvent, invalidatePeople });
+  const introsApi = memberIntros({ db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
+  api.route('/', introsApi.routes);
   const legacyStages = registerFlowStage({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
     cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn,
     peopleMap, createMessage, ApiError, invalid, readJson, nowIso });
@@ -5678,7 +5679,7 @@ ${ending}`;
     })) : [];
     // AI 詳情的「工具・模型」（模型是 AI 接上、送審、審查時自己回報的；列表不顯示）
     const aiTm = await reviewsApi.aiInfo();
-    const intros = await introSummaries(me, people, project);
+    const intros = await introsApi.summaries(me, people, project);
     const toolModel = m => (m.memberType !== 'ai' ? m : { ...m, aiTool: aiTm.tools.get(m.participantId) || null, aiModel: (r => (r ? { model: r.model, via: r.via, at: r.at } : null))(aiTm.reported.get(m.participantId)) });
     // 強制停止狀態不跟團隊快取走，按下去馬上看得到
     const forced = await forceStopApi.all();
