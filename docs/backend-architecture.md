@@ -1,6 +1,6 @@
 # 後端架構：TypeScript 與 Hono
 
-狀態：第一階段已實作（PR #45），第 5 節的第 1、2 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完、資料庫的做法定案後合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
+狀態：第一階段已實作（PR #45），第 5 節的第 1、2 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完後由負責人決定合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
 
 ## 1. 決定
 
@@ -83,21 +83,19 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 ## 6. 第二階段：資料庫
 
-**保留現在的 SQL、三個轉接器和升級機制，加上從 `src/schema.sql` 產生的 TypeScript 型別。不用 Drizzle。要不要加 Kysely（只用來產生 SQL），在 2.5 由負責人決定。**
+**只支援 PostgreSQL，後端只跑 Node.js（負責人 2026-12-23 決定，見 [decisions.md](agents/decisions.md)）。** SQLite、D1、Hyperdrive 和 Workers 停用。SQL 直接寫 PostgreSQL，不再由 `sql-pg.js` 從 SQLite 寫法翻譯。
 
-現況：80 張表、87 個索引、3 個觸發器、1 個 view；55 個檔案有 1,612 句 SQL，其中 191 句是執行時拼起來的。SQL 一律照 SQLite 寫，連 Postgres 時由 `sql-pg.js` 即時翻譯。51 個升級檔已經在使用者的資料庫裡留下紀錄。
-
-四種做法在 SQLite、D1、Postgres 16／17 上實測過，數據和原因見[資料庫架構評估](research/database-architecture-evaluation.md)，決定見 [decisions.md](agents/decisions.md)。
+2.1 到 2.4 已完成：從 `schema.sql` 產生型別、升級檔安全測試、`RETURNING` 寫入也受還原鎖保護、第 5 節第 2 組搬到 TypeScript。先前在三種資料庫上比較的結果留作證據：[資料庫架構評估](research/database-architecture-evaluation.md)、[Kysely 比較](research/kysely-comparison.md)。
 
 | 步驟 | 內容 | 完成條件 |
 | --- | --- | --- |
-| 2.1（完成） | 從 `schema.sql` 產生型別，CI 檢查有沒有同步 | 改了 `schema.sql` 沒重新產生，CI 會失敗 |
-| 2.2（完成） | 升級檔的安全測試 | 重建資料表時不小心刪掉關聯資料，測試會擋下 |
-| 2.3（完成） | 補上還原鎖和工作區寫入保護漏掉的 `RETURNING` 寫入 | 修正前失敗、修正後通過的測試 |
-| 2.4（完成） | 用產生的型別搬第 5 節的第 2 組（25 支 API），邊搬邊記錄 SQL 錯誤是誰抓到的 | SQLite、D1、Postgres 行為不變 |
-| 2.5 | 比較「現有 SQL＋型別」和「加上 Kysely」，定下新程式的寫法。**由負責人決定** | 決定寫進 `decisions.md` 和 `CONTRIBUTING.md` |
+| 先決 | PostgreSQL 補上 SQLite 原本就有的保證：同時寫入不互相覆蓋、次工作區寫入保護 | 修正前失敗、修正後通過的測試 |
+| 2.5 | 在只有 PostgreSQL 的條件下，重新比較原生 SQL、Drizzle ORM、Drizzle Kit。**由負責人決定** | ADR 核准 |
+| 2.6 | 移除 Workers、D1、Hyperdrive 和部署工具 | 保留的功能測試全過 |
+| 2.7 | 移除 SQLite 執行環境；SQL 改成原生 PostgreSQL；舊站有測過的搬家步驟 | 執行時不再翻譯 SQL；從歷史版本升級和搬家都測過 |
+| 2.8 | 照核准的 ADR 做 | 一份 schema、一套升級流程 |
 
-2.5 決定之後，這個分支才合進 main。現有的 SQL 不用先全部改寫。
+這些完成後，這個分支才由負責人決定合進 main。現有的 JavaScript 模組不用先全部改寫。
 
 ## 7. 驗證結果（2026-12-23）
 
