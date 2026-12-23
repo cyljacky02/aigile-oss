@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { adminSession } from './test-admin.js';
 import { TEST_PG_URL } from './test-db.js';
@@ -17,6 +19,7 @@ if (!TEST_PG_URL) {
   process.exit(0);
 }
 const { connectPg, testSchemaFor } = await import('../src/db-pg.js');
+const { holdServerLock } = await import('../src/server-lock.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-server-lock-')), kids = [];
 const pg = await connectPg(TEST_PG_URL);
 const holders = async () => (await pg.query(`SELECT pid, mode FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139
@@ -74,6 +77,52 @@ try {
   await until(async () => (await state()) === 'active', 10000, '拿回鎖後恢復');
   assert.equal((await save()).status, 200);
   assert.notEqual((await holders())[0].pid, lock.pid);
+
+  // 以下直接用 holdServerLock，經過一個可以動手腳的轉接，模擬防火牆和負載平衡
+  const target = new URL(TEST_PG_URL), links = [];
+  const relay = net.createServer(client => {
+    const link = { client, server: net.connect(Number(target.port || 5432), target.hostname), frozen: false };
+    links.push(link);
+    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {});
+    link.server.on('data', data => { if (!link.frozen && !client.destroyed) client.write(data); }).on('error', () => {}).on('close', () => { if (!link.frozen) client.destroy(); });
+  });
+  await new Promise(done => relay.listen(0, '127.0.0.1', done));
+  const through = new URL(TEST_PG_URL);
+  Object.assign(through, { hostname: '127.0.0.1', port: relay.address().port });
+  const others = async name => Number((await pg.query("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139 AND objid::bigint = hashtext($1)::bigint & 4294967295", [name])).rows[0].n);
+  async function scenario(name, prepare = async () => {}) {
+    let state = 'off', prepared = 0;
+    const lock = await holdServerLock({ connect: () => connectPg(through.href), schema: name, exclusive: true, onLost: () => { state = 'lost'; }, onRefused: () => { state = 'refused'; } });
+    await lock.whenHeld(async () => { const n = ++prepared; await prepare(n); return () => { state = 'active' + n; }; });
+    assert.equal(state, 'active1');
+    return { state: () => state, link: links.at(-1), lock };
+  }
+
+  // 只有自己這邊被切斷，資料庫還留著舊連線：不會被自己的舊鎖擋住
+  const ghost = await scenario('ghost');
+  ghost.link.client.resetAndDestroy();
+  await until(() => ghost.state() === 'lost', 3000, '斷線就停用');
+  await until(() => ghost.state() === 'active2', 8000, '關掉自己的舊連線後拿回鎖');
+  assert.equal(await others('ghost'), 1);
+
+  // 連線沒有斷，只是再也沒有回應：定期檢查會發現
+  const silent = await scenario('silent');
+  silent.link.frozen = true;
+  await until(() => silent.state() === 'lost', 15000, '沒有回應也算斷線');
+  await until(() => silent.state() === 'active2', 8000, '恢復');
+
+  // 重新核對失敗會再試；核對途中鎖又斷了，那一次的結果不能生效
+  const flaky = await scenario('flaky', async n => {
+    if (n === 2) throw new Error('核對失敗');
+    if (n === 3) { links.at(-1).client.resetAndDestroy(); await wait(300); }
+  });
+  flaky.link.client.resetAndDestroy();
+  const seen = new Set();
+  await until(() => { seen.add(flaky.state()); return flaky.state() === 'active4'; }, 15000, '最後恢復');
+  assert.ok(!seen.has('active3') && !seen.has('refused'), [...seen].join());
+  await Promise.all([ghost, silent, flaky].map(({ lock }) => lock.close()));
+  relay.close();
+  for (const link of links) link.server.destroy();
   console.log('server-lock-test：獨占、互斥、斷線擋下與恢復都正常');
 } finally {
   await Promise.all(kids.map(stopChild));

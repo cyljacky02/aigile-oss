@@ -15,18 +15,23 @@ assert.equal(await turns.run('outer', () => turns.run('inner', async () => 'nest
 await assert.rejects(turns.run('broken', async () => { throw new Error('x'); }), /x/);
 assert.equal(await turns.run('after', async () => 'ok'), 'ok');
 
-// 等外部服務時別人可以寫；同時等好幾個，回來後仍然只有一個在寫
+// 等外部服務時別人可以寫；裡面再等一次（例如先查目錄再算密碼）也可以；回來後仍然只有一個在寫
 const order = [];
 await Promise.all([
   turns.run('caller', async () => {
     order.push('ask');
-    await Promise.all([5, 20, 40].map(async ms => { await whileWaiting(() => wait(ms)); await whileWaiting(() => wait(ms / 5)); }));
+    await whileWaiting(async () => { await wait(20); await whileWaiting(() => wait(5)); });
     await write();
     order.push('answered');
   }),
   ...Array.from({ length: 5 }, () => turns.run('other', async () => { await write(); order.push('other'); })),
 ]);
 assert.deepEqual([order[0], order.at(-1), most], ['ask', 'answered', 1], order.join());
+assert.equal(turns.busy(), false);
+
+// 同時等兩個：先回來的會佔著，別人要陪著等另一個，所以直接擋下來
+await assert.rejects(turns.run('parallel', () => Promise.all([whileWaiting(() => wait(1)), whileWaiting(() => wait(5))])), /兩個 whileWaiting/);
+await wait(10);
 
 // 背景工作等目前的請求寫完才開始
 let background, late;

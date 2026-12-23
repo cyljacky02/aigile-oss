@@ -18,15 +18,17 @@ const directory = {
   async verify({ login, password }) { return login === 'company' && password === 'directory-test' ? directoryUser : null; },
 };
 const live = createLiveHub();
-const app = createApp({ db, live, storage: dbStorage(db), config: { directory, rateLimitPerMin: 100000 } });
+const serve = () => createApp({ db, live, storage: dbStorage(db), config: { directory, rateLimitPerMin: 100000 } });
+const app = serve();
+const twin = serve(); // 同一個資料庫的另一個伺服器：同一個伺服器裡的寫入會排隊，兩個才會真的同時到資料庫
 const origin = 'http://localhost';
-const request = (actor, url, method = 'GET', body) => app(new Request(origin + url, {
+const request = (actor, url, method = 'GET', body, server = app) => server(new Request(origin + url, {
   method, headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + actor.token } : {}),
     ...(actor?.workspace ? { 'X-Aigile-Workspace': actor.workspace } : {}) },
   body: body === undefined ? undefined : JSON.stringify(body),
 }), origin);
-async function call(actor, url, method = 'GET', body, status = 200) {
-  const response = await request(actor, url, method, body);
+async function call(actor, url, method = 'GET', body, status = 200, server = app) {
+  const response = await request(actor, url, method, body, server);
   const value = await response.json();
   assert.equal(response.status, status, method + ' ' + url + ' ' + JSON.stringify(value));
   return value;
@@ -192,8 +194,8 @@ try {
   assert.equal((await call(company, requests + '?scope=mine&state=cancelled')).items[0].id, second.id);
   await call(betaAdmin, '/api/workspace/settings', 'PUT', { createProjects: 'approval' });
   const repeat = await call(company, requests, 'POST', { requestId: 'repeat-approval', name: 'OneProject' }, 201);
-  const approve = () => call(betaAdmin, requests + '/' + repeat.id + '/approve', 'POST');
-  const results = await (TEST_PG_URL ? queueApprovals(workspace.id, [approve, approve]) : Promise.all([approve(), approve()]));
+  const approve = server => call(betaAdmin, requests + '/' + repeat.id + '/approve', 'POST', undefined, 200, server);
+  const results = await (TEST_PG_URL ? queueApprovals(workspace.id, [() => approve(app), () => approve(twin)]) : Promise.all([approve(app), approve(twin)]));
   assert.ok(results.every(item => item.status === 'approved' && item.projectId === results[0].projectId));
   assert.equal(results.filter(item => item.duplicate).length, 1);
   const recorded = await db.all("SELECT target_id FROM audit_log WHERE action = 'project.creation_approve' AND target_id = ?", repeat.id);

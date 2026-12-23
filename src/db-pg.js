@@ -51,7 +51,7 @@ export function pgTarget(env, dataDir) {
 /** 一條不進連線池的專用連線 */
 export async function connectPg(url) {
   const pg = await loadPg();
-  const client = new pg.Client({ connectionString: url, keepAlive: true });
+  const client = new pg.Client({ connectionString: url, keepAlive: true, connectionTimeoutMillis: 10_000 });
   await client.connect();
   return client;
 }
@@ -64,7 +64,7 @@ export async function openPgDb(url, { legacyProjects = true, max, schema } = {})
     await c.connect();
     try { await c.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`); } finally { await c.end(); }
   }
-  const pool = new pg.Pool({ connectionString: url, max: max ?? (Number(process.env.PG_POOL_MAX) || 10), types: typesFor(pg), ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
+  const pool = new pg.Pool({ connectionString: url, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 30_000, max: max ?? (Number(process.env.PG_POOL_MAX) || 10), types: typesFor(pg), ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
   pool.on('error', e => console.error(`Postgres 連線中斷（${describeUrl(url)}）：${e.message}`)); // 閒置連線斷掉不讓整個程式掛掉
   try {
     const up = await migratePg(pool, { schema: fs.readFileSync(SCHEMA_FILE, 'utf8'), dir: MIGRATIONS_DIR });

@@ -763,13 +763,17 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   // ---------- 驗證與限流 ----------
-  async function authenticate(req, url) {
+  async function assertKnownToken(req) {
     const h = req.headers.get('authorization') || '';
     const token = h.startsWith('Bearer ') ? h.slice(7).trim() : ''; // 不收網址 ?token=（會留在瀏覽器歷史、代理日誌）
     if (!token) throw new ApiError(401, 'INVALID_TOKEN', '缺少 Authorization: Bearer <token>');
     // 人類的網頁登入是「裝置」（dv_ 開頭）；AI Token 與人類登入碼照舊
     const { p, dev } = await login.resolve(token);
     if (!p || p.status !== 'active') throw new ApiError(401, 'INVALID_TOKEN', 'Token 不存在、已重設或已撤銷');
+    return { p, dev };
+  }
+  async function authenticate(req, url) {
+    const { p, dev } = await assertKnownToken(req);
     p.authKind = dev ? 'device' : 'code';
     p.deviceId = dev?.id || null;
     p.loginProvider = dev?.provider || 'local';
@@ -1795,9 +1799,10 @@ ${ending}`;
   api.onError(error => { throw error; }); // 往外丟給 handleInner 統一回應。在這裡轉成 Response 的話，guard 會把失敗的寫入當成功
   api.notFound(() => { throw new ApiError(404, 'NOT_FOUND', '找不到此 API'); });
   api.use(guard);
-  const jsRoutes = new Map(); // 'GET /api/…' → { handler, open }。open＝不用登入；handler 給 /api/response-items 直接呼叫
-  const route = (method, pattern, handler, { open = false } = {}) => {
-    jsRoutes.set(`${method} ${pattern}`, { handler, open });
+  // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
+  const jsRoutes = new Map();
+  const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
+    jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
       const { url, base } = c.env;
       const out = await handler({ req: c.req.raw, url, params: c.get('params'), me: c.get('me'), ctx: c.get('ctx'), base });
@@ -4016,7 +4021,7 @@ ${ending}`;
     const prev = await onlineOf(key);
     await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify({ sid, at, kind: slot }));
     return { ok: true, previous: prev?.sid && prev.sid !== sid ? { at: prev.at } : null };
-  });
+  }, { queued: false }); // 只動自己那一筆，心跳又多，不用排隊
   // 喚醒前核對：這個 watcher 還是不是目前登記的那一個（不算一次叫醒）
   route('POST', '/api/me/wake-check', async ({ me, req }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 的等待腳本與 watcher 會檢查待命身分。');
@@ -4027,7 +4032,7 @@ ${ending}`;
     if (!cur?.sid) return { ok: false, superseded: false, registered: false };
     if (cur.sid !== sid) return { ok: false, superseded: true, since: cur.at };
     return { ok: true, superseded: false, registered: true };
-  });
+  }, { queued: false }); // 只動自己那一筆，心跳又多，不用排隊
   // watcher 回報本機運行健康狀態（不含秘密、訊息或程式碼內容），供「我的 AI」區分 watcher 在線與視窗／連線／限流
   const RT_TRANSPORT = new Set(['connected', 'degraded', 'polling', 'auth_failed', 'disconnected', 'unknown']);
   const RT_MODE = new Set(['sse', 'supabase', 'polling', 'unknown']);
@@ -4049,7 +4054,7 @@ ${ending}`;
     };
     await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', `runtime:${me.id}`, JSON.stringify(runtime));
     return { ok: true, runtime };
-  });
+  }, { queued: false }); // 只動自己那一筆，心跳又多，不用排隊
   route('POST', '/api/me/wake', async ({ me, req }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 的等待腳本與 watcher 會回報叫醒次數。');
     let body = null; try { body = await readJson(req); } catch {} // 舊版沒有 body
@@ -5321,7 +5326,7 @@ ${ending}`;
     },
   });
   api.route('/', recovery.routes);
-  const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, ApiError, invalid, readJson, requireHuman,
+  const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: work => turns.apart('公司目錄檢查', work), ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
   api.route('/', projectTemplates({ db, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
@@ -5733,7 +5738,7 @@ ${ending}`;
     return accessShadow ? { enabled: true, ...accessShadow.stats } : { enabled: false };
   });
   handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
-  handle.refreshDirectory = () => turns.run('公司目錄檢查', directoryAccess.refresh);
+  handle.refreshDirectory = directoryAccess.refresh;
   // 讀取成本（PLAT-635）：排程每 10 分鐘跑，但「掃整個專案的卡」的重工作（流程逾時／問答提醒、自動封存）
   // 全站共用上次執行時間（app_settings 1 列），預設每小時才做一次。逾時最短 4 小時、封存 7 天，晚到不到 1 小時沒差。
   // 伺服器啟動那一次（force）一定做；設 SCHEDULE_HEAVY_MS=0 就每次都做（測試用）
@@ -5845,8 +5850,7 @@ ${ending}`;
     // 開頁計時：每支 API 回 Server-Timing（瀏覽器 F12 的 Timing 看得到，前端計時表也讀它）。只放階段名稱與毫秒，不放個資或 Token
     const timing = serverTiming();
     try {
-      const serve = async () => api.fetch(req, { url, base, timing });
-      return await (req.method === 'GET' ? serve() : turns.run(`${req.method} ${url.pathname}`, serve));
+      return await api.fetch(req, { url, base, timing });
     } catch (e) {
       if (e.code === 'CLAIMS_REACTIVATION_REQUIRED') e = new ApiError(503, e.code, '次工作區寫入需重新啟用');
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');
@@ -5871,17 +5875,25 @@ ${ending}`;
       const parts = url.pathname.split('/');
       params = Object.fromEntries(pattern.split('/').flatMap((name, i) => name.startsWith(':') ? [[name.slice(1), decodeURIComponent(parts[i])]] : []));
     } catch { throw invalid('網址參數編碼不對'); }
+    const { open = false, queued = method !== 'GET' } = jsRoutes.get(routeKey) ?? {};
+    const work = () => admit(c, next, { pattern, routeKey, params, open });
+    if (!queued) return work();
+    if (!open && turns.busy()) await assertKnownToken(req); // 沒有登入的請求不能排進來占位子
+    return turns.run(routeKey, work);
+  }
+  async function admit(c, next, { pattern, routeKey, params, open }) {
+    const { url, timing } = c.env, req = c.req.raw, method = req.method;
     const ctx = { mark: timing.mark }; // 慢的 API 可以自己分段：ctx.mark('people')＝從上一段到現在
     const restoreGeneration = method !== 'GET' ? await restoreWrites.snapshot() : null;
     await loadProjects();
     timing.mark('proj');
     if (!tokensHashed) await hashOldTokens();
-    if (DEFAULT_ADMIN) await (adminReady ??= ensureDefaultAdmin().catch(error => {
+    if (DEFAULT_ADMIN && adminReady !== true) await whileWaiting(() => adminReady ??= ensureDefaultAdmin().then(() => { adminReady = true; }).catch(error => {
       adminReady = undefined;
       console.error('預設管理員初始化失敗', error);
       throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
     }));
-    const me = jsRoutes.get(routeKey)?.open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
+    const me = open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
       method === 'GET' && pattern === '/api/workspaces');
     if (me) Object.assign(me, { isViewer: true, also: alsoOf(req) });
     ctx.viewer = me;

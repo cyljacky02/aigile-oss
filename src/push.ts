@@ -15,6 +15,7 @@ import {
   sendPush,
   validKeys,
 } from "./web-push.js";
+import { whileWaiting } from "./write-turns.js";
 
 const MAX_PER_PERSON = 10;
 const CARD_RE = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/;
@@ -133,11 +134,8 @@ export function push({
     payload: PushContent,
     keys: VapidKeys,
   ) {
-    const status = await sendPush(
-      sub,
-      payload,
-      keys,
-      config.pushFetch || fetch,
+    const status = await whileWaiting(() =>
+      sendPush(sub, payload, keys, config.pushFetch || fetch),
     );
     if (status === 404 || status === 410)
       await db.run("DELETE FROM push_subscriptions WHERE id = ?", sub.id);

@@ -54,8 +54,7 @@ const claimRequested = claimActivationRequested(process.env);
 const workspaceSelection = workspaceSelectionRequested(process.env);
 let db;
 let claimActivation = null, withinWorkspaceWrite;
-async function activateClaims() {
-  claimActivation = await activateWorkspaceWrites(db);
+function protectWorkspaces() {
   const bound = bindWorkspaceWrites(db, () => claimActivation);
   db = bound.db;
   withinWorkspaceWrite = bound.withinWrite;
@@ -69,20 +68,23 @@ try {
     const lock = await holdServerLock({
       connect: () => connectPg(pg.url), schema: pg.schema, exclusive: claimRequested,
       onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
-      onBack: async () => { if (claimRequested) claimActivation = await activateWorkspaceWrites(rawDb); },
       onRefused: stop,
     }).catch(error => { if (error.code === 'SERVER_LOCKED') stop(error); throw error; });
     if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
     db = await openPgDb(pg.url, { legacyProjects, schema: pg.schema });
-    const rawDb = db;
     if (claimRequested) {
-      db.exclusive = true;
-      await activateClaims();
+      const raw = db;
+      raw.exclusive = true;
+      await lock.whenHeld(async () => { const record = await activateWorkspaceWrites(raw); return () => { claimActivation = record; }; });
+      protectWorkspaces();
     }
     if (!pg.test) console.log(`資料庫：Postgres（${describeUrl(pg.url)}${pg.schema ? '，schema ' + pg.schema : ''}）`);
   } else {
     db = openNodeDb(path.join(DATA_DIR, 'switch.db'), { legacyProjects, exclusive: claimRequested });
-    if (claimRequested) await activateClaims();
+    if (claimRequested) {
+      claimActivation = await activateWorkspaceWrites(db);
+      protectWorkspaces();
+    }
   }
 } catch (e) {
   // 資料庫升級失敗（或資料庫比程式新）：印出原因就停，不帶著壞資料啟動
