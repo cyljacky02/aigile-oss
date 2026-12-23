@@ -4,10 +4,10 @@
    "D": {
     "mistakes": 75,
     "compiler": 0,
-    "checker": 60,
-    "compilerOrChecker": 60,
+    "checker": 74,
+    "compilerOrChecker": 74,
     "contractTest": 72,
-    "nobody": 1
+    "nobody": 0
    },
    "B": {
     "mistakes": 68,
@@ -20,12 +20,12 @@
   },
   "misspelled column": {
    "D": {
-    "mistakes": 337,
-    "compiler": 0,
-    "checker": 271,
-    "compilerOrChecker": 271,
+    "mistakes": 340,
+    "compiler": 5,
+    "checker": 323,
+    "compilerOrChecker": 326,
     "contractTest": 324,
-    "nobody": 4
+    "nobody": 0
    },
    "B": {
     "mistakes": 320,
@@ -4299,7 +4299,7 @@
    "change": "participants -> participantx",
    "line": 222,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": false
   },
   {
@@ -4309,7 +4309,7 @@
    "change": "id -> ix",
    "line": 222,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": false
   },
   {
@@ -4319,7 +4319,7 @@
    "change": "kind -> kinx",
    "line": 222,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": false
   },
   {
@@ -4329,7 +4329,7 @@
    "change": "status -> statux",
    "line": 222,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": false
   },
   {
@@ -4339,7 +4339,7 @@
    "change": "platform_role -> platform_rolx",
    "line": 222,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": false
   },
   {
@@ -4349,7 +4349,7 @@
    "change": "participants -> participantx",
    "line": 229,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4419,7 +4419,7 @@
    "change": "participants -> participantx",
    "line": 231,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4429,7 +4429,7 @@
    "change": "kind -> kinx",
    "line": 231,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4439,7 +4439,7 @@
    "change": "status -> statux",
    "line": 231,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4449,7 +4449,7 @@
    "change": "workspace_removed_at -> workspace_removed_ax",
    "line": 231,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4459,7 +4459,7 @@
    "change": "is_admin -> is_admix",
    "line": 231,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4479,7 +4479,7 @@
    "change": "id -> ix",
    "line": 232,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4489,7 +4489,7 @@
    "change": "participants -> participantx",
    "line": 232,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4499,7 +4499,7 @@
    "change": "kind -> kinx",
    "line": 232,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4509,7 +4509,7 @@
    "change": "status -> statux",
    "line": 232,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4519,7 +4519,7 @@
    "change": "workspace_removed_at -> workspace_removed_ax",
    "line": 232,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4529,7 +4529,7 @@
    "change": "created_at -> created_ax",
    "line": 233,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4539,7 +4539,7 @@
    "change": "id -> ix",
    "line": 233,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4676,10 +4676,40 @@
    "alt": "D",
    "module": "recovery",
    "kind": "misspelled column",
+   "change": "id -> ix",
+   "line": 300,
+   "compiler": true,
+   "checker": true,
+   "tests": false
+  },
+  {
+   "alt": "D",
+   "module": "recovery",
+   "kind": "misspelled column",
+   "change": "clear_id -> clear_ix",
+   "line": 300,
+   "compiler": true,
+   "checker": true,
+   "tests": false
+  },
+  {
+   "alt": "D",
+   "module": "recovery",
+   "kind": "misspelled column",
+   "change": "project -> projecx",
+   "line": 300,
+   "compiler": false,
+   "checker": true,
+   "tests": false
+  },
+  {
+   "alt": "D",
+   "module": "recovery",
+   "kind": "misspelled column",
    "change": "workspace_id -> workspace_ix",
    "line": 304,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4689,7 +4719,7 @@
    "change": "deleted_at -> deleted_ax",
    "line": 304,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4699,7 +4729,7 @@
    "change": "purge_at -> purge_ax",
    "line": 304,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4709,7 +4739,7 @@
    "change": "purged_at -> purged_ax",
    "line": 304,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4719,7 +4749,7 @@
    "change": "audit_log -> audit_lox",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4729,7 +4759,7 @@
    "change": "workspace_id -> workspace_ix",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4739,7 +4769,7 @@
    "change": "project -> projecx",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4749,7 +4779,7 @@
    "change": "actor_id -> actor_ix",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4759,7 +4789,7 @@
    "change": "action -> actiox",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4769,7 +4799,7 @@
    "change": "target_id -> target_ix",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4779,7 +4809,7 @@
    "change": "detail -> detaix",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4789,7 +4819,7 @@
    "change": "at -> ax",
    "line": 307,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4799,7 +4829,7 @@
    "change": "workspace_id -> workspace_ix",
    "line": 308,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4809,7 +4839,7 @@
    "change": "project -> projecx",
    "line": 308,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4819,7 +4849,7 @@
    "change": "id -> ix",
    "line": 308,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4829,7 +4859,7 @@
    "change": "messages -> messagex",
    "line": 308,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4849,7 +4879,7 @@
    "change": "files -> filex",
    "line": 314,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4859,7 +4889,7 @@
    "change": "expires_at -> expires_ax",
    "line": 314,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4869,7 +4899,7 @@
    "change": "workspace_id -> workspace_ix",
    "line": 314,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4879,7 +4909,7 @@
    "change": "deleted_at -> deleted_ax",
    "line": 314,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4889,7 +4919,7 @@
    "change": "expires_at -> expires_ax",
    "line": 314,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4899,7 +4929,7 @@
    "change": "messages -> messagex",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4909,7 +4939,7 @@
    "change": "id -> ix",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4919,7 +4949,7 @@
    "change": "files -> filex",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4929,7 +4959,7 @@
    "change": "message_id -> message_ix",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4939,7 +4969,7 @@
    "change": "file_id -> file_ix",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4949,7 +4979,7 @@
    "change": "files -> filex",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4959,7 +4989,7 @@
    "change": "id -> ix",
    "line": 315,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4969,7 +4999,7 @@
    "change": "messages -> messagex",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4979,7 +5009,7 @@
    "change": "workspace_id -> workspace_ix",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4989,7 +5019,7 @@
    "change": "deleted_at -> deleted_ax",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -4999,7 +5029,7 @@
    "change": "file_id -> file_ix",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5009,7 +5039,7 @@
    "change": "files -> filex",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5019,7 +5049,7 @@
    "change": "id -> ix",
    "line": 316,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5079,7 +5109,7 @@
    "change": "messages -> messagex",
    "line": 320,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5089,7 +5119,7 @@
    "change": "text -> texx",
    "line": 320,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5099,7 +5129,7 @@
    "change": "doc_ids -> doc_idx",
    "line": 320,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5109,7 +5139,7 @@
    "change": "purged_at -> purged_ax",
    "line": 320,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5329,7 +5359,7 @@
    "change": "messages -> messagex",
    "line": 449,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5448,7 +5478,7 @@
    "kind": "misspelled column",
    "change": "id -> ix",
    "line": 458,
-   "compiler": false,
+   "compiler": true,
    "checker": false,
    "tests": true
   },
@@ -5499,7 +5529,7 @@
    "change": "messages -> messagex",
    "line": 481,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5688,7 +5718,7 @@
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
    "line": 524,
-   "compiler": false,
+   "compiler": true,
    "checker": false,
    "tests": true
   },
@@ -5699,7 +5729,7 @@
    "change": "projects -> projectx",
    "line": 529,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5709,7 +5739,7 @@
    "change": "id -> ix",
    "line": 529,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5719,7 +5749,7 @@
    "change": "workspace_id -> workspace_ix",
    "line": 529,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5729,7 +5759,7 @@
    "change": "deleted_at -> deleted_ax",
    "line": 529,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -5737,7 +5767,7 @@
    "module": "recovery",
    "kind": "argument missing",
    "change": "workspaceOf(me),  -> ",
-   "line": 558,
+   "line": 554,
    "compiler": false,
    "checker": false,
    "tests": true
@@ -5747,7 +5777,7 @@
    "module": "recovery",
    "kind": "two values swapped",
    "change": "workspaceOf(me), nowIso() -> nowIso(), workspaceOf(me)",
-   "line": 558,
+   "line": 554,
    "compiler": false,
    "checker": false,
    "tests": true
@@ -5757,7 +5787,7 @@
    "module": "recovery",
    "kind": "argument missing",
    "change": "nowIso(),  -> ",
-   "line": 559,
+   "line": 555,
    "compiler": false,
    "checker": false,
    "tests": true
@@ -5767,7 +5797,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
-   "line": 553,
+   "line": 549,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5777,7 +5807,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 553,
+   "line": 549,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5787,7 +5817,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "name -> namx",
-   "line": 553,
+   "line": 549,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5797,7 +5827,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "deleted_at -> deleted_ax",
-   "line": 553,
+   "line": 549,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5807,7 +5837,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 553,
+   "line": 549,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5817,7 +5847,7 @@
    "module": "recovery",
    "kind": "misspelled table",
    "change": "messages -> messagex",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5827,7 +5857,7 @@
    "module": "recovery",
    "kind": "misspelled table",
    "change": "projects -> projectx",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5837,7 +5867,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5847,7 +5877,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5857,7 +5887,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "workspace_id -> workspace_ix",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5867,7 +5897,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "deleted_at -> deleted_ax",
-   "line": 554,
+   "line": 550,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5877,7 +5907,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
-   "line": 555,
+   "line": 551,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5887,7 +5917,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 555,
+   "line": 551,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5897,7 +5927,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purged_at -> purged_ax",
-   "line": 555,
+   "line": 551,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5907,7 +5937,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 556,
+   "line": 552,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5917,7 +5947,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
-   "line": 556,
+   "line": 552,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5927,7 +5957,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 556,
+   "line": 552,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5937,7 +5967,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "name -> namx",
-   "line": 556,
+   "line": 552,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5947,7 +5977,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "visibility -> visibilitx",
-   "line": 556,
+   "line": 552,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5957,7 +5987,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 588,
+   "line": 585,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5967,7 +5997,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 588,
+   "line": 585,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5977,7 +6007,7 @@
    "module": "recovery",
    "kind": "misspelled table",
    "change": "messages -> messagex",
-   "line": 588,
+   "line": 585,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5987,7 +6017,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
-   "line": 588,
+   "line": 585,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -5997,7 +6027,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 588,
+   "line": 585,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6007,7 +6037,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "clear_id -> clear_ix",
-   "line": 597,
+   "line": 594,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6017,7 +6047,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "project -> projecx",
-   "line": 597,
+   "line": 594,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6027,7 +6057,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 597,
+   "line": 594,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6037,7 +6067,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purged_at -> purged_ax",
-   "line": 597,
+   "line": 594,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6047,9 +6077,9 @@
    "module": "recovery",
    "kind": "misspelled table",
    "change": "messages -> messagex",
-   "line": 603,
+   "line": 600,
    "compiler": false,
-   "checker": false,
+   "checker": true,
    "tests": true
   },
   {
@@ -6057,7 +6087,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6067,7 +6097,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "workspace_id -> workspace_ix",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6077,7 +6107,7 @@
    "module": "recovery",
    "kind": "misspelled table",
    "change": "messages -> messagex",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6087,7 +6117,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "deleted_at -> deleted_ax",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6097,7 +6127,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6107,7 +6137,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purged_at -> purged_ax",
-   "line": 626,
+   "line": 623,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6117,7 +6147,7 @@
    "module": "recovery",
    "kind": "column missing from SELECT",
    "change": "id,  -> ",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6127,7 +6157,7 @@
    "module": "recovery",
    "kind": "column missing from SELECT",
    "change": ", workspace_id -> ",
-   "line": 625,
+   "line": 622,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6137,7 +6167,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "purge_at -> purge_ax",
-   "line": 626,
+   "line": 623,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6147,7 +6177,7 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 626,
+   "line": 623,
    "compiler": false,
    "checker": true,
    "tests": true
@@ -6157,8 +6187,8 @@
    "module": "recovery",
    "kind": "misspelled column",
    "change": "id -> ix",
-   "line": 632,
-   "compiler": false,
+   "line": 629,
+   "compiler": true,
    "checker": false,
    "tests": true
   },

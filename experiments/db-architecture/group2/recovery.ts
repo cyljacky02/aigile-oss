@@ -292,7 +292,7 @@ export function recovery({
       q.updateTable("notifications").set({ status: "acked", acked_at: at }).where("status", "=", "pending")
         .where("message_id", "in", q.selectFrom("messages").select("id").where(column, "=", value)),
     );
-  /** 清掉到期的內容和檔案，保留列本身（回覆、編號、證據都還指得到） */
+  /** 清掉到期的內容，保留列本身（回覆、編號、證據都還指得到）；跟著的檔案標成到期，由 expireRecoveryFiles 或排程刪除 */
   function purgeMessages(workspace: string, at: string, clause: (eb: Messages) => Expression<SqlBool>, auditEach = true): Statement[] {
     const due = (eb: Messages) =>
       eb.and([
@@ -525,7 +525,7 @@ export function recovery({
       const rows = await all(query.groupBy(["m.clear_id", "m.project", "p.name", "p.visibility"]).orderBy("cleared_at", "desc").limit(50));
       const items = [];
       for (const row of rows) {
-        if (row.project === null) continue; // the join rules this out, but the type does not know
+        if (!row.project) continue; // 已經 JOIN projects，不會是空的
         try {
           await projectAccess(ctx, me, row.project);
         } catch (error) {
@@ -550,7 +550,7 @@ export function recovery({
       await requireAdmin(ctx, me, "復原清空訊息");
       const clearId = c.req.param("id");
       const batch = await first(q.selectFrom("messages").select((eb) => ["project", eb.fn.min("purge_at").as("purge_at")]).where("clear_id", "=", clearId).groupBy("project"));
-      if (!batch?.project || !batch.purge_at) throw missing(); // Kysely knows both can be NULL
+      if (!batch?.project || !batch.purge_at) throw missing();
       const { project } = batch;
       await projectAccess(ctx, me, project);
       const at = nowIso();

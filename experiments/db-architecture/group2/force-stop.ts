@@ -4,7 +4,7 @@ import {
   ApiError,
   type ApiEnv,
   type Db,
-  type Person,
+  type People,
   type ReadJson,
   type RequestScope,
   type Viewer,
@@ -45,7 +45,7 @@ interface Deps {
   db: Db;
   readJson: ReadJson;
   requireHuman(me: Viewer): void;
-  peopleMap(ctx: RequestScope): Promise<Map<string, Person>>;
+  peopleMap(ctx: RequestScope): Promise<People>;
   /** 即時門鈴：叫接入程式現在就查一次 */
   ring(ids: string[], at: string, info: { forceStop: true }): void;
   realtime: boolean;

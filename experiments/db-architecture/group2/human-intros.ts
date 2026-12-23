@@ -5,7 +5,9 @@ import {
   ApiError,
   invalid,
   type ApiEnv,
+  type ByProject,
   type Db,
+  type People,
   type Person,
   type ReadJson,
   type RequestScope,
@@ -19,9 +21,7 @@ const GLOBAL_FIELDS = ["business", "skills", "decisions", "contact"];
 const VALUE_MAX = 200;
 const SUMMARY_MAX = 150;
 
-type People = Map<string, Person>;
-type Leaders = Record<string, string[] | undefined>;
-type Roles = Record<string, Record<string, string | undefined> | undefined>;
+type Roles = Record<string, ByProject<string> | undefined>;
 
 interface Deps {
   db: Db;
@@ -33,7 +33,7 @@ interface Deps {
   projectsOf: { (person: Person): string[]; joined(person: Person): string[] };
   peopleMap(ctx: RequestScope): Promise<People>;
   adminOf: { is(people: People, person: Person): boolean };
-  loadLeaders(force: true): Promise<Leaders>;
+  loadLeaders(force: true): Promise<ByProject<string[]>>;
   loadProjectRoles(force: true): Promise<Roles>;
   readRole(value: unknown): string;
   projEvent(
@@ -274,7 +274,7 @@ export function memberIntros({
       const role = readRole(body.role);
       await loadProjectRoles(true); // 沒有這筆設定時會先建立
       const setting = await first(q.selectFrom("app_settings").select("value").where("key", "=", "project_roles"));
-      if (!setting) throw new Error("project_roles is missing");
+      if (!setting) throw new ApiError(500, "INTERNAL", "讀不到專案角色設定");
       const roles: Roles = JSON.parse(setting.value);
       const roleBefore = roles[target.id]?.[project] ?? "";
       const row = await first(

@@ -4,7 +4,8 @@
 // Exported as checkSources() so that types/mutations.mjs can check changed text.
 import fs from 'node:fs'; import path from 'node:path'; import { DatabaseSync } from 'node:sqlite'; import { fileURLToPath } from 'node:url'; import ts from 'typescript';
 
-const START = /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|REPLACE)\b(?=\s)/;
+const START = /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|REPLACE)\b(?=\s)|^\s*(NOT )?EXISTS\s*\(/;
+const runnable = text => (/^\s*(NOT )?EXISTS/.test(text) ? `SELECT ${text}` : text); // a condition handed to another function
 const MAX_VARIANTS = 32;
 class Unknown extends Error {}
 
@@ -65,8 +66,8 @@ export function checkSources(program, files, schema) {
     const check = (node, texts) => {
       const { count, call } = argumentsOf(node);
       for (const text of texts) {
-        let statement; try { statement = db.prepare(text); } catch (e) { report(node, e.message + (texts.length > 1 ? ` in: ${text.replace(/\s+/g, ' ').slice(0, 160)}` : '')); return; }
-        good.set(text, { file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+        let statement; try { statement = db.prepare(runnable(text)); } catch (e) { if (runnable(text) !== text && /^no such column: \w+\.\w+$/.test(e.message)) throw new Unknown('condition on an outer table'); report(node, e.message + (texts.length > 1 ? ` in: ${text.replace(/\s+/g, ' ').slice(0, 160)}` : '')); return; }
+        good.set(runnable(text), { file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
         if (count != null && texts.length === 1 && placeholders(text) !== count) report(node, `${placeholders(text)} placeholders, ${count} arguments`);
         const wanted = call?.typeArguments?.[0]; if (!wanted || !statement.columns) continue;
         checkedTypes++; const columns = new Map(statement.columns().map(c => [c.name, c]));

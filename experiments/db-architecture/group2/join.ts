@@ -7,7 +7,9 @@ import {
   invalid,
   queryOf,
   type ApiEnv,
+  type ByProject,
   type Db,
+  type People,
   type Person,
   type ReadJson,
   type RequestScope,
@@ -26,8 +28,6 @@ const NOTE_MAX = 200;
 const DESCRIPTION_MAX = 100;
 
 type Project = Row<"projects">;
-type People = Map<string, Person>;
-type ByProject<Value> = Record<string, Value | undefined>;
 
 interface Deps {
   db: Db;
@@ -153,7 +153,7 @@ export function joinRequests({
     return { request, admin };
   }
 
-  /** 可以申請的專案：只列開放、沒封存、自己還不在的；附自己的申請狀態與上次被拒原因 */
+  /** 可以申請的專案：開放的，或自己的申請還在審的；不列封存、私人和已加入的。附自己的申請狀態與上次被拒原因 */
   async function joinable(c: Context<ApiEnv>) {
     const me = c.get("me");
     requireHuman(me);
