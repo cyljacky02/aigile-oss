@@ -141,7 +141,7 @@ const RESTORED = {
   deleted_by: null,
   purge_at: null,
   clear_id: null,
-};
+} satisfies Partial<typeof messages.$inferInsert>; // 少了這個，拼錯的欄位會被 .set() 默默忽略
 
 export function recovery({
   db,
@@ -426,10 +426,20 @@ export function recovery({
       eq(messages[column], value),
     );
     const now = Date.parse(at);
-    // insert().select() 要選滿每一欄，包括不能寫的 rowid，所以只能寫 SQL
     const audit = statement(
-      sql`insert into ${audit_log} (workspace_id, project, actor_id, action, target_id, detail, at)
-        select ${messages.workspace_id}, ${messages.project}, null, 'message.purge', ${messages.id}, '{}', ${at} from ${messages} where ${due}`,
+      orm.insert(audit_log).select(
+        orm
+          .select({
+            workspace_id: messages.workspace_id,
+            project: messages.project,
+            action: sql<string>`'message.purge'`.as("action"),
+            target_id: messages.id,
+            detail: sql<string>`'{}'`.as("detail"),
+            at: sql<string>`${at}`.as("at"),
+          })
+          .from(messages)
+          .where(due),
+      ),
     );
     return [
       ...(auditEach ? [audit] : []),

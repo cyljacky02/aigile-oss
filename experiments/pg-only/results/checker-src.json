@@ -129,5 +129,5 @@
   "src/card-releases.js:119 relation \"eligible\" does not exist",
   "src/flow-ext.js:205 function json(unknown) does not exist"
  ],
- "seconds": "7.5"
+ "seconds": "6.0"
 }

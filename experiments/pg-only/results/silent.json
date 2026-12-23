@@ -1,0 +1,32 @@
+[
+ {
+  "group": "B stable",
+  "name": "misspelled column in a constant: TypeScript reports it",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "B stable",
+  "name": "the same at run time: the query fails",
+  "status": "FAIL",
+  "note": "no error; Drizzle ran: update \"messages\" set \"deleted_at\" = $1 where \"messages\".\"id\" = $2"
+ },
+ {
+  "group": "B rc",
+  "name": "misspelled column in a constant: TypeScript reports it",
+  "status": "FAIL",
+  "note": "compiles"
+ },
+ {
+  "group": "B rc",
+  "name": "the same at run time: the query fails",
+  "status": "FAIL",
+  "note": "no error; Drizzle ran: update \"messages\" set \"deleted_at\" = $1 where \"messages\".\"id\" = $2"
+ },
+ {
+  "group": "A",
+  "name": "the same at run time: the query fails",
+  "status": "PASS",
+  "note": "column \"purge_ax\" of relation \"messages\" does not exist"
+ }
+]

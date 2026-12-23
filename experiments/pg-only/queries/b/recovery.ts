@@ -141,7 +141,7 @@ const RESTORED = {
   deleted_by: null,
   purge_at: null,
   clear_id: null,
-};
+} satisfies Partial<typeof messages.$inferInsert>; // 少了這個，拼錯的欄位會被 .set() 默默忽略
 
 export function recovery({
   db,

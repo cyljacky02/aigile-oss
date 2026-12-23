@@ -77,12 +77,12 @@ export async function checkSources(program, files, pg, { translate } = {}) {
       for (const parts of variants) {
         const bound = parts.filter(p => p.arg).map(p => p.arg); let n = 0, text = parts.map(p => (p.arg ? `$${++n}` : p)).join(''), arrays = [];
         if (translate) ({ text, arrays } = translate(text)); if (/^\s*\(?\s*(NOT )?EXISTS/.test(text)) text = 'SELECT 1 WHERE ' + text;
-        const pgSays = await pg.ask(text.replace(/;\s*$/, '')); if (pgSays.error) { if (/at end of input|missing FROM-clause/.test(pgSays.error.message)) unknown.push({ file, line: line(node), why: 'part of a statement' }); else report(node, pgSays.error.message + (variants.length > 1 ? ` in: ${text.replace(/\s+/g, ' ').slice(0, 120)}` : '')); continue; }
+        const pgSays = await pg.ask(text.replace(/;\s*$/, '')); if (pgSays.error) { if (!args && /at end of input|missing FROM-clause/.test(pgSays.error.message)) unknown.push({ file, line: line(node), why: 'part of a statement' }); else report(node, pgSays.error.message + (variants.length > 1 ? ` in: ${text.replace(/\s+/g, ' ').slice(0, 120)}` : '')); continue; }
         for (const column of pgSays.missing) report(node, `INSERT leaves out ${column}, which has no default`);
-        const values = bound.length ? bound : args; if (values && !values.some(ts.isSpreadElement)) {
-          if (values.length !== pgSays.params.length) { if (variants.length === 1) report(node, `${pgSays.params.length} parameters, ${values.length} values`); }
+        const given = bound.length ? bound : args, spread = given?.findIndex(ts.isSpreadElement) ?? -1, values = spread < 0 ? given : given.slice(0, spread); if (values) { // after ...rest the positions are not known
+          if (spread < 0 && values.length !== pgSays.params.length) { if (variants.length === 1) report(node, `${pgSays.params.length} parameters, ${values.length} values`); }
           else values.forEach((value, i) => { const kinds = kindsOf(checker.getTypeAtLocation(value)), kind = KIND[pgSays.params[i]], column = pgSays.writes[i]; if (!kinds || arrays.includes(i)) return;
-            const wrong = [...kinds].filter(k => k !== 'null' && kind && k !== kind && !(k === 'object' && !file.endsWith('.ts'))); // guessed types in .js files if (wrong.length) report(value, `$${i + 1} is ${kind}, the value can be ${wrong.join(' or ')}`);
+            const wrong = [...kinds].filter(k => k !== 'null' && kind && k !== kind && !(k === 'object' && !file.endsWith('.ts'))); if (wrong.length) report(value, `$${i + 1} is ${kind}, the value can be ${wrong.join(' or ')}`);
             if (column?.required && kinds.has('null') && file.endsWith('.ts')) report(value, `${column.attname} cannot be NULL, the value can be`); });
         }
         if (wanted) for (const property of checker.getPropertiesOfType(checker.getTypeFromTypeNode(wanted))) {

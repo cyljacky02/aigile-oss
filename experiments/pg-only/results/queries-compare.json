@@ -1,18 +1,18 @@
 {
  "requests": 3000,
- "seed": 7,
+ "seed": 20261223,
  "results": [
   {
    "group": "pg16",
    "name": "3000 random requests: production = A = B",
    "status": "PASS",
-   "note": "templateDelete 200×38 403×41 404×66, audit 200×112 403×33 404×15, templateAdd 201×93 403×43, templatePut 200×33 403×34 404×65 409×1, templateList 200×135 403×12, policyPut 200×80 400×21 403×46, restore 200×3 403×29 404×47 409×52, clears 200×98 403×31 404×15, policyGet 200×93 403×36, remove 200×46 403×14 404×62 409×1 410×16, templateGet 200×51 403×10 404×66, clear 200×12 400×6 403×15 404×14, unclear 200×4 403×37 404×62 409×35, preview 200×77 403×31 404×44"
+   "note": "policyPut 200×50 400×28 403×57, templateList 200×127 403×13, remove 200×45 403×17 404×51 409×1 410×23, preview 200×59 403×46 404×41, clears 200×85 403×43 404×12, audit 200×87 403×34 404×11, templateDelete 200×39 403×35 404×56, templatePut 200×24 403×34 404×67 409×8, restore 200×5 403×30 404×45 409×60, unclear 200×3 403×48 404×62 409×28, policyGet 200×94 403×37, templateGet 200×51 403×16 404×80, templateAdd 201×112 403×37, clear 200×14 400×5 403×18 404×6"
   },
   {
    "group": "pg16",
    "name": "nine whole tables are equal afterwards",
    "status": "PASS",
-   "note": "1958 rows"
+   "note": "2075 rows"
   },
   {
    "group": "pg16",
@@ -30,13 +30,13 @@
    "group": "pg17",
    "name": "3000 random requests: production = A = B",
    "status": "PASS",
-   "note": "templateDelete 200×38 403×41 404×66, audit 200×112 403×33 404×15, templateAdd 201×93 403×43, templatePut 200×33 403×34 404×65 409×1, templateList 200×135 403×12, policyPut 200×80 400×21 403×46, restore 200×3 403×29 404×47 409×52, clears 200×98 403×31 404×15, policyGet 200×93 403×36, remove 200×46 403×14 404×62 409×1 410×16, templateGet 200×51 403×10 404×66, clear 200×12 400×6 403×15 404×14, unclear 200×4 403×37 404×62 409×35, preview 200×77 403×31 404×44"
+   "note": "policyPut 200×50 400×28 403×57, templateList 200×127 403×13, remove 200×45 403×17 404×51 409×1 410×23, preview 200×59 403×46 404×41, clears 200×85 403×43 404×12, audit 200×87 403×34 404×11, templateDelete 200×39 403×35 404×56, templatePut 200×24 403×34 404×67 409×8, restore 200×5 403×30 404×45 409×60, unclear 200×3 403×48 404×62 409×28, policyGet 200×94 403×37, templateGet 200×51 403×16 404×80, templateAdd 201×112 403×37, clear 200×14 400×5 403×18 404×6"
   },
   {
    "group": "pg17",
    "name": "nine whole tables are equal afterwards",
    "status": "PASS",
-   "note": "1958 rows"
+   "note": "2075 rows"
   },
   {
    "group": "pg17",
@@ -54,13 +54,13 @@
    "group": "pg18",
    "name": "3000 random requests: production = A = B",
    "status": "PASS",
-   "note": "templateDelete 200×38 403×41 404×66, audit 200×112 403×33 404×15, templateAdd 201×93 403×43, templatePut 200×33 403×34 404×65 409×1, templateList 200×135 403×12, policyPut 200×80 400×21 403×46, restore 200×3 403×29 404×47 409×52, clears 200×98 403×31 404×15, policyGet 200×93 403×36, remove 200×46 403×14 404×62 409×1 410×16, templateGet 200×51 403×10 404×66, clear 200×12 400×6 403×15 404×14, unclear 200×4 403×37 404×62 409×35, preview 200×77 403×31 404×44"
+   "note": "policyPut 200×50 400×28 403×57, templateList 200×127 403×13, remove 200×45 403×17 404×51 409×1 410×23, preview 200×59 403×46 404×41, clears 200×85 403×43 404×12, audit 200×87 403×34 404×11, templateDelete 200×39 403×35 404×56, templatePut 200×24 403×34 404×67 409×8, restore 200×5 403×30 404×45 409×60, unclear 200×3 403×48 404×62 409×28, policyGet 200×94 403×37, templateGet 200×51 403×16 404×80, templateAdd 201×112 403×37, clear 200×14 400×5 403×18 404×6"
   },
   {
    "group": "pg18",
    "name": "nine whole tables are equal afterwards",
    "status": "PASS",
-   "note": "1958 rows"
+   "note": "2075 rows"
   },
   {
    "group": "pg18",
@@ -78,343 +78,343 @@
  "stats": {
   "pg16": {
    "queriesPerRequest": {
-    "templateDelete": {
-     "production": 0.98,
-     "A": 0.98,
-     "B": 0.98
-    },
-    "login reservePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "audit": {
-     "production": 1.49,
-     "A": 1.49,
-     "B": 1.49
-    },
-    "templateAdd": {
-     "production": 0.68,
-     "A": 0.68,
-     "B": 0.68
-    },
-    "templatePut": {
-     "production": 0.99,
-     "A": 0.99,
-     "B": 0.99
-    },
-    "templateList": {
-     "production": 0.92,
-     "A": 0.92,
-     "B": 0.92
-    },
-    "new message": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "login releasePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "policyPut": {
-     "production": 4.01,
-     "A": 4.01,
-     "B": 4.01
-    },
-    "restore": {
-     "production": 1.12,
-     "A": 1.12,
-     "B": 1.12
-    },
-    "clears": {
-     "production": 1.14,
-     "A": 1.14,
-     "B": 1.14
-    },
     "login voidPairCodes": {
      "production": 4,
      "A": 4,
      "B": 4
-    },
-    "policyGet": {
-     "production": 0.72,
-     "A": 0.72,
-     "B": 0.72
     },
     "login clear": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "remove": {
-     "production": 4.96,
-     "A": 4.96,
-     "B": 4.96
+    "policyPut": {
+     "production": 2.61,
+     "A": 2.61,
+     "B": 2.61
     },
-    "templateGet": {
+    "expire": {
+     "production": 31.76,
+     "A": 31.76,
+     "B": 31.76
+    },
+    "templateList": {
+     "production": 0.91,
+     "A": 0.91,
+     "B": 0.91
+    },
+    "new message": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "remove": {
+     "production": 4.93,
+     "A": 4.93,
+     "B": 4.93
+    },
+    "preview": {
+     "production": 1.49,
+     "A": 1.49,
+     "B": 1.49
+    },
+    "clears": {
+     "production": 1.09,
+     "A": 1.09,
+     "B": 1.09
+    },
+    "login releasePair": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "audit": {
+     "production": 1.4,
+     "A": 1.4,
+     "B": 1.4
+    },
+    "templateDelete": {
+     "production": 1.03,
+     "A": 1.03,
+     "B": 1.03
+    },
+    "login reserve": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "templatePut": {
      "production": 0.92,
      "A": 0.92,
      "B": 0.92
-    },
-    "clear": {
-     "production": 4.11,
-     "A": 4.11,
-     "B": 4.11
-    },
-    "unclear": {
-     "production": 1.23,
-     "A": 1.23,
-     "B": 1.23
     },
     "login lock": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "expire": {
-     "production": 20.46,
-     "A": 20.46,
-     "B": 20.46
+    "restore": {
+     "production": 1.19,
+     "A": 1.19,
+     "B": 1.19
     },
-    "preview": {
-     "production": 1.81,
-     "A": 1.81,
-     "B": 1.81
+    "unclear": {
+     "production": 1.21,
+     "A": 1.21,
+     "B": 1.21
     },
-    "login reserve": {
+    "policyGet": {
+     "production": 0.72,
+     "A": 0.72,
+     "B": 0.72
+    },
+    "templateGet": {
+     "production": 0.89,
+     "A": 0.89,
+     "B": 0.89
+    },
+    "login reservePair": {
      "production": 1,
      "A": 1,
      "B": 1
+    },
+    "templateAdd": {
+     "production": 0.75,
+     "A": 0.75,
+     "B": 0.75
+    },
+    "clear": {
+     "production": 4.63,
+     "A": 4.63,
+     "B": 4.63
     }
    }
   },
   "pg17": {
    "queriesPerRequest": {
-    "templateDelete": {
-     "production": 0.98,
-     "A": 0.98,
-     "B": 0.98
-    },
-    "login reservePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "audit": {
-     "production": 1.49,
-     "A": 1.49,
-     "B": 1.49
-    },
-    "templateAdd": {
-     "production": 0.68,
-     "A": 0.68,
-     "B": 0.68
-    },
-    "templatePut": {
-     "production": 0.99,
-     "A": 0.99,
-     "B": 0.99
-    },
-    "templateList": {
-     "production": 0.92,
-     "A": 0.92,
-     "B": 0.92
-    },
-    "new message": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "login releasePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "policyPut": {
-     "production": 4.01,
-     "A": 4.01,
-     "B": 4.01
-    },
-    "restore": {
-     "production": 1.12,
-     "A": 1.12,
-     "B": 1.12
-    },
-    "clears": {
-     "production": 1.14,
-     "A": 1.14,
-     "B": 1.14
-    },
     "login voidPairCodes": {
      "production": 4,
      "A": 4,
      "B": 4
-    },
-    "policyGet": {
-     "production": 0.72,
-     "A": 0.72,
-     "B": 0.72
     },
     "login clear": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "remove": {
-     "production": 4.96,
-     "A": 4.96,
-     "B": 4.96
+    "policyPut": {
+     "production": 2.61,
+     "A": 2.61,
+     "B": 2.61
     },
-    "templateGet": {
+    "expire": {
+     "production": 31.76,
+     "A": 31.76,
+     "B": 31.76
+    },
+    "templateList": {
+     "production": 0.91,
+     "A": 0.91,
+     "B": 0.91
+    },
+    "new message": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "remove": {
+     "production": 4.93,
+     "A": 4.93,
+     "B": 4.93
+    },
+    "preview": {
+     "production": 1.49,
+     "A": 1.49,
+     "B": 1.49
+    },
+    "clears": {
+     "production": 1.09,
+     "A": 1.09,
+     "B": 1.09
+    },
+    "login releasePair": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "audit": {
+     "production": 1.4,
+     "A": 1.4,
+     "B": 1.4
+    },
+    "templateDelete": {
+     "production": 1.03,
+     "A": 1.03,
+     "B": 1.03
+    },
+    "login reserve": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "templatePut": {
      "production": 0.92,
      "A": 0.92,
      "B": 0.92
-    },
-    "clear": {
-     "production": 4.11,
-     "A": 4.11,
-     "B": 4.11
-    },
-    "unclear": {
-     "production": 1.23,
-     "A": 1.23,
-     "B": 1.23
     },
     "login lock": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "expire": {
-     "production": 20.46,
-     "A": 20.46,
-     "B": 20.46
+    "restore": {
+     "production": 1.19,
+     "A": 1.19,
+     "B": 1.19
     },
-    "preview": {
-     "production": 1.81,
-     "A": 1.81,
-     "B": 1.81
+    "unclear": {
+     "production": 1.21,
+     "A": 1.21,
+     "B": 1.21
     },
-    "login reserve": {
+    "policyGet": {
+     "production": 0.72,
+     "A": 0.72,
+     "B": 0.72
+    },
+    "templateGet": {
+     "production": 0.89,
+     "A": 0.89,
+     "B": 0.89
+    },
+    "login reservePair": {
      "production": 1,
      "A": 1,
      "B": 1
+    },
+    "templateAdd": {
+     "production": 0.75,
+     "A": 0.75,
+     "B": 0.75
+    },
+    "clear": {
+     "production": 4.63,
+     "A": 4.63,
+     "B": 4.63
     }
    }
   },
   "pg18": {
    "queriesPerRequest": {
-    "templateDelete": {
-     "production": 0.98,
-     "A": 0.98,
-     "B": 0.98
-    },
-    "login reservePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "audit": {
-     "production": 1.49,
-     "A": 1.49,
-     "B": 1.49
-    },
-    "templateAdd": {
-     "production": 0.68,
-     "A": 0.68,
-     "B": 0.68
-    },
-    "templatePut": {
-     "production": 0.99,
-     "A": 0.99,
-     "B": 0.99
-    },
-    "templateList": {
-     "production": 0.92,
-     "A": 0.92,
-     "B": 0.92
-    },
-    "new message": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "login releasePair": {
-     "production": 1,
-     "A": 1,
-     "B": 1
-    },
-    "policyPut": {
-     "production": 4.01,
-     "A": 4.01,
-     "B": 4.01
-    },
-    "restore": {
-     "production": 1.12,
-     "A": 1.12,
-     "B": 1.12
-    },
-    "clears": {
-     "production": 1.14,
-     "A": 1.14,
-     "B": 1.14
-    },
     "login voidPairCodes": {
      "production": 4,
      "A": 4,
      "B": 4
-    },
-    "policyGet": {
-     "production": 0.72,
-     "A": 0.72,
-     "B": 0.72
     },
     "login clear": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "remove": {
-     "production": 4.96,
-     "A": 4.96,
-     "B": 4.96
+    "policyPut": {
+     "production": 2.61,
+     "A": 2.61,
+     "B": 2.61
     },
-    "templateGet": {
+    "expire": {
+     "production": 31.76,
+     "A": 31.76,
+     "B": 31.76
+    },
+    "templateList": {
+     "production": 0.91,
+     "A": 0.91,
+     "B": 0.91
+    },
+    "new message": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "remove": {
+     "production": 4.93,
+     "A": 4.93,
+     "B": 4.93
+    },
+    "preview": {
+     "production": 1.49,
+     "A": 1.49,
+     "B": 1.49
+    },
+    "clears": {
+     "production": 1.09,
+     "A": 1.09,
+     "B": 1.09
+    },
+    "login releasePair": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "audit": {
+     "production": 1.4,
+     "A": 1.4,
+     "B": 1.4
+    },
+    "templateDelete": {
+     "production": 1.03,
+     "A": 1.03,
+     "B": 1.03
+    },
+    "login reserve": {
+     "production": 1,
+     "A": 1,
+     "B": 1
+    },
+    "templatePut": {
      "production": 0.92,
      "A": 0.92,
      "B": 0.92
-    },
-    "clear": {
-     "production": 4.11,
-     "A": 4.11,
-     "B": 4.11
-    },
-    "unclear": {
-     "production": 1.23,
-     "A": 1.23,
-     "B": 1.23
     },
     "login lock": {
      "production": 1,
      "A": 1,
      "B": 1
     },
-    "expire": {
-     "production": 20.46,
-     "A": 20.46,
-     "B": 20.46
+    "restore": {
+     "production": 1.19,
+     "A": 1.19,
+     "B": 1.19
     },
-    "preview": {
-     "production": 1.81,
-     "A": 1.81,
-     "B": 1.81
+    "unclear": {
+     "production": 1.21,
+     "A": 1.21,
+     "B": 1.21
     },
-    "login reserve": {
+    "policyGet": {
+     "production": 0.72,
+     "A": 0.72,
+     "B": 0.72
+    },
+    "templateGet": {
+     "production": 0.89,
+     "A": 0.89,
+     "B": 0.89
+    },
+    "login reservePair": {
      "production": 1,
      "A": 1,
      "B": 1
+    },
+    "templateAdd": {
+     "production": 0.75,
+     "A": 0.75,
+     "B": 0.75
+    },
+    "clear": {
+     "production": 4.63,
+     "A": 4.63,
+     "B": 4.63
     }
    }
   }
