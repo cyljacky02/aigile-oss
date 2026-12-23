@@ -26,6 +26,9 @@ Node 24 or later, Docker, Python 3 (it answers one Drizzle Kit question in a pse
 | 4. Migrations | `node migrations/run.mjs && node migrations/rename-default.mjs` | `migrations.json`, `migrations.txt`, `rename-default.json` |
 | 5. Mistakes | `node mistakes/mutations.mjs && node mistakes/silent.mjs` | `mistakes.json`, `silent.json` |
 | 5. The checker on the ported modules, on today's `src/` | `node mistakes/check-pg.mjs --list`, `node mistakes/check-pg.mjs --legacy --list` | `checker-ported.json`, `checker-src.json` |
+| 7. How small can the checker be: A0 to A4 | `git -C ../.. archive 90f7351 src migrations package.json scripts \| tar -x -C .tmp/native && node mistakes/curve.mjs` (12 minutes) | `curve.json` |
+| 7. SQL that no test runs | `mistakes/unexecuted.mjs` (two steps, described in the file) | `unexecuted.json` |
+| 7. Forgetting `schema.sql` or the migration | `node migrations/forgotten.mjs` | `forgotten.json` |
 | 5. PgTyped, SafeQL | `node mistakes/pgtyped.mjs`, `node mistakes/safeql.mjs` | `pgtyped.json`, `safeql.json` |
 | 5. Types from the PostgreSQL catalog | `node lib/generate-types.mjs` | `types.json` |
 | 6. What is left | `node measure.mjs` | `infrastructure.json` |
@@ -77,6 +80,15 @@ const target: Condition = ($) => `id = ${$(row.id)} AND deleted_at = ${$(row.del
 // B
 const target = and(eq(messages.id, row.id), eq(messages.deleted_at, row.deleted_at!), gt(messages.purge_at, at), isNull(messages.purged_at));
 ```
+
+## The checker in four sizes
+
+`mistakes/variants/a1.mjs`, `a2.mjs` and `a3.mjs` are complete commands: `AIGILE_TEST_PG_URL=… node mistakes/variants/a1.mjs <checkout> [--list]`. They read the native SQL branch (commit `90f7351`, SQL with `?`). A4 is `check-pg.mjs`.
+
+- A1 to A3 were written to be short and laid out by prettier. A4 was not written for size, so part of its 515 lines is style and support for the `$(value)` helper of the ported modules; for A1 to A3 that helper's rules are in `curve.mjs` and not counted.
+- The contract-test results are the existing ones from `../db-architecture/results/mutations.json`. Those tests ran on SQLite.
+- The mistakes do not include a row type that wrongly says "never NULL" (LEFT JOIN, `MAX` without rows). Only A4 looks for that.
+- In `forgotten.json` the one FAIL is harmless: the runner executes `schema.sql` after an upgrade, so a forgotten index is created anyway.
 
 ## Where the setup favors one option
 

@@ -1,0 +1,128 @@
+[
+ {
+  "group": "add column",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "add column",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: column participants.nickname"
+ },
+ {
+  "group": "add column",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only upgraded: column participants.nickname"
+ },
+ {
+  "group": "index",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "index",
+  "name": "migration forgotten: noticed",
+  "status": "FAIL",
+  "note": "no difference"
+ },
+ {
+  "group": "index",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only upgraded: index idx_participants_nickname"
+ },
+ {
+  "group": "CHECK",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "CHECK",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: constraint cards CHECK((is_release = ANY(ARRAY[(0)::bigint,(1)::bigint])))"
+ },
+ {
+  "group": "CHECK",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only upgraded: constraint cards CHECK((is_release = ANY(ARRAY[(0)::bigint,(1)::bigint])))"
+ },
+ {
+  "group": "UNIQUE",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "UNIQUE",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: constraint project_templates UNIQUE(workspace_id,name)"
+ },
+ {
+  "group": "UNIQUE",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only upgraded: constraint project_templates UNIQUE(workspace_id,name)"
+ },
+ {
+  "group": "foreign key",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "foreign key",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: constraint card_log FOREIGN KEY(card_seq)REFERENCES cards(seq)"
+ },
+ {
+  "group": "foreign key",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only upgraded: constraint card_log FOREIGN KEY(card_seq)REFERENCES cards(seq)"
+ },
+ {
+  "group": "NOT NULL on a populated table",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "NOT NULL on a populated table",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "column audit_log.target_id: text|NOT NULL|||C -> text||||C"
+ },
+ {
+  "group": "NOT NULL on a populated table",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "column audit_log.target_id: text||||C -> text|NOT NULL|||C"
+ },
+ {
+  "group": "rename column",
+  "name": "both written: no difference",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "group": "rename column",
+  "name": "migration forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: column account_notices.body; only upgraded: column account_notices.detail"
+ },
+ {
+  "group": "rename column",
+  "name": "schema.sql forgotten: noticed",
+  "status": "PASS",
+  "note": "only new: column account_notices.detail; only upgraded: column account_notices.body"
+ }
+]

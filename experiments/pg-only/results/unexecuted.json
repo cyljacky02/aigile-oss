@@ -1,0 +1,193 @@
+{
+ "recorded": 2084,
+ "known": 1383,
+ "notRun": 133,
+ "by": {
+  "workspace-projects.js": 29,
+  "card-releases.js": 19,
+  "core.js": 15,
+  "flow-collection-urgent.js": 12,
+  "card-parents.js": 10,
+  "flow-ext.js": 9,
+  "flow-v2-cards.js": 9,
+  "cards.js": 7,
+  "flow-qa-cards.js": 4,
+  "flow-stage.js": 4,
+  "launcher.js": 4,
+  "cloud-ai.js": 3,
+  "skills.js": 3,
+  "flow-ai.js": 2,
+  "approvals.js": 1,
+  "recovery.ts": 1,
+  "workflow.js": 1
+ },
+ "never": {
+  "approvals.js": [
+   "SELECT card_seq FROM card_flows WHERE state IS NOT NULL AND card_seq IN (SELECT value FROM json_each(?))"
+  ],
+  "card-parents.js": [
+   "SELECT * FROM cards WHERE parent_seq = ? ORDER BY CASE WHEN status IN ('已完成', '已封存', '已取消') THEN 1 ELSE 0 END, seq DESC",
+   "INSERT INTO card_step_events (card_seq, step_id, ev, by_id, at) SELECT ?, '__flow__', 'parentPicked', ?, ? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND version = ? AND project = ?)",
+   "EXISTS (SELECT 1 FROM card_flows f WHERE f.card_seq = cards.seq AND f.flow_id <> '' AND json_extract(f.state, '$.kind') = 'done')",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) INSERT INTO card_",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) UPDATE cards SET ",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) INSERT INTO card_",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) INSERT INTO card_",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) INSERT INTO card_",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) INSERT INTO card_",
+   "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = ? AND project = ? UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_seq WHERE c.project = ? ) SELECT c.seq, c.p"
+  ],
+  "card-releases.js": [
+   "SELECT seq, project, proj_no, title, status FROM cards WHERE project = ? AND is_release = 1 AND status <> '已取消' ORDER BY seq DESC",
+   "SELECT c.seq, c.project, c.proj_no, c.title, c.status, c.version, p.seq AS parent_seq, p.proj_no AS parent_no, p.title AS parent_title, p.status AS parent_status FROM cards c LEFT JOIN cards p ON p.se",
+   "SELECT * FROM cards WHERE seq = ? AND project = ? AND is_release = 1",
+   "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND project = ? AND version = ? AND EXISTS (SELECT 1 FROM cards WHERE seq = ?",
+   "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND project = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM cards WHERE rel",
+   "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND project = ? AND version = ?)",
+   "UPDATE cards SET is_release = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ? AND EXISTS (SELECT 1 FROM cards WHERE seq = ? AND project = ? AND is_release = 1 AN",
+   "UPDATE cards SET is_release = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM cards WHERE release_card_seq = ?)",
+   "UPDATE cards SET is_release = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ?",
+   "UPDATE cards SET release_card_seq = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ? AND EXISTS (SELECT 1 FROM cards WHERE seq = ? AND project = ? AND is_release ",
+   "UPDATE cards SET release_card_seq = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ? AND NOT EXISTS (SELECT 1 FROM cards WHERE release_card_seq = ?)",
+   "UPDATE cards SET release_card_seq = ?, updated_at = ?, version = version + 1 WHERE seq = ? AND project = ? AND version = ?",
+   "WITH RECURSIVE descendants(seq) AS ( SELECT seq FROM cards WHERE project = ? AND parent_seq = ? UNION SELECT c.seq FROM cards c JOIN descendants d ON d.seq = c.parent_seq WHERE c.project = ? ), eligib",
+   "SELECT * FROM cards WHERE seq = ? AND project = ? AND is_release = 1 AND status <> '已取消'",
+   "WITH RECURSIVE descendants(seq) AS ( SELECT seq FROM cards WHERE project = ? AND parent_seq = ? UNION SELECT c.seq FROM cards c JOIN descendants d ON d.seq = c.parent_seq WHERE c.project = ? ), eligib",
+   "EXISTS (SELECT 1 FROM cards WHERE seq = ? AND version = ?) AND EXISTS (SELECT 1 FROM cards WHERE seq = ? AND is_release = 1 AND status <> '已取消') AND (SELECT COUNT(*) FROM eligible) = ? AND NOT EXISTS ",
+   "UPDATE cards SET version = version WHERE seq IN (SELECT value FROM json_each(?))",
+   "WITH RECURSIVE descendants(seq) AS ( SELECT seq FROM cards WHERE project = ? AND parent_seq = ? UNION SELECT c.seq FROM cards c JOIN descendants d ON d.seq = c.parent_seq WHERE c.project = ? ), eligib",
+   "WITH RECURSIVE descendants(seq) AS ( SELECT seq FROM cards WHERE project = ? AND parent_seq = ? UNION SELECT c.seq FROM cards c JOIN descendants d ON d.seq = c.parent_seq WHERE c.project = ? ), eligib"
+  ],
+  "cards.js": [
+   "SELECT c.seq, c.project, c.proj_no, c.parent_seq, c.title, c.owner_id, c.status, c.created_at, c.done_at, c.is_release, c.release_card_seq, c.type FROM cards c JOIN projects p ON p.id = c.project WHER",
+   "SELECT card_seq, at, text FROM card_log WHERE card_seq IN (SELECT value FROM json_each(?)) AND via IN ('系統', '網頁', 'API') AND text LIKE '狀態 % → %' ORDER BY id",
+   "SELECT card_seq, flow_id, step_id, by_id, at FROM card_steps WHERE card_seq IN (SELECT value FROM json_each(?)) AND status = 'done' ORDER BY at",
+   "SELECT card_seq, flow_id, snapshot, state FROM card_flows WHERE card_seq IN (SELECT value FROM json_each(?))",
+   "SELECT seq, uid, project, proj_no, type, title, status, done_by, done_at, verified_at, created_at FROM cards WHERE updated_at >= ? AND (project || '') = ? AND type != '人類紀錄'",
+   "SELECT seq, uid, project, proj_no, type, title, status, done_by, done_at, verified_at, created_at FROM cards WHERE status IN ('待確認', '受阻', '已完成') AND (project || '') = ? AND type != '人類紀錄'",
+   "INSERT INTO card_flows (card_seq, flow_id, revision, snapshot, from_step, set_by, at) SELECT seq,?,?,?,?,?,? FROM cards WHERE uid = ?"
+  ],
+  "cloud-ai.js": [
+   "SELECT id FROM model_connections WHERE project = ? AND name = ? AND id <> ?",
+   "SELECT ai_id, tools FROM cloud_runs WHERE result = 'running' AND retry_at <= ? AND started_at > ?",
+   "SELECT id FROM cloud_runs WHERE result = 'running' AND lease_until < ? AND retry_at <= ? LIMIT 1"
+  ],
+  "core.js": [
+   "INSERT INTO app_settings (key, value) VALUES (?, ?), (?, ?)",
+   "SELECT * FROM human_intro_notices WHERE message_id IN (SELECT value FROM json_each(?))",
+   "SELECT status FROM participants WHERE id = ?",
+   "SELECT 1 AS x FROM devices WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1",
+   "SELECT 1 AS x FROM launchers WHERE token_hash IN (SELECT value FROM json_each(?)) LIMIT 1",
+   "SELECT * FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+   "UPDATE notifications SET status = 'acked', acked_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND status = 'pending'",
+   "(EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin') OR EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status ",
+   "SELECT purged_at FROM projects WHERE id = ?",
+   "(EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin') OR EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status ",
+   "(EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin') OR EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status ",
+   "(EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin') OR EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status ",
+   "(EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin') OR EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status ",
+   "SELECT seq, project, proj_no FROM cards WHERE project = ? AND seq IN (SELECT value FROM json_each(?))",
+   "SELECT seq, project, proj_no FROM cards WHERE project = ? AND proj_no IN (SELECT value FROM json_each(?))"
+  ],
+  "flow-ai.js": [
+   "DELETE FROM app_settings WHERE (substr(key, 1, ?) = ? OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT LIKE '%:%'))",
+   "SELECT value FROM app_settings WHERE (substr(key, 1, ?) = ? OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT LIKE '%:%'))"
+  ],
+  "flow-collection-urgent.js": [
+   "SELECT f.snapshot, c.status FROM card_flows f JOIN cards c ON c.seq = f.card_seq WHERE f.card_seq = ?",
+   "EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = ? AND e.ev = ? AND e.by_id = ? AND e.at = ?)",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND status NOT IN ('已完成','已",
+   "UPDATE card_flows SET flow_id = ?, revision = ?, snapshot = ?, from_step = ?, set_by = ?, at = ?, state = NULL WHERE card_seq = ? AND EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = ? AND ",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = ? AND e.e",
+   "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = ? AND e.ev = ? AND e.by_id = ? AND e.at = ?)",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT j.card_seq,'_stage',NULL,?,j.seq,'{}',?,?,? FROM card_step_events j WHERE j.card_seq = ? AND ",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND ev ",
+   "SELECT c.* FROM cards c JOIN card_flows f ON f.card_seq = c.seq WHERE c.project = ? AND f.flow_id = ? AND c.status NOT IN ('已完成','已封存','已取消')",
+   "SELECT e.* FROM card_step_events e JOIN cards origin ON origin.seq = e.card_seq WHERE origin.project = ? AND e.ev = ? AND json_extract(e.value, '$.collection') = ? AND e.seq > ? ORDER BY e.seq DESC LI",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND con",
+   "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND condition_id = ? AND round = ? AND at = ?)"
+  ],
+  "flow-ext.js": [
+   "SELECT id, owner_id, name, last_seen_at FROM launchers WHERE revoked_at IS NULL",
+   "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = jsonb_set(app_settings.value::jsonb, ARRAY[?]::text[], (EXCLUDED.value::jsonb -> CAST(? AS text)) || jsonb_bu",
+   "UPDATE app_settings a SET value = jsonb_set(a.value::jsonb, ARRAY['conns', (j.i - 1)::text], j.conn || jsonb_build_object('enabled', false, 'offAuto', true, 'offAt', ?::text))::text FROM LATERAL jsonb",
+   "SELECT value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'assign' ORDER BY seq DESC LIMIT 1",
+   "UPDATE flow_runs SET state = 'waiting', next_at = ?, result = NULL, updated_at = ? WHERE id = ? AND state = 'sending'",
+   "UPDATE flow_runs SET state = 'queued', claim_hash = NULL, next_at = ?, result = ?, updated_at = ? WHERE id = ? AND tries = ? AND state IN ('queued','sending','waiting')",
+   "SELECT id, ref, project FROM flow_runs WHERE state = 'queued' AND kind = 'script' AND launcher_id = ? AND next_at > ? ORDER BY next_at LIMIT 5",
+   "UPDATE flow_runs SET state = 'sending', tries = tries + 1, claim_hash = ?, next_at = ?, updated_at = ? WHERE id = ? AND state = 'queued'",
+   "UPDATE flow_runs SET tries = tries + 1 WHERE id = ? AND state = 'queued' AND tries = ?"
+  ],
+  "flow-qa-cards.js": [
+   "SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND condition_id = ? AND ev = 'qdraft' AND by_id = ? AND round = ? ORDER BY seq DESC LIMIT 1",
+   "UPDATE card_step_events SET value = ?, at = ? WHERE seq = ?",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,'assume',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? ",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,'qaRemind',?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = "
+  ],
+  "flow-stage.js": [
+   "SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND json_extract(value, '$.from') IS NULL ORDER BY seq LIMIT 1",
+   "SELECT seq, value FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stage' AND json_extract(value, '$.from') IS NOT NULL ORDER BY seq LIMIT 1",
+   "SELECT COUNT(*) AS n FROM card_step_events WHERE card_seq = ? AND step_id = ? AND ev = 'stageBack'",
+   "SELECT state FROM card_flows WHERE card_seq = ?"
+  ],
+  "flow-v2-cards.js": [
+   "UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND message_id IN (SELECT id FROM messages WHERE request_id IN (SELECT value FROM json_each(?)))",
+   "UPDATE card_flows SET revision = revision WHERE card_seq = ?",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND ste",
+   "SELECT d.ext FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND a.human_only = 0",
+   "INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND ste",
+   "DELETE FROM approvals WHERE action = 'commit' AND participant_id = ? AND target = ? AND message_id IN (SELECT message_id FROM card_msgs WHERE card_seq = ?)",
+   "DELETE FROM approvals WHERE action = 'commit' AND participant_id = ? AND message_id IN (SELECT message_id FROM card_msgs WHERE card_seq = ?)",
+   "UPDATE card_step_events SET value = ? WHERE seq = ?",
+   "INSERT INTO card_step_events (card_seq, step_id, ev, value, by_id, at) SELECT ?,?,?,?,?,? WHERE (SELECT MAX(seq) FROM card_step_events WHERE card_seq = ? AND ev IN ('manualStatus','manualWake','jump',"
+  ],
+  "launcher.js": [
+   "SELECT last_at, locked_until FROM login_fails WHERE username = 'launcher-pair:global' AND locked_until > ?",
+   "SELECT COUNT(*) AS failures, COUNT(DISTINCT ip_key) AS sources FROM launcher_pair_failures WHERE failed_at > ? AND failed_at <= ?",
+   "SELECT * FROM launcher_jobs WHERE id = ? AND owner_id = ?",
+   "UPDATE launchers SET revoked_at = ? WHERE owner_id = ? AND revoked_at IS NULL"
+  ],
+  "recovery.ts": [
+   "INSERT INTO audit_log (workspace_id, project, actor_id, action, target_id, detail, at) SELECT workspace_id, project, NULL, 'message.purge', id, '{}', ? FROM messages WHERE workspace_id = ? AND deleted"
+  ],
+  "skills.js": [
+   "INSERT INTO skill_uses (project, name, roles, by_id, at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+   "UPDATE skills SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+   "DELETE FROM skill_allows WHERE ai_id = ? AND skill_id = ?"
+  ],
+  "workflow.js": [
+   "SELECT * FROM cards WHERE project = ? AND type IN ('工作', '阻塞') AND status NOT IN ('已完成', '已封存') AND seq NOT IN (SELECT card_seq FROM card_flows WHERE flow_id <> '') ORDER BY seq DESC LIMIT 2"
+  ],
+  "workspace-projects.js": [
+   "SELECT p.id AS \"participantId\", p.name, p.kind AS \"memberType\", p.role FROM participants p WHERE p.status = 'active' AND p.kind = 'human' AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.work",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = ",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = ",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id ",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') AND (",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') ORDER",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.status = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.status = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') AND (r.created_at < ? OR (r.",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') ORDER BY r.created_at DESC, ",
+   "SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.crea",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.crea",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND r.status = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?), pending AS ( SELECT COUNT(*) ",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'ap",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'ap",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DES",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.requester_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?), pending AS ( SELECT COUNT(*) AS total FROM pro",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.status = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMI",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND r.status = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?), pending AS ( SELECT COUNT(*) AS total FROM project_c",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') AND (r.created",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = r.workspace_id AND w.create_projects = 'approval') ORDER BY r.cre",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?), pending AS ",
+   "WITH page AS (SELECT r.* FROM project_creation_requests r WHERE r.workspace_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?), pending AS ( SELECT COUNT(*) AS total FROM project_creation_requests ",
+   "INSERT INTO project_creation_requests (id, workspace_id, requester_id, request_id, name, reason, spec, created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND create",
+   "EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND create_projects = 'approval') AND (EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin",
+   "UPDATE project_creation_requests SET status = ?, decided_by = ?, decided_reason = ?, decided_at = ? WHERE workspace_id = ? AND id = ? AND status = 'pending' AND (EXISTS (SELECT 1 FROM participants WHE"
+  ]
+ }
+}
