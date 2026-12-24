@@ -256,17 +256,20 @@ test('寬版：欄內自己捲、整頁不多捲軸、更新後位置不跳、�
     });
   await expect.poll(layout).toEqual({ inView: true, scrolls: true, page: true, wide: 0 });
 
+  sql(server, 'UPDATE cards SET board_order = -1 WHERE title = ?', '最舊的一張'); // 排在欄尾
+  await page.reload();
+  await expect(tiles(page, '進行中')).toHaveCount(60);
   await busy.locator('[data-card]').first().hover();
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 2000);
   await expect(busy.locator(`[data-card="${first.cardId}"]`)).toBeInViewport();
 
   await busy.evaluate(e => (e.scrollTop = 900));
   await call(server, s.token, `/api/cards/${first.cardId}`, 'PATCH', {
-    next: '有新動靜',
+    title: '有新動靜',
     version: first.version,
   });
-  await expect(busy.locator(`[data-card="${first.cardId}"]`)).toHaveCount(1);
-  await expect(busy.locator('[data-card]').first()).toHaveAttribute('data-card', first.cardId);
+  await expect(busy.locator(`[data-card="${first.cardId}"]`)).toContainText('有新動靜');
+  await expect(busy.locator('[data-card]').last()).toHaveAttribute('data-card', first.cardId); // 有動靜不跳位
   expect(await busy.evaluate(e => e.scrollTop)).toBeGreaterThan(500);
   const dragAtEdge = (edge: 'top' | 'bottom') =>
     busy.evaluate((col, side) => {

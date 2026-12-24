@@ -1,5 +1,15 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — Shared card order on the board
+
+- Unfinished columns use one manual card order per project, shared by everyone. It replaces sorting by recent activity there. Done and Archived stay sorted by time. Position expresses importance; there is no priority field.
+- Human project members who can edit may reorder, including workflow cards within a column. AI members can read the order but not change it. Moving workflow cards and notes between columns keeps its existing rules.
+- New cards, and cards that change column without a drop position, go to the top. A dropped card stays where it was dropped. With filters on, it goes directly before the visible card below it.
+- Desktop uses drag. Move up, move down and move to top cover narrow screens and keyboards. Touch drag is out of scope.
+- Reordering writes no card log, sends no notification and does not count as activity. The board load limit stays, but cards at the top of each column load first.
+
+Reopen if teams ask for personal orders, a priority field, or AI reordering.
+
 ## 2026-12-24 — Local tests during development, CI only before main
 
 The owner chose a full local `npm test` as the check during development. Full CI takes 20 to 30 minutes and has flaky tests, so it runs only for pull requests into `main`, before a release, and by hand.

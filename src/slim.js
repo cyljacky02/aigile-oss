@@ -35,7 +35,7 @@ function slimFlowV2(v) {
 // aigile_card_get：流程只帶輪到的與下一步（完整 steps 要 full）；紀錄只帶最近幾筆；空欄位不帶
 export function slimCard(c) {
   if (!c || typeof c !== 'object') return c;
-  const out = drop(c, ['legacyId', 'log', 'messageIds', 'workflow', 'createdAt']);
+  const out = drop(c, ['legacyId', 'log', 'messageIds', 'workflow', 'createdAt', 'boardMovedAt']);
   if (c.log?.length) { out.log = c.log.slice(0, CARD_LOG).map(l => ({ at: l.at, by: l.by?.name, ...(l.via ? { via: l.via } : {}), text: l.text })); if (c.log.length > CARD_LOG) out.logTotal = c.log.length; }
   if (c.messageIds?.length) { out.messageIds = c.messageIds.slice(-CARD_MSGS); if (c.messageIds.length > CARD_MSGS) out.messageTotal = c.messageIds.length; }
   if (c.workflow) {
@@ -55,7 +55,7 @@ export function slimCardItem(c) {
     ...(c.next ? { next: cut(c.next, LIST_NEXT) } : {}), ...(c.blocker ? { blocker: cut(c.blocker, LIST_NEXT) } : {}),
     ...(c.waitFor ? { waitFor: c.waitFor.name || c.waitFor } : {}), ...(c.staleHint ? { stale: true } : {}),
     ...(c.parent ? { parent: c.parent } : {}), ...(c.childCount ? { childCount: c.childCount, doneChildCount: c.doneChildCount } : {}),
-    updatedAt: c.updatedAt,
+    ...(c.boardOrder !== undefined ? { boardOrder: c.boardOrder } : {}), updatedAt: c.updatedAt,
   };
 }
 export function slimCardList(body) {

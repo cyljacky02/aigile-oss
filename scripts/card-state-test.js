@@ -16,7 +16,7 @@ delete process.env.AIGILE_CARD_STATE_REPORT; // 這支會故意繞過，不記�
 
 function table() {
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE cards (seq INTEGER PRIMARY KEY, uid TEXT UNIQUE, project TEXT, owner_id TEXT, wait_for_id TEXT, status TEXT, status_id INTEGER, done_by TEXT, updated_at TEXT, version INTEGER DEFAULT 0);
+  db.exec(`CREATE TABLE cards (seq INTEGER PRIMARY KEY, uid TEXT UNIQUE, project TEXT, owner_id TEXT, wait_for_id TEXT, status TEXT, status_id INTEGER, board_order INTEGER, done_by TEXT, updated_at TEXT, version INTEGER DEFAULT 0);
     CREATE TABLE card_log (card_seq INTEGER, at TEXT, by_id TEXT, via TEXT, text TEXT);`);
   const run = ([sql, args]) => Number(db.prepare(sql).run(...args).changes);
   const card = seq => ({ ...db.prepare('SELECT * FROM cards WHERE seq = ?').get(seq) });
@@ -82,6 +82,22 @@ test('edit：版本相符才寫；狀態或專案換了才清看板欄位', () =
   assert.equal(t.card(1).status_id, null);
   assert.equal(t.run(edit({ ...t.card(1), version: 0 }, { status: '已完成' }, 'now')), 0);
   assert.equal(t.run(edit(t.card(1), {}, 'later')), 1);
+});
+
+test('進到新的一欄才換順序（放最上面）；改內容、整欄併過去照舊', () => {
+  const t = table(), at = '2026-01-01T00:00:00.001Z', later = 1767225600001000;
+  t.run(insert({ seq: 1, status: '待處理', project: 'a', updated_at: '1970-01-01T00:00:01.000Z' }));
+  const order = () => t.card(1).board_order;
+  assert.equal(order(), 1_000_000);
+  t.run(edit(t.card(1), { owner_id: 'x' }, at));
+  t.run(moveColumn(7, at, ['seq = ?', [1]], { keepOrder: true }));
+  assert.equal(order(), 1_000_000);
+  for (const write of [() => moveColumn(8, at, ['seq = ?', [1]]), () => edit(t.card(1), { status: '受阻' }, at),
+    () => edit(t.card(1), { project: 'b' }, at), () => transition({ seq: 1 }, '進行中', null, { at }).update]) {
+    t.db.exec('UPDATE cards SET board_order = 5');
+    t.run(write());
+    assert.equal(order(), later);
+  }
 });
 
 test('moveColumn、insert 的條件與衝突', () => {

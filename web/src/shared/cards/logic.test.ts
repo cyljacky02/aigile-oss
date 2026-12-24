@@ -94,6 +94,23 @@ test('mergeIncrementalCards 增量併入、游標單調前進且不蓋新版本'
   assert.equal(next.lastSync, 12345);
 });
 
+test('晚到的舊回應不蓋掉較新的手動順序，其他欄位照樣更新', () => {
+  const moved = makeCard({
+    cardId: 'A',
+    version: 2,
+    boardOrder: 9,
+    boardMovedAt: '2026-12-05T08:00:02.000Z',
+  });
+  const stale = makeCard({ cardId: 'A', version: 3, title: '新標題', boardOrder: 1 });
+  for (const next of [putCardInRecord({ A: moved }, stale), mergeCardsSnapshot({ A: moved }, [stale])]) {
+    assert.equal(next.A?.boardOrder, 9);
+    assert.equal(next.A?.title, '新標題');
+  }
+  // 之後換了欄：排序時間相同，拿伺服器的新位置
+  const changed = makeCard({ ...moved, version: 3, boardOrder: 20 });
+  assert.equal(putCardInRecord({ A: moved }, changed).A?.boardOrder, 20);
+});
+
 test('cardColumn 與 computeHiddenCounts 照舊版規則分類與計數', () => {
   assert.equal(cardColumn({ status: '待整理', type: '工作' }), '待處理');
   assert.equal(cardColumn({ status: '已完成', type: '工作' }), '待確認');
