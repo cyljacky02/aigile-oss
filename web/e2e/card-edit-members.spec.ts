@@ -1,7 +1,7 @@
 // 編輯卡片的「負責人」「等誰」只列這張卡專案的成員；原本是別專案的人照樣顯示並標明
 import { expect, type Page } from '@playwright/test';
 import { call, openApp, requestId, setup, sql } from './board-helpers';
-import { test } from './server';
+import { admin as adminUser, test, type Server } from './server';
 
 const field = (page: Page, label: string) => page.locator(`#card-edit button[aria-label^="${label}"]`);
 const option = (page: Page, id: string) => page.locator(`.ui-sel-pop [role="option"][data-value="${id}"]`);
@@ -101,4 +101,82 @@ test('已加入專案但沒設角色的管理員可以指派，沒加入的管�
     await expect(option(page, outside)).toHaveCount(0);
     await page.keyboard.press('Escape');
   }
+});
+
+/** 帶工作區標頭呼叫 */
+async function scoped(server: Server, token: string, workspace: string, path: string, body?: unknown) {
+  const response = await fetch(server.url + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Aigile-Workspace': workspace,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json();
+  expect(response.ok, `${path} ${response.status} ${JSON.stringify(data)}`).toBe(true);
+  return data;
+}
+
+test('次工作區：已加入的管理員與成員可以指派，唯讀與沒加入的不列', async ({ page, server }) => {
+  await server.createAdmin();
+  const { token } = await server.post('/api/auth/password', adminUser);
+  await server.post('/api/auth/reauth', { password: adminUser.password }, token);
+  const ws = (await scoped(server, token, 'default', '/api/workspaces', { name: '第二區' })).id as string;
+  const person = async (name: string) => {
+    const id = (await server.post('/api/join', { name })).participant.participantId as string;
+    await scoped(server, token, ws, `/api/workspaces/${ws}/members`, { participantId: id });
+    return id;
+  };
+  const [member, viewer, outside] = [
+    await person('一般成員'),
+    await person('唯讀成員'),
+    await person('沒加入的人'),
+  ];
+  const project = (
+    await scoped(server, token, ws, '/api/projects', { name: '次區專案', slug: 'second-assign' })
+  ).id as string;
+  const members = `/api/projects/${encodeURIComponent(project)}/members`;
+  await scoped(server, token, ws, members, { participantIds: [member] });
+  await scoped(server, token, ws, members, { participantIds: [viewer], role: 'viewer' });
+  const meId = (await scoped(server, token, ws, '/api/me')).participantId as string;
+
+  await page.addInitScript(id => sessionStorage.setItem('aigile-workspace', id), ws);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openApp(page, server, '/p/second-assign/work');
+  await page.locator('[data-tb-card-new]').click();
+  const modal = page.getByTestId('new-card-form');
+  await modal.locator('[name="title"]').fill('次區的卡');
+  await modal.locator('button[aria-label^="負責人"]').click();
+  await expect(option(page, meId)).toHaveCount(1);
+  await expect(option(page, member)).toHaveCount(1);
+  await expect(option(page, viewer)).toHaveCount(0);
+  await expect(option(page, outside)).toHaveCount(0);
+  await option(page, meId).click();
+  await page.getByTestId('new-card-submit').click();
+  const saved = async () =>
+    (await scoped(server, token, ws, '/api/cards')).items.find(
+      (c: { title: string }) => c.title === '次區的卡',
+    );
+  await expect.poll(async () => (await saved())?.owner?.participantId).toBe(meId);
+
+  await page.goto(server.url + '/p/second-assign/work');
+  await page.locator('[data-view="B"]:visible').click();
+  await page.locator(`.ctile[data-card="${(await saved()).cardId}"]`).click();
+  await page.locator('#card-drawer [data-act="edit"]').first().click();
+  await expect(field(page, '負責人')).not.toContainText('不在這個專案');
+  await field(page, '負責人').click();
+  await expect(option(page, viewer)).toHaveCount(0);
+  await expect(option(page, outside)).toHaveCount(0);
+  await option(page, member).click();
+  await field(page, '等誰').click();
+  await option(page, meId).click();
+  await page.locator('[data-testid="card-edit-save"]').click();
+  await expect
+    .poll(async () => {
+      const card = await scoped(server, token, ws, `/api/cards/${(await saved()).cardId}`);
+      return [card.owner?.participantId, card.waitFor?.participantId];
+    })
+    .toEqual([member, meId]);
 });

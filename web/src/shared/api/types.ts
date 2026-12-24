@@ -103,6 +103,8 @@ export interface Participant {
   expiresAt?: string;
   cloud?: unknown;
   projects?: string[];
+  /** 次工作區的名單（/api/roster）用這個代替 projects */
+  memberships?: { project: string }[];
   projectRoles?: Record<string, string>;
   /** 同名時分辨用 */
   shortCode?: string;

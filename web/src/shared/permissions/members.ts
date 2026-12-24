@@ -34,25 +34,19 @@ export function isReadOnly(
   return !!human && !!readOnly?.[projectId]?.includes(human);
 }
 
-/** 有沒有加入這個專案（跟伺服器的指派檢查一致）。管理員加入了就算，不必有專案角色；名單、人數、提及才用 memberIn */
-export function joinedIn(
-  p: Participant,
-  projectId: string,
-  list: { crossRoleIds?: readonly string[] } | undefined,
-) {
-  return !!list?.crossRoleIds?.includes(p.participantId) || !!p.projects?.includes(projectId);
+/**
+ * 有沒有實際加入這個專案（跟伺服器的指派檢查一致）。管理員不必有專案角色；名單、人數、提及才用 memberIn。
+ * 跨專案角色不會自動加入私人專案，所以不能只看 crossRoleIds。次工作區的名單（/api/roster）給的是 memberships
+ */
+export function joinedIn(p: Participant, projectId: string) {
+  return !!p.projects?.includes(projectId) || !!p.memberships?.some(m => m.project === projectId);
 }
 
 /** 能不能當這個專案卡片的負責人、等誰（新增與編輯卡片共用）。humanOnly：人的紀錄只能給人 */
 export function canAssignIn(
   p: Participant,
   projectId: string,
-  list:
-    | {
-        crossRoleIds?: readonly string[];
-        readOnly?: Record<string, string[]>;
-      }
-    | undefined,
+  list: { readOnly?: Record<string, string[]> } | undefined,
   humanOnly = false,
 ) {
   return (
@@ -61,7 +55,7 @@ export function canAssignIn(
     p.status !== 'deleted' &&
     p.memberType !== 'system' &&
     (!humanOnly || p.memberType === 'human') &&
-    joinedIn(p, projectId, list) &&
+    joinedIn(p, projectId) &&
     !isReadOnly(list?.readOnly, p, projectId)
   );
 }

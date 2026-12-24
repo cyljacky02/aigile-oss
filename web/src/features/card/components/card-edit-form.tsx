@@ -76,7 +76,7 @@ export function CardEditForm({
           : !isNote || p.memberType === 'human',
       )
       .map(p => {
-        const outside = !!project && !joinedIn(p, project, projData);
+        const outside = !!project && !joinedIn(p, project);
         return outside
           ? {
               value: p.participantId,
