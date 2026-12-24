@@ -3,7 +3,6 @@ import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { useProjects } from '../../../shared/api/queries';
 import type { Participant } from '../../../shared/api/types';
 import { store, TOKEN_KEY, workspaceHeaders } from '../../../shared/auth/store';
 import {
@@ -23,7 +22,7 @@ import { InlineAnswer, type InlineSubmitPayload } from '../../../shared/inline-a
 import { toast } from '../../../shared/ui/toast';
 import type { CardDetail } from '../types';
 import { CardSendBack } from './card-send-back';
-import { adminIdsOf } from '../../../shared/permissions/members';
+import { memberIn } from '../../../shared/permissions/members';
 
 type ComposeMode = 'reply' | 'note' | 'handover' | 'back';
 
@@ -73,11 +72,8 @@ export function CardCompose({
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
 
-  const adminIds = adminIdsOf(useProjects().data);
   const hoCandidates = participants.filter(
-    person =>
-      person.participantId !== meId &&
-      (!adminIds.includes(person.participantId) || !!person.projectRoles?.[card.project]),
+    person => person.participantId !== meId && memberIn(person, card.project),
   );
   const [selectedHoId, setHoTo] = useState('');
   const hoTo =

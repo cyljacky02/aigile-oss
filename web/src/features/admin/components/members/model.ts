@@ -35,12 +35,9 @@ export function createPerm(env: PermEnv, drafts: Drafts) {
     roles: new Map(Object.entries(p.projectRoles ?? {}).filter(([, v]) => !!v)),
   });
   const cur = (p: AdminParticipant) => drafts[p.participantId] ?? base(p);
-  const inProj = (p: AdminParticipant, pj: string) => cross(p) || cur(p).projects.has(pj);
-  const wasIn = (p: AdminParticipant, pj: string) => cross(p) || base(p).projects.has(pj);
-  /** 管理員看得到所有專案，但在沒有專案角色的專案不算成員（照草稿的角色判斷） */
-  const ghost = (p: AdminParticipant, pj: string) =>
-    p.memberType === 'human' && env.adminIds.includes(p.participantId) && !cur(p).roles.get(pj);
-  const member = (p: AdminParticipant, pj: string) => inProj(p, pj) && !ghost(p, pj);
+  /** 只看實際加入（含還沒存的變更）。跨專案角色在公開專案已經加入，私人專案不會自動加入 */
+  const inProj = (p: AdminParticipant, pj: string) => cur(p).projects.has(pj);
+  const wasIn = (p: AdminParticipant, pj: string) => base(p).projects.has(pj);
   const owner = (p: AdminParticipant) => byId(p.ownerParticipantId);
   const canEdit = (pj: string) => env.isAdmin || env.leadIds.includes(pj);
   const canRemove = (p: AdminParticipant, pj: string) =>
@@ -53,20 +50,16 @@ export function createPerm(env: PermEnv, drafts: Drafts) {
     const was = cur(p);
     const projects = next.projects ?? new Set(was.projects);
     // 移出專案，leader 身分一起拿掉
-    const leaders = new Set([...(next.leaders ?? was.leaders)].filter(pj => cross(p) || projects.has(pj)));
+    const leaders = new Set([...(next.leaders ?? was.leaders)].filter(pj => projects.has(pj)));
     // 角色沿用目前的；移出的專案角色清掉、原本就在的專案加回來時恢復原角色
     const roles = new Map(next.roles ?? was.roles);
     for (const pj of env.projectIds) {
-      const inNow = cross(p) || projects.has(pj);
+      const inNow = projects.has(pj);
       if (!inNow) roles.delete(pj);
       else if (!roles.has(pj) && wasIn(p, pj) && b.roles.has(pj) && !inProj(p, pj))
         roles.set(pj, b.roles.get(pj)!);
     }
-    if (
-      (cross(p) || sameSet(projects, b.projects)) &&
-      sameSet(leaders, b.leaders) &&
-      sameRoles(roles, b.roles)
-    )
+    if (sameSet(projects, b.projects) && sameSet(leaders, b.leaders) && sameRoles(roles, b.roles))
       delete drafts[p.participantId];
     else drafts[p.participantId] = { projects, leaders, roles };
   }
@@ -119,14 +112,12 @@ export function createPerm(env: PermEnv, drafts: Drafts) {
       if (!p) continue;
       const b = base(p);
       const n = p.name;
-      if (!cross(p)) {
-        for (const x of d.projects)
-          if (!b.projects.has(x)) out.push(L(`${n}加入${env.projName(x)}`, `${n} joins ${env.projName(x)}`));
-        for (const x of b.projects)
-          if (!d.projects.has(x)) out.push(L(`${n}離開${env.projName(x)}`, `${n} leaves ${env.projName(x)}`));
-      }
+      for (const x of d.projects)
+        if (!b.projects.has(x)) out.push(L(`${n}加入${env.projName(x)}`, `${n} joins ${env.projName(x)}`));
+      for (const x of b.projects)
+        if (!d.projects.has(x)) out.push(L(`${n}離開${env.projName(x)}`, `${n} leaves ${env.projName(x)}`));
       for (const x of env.projectIds)
-        if ((d.roles.get(x) || '') !== (b.roles.get(x) || '') && (cross(p) || d.projects.has(x))) {
+        if ((d.roles.get(x) || '') !== (b.roles.get(x) || '') && d.projects.has(x)) {
           const role = d.roles.get(x) || L('未設定', 'Unset');
           out.push(
             L(
@@ -159,13 +150,14 @@ export function createPerm(env: PermEnv, drafts: Drafts) {
       const d = drafts[id]!;
       const b = base(p);
       const change: Record<string, unknown> = { id };
-      if (!cross(p)) change.projects = env.projectIds.filter(x => d.projects.has(x));
+      if (!cross(p) || !sameSet(d.projects, b.projects))
+        change.projects = env.projectIds.filter(x => d.projects.has(x));
       if (env.isAdmin && !sameSet(d.leaders, b.leaders))
         change.leaderOf = env.projectIds.filter(x => d.leaders.has(x));
       if (p.memberType === 'human') {
         const changed = env.projectIds.filter(
           x =>
-            (cross(p) || d.projects.has(x)) &&
+            d.projects.has(x) &&
             canEdit(x) &&
             (d.roles.get(x) || '') !== (b.roles.get(x) || '') &&
             (wasIn(p, x) || !!d.roles.get(x)),
@@ -188,8 +180,6 @@ export function createPerm(env: PermEnv, drafts: Drafts) {
     cur,
     inProj,
     wasIn,
-    ghost,
-    member,
     owner,
     canEdit,
     canRemove,

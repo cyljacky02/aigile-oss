@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — Joining a project makes an admin a member, with or without a project role
+
+The owner decided that an admin who joined a project is a member like anyone else: listed, counted, mentionable, assignable and notified by `@all`, whether or not they have a project role. An admin who can only access or manage a project without joining is not a member and gets no `@all` notification. This replaces the older rule that hid admins without a project role. A project role is a job title and never decides membership. Creating a project joins its creator, and a cross-project role joins every project that is not private, so those admins start receiving `@all` there. They stop by leaving the project; with a cross-project role, another admin has to turn that role off first. Reopen if admins report unwanted notifications.
+
 ## 2026-12-24 — Shared card order on the board
 
 - Unfinished columns use one manual card order per project, shared by everyone. It replaces sorting by recent activity there. Done and Archived stay sorted by time. Position expresses importance; there is no priority field.
