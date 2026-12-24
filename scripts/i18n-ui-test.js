@@ -56,7 +56,7 @@ try {
   assert.match(await js("document.querySelector('.work-title h2').textContent"), /, 林志明$/, '問候用全名');
   await check('總覽');
   const tile = '.project-tile:has(.project-entry[data-proj="預設專案"])';
-  assert.equal(await js(`document.querySelectorAll('${tile} .project-people .avatar').length`), 1, '新版專案卡顯示一位成員的頭像');
+  assert.equal(await js(`document.querySelectorAll('${tile} .project-people .avatar').length`), 2, '新版專案卡顯示已加入的管理員與 AI 的頭像');
   assert.match(await js(`document.querySelector('${tile} .project-star').getAttribute('aria-label')`), /^Star /, '星號操作有英文名稱');
   for (const [path, sel, label] of [['/p/main/work', '.work-head', '工作'], ['/p/main/messages', '.msg-text', '訊息'], ['/my-ai', '#ai-list', '我的 AI'], ['/members', '.adm-sec-members', '管理員設定']]) {
     await login(boss.token, path);
