@@ -142,3 +142,16 @@ test('篩選中也能排：緊貼看得到的那張，藏起來的不動', async
   await expect.poll(() => titles(page)).toBe('找乙找甲');
   expect(await list()).toEqual(['藏', '找乙', '找甲']);
 });
+
+test('專案有「待整理」欄時，拖到待處理會改狀態並落在放開的位置', async ({ page, server }) => {
+  const s = await setup(server);
+  const raw = await cards(server, s, ['待分類'], '待整理');
+  const id = await cards(server, s, ['甲', '乙']);
+  const board = `/api/projects/${encodeURIComponent(PROJECT)}/statuses`;
+  await call(server, s.token, board, 'POST', { name: '排隊', category: '進行中' });
+  await showBoard(page, server);
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await tile(page, raw.待分類).dragTo(tile(page, id.甲), TOP);
+  await expect.poll(() => titles(page)).toBe('乙待分類甲');
+  expect((await call(server, s.token, `/api/cards/${raw.待分類}`)).status).toBe('待處理');
+});

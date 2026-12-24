@@ -162,13 +162,14 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     }));
   }
   async function move(card, statusId) {
-    const column = await db.get(`${query} WHERE project = ? AND id = ?`, card.project, statusId);
+    const columns = await db.all(`${query} WHERE project = ? ORDER BY position, id`, card.project);
+    const column = columns.find(item => Number(item.id) === Number(statusId));
     if (!column || column.category !== card.status) throw invalid('只能選擇同專案、同類別的看板欄位');
     const [, changes] = await db.batch([
       ['UPDATE projects SET board_revision = board_revision WHERE id = ?', [card.project]],
       cardState.moveColumn(Number(column.id), nowIso(), [`seq = ? AND version = ?
         AND EXISTS (SELECT 1 FROM project_statuses WHERE id = ? AND project = cards.project AND category = cards.status)`,
-      [card.seq, card.version, Number(column.id)]]),
+      [card.seq, card.version, Number(column.id)]], { keepOrder: effective(card, columns) === column }),
     ]);
     if (!changes) throw conflict();
     return { statusId: Number(column.id), statusName: column.name };

@@ -151,6 +151,42 @@ try {
   await call(owner, `${board}/${column.id}`, 'DELETE', { moveTo: target.id });
   assert.equal(await titles('進行中'), '丙丁佔位');
 
+  // AI 重送目前所在的欄，不能藉此把卡移到最上面
+  const mine = await create('助手做', { status: '進行中', ownerId: ai.participantId });
+  await create('丑', { status: '進行中' });
+  const doingColumn = (await call(owner, `/api/cards/${mine}`)).statusId ?? target.id;
+  await pause();
+  await call(ai.token, `/api/cards/${mine}/board-status`, 'PUT', { statusId: doingColumn });
+  assert.equal(await titles('進行中'), '丑助手做丙丁佔位', '沒換欄就不動順序');
+
+  // 等確認：待確認改成已完成（還沒驗收）仍在同一欄，不跳位；而且照樣從最上面開始載入
+  const review = async () => (await call(owner, `/api/cards?project=${project}&column=待確認&order=board`)).items.map(card => card.title).join('');
+  await call(ai.token, `/api/cards/${mine}`, 'PATCH', { status: '待確認' });
+  await pause();
+  const later = await create('後到', { status: '進行中', ownerId: ai.participantId });
+  await call(ai.token, `/api/cards/${later}`, 'PATCH', { status: '待確認' });
+  assert.equal(await review(), '後到助手做');
+  await pause();
+  await call(ai.token, `/api/cards/${mine}`, 'PATCH', { status: '已完成' });
+  assert.equal(await review(), '後到助手做', '還在等確認就不跳位');
+  await place(mine, {});
+  const firsts = (await call(owner, `/api/cards?project=${project}&status=open&order=board&limit=3`)).items.map(card => card.title);
+  assert.ok(firsts.includes('助手做'), '做完還沒驗收的卡也算在等確認欄裡一起取');
+
+  // 預設欄有兩種記法（沒記、記了欄位編號），算同一欄
+  await db.run('UPDATE cards SET status_id = ? WHERE title = ?', target.id, '丙');
+  const doingOrder = (await call(owner, `/api/cards?project=${project}&status=open&order=board&limit=200`)).items.filter(card => card.status === '進行中').map(card => card.title).join('');
+  assert.equal(doingOrder, '丑丙丁佔位');
+
+  // 刪掉 AI：本來就在待處理的卡不跳位
+  const idle = await create('閒置', { ownerId: ai.participantId });
+  await place(idle, { after: a });
+  const beforeDelete = await titles();
+  await pause();
+  await call(owner, `/api/my-ais/${ai.participantId}/delete`, 'POST', { confirmName: '助手' });
+  assert.equal((await call(owner, `/api/cards/${idle}`)).owner, null);
+  assert.equal(await titles(), '後到' + beforeDelete, '原本就在待處理的不換順序，從別欄退回來的放最上面');
+
   console.log('card-order-test: all passed');
 } finally {
   await db.close?.();

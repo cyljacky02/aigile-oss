@@ -65,7 +65,7 @@ export function BoardView({ onOpen }: { onOpen: (cardId: string) => void }) {
   const projects = useProjects().data;
   const picked = board.cards.filter(c => state.batchSel.includes(c.cardId));
   const human = me.memberType === 'human';
-  const canOrder = () => human && !readOnly;
+  const canOrder = human && !readOnly;
   const canMove = (c: Card) =>
     !readOnly &&
     (c.type !== NOTE_TYPE || human) &&

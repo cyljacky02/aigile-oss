@@ -56,11 +56,10 @@ async function patchStatus(client: QueryClient, card: Card, status: string) {
 /** 欄內上下排：不改卡片版本，也不算有動靜 */
 async function place(client: QueryClient, cardId: string, where: CardPlace) {
   try {
-    const { boardOrder, respaced } = await api<{ boardOrder: number; respaced?: boolean }>(
-      `${cardPath(cardId)}/board-order`,
-      { method: 'PUT', body: where },
-    );
-    patchListCard(client, { cardId, boardOrder });
+    const { respaced, ...order } = await api<
+      Pick<Card, 'boardOrder' | 'boardMovedAt'> & { respaced?: boolean }
+    >(`${cardPath(cardId)}/board-order`, { method: 'PUT', body: where });
+    patchListCard(client, { ...order, cardId });
     if (respaced) await sync(client); // 其他卡的順序值也換了
   } catch (err) {
     toast((err as Error).message);
@@ -76,7 +75,8 @@ async function drop(
   openCard: (id: string) => void,
 ): Promise<boolean> {
   const category = column.category;
-  const moved = cardColumn(card) !== category;
+  // 專案另有「待整理」欄時，拖到待處理也要改狀態（兩者的 cardColumn 相同）
+  const moved = cardColumn(card) !== category || (card.status === '待整理' && category === '待處理');
   let updated: Card = card;
   if (category === '已完成' && card.status === '已完成' && moved) {
     await verify(client, [card.cardId]);

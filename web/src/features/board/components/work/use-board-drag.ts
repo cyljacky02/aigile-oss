@@ -4,7 +4,7 @@ import { NOTE_TYPE, isClosedStatus, type Card } from '../../../../shared/cards';
 import { L } from '../../../../shared/i18n';
 import { toast } from '../../../../shared/ui/toast';
 import { useWork } from '../../work/context';
-import { columnOfCard, placeFromDrop, type BoardColumn } from '../../work/logic';
+import { columnOfCard, placeFromDrop, type BoardColumn, type CardPlace } from '../../work/logic';
 import { useBoardWrites } from '../../work/writes';
 
 function autoScroll(e: DragEvent<HTMLElement>) {
@@ -25,10 +25,8 @@ function autoScroll(e: DragEvent<HTMLElement>) {
 const columnElement = (target: EventTarget) => (target as Element).closest?.<HTMLElement>('.bcol');
 
 /** 正拖到哪一欄、插入線畫在哪張卡旁邊 */
-export interface DropMark {
+export interface DropMark extends CardPlace {
   key: string;
-  before?: string;
-  after?: string;
 }
 
 /** 欄裡看得到的卡，以及滑鼠下方的第一張（沒有就是欄尾） */
@@ -46,7 +44,7 @@ interface Options {
   openCard: (cardId: string) => void;
   openFlow: (cardId: string, close: boolean) => void;
   /** 能不能在欄內上下排 */
-  canOrder: (card: Card) => boolean;
+  canOrder: boolean;
   /** 能不能拖到別欄 */
   canMove: (card: Card) => boolean;
 }
@@ -64,7 +62,7 @@ export function useBoardDrag({ columns, openCard, openFlow, canOrder, canMove }:
     if (!element || !column || !card) return null;
     const same = columnOfCard(columns, card) === column;
     if (!same && !canMove(card)) return null;
-    const sortable = canOrder(card) && !isClosedStatus(column.category);
+    const sortable = canOrder && !isClosedStatus(column.category);
     // 流程卡換欄要先選步驟、備忘不能換欄，都不接受指定位置
     if (!sortable || (!same && (card.flow || card.type === NOTE_TYPE))) return { column, same, place: null };
     const { ids, below } = dropSpot(element, e.clientY, card.cardId);

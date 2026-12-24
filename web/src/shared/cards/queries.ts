@@ -5,6 +5,8 @@ import { keys } from '../api/keys';
 import {
   computeHiddenCounts,
   emptyCardsCache,
+  isClosedStatus,
+  keepNewerOrder,
   mergeCardsSnapshot,
   mergeIncrementalCards,
   pickNewerSince,
@@ -61,16 +63,22 @@ export async function loadCardsSnapshot(
   const cap = open.counts?.boardLimit ?? boardLimit;
   const openList = open.items.slice(0, cap);
   const rem = Math.max(0, cap - openList.length);
+  // 做完還沒驗收的已經跟「等確認」一起載入，已完成那批會再讀到，名額要另外算
+  const loaded = new Set(openList.map(c => c.cardId));
+  const review = openList.filter(c => isClosedStatus(c.status)).length;
   const done =
     rem > 0
-      ? await loadCardPages(`status=${encodeURIComponent('已完成')}`, { cap: rem })
+      ? await loadCardPages(`status=${encodeURIComponent('已完成')}`, { cap: rem + review })
       : { items: [], counts: null, nextSince: null };
   if (gen !== snapshotGen) {
     return queryClient.getQueryData<CardsCacheState>(keys.cards()) ?? emptyCardsCache();
   }
 
   const prev = queryClient.getQueryData<CardsCacheState>(keys.cards()) ?? emptyCardsCache();
-  const byId = mergeCardsSnapshot(prev.byId, [...openList, ...done.items.slice(0, rem)]);
+  const byId = mergeCardsSnapshot(prev.byId, [
+    ...openList,
+    ...done.items.filter(c => !loaded.has(c.cardId)).slice(0, rem),
+  ]);
   const { hidden, countedIds, byColumn } = computeHiddenCounts(byId, open.counts);
   const openCount = open.counts?.open ?? openList.length;
 
@@ -81,7 +89,7 @@ export async function loadCardsSnapshot(
     lastSync: Date.now(),
     boardCap: cap,
     openCount,
-    openHidden: Math.max(0, openCount - openList.length),
+    openHidden: Math.max(0, openCount - (openList.length - review)),
     doneSkipped: rem === 0,
     hidden,
     countedIds,
@@ -138,7 +146,9 @@ export function putListCards(queryClient: QueryClient, items: Card[]) {
 export function patchListCard(queryClient: QueryClient, patch: Pick<Card, 'cardId'> & Partial<Card>) {
   queryClient.setQueryData<CardsCacheState>(keys.cards(), prev => {
     const card = prev?.byId[patch.cardId];
-    return prev && card ? { ...prev, byId: { ...prev.byId, [card.cardId]: { ...card, ...patch } } } : prev;
+    return prev && card
+      ? { ...prev, byId: { ...prev.byId, [card.cardId]: keepNewerOrder(card, { ...card, ...patch }) } }
+      : prev;
   });
 }
 

@@ -17,7 +17,7 @@ interface Props {
   onOpen: (cardId: string) => void;
   onShowArchived: () => void;
   /** 能不能在欄內上下排 */
-  canOrder: (card: Card) => boolean;
+  canOrder: boolean;
   /** 能不能拖到別欄 */
   canMove: (card: Card) => boolean;
   /** 寬版才能拖 */
@@ -63,21 +63,19 @@ function ColumnBody(props: BodyProps) {
 
 function tiles({ category, cards, onOpen, canOrder, canMove, wide, over }: BodyProps) {
   const ids = cards.map(c => c.cardId);
+  const sortable = canOrder && !isClosedStatus(category);
   const mark = (id: string) => (over?.before === id ? 'before' : over?.after === id ? 'after' : undefined);
-  return cards.map(c => {
-    const sortable = canOrder(c) && !isClosedStatus(category);
-    return (
-      <BoardTile
-        key={c.cardId}
-        card={c}
-        onOpen={onOpen}
-        draggable={wide && (sortable || canMove(c))}
-        movable={canMove(c)}
-        siblings={sortable ? ids : undefined}
-        mark={mark(c.cardId)}
-      />
-    );
-  });
+  return cards.map(c => (
+    <BoardTile
+      key={c.cardId}
+      card={c}
+      onOpen={onOpen}
+      draggable={wide && (sortable || canMove(c))}
+      movable={canMove(c)}
+      siblings={sortable ? ids : undefined}
+      mark={mark(c.cardId)}
+    />
+  ));
 }
 const Empty = ({ text }: { text: string }) => <p className="muted small bempty">{text}</p>;
 

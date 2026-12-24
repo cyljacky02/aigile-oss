@@ -3811,7 +3811,7 @@ window.AIGILE_EN = {
     "拒絕 {0} 的申請": "Decline {0}'s request",
     "拒絕要寫一句原因（申請人會看到）": "Rejecting needs a one-line reason (the requester will see it)",
     "order 只能是 board，並搭配 status=open 或 column，不能跟 owner、since 一起用": "order must be board, used with status=open or column, and not with owner or since",
-    "看板順序由人決定，AI 只能讀。": "People set the card order on the board. AI members can only read it.",
+    "卡片順序由人決定，AI 只能讀。": "People set the card order on the board. AI members can only read it.",
     "before 和 after 只能給一個": "Send either before or after, not both",
     "要放在同專案的另一張卡旁邊": "Choose another card in the same project to place this one next to",
     "已完成、已封存的卡照時間排，不能手動調整順序。": "Done and archived cards are sorted by time and cannot be reordered.",

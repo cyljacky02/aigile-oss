@@ -4,6 +4,7 @@
 // 排序不算更新卡片：不動 updated_at、version，也不寫紀錄（docs/adr/0001-card-order-is-not-a-card-update.md）。
 const MS = 1000; // 1 毫秒＝1000 單位
 const STEP = 1000 * MS;
+const MOVE = 'UPDATE cards SET board_order = ?, board_moved_at = ? WHERE seq = ?';
 const LIVE = "status <> '已封存'";
 
 export const orderAt = at => (Date.parse(at) || 0) * MS;
@@ -27,7 +28,7 @@ export function createCardOrder({ db, nowIso }) {
     const seqs = rows.map(row => Number(row.seq));
     seqs.splice(seqs.indexOf(Number(anchor.seq)) + (above ? 0 : 1), 0, Number(card.seq));
     const start = orderAt(at);
-    await db.batch(seqs.map((seq, i) => ['UPDATE cards SET board_order = ?, board_moved_at = ? WHERE seq = ?', [start - i * STEP, at, seq]]));
+    await db.batch(seqs.map((seq, i) => [MOVE, [start - i * STEP, at, seq]]));
     return start - seqs.indexOf(Number(card.seq)) * STEP;
   }
 
@@ -41,25 +42,26 @@ export function createCardOrder({ db, nowIso }) {
       if (next === null) order = above ? await top(card) : from - STEP;
       else {
         order = Math.floor((from + next) / 2);
-        if (order === from || order === next) return { boardOrder: await respace(card, anchor, above, at), respaced: true };
+        if (order === from || order === next) return { boardOrder: await respace(card, anchor, above, at), boardMovedAt: at, respaced: true };
       }
     }
-    await db.run('UPDATE cards SET board_order = ?, board_moved_at = ? WHERE seq = ?', order, at, card.seq);
-    return { boardOrder: order };
+    await db.run(MOVE, order, at, card.seq);
+    return { boardOrder: order, boardMovedAt: at };
   }
 
   return { place };
 }
 
 // 看板載入有上限：各欄輪流取，每欄從最上面開始，才不會漏掉特地排在前面的卡
-export function byBoardOrder(cards) {
-  const depth = new Map(), rank = new Map();
+// columnOf(card) 回傳那張卡在看板上的欄
+export function topOfColumnsFirst(cards, columnOf) {
+  const seen = new Map(), place = new Map();
   const sorted = [...cards].sort((a, b) => b.board_order - a.board_order || b.seq - a.seq);
   for (const c of sorted) {
-    const column = JSON.stringify([c.project, c.status, c.status_id]);
-    const n = depth.get(column) || 0;
-    depth.set(column, n + 1);
-    rank.set(c.seq, n);
+    const column = columnOf(c);
+    const n = seen.get(column) || 0;
+    seen.set(column, n + 1);
+    place.set(c.seq, n);
   }
-  return sorted.sort((a, b) => rank.get(a.seq) - rank.get(b.seq));
+  return sorted.sort((a, b) => place.get(a.seq) - place.get(b.seq));
 }
