@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — A test that passes on retry counts as passed
+
+The owner accepted that `npm test` retries a failed test once and counts it as passed if the retry passes. Server tests used to fail the run in that case, which made agents look for defects in their own change. The run lists every such test as 偶發 (Playwright: flaky). Report those names; fix them separately unless the change caused them. Reopen if a real defect was hidden this way.
+
 ## 2026-12-24 — Joining a project makes an admin a member, with or without a project role
 
 The owner decided that an admin who joined a project is a member like anyone else: listed, counted, mentionable, assignable and notified by `@all`, whether or not they have a project role. An admin who can only access or manage a project without joining is not a member and gets no `@all` notification. This replaces the older rule that hid admins without a project role. A project role is a job title and never decides membership. Creating a project joins its creator, and a cross-project role joins every project that is not private, so those admins start receiving `@all` there. They stop by leaving the project; with a cross-project role, another admin has to turn that role off first. Reopen if admins report unwanted notifications.
