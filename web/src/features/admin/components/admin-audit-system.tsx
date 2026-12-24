@@ -7,8 +7,7 @@ import { PlatformRecoverySettings } from './platform-recovery-settings';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { keys } from '../../../shared/api/keys';
-import { useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useProjects } from '../../../shared/api/queries';
 import { formatDateTime, L, lang, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Select } from '../../../shared/ui/select';
@@ -300,10 +299,7 @@ export function AdminSystemSection({ platform = false }: { platform?: boolean })
         await api('/api/admin/demo', { method: 'POST', body: { lang: lang() } });
         toast(L('已載入示範資料', 'Demo data loaded'));
       }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['admin', 'demo-status'] }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-      ]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ['admin', 'demo-status'] }), refreshProjects(qc)]);
     } catch (err) {
       toast((err as Error).message);
     } finally {

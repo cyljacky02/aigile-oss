@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
+import { refreshProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
 import { Modal } from '../../../shared/ui/modal';
 import { Select } from '../../../shared/ui/select';
@@ -221,7 +222,7 @@ export function JoinListModal({ onClose }: { onClose: () => void }) {
     setBusyId(projectId);
     try {
       await api(`/api/projects/${encodeURIComponent(projectId)}/join`, { method: 'POST' });
-      void queryClient.invalidateQueries({ queryKey: keys.projects() });
+      void refreshProjects(queryClient);
       void queryClient.invalidateQueries({ queryKey: ['joinable-projects'] });
       toast(L('已加入專案', 'Joined project'));
       onClose();

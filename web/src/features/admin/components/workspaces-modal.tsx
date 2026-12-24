@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
+import { refreshProjects } from '../../../shared/api/queries';
 import { sessionStore, WORKSPACE_KEY } from '../../../shared/auth/store';
 import { L, t } from '../../../shared/i18n';
 import { useLiveStatus } from '../../../shared/live/live-provider';
@@ -225,10 +226,7 @@ export function ProjectRequestsModal({
         method: 'POST',
         body: action === 'withdraw' ? {} : { reason: reason.trim() },
       });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.projectRequests() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-      ]);
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.projectRequests() }), refreshProjects(qc)]);
       showList();
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'REQUEST_DECIDED' || err.status === 403)) {

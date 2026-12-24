@@ -2,6 +2,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/api';
 import { keys } from '../api/keys';
+import { refreshProjects } from '../api/queries';
 import { grantAsks } from '../auth-reply/logic';
 import { workspaceHeaders } from '../auth/store';
 import { syncCardsIncremental } from '../cards/queries';
@@ -189,7 +190,8 @@ export class LiveEngine {
 
         if (shouldSlowPoll({ hidden, now, lastSlowPoll: this.lastSlowPoll, lastInput: this.lastInput })) {
           this.lastSlowPoll = now;
-          void this.queryClient.invalidateQueries({ queryKey: keys.participants() });
+          // 沒有即時通道、或斷線時漏掉的專案與成員異動，靠這裡補上
+          void refreshProjects(this.queryClient);
           void this.queryClient.invalidateQueries({ queryKey: keys.notifications() });
           if (!this.status.sseConnected && this.page === 'messages') {
             this.listeners.forEach(l => l.onMessageDelete?.({ kind: 'messages_restored' }));
@@ -451,6 +453,7 @@ export class LiveEngine {
     this.sseCoalesceTimer = setTimeout(() => {
       const kinds = this.sseKinds;
       this.sseKinds = new Set();
+      if (kinds.has('projects')) void refreshProjects(this.queryClient);
       if (kinds.has('message') || kinds.has('notify')) {
         // 收件草稿、問答這類流程動作只寫事件與通知、不動卡片版本；開著的卡片詳情要自己重讀，不然停在舊畫面
         if (this.openCardId)

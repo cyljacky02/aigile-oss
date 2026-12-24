@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
+import { refreshProjects } from '../../../shared/api/queries';
 import { formatDateTime, L, t } from '../../../shared/i18n';
 import { DatePicker } from '../../../shared/ui/date-picker';
 import { Modal } from '../../../shared/ui/modal';
@@ -63,7 +64,7 @@ export function RecoveryModal({ projectId = '', onClose }: { projectId?: string;
       await api(path, { method: 'POST' });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['recovery'] }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
+        refreshProjects(qc),
         qc.invalidateQueries({ queryKey: keys.messages() }),
       ]);
       toast(

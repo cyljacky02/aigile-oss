@@ -300,6 +300,17 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const viewers = await liveViewers(people, workspace);
     live.toPeople(viewers.filter(p => projectDiscoverable(row, p) && projectsOf(p).includes(project)).map(p => p.id), 'card', { cardId }, workspace);
   }
+  // 會改到專案清單、成員資格或角色的寫入。成功後請連著的人重讀，不然要重新整理網頁才看得到
+  const TEAM_WRITES = new RegExp('^/api/(' + [
+    'projects', 'projects/:id', 'projects/:id/(members|members/:pid|visibility|repo|code|slug|dm|roles/:key|archive|unarchive|delete|restore|join|join-settings)',
+    'members/matrix', 'participants/:id/(projects|project-roles|workspace-role|platform-role|remove|disable|enable)', 'leave',
+    'join-requests/:id/approve', 'project-creation-requests/:id/approve', 'role-proposals/:id/create', 'admin/(demo|transfer)',
+  ].join('|') + ')$');
+  async function liveTeam(ctx, me) {
+    const workspace = workspaceOf(me);
+    const viewers = await liveViewers(await peopleMap(ctx), workspace);
+    live.toPeople(viewers.filter(p => p.kind === 'human').map(p => p.id), 'projects', {}, workspace);
+  }
   // 知會類通知不叫醒（留在清單，下次被叫醒時一起看）：對方標了不用你回、只是回覆你、[接單]／[完成]／[進度]。
   // 私訊、指定要你回覆（replyFrom）一律叫醒
   const FYI_PREFIX = /^\s*\[(接單|完成|進度[^\]\n]{0,6})\]/; // [進度同步] 等 [進度…] 也算
@@ -5918,6 +5929,7 @@ ${ending}`;
         } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
         if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
         if (live && r.method !== 'GET' && out && typeof out === 'object' && !(out instanceof Response) && typeof out.cardId === 'string' && out.project) await liveCard(ctx, out.cardId, out.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
+        if (live && me && r.method !== 'GET' && out?.dryRun !== true && TEAM_WRITES.test(r.pattern)) await liveTeam(ctx, me).catch(() => {}); // 專案或成員有變：只說「有變」，內容由各人自己讀
         timing.mark('route');
         if (out instanceof Response) { try { out.headers.set('Server-Timing', timing.header()); } catch {} return out; } // 有些 Response 的標頭不能改（例如轉送的），就不加
         const status = out.__status || 200;

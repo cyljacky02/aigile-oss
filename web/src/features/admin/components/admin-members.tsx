@@ -3,7 +3,7 @@ import { adminIdsOf } from '../../../shared/permissions/members';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { keys } from '../../../shared/api/keys';
-import { useParticipants, useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useParticipants, useProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { useLeaveGuard } from '../../../shared/ui/leave-guard';
@@ -101,11 +101,7 @@ export function AdminMembersSection(props: Props) {
       .map(r => ({ value: r.role, label: r.option || r.role, keep: true })),
   ];
 
-  const refresh = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.projects() }),
-      qc.invalidateQueries({ queryKey: keys.participants() }),
-    ]);
+  const refresh = () => refreshProjects(qc);
 
   async function setReadOnly(p: AdminParticipant, pj: string, on: boolean) {
     try {

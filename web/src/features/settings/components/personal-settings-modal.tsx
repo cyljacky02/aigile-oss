@@ -173,7 +173,7 @@ export function PersonalSettingsModal({
     remember(next);
     try {
       await api('/api/me/prefs', { method: 'PUT', body: { style: next } });
-      await queryClient.invalidateQueries({ queryKey: keys.me(null) });
+      await queryClient.invalidateQueries({ queryKey: keys.anyMe() });
       const builtin = styleOptions().find(([k]) => k === next)?.[1];
       const custom = customStyles.find(c => c.id === next)?.name;
       const name = builtin || custom || next;
@@ -206,7 +206,7 @@ export function PersonalSettingsModal({
       setCustomStyles(nextList);
       setStyle(nextStyle);
       rememberStyle(nextStyle, nextList);
-      await queryClient.invalidateQueries({ queryKey: keys.me(null) });
+      await queryClient.invalidateQueries({ queryKey: keys.anyMe() });
       toast(L(`已刪掉「${cs.name}」`, `Deleted "${cs.name}"`));
     } catch (err) {
       toast((err as Error).message);
@@ -562,7 +562,7 @@ export function PersonalSettingsModal({
           onSaved={prefs => {
             setCustomStyles(prefs.customStyles || []);
             if (prefs.style) setStyle(prefs.style);
-            void queryClient.invalidateQueries({ queryKey: keys.me(null) });
+            void queryClient.invalidateQueries({ queryKey: keys.anyMe() });
           }}
         />
       )}

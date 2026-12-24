@@ -28,7 +28,7 @@ import { RecoveryModal, SetupWizardModal } from '../features/admin';
 import { FilesPage } from '../features/docs';
 import { HelpPage, ReleasesPage } from '../features/help';
 import { APP_MODE } from './installed/mode';
-import { useProjects } from '../shared/api/queries';
+import { useProjects, useReloadOnMembershipChange } from '../shared/api/queries';
 import { lazyPage } from '../shared/lazy';
 import { LoadBoundary } from '../shared/ui/load-boundary';
 import { Boot } from './boot';
@@ -102,7 +102,11 @@ async function toDeviceLogin() {
     return false; // 換不成就照用原本的登入碼
   }
 }
+let askedSwitch = false;
+/** 只問一次：我的資料之後會在背景重讀，不能每次都再跳一次 */
 async function askSwitchAccount(me: Me, code: string) {
+  if (askedSwitch) return;
+  askedSwitch = true;
   const ok = await confirmDialog({
     title: t('改用這個登入碼登入？'),
     confirmText: t('改用它登入'),
@@ -127,6 +131,7 @@ function readHashCardId(): string | null {
 
 function AuthenticatedApp({ me }: { me: Me }) {
   const navigate = useNavigate();
+  useReloadOnMembershipChange(me);
   const projData = useProjects().data;
   const amAdmin = isAdminOf(projData, me.participantId);
   const projects = useMemo(() => projData?.items ?? [], [projData?.items]);
@@ -440,7 +445,8 @@ export function AuthGate() {
 
   if (!token || authFail || ai)
     return <JoinPage tokenError={tokenError} code={tokenError ? loginCode : ''} />;
-  if (error) return <BootFailed error={error} />;
+  // 已經進來了，背景重讀失敗一次就留著畫面，下次再讀
+  if (error && !data) return <BootFailed error={error} />;
   if (!data || (data.memberType === 'human' && swapping)) return <Boot />;
   return data.mustChangeCredentials ? (
     <MustChangePage />
