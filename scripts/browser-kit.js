@@ -31,7 +31,15 @@ export const until = async (fn, ms = 15000, label = '') => {
 // CI（GitHub 的 Ubuntu）比較慢：等伺服器、Chrome 啟動久一點
 export const START_MS = process.env.CI ? 45000 : 15000;
 // 埠交給系統挑現在沒人用的（固定範圍的亂數埠在 Linux 會落在系統給連線用的範圍，偶爾被佔走）
-export const freePort = () => new Promise((ok, bad) => { const s = net.createServer().once('error', bad).listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const tryPort = (port, host) => new Promise((ok, bad) => { const s = net.createServer().once('error', bad).listen(port, host, () => { const { port: got } = s.address(); s.close(() => ok(got)); }); });
+// macOS 上別的程式只佔 127.0.0.1 的同一個埠時，聽所有位址仍會成功，測試的請求卻會跑到那個程式；所以 127.0.0.1 也要試過
+export async function freePort() {
+  for (let i = 0; i < 20; i++) {
+    const port = await tryPort(0);
+    try { return await tryPort(port, '127.0.0.1'); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; }
+  }
+  throw new Error('找不到沒人用的埠');
+}
 // 開子程序並留最後一段輸出：啟動失敗時一起印出來，才看得出原因
 export function spawnLogged(kids, cmd, args, env = {}) {
   const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
