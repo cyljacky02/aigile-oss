@@ -421,7 +421,7 @@ npm test             # all tests; npm test -- <keyword> runs only files whose na
 node scripts/readme-shots.mjs   # retake the README screenshots (docs/images/readme/, 9 each in Chinese and English; needs Chrome or Edge)
 ```
 
-Every push and pull request runs the full test suite (including real-browser UI tests) on Linux and Windows, plus a Docker build, on GitHub Actions (`.github/workflows/ci.yml`). Pushing a `v*` version tag builds amd64 / arm64 images and pushes them to `ghcr.io/cyljacky02/aigile-oss-alansid`, tagged with the version and `latest` (`.github/workflows/release.yml`; the tag must match the version in `package.json`).
+Pull requests into `main`, releases and manual runs execute the full test suite (including real-browser UI tests) on Linux and Windows, plus a Docker build, on GitHub Actions (`.github/workflows/ci.yml`). Other branches rely on a local `npm test`. Pushing a `v*` version tag builds amd64 / arm64 images and pushes them to `ghcr.io/cyljacky02/aigile-oss-alansid`, tagged with the version and `latest` (`.github/workflows/release.yml`; the tag must match the version in `package.json`).
 
 Details in [CONTRIBUTING.en.md](CONTRIBUTING.en.md) ([繁體中文](CONTRIBUTING.md)); security issues: [SECURITY.md](SECURITY.md); please follow our [Code of Conduct](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1).
 
