@@ -45,6 +45,13 @@ function effective(card, columns) {
     || columns.find(column => column.category === card.status);
 }
 
+function isDefault(columns) {
+  return columns.length === defaultColumns.length && columns.every((column, i) => {
+    const standard = defaultColumns[i];
+    return column.name === standard.name && column.category === standard.category && column.color === standard.color;
+  });
+}
+
 export function registerProjectBoard({ route, db, ApiError, invalid, readJson, nowIso, projectAccess, canManageProject }) {
   const path = '/api/projects/:id/statuses';
   const conflict = () => new ApiError(409, 'CONFLICT', '看板剛被更新，請重新載入後再試');
@@ -55,11 +62,7 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
       await db.batch(insertColumns(project, defaultColumns));
       columns = await db.all(`${query} WHERE project = ? ORDER BY position, id`, project);
     }
-    const defaultLayout = columns.length === defaultColumns.length && columns.every((column, i) => {
-      const standard = defaultColumns[i];
-      return column.name === standard.name && column.category === standard.category && column.color === standard.color;
-    });
-    return { items: columns.map(show), defaultLayout, ...meta };
+    return { items: columns.map(show), defaultLayout: isDefault(columns), ...meta };
   }
   async function editor({ ctx, me, params }) {
     const project = await projectAccess(ctx, me, params.id, true);
@@ -150,12 +153,25 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     return { ...result, moved: count };
   });
 
-  async function cardFields(cards) {
+  async function columnsOf(cards) {
     const ids = [...new Set(cards.map(card => card.project))];
     if (!ids.length) return new Map();
     const rows = await db.all(`${query} WHERE project IN (SELECT value FROM json_each(?)) ORDER BY position, id`, JSON.stringify(ids));
     const byProject = new Map(ids.map(id => [id, []]));
     for (const row of rows) byProject.get(row.project).push(row);
+    return byProject;
+  }
+  // 卡片畫在哪一欄（同一欄同一個值）。預設版面沒有「待整理」欄，併在待處理
+  async function columnKeys(cards) {
+    const byProject = await columnsOf(cards);
+    return new Map(cards.map(card => {
+      const columns = byProject.get(card.project);
+      const column = isDefault(columns) ? null : effective(card, columns);
+      return [card.seq, JSON.stringify([card.project, column ? Number(column.id) : card.status === '待整理' ? '待處理' : card.status])];
+    }));
+  }
+  async function cardFields(cards) {
+    const byProject = await columnsOf(cards);
     return new Map(cards.map(card => {
       const column = effective(card, byProject.get(card.project));
       return [card.seq, { statusId: column ? Number(column.id) : null, statusName: column?.name ?? card.status }];
@@ -174,5 +190,5 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     if (!changes) throw conflict();
     return { statusId: Number(column.id), statusName: column.name };
   }
-  return { cardFields, move };
+  return { cardFields, columnKeys, move };
 }

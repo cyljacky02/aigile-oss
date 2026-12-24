@@ -2,12 +2,12 @@
 // 進到一欄就拿當下時間（微秒），所以新來的一定在最上面；手動擺放取上下兩張的中間值。
 // 一律用整數：Postgres 轉接層會把小數四捨五入（src/db-pg-core.js）。
 // 排序不算更新卡片：不動 updated_at、version，也不寫紀錄（docs/adr/0001-card-order-is-not-a-card-update.md）。
-const MS = 1000; // 1 毫秒＝1000 單位
-const STEP = 1000 * MS;
+const UNITS_PER_MS = 1000;
+const STEP = 1000 * UNITS_PER_MS;
 const MOVE = 'UPDATE cards SET board_order = ?, board_moved_at = ? WHERE seq = ?';
 const LIVE = "status <> '已封存'";
 
-export const orderAt = at => (Date.parse(at) || 0) * MS;
+export const orderAt = at => (Date.parse(at) || 0) * UNITS_PER_MS;
 
 export function createCardOrder({ db, nowIso }) {
   // anchor 旁邊那一張的順序值；沒有就回 null
@@ -20,7 +20,7 @@ export function createCardOrder({ db, nowIso }) {
   }
   async function top(card) {
     const row = await db.get(`SELECT MAX(board_order) AS n FROM cards WHERE project = ? AND seq <> ? AND ${LIVE}`, card.project, card.seq);
-    return Math.max(orderAt(nowIso()), Number(row?.n ?? 0) + MS);
+    return Math.max(orderAt(nowIso()), Number(row?.n ?? 0) + UNITS_PER_MS);
   }
   // 兩張之間塞不下了：整個專案重新拉開間距，彼此順序不變
   async function respace(card, anchor, above, at) {

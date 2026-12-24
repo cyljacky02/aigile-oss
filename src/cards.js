@@ -406,9 +406,11 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     if (column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) === column); } // 流程走完的不用另外驗收；先濾掉再分頁
     if (boardFirst) {
       if (!column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) !== '已完成'); }
-      const review = c => (columnOf(c) === '待確認' && c.status === '已完成' ? { ...c, status: '待確認', status_id: null } : c);
-      const columns = await projectBoard.cardFields(pool.map(review));
-      pool = topOfColumnsFirst(pool, c => JSON.stringify([c.project, columns.get(c.seq).statusId ?? review(c).status]));
+      // 做完還沒驗收的放在「等確認」；備忘固定放在第一個待辦欄（跟網頁的 columnOfCard 一致）
+      const shownAs = c => (columnOf(c) === '待確認' && c.status === '已完成' ? { ...c, status: '待確認', status_id: null }
+        : c.type === NOTE ? { ...c, status: '待處理', status_id: null } : c);
+      const columns = await projectBoard.columnKeys(pool.map(shownAs));
+      pool = topOfColumnsFirst(pool, c => columns.get(c.seq));
     }
     // 增量同步要維持時間順序，才不會跨過 nextSince 游標。
     const rankExact = !!exactMatch && !rawSince;
@@ -422,17 +424,19 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const items = rows.slice(0, limit);
     const people = await peopleMap(ctx);
     const stale = await staleHints();
-    let out = items;
+    let out = items, movedAt = '';
     if (q.get('since')) { // 增量同步：過時狀態會隨時間改變、卡片本身沒更新，所以把目前過時的卡也一併帶回
       const have = new Set(items.map(c => c.seq));
-      // 只改順序的卡 updated_at 不變，網頁要另外帶回才會跟著換位置。往前多看 10 秒：排序可能在上次同步讀完之後才寫進去
-      const movedSince = new Date((Date.parse(sinceAt) || 0) - 10_000).toISOString();
-      const reordered = me.kind === 'human' ? await db.all('SELECT seq FROM cards WHERE board_moved_at >= ?', movedSince) : [];
+      // 只改順序的卡 updated_at 不變，網頁要另外帶回才會跟著換位置。剛排完 10 秒內一律再帶：可能在上次同步讀完之後才寫進去。
+      // AI 不帶：排順序不算卡片有變，不該讓輪詢的 AI 以為有事要處理；順序在一般列表就讀得到
+      const reordered = me.kind === 'human' ? await db.all('SELECT seq FROM cards WHERE board_moved_at > ? OR board_moved_at > ?', sinceAt, new Date(Date.now() - 10_000).toISOString()) : [];
       const extra = [...new Set([...stale.keys(), ...reordered.map(c => c.seq)])].filter(seq => !have.has(seq));
       if (extra.length) out = [...items, ...(await db.all(`SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?))
         AND ${canReadProject}${pf ? ' AND ' + pf.sql : ''}`,
       JSON.stringify(extra), ...scope, ...(pf ? pf.args : [])))].filter(c => me.kind === 'human' || c.type !== NOTE || q.get('type') === NOTE)
         .filter(c => !isolatedFrom(me) || projectsOf(me).includes(c.project)); // 過時提示的卡也只能是看得到的專案（曾經會帶出別專案的卡）
+      const moved = new Set(reordered.map(c => c.seq));
+      movedAt = out.reduce((m, c) => (moved.has(c.seq) && c.board_moved_at > m ? c.board_moved_at : m), ''); // 游標跟著往前，不然沒有別的更新時會一直重送
     }
     let counts;
     if (q.get('counts') === '1') { // 已封存總數＋未結案總數與看板上限（依可見專案）
@@ -462,7 +466,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       projectBoard.cardFields(out),
     ]);
     const lastItem = items[items.length - 1];
-    const nextSince = boardFirst ? (offset ? null : pool.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), '') || null) : (hasMore && lastItem ? `${lastItem.updated_at}|${lastItem.seq}` : items.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), sinceAt || '')) || sinceAt || null;
+    const nextSince = boardFirst ? (offset ? null : pool.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), '') || null) : (hasMore && lastItem ? `${lastItem.updated_at}|${lastItem.seq}` : items.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), movedAt > (sinceAt || '') ? movedAt : sinceAt || '')) || sinceAt || null;
     const noFlow = me.kind !== 'human' && q.get('project') && projectsOf(me).includes(q.get('project')) ? await flowWarning(q.get('project')) : null;
     const parentInfo = await parents.summaries(out.filter(c => projectsOf(me).includes(c.project)));
     // 關鍵字搜尋回真正的總數（畫面顯示「共 N 張」，往下分頁看完）

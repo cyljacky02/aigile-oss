@@ -78,8 +78,12 @@ try {
   const since = (await call(member.token, `/api/cards?project=${project}&status=open&limit=200`)).nextSince;
   await pause();
   const moved = await place(x, {});
-  const delta = (await call(member.token, `/api/cards?project=${project}&since=${encodeURIComponent(since)}`)).items;
-  assert.equal(delta.find(card => card.cardId === x)?.boardOrder, moved.boardOrder, '增量同步帶到只改順序的卡');
+  const sync = cursor => call(member.token, `/api/cards?project=${project}&since=${cursor}`); // call 會編碼網址
+  const delta = await sync(since);
+  assert.equal(delta.items.find(card => card.cardId === x)?.boardOrder, moved.boardOrder, '增量同步帶到只改順序的卡');
+  // 之後沒有別的更新，也不能每次同步都重送同一批排過的卡（剛排完的 10 秒內例外）
+  await db.run('UPDATE cards SET board_moved_at = ? WHERE project = ? AND board_moved_at IS NOT NULL', new Date(Date.now() - 60_000).toISOString(), project);
+  assert.deepEqual((await sync(delta.nextSince)).items.map(card => card.title), [], '排序送過就不再重送');
   assert.equal(await titles(), 'XCAB');
 
   // 換欄：新欄最上面；搬回來也算新進
@@ -177,6 +181,15 @@ try {
   await db.run('UPDATE cards SET status_id = ? WHERE title = ?', target.id, '丙');
   const doingOrder = (await call(owner, `/api/cards?project=${project}&status=open&order=board&limit=200`)).items.filter(card => card.status === '進行中').map(card => card.title).join('');
   assert.equal(doingOrder, '丑丙丁佔位');
+
+  // 預設版面的待整理、待處理在畫面上是同一欄：照同一把尺取，不是各取一半
+  const { id: plain } = await call(owner, '/api/projects', 'POST', { name: '預設版面' }, 201);
+  for (const [title, status] of [['子', '待整理'], ['寅', '待處理'], ['卯', '待處理'], ['辰', '待處理']]) {
+    await pause();
+    await call(owner, '/api/cards', 'POST', { project: plain, requestId: `plain-${title}`, title, status }, 201);
+  }
+  await call(owner, `/api/projects/${plain}/statuses`); // 開過看板就會有預設欄位的資料
+  assert.equal((await call(owner, `/api/cards?project=${plain}&status=open&order=board&limit=2`)).items.map(card => card.title).join(''), '辰卯');
 
   // 刪掉 AI：本來就在待處理的卡不跳位
   const idle = await create('閒置', { ownerId: ai.participantId });

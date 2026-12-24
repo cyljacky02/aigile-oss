@@ -1,6 +1,6 @@
 // 欄內上下排卡片：拖曳、選單、篩選、跨欄落點、別人的畫面跟著變
 import { expect, type Page } from '@playwright/test';
-import { call, openApp, requestId, setup } from './board-helpers';
+import { call, openApp, requestId, setup, sql } from './board-helpers';
 import { test, type Server } from './server';
 
 const PROJECT = '預設專案';
@@ -27,12 +27,11 @@ const titles = async (page: Page, status = '待處理') =>
   (await column(page, status).locator('button.ctile-title').allTextContents()).join('');
 const TOP = { targetPosition: { x: 60, y: 4 } };
 
-async function showBoard(page: Page, server: Server, width = 1440) {
+async function showBoard(page: Page, server: Server) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, server, '/p/main/work', 'zh');
   await page.locator('[data-view="B"]:visible').click();
   await expect(page.locator('.board')).toBeVisible();
-  if (width !== 1440) await page.setViewportSize({ width, height: 800 });
 }
 
 test('上下拖：放在指到的位置、重新整理還在、改內容不跳位', async ({ page, server }, testInfo) => {
@@ -154,4 +153,24 @@ test('專案有「待整理」欄時，拖到待處理會改狀態並落在放�
   await tile(page, raw.待分類).dragTo(tile(page, id.甲), TOP);
   await expect.poll(() => titles(page)).toBe('乙待分類甲');
   expect((await call(server, s.token, `/api/cards/${raw.待分類}`)).status).toBe('待處理');
+});
+
+test.describe('看板上限 6', () => {
+  test.use({ env: { AIGILE_BOARD_LIMIT: '6' } });
+
+  test('做完還沒驗收、排在最上面的舊卡，重新整理仍載得到', async ({ page, server }) => {
+    const s = await setup(server);
+    const old = await cards(server, s, ['很久沒動', '另一張'], '進行中');
+    await cards(server, s, ['1', '2', '3', '4', '5', '6', '7', '8']);
+    sql(
+      server,
+      "UPDATE cards SET status = '已完成', done_by = ?, done_at = updated_at, updated_at = '2026-01-01T00:00:00.000Z' WHERE title = '很久沒動'",
+      s.aiId,
+    );
+    await call(server, s.token, `/api/cards/${old.很久沒動}/board-order`, 'PUT', {});
+    await showBoard(page, server);
+    await expect(column(page, '待確認').locator(`[data-card="${old.很久沒動}"]`)).toBeVisible();
+    await expect.poll(() => titles(page)).toBe('8765');
+    await expect(page.locator('.board-cap')).toContainText('還有 4 張未結案的卡沒顯示');
+  });
 });
