@@ -100,8 +100,7 @@ export function useAvatarProposal(aiId: string) {
       if (!apply) return void toast(t('已略過，圖已刪掉'));
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.participants() }),
-        // keys.me 帶著登入碼：用前兩段比對
-        qc.invalidateQueries({ queryKey: keys.me(null).slice(0, 2) }),
+        qc.invalidateQueries({ queryKey: keys.anyMe() }),
       ]);
       if (!ai) return void toast(t('已換成新頭像；更換頭像裡可以換回上一張'));
       void qc.invalidateQueries({ queryKey: keys.myAis() });

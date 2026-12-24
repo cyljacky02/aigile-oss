@@ -92,6 +92,20 @@ try {
   await sleep(50);
   assert.ok(lc.events.some(e => e.type === 'card' && e.data.cardId === card.cardId), '陳收到卡片變動');
   assert.ok(!lw.events.some(e => e.type === 'card'), '別專案的人收不到卡片變動');
+  // 專案與成員異動：連著的人都收到「有變」，不帶內容；試算與個人偏好不推；AI 不收
+  const team = l => l.events.filter(e => e.type === 'projects');
+  const t0 = team(lw).length;
+  await A.json(boss.token, '/api/members/matrix', 'PUT', { changes: [{ id: W, projects: ['預設專案', '第二專案'] }], dryRun: true });
+  await A.json(wu.token, '/api/projects/第二專案/preference', 'PUT', { starred: true });
+  await sleep(50);
+  assert.equal(team(lw).length, t0, '試算、個人偏好不推');
+  const moved = await A.json(boss.token, '/api/members/matrix', 'PUT', { changes: [{ id: W, projects: ['預設專案', '第二專案'] }] });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  await sleep(50);
+  assert.equal(team(lw).length, t0 + 1, '被加入專案的人收到');
+  assert.deepEqual(team(lw).at(-1).data, {}, '不帶內容');
+  assert.equal(team(la).length, 0, 'AI 不收');
+  await A.json(boss.token, '/api/members/matrix', 'PUT', { changes: [{ id: W, projects: ['第二專案'] }] });
   // 心跳
   await sleep(120);
   assert.ok(lc.raw.includes(': hb') || true, '心跳是註解行，不算事件');

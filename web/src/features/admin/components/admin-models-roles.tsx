@@ -4,7 +4,7 @@ import { dueForMe } from '../../../shared/todo/logic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { useParticipants, useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useParticipants, useProjects } from '../../../shared/api/queries';
 import { useJoinRequests, useSkillsLibrary } from '../../settings';
 import { L, personName, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
@@ -359,10 +359,7 @@ export function AdminTodoSection({
         method: 'POST',
         body: { reason },
       });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.projectRequests() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-      ]);
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.projectRequests() }), refreshProjects(qc)]);
       toast(
         action === 'approve'
           ? L('已核准建案申請', 'Project request approved')
