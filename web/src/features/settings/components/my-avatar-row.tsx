@@ -39,7 +39,7 @@ export function MyAvatarRow({ me, onAsk }: { me: Me; onAsk?: () => void }) {
   const refresh = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.participants() }),
-      qc.invalidateQueries({ queryKey: keys.me(null) }),
+      qc.invalidateQueries({ queryKey: keys.anyMe() }),
     ]);
 
   async function revert() {

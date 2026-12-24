@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { keys } from '../../../shared/api/keys';
-import { useParticipants, useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useParticipants, useProjects } from '../../../shared/api/queries';
 import type { Participant } from '../../../shared/api/types';
 import { L, lang, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
@@ -141,10 +140,7 @@ export function SettingsMembershipSection({
       }
       await api('/api/members/matrix', { method: 'PUT', body });
       setDraft({});
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-      ]);
+      await refreshProjects(qc);
       toast(L('已儲存', 'Saved'));
     } catch (err) {
       toast((err as Error).message);

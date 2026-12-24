@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
+import { refreshProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
@@ -136,8 +137,7 @@ function ProjectAccessModal({ project, onClose }: { project: ProjectBasicsInfo; 
       await api(path, { method, body });
       await Promise.all([
         qc.invalidateQueries({ queryKey: [...keys.projects(), project.id, 'members-access'] }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
+        refreshProjects(qc),
       ]);
     } catch (err) {
       toast((err as Error).message);
@@ -158,8 +158,7 @@ function ProjectAccessModal({ project, onClose }: { project: ProjectBasicsInfo; 
       setSelectedIds([]);
       await Promise.all([
         qc.invalidateQueries({ queryKey: [...keys.projects(), project.id, 'members-access'] }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
+        refreshProjects(qc),
       ]);
       toast(L('已加入專案', 'Added to project'));
     } catch (err) {

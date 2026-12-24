@@ -4,7 +4,7 @@ import { api, ApiError } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { store } from '../../../shared/auth/store';
 import { getToken } from '../../../shared/auth/session';
-import { useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useProjects } from '../../../shared/api/queries';
 import type { Health } from '../../../shared/api/types';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { markCopied, requestShortOnboarding, requestStartLine } from '../../my-ai/onboarding';
@@ -294,7 +294,7 @@ export function SetupWizardModal({ onClose }: { onClose: () => void }) {
         body: { lang: lang() },
       });
       setDemo({ projectId: r.projectId, name: r.projectName || 'Demo' });
-      await qc.invalidateQueries({ queryKey: keys.projects() });
+      await refreshProjects(qc);
     } catch (err) {
       setError((err as Error).message);
     } finally {
