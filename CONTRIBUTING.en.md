@@ -15,12 +15,14 @@ Opening the app for the first time creates the "Default project" and an initial 
 ## Testing
 
 ```bash
-npm test                     # Full suite (~263 scripts + React unit tests + Playwright UI tests on both frontends; ~20 min in CI), printing failures at the end
+npm test                     # Full suite (server, unit and Playwright browser tests), listing failed and flaky tests at the end
 npm test -- skill            # Run legacy script tests whose filenames match "skill"
 node scripts/<name>-test.js  # Run one script test
 ```
 
 - Tests spin up an isolated server in a temporary directory and never touch your `./data`.
+- Tests run in parallel based on CPU cores: up to 6 server tests and 4 browser workers. Change this with `TEST_JOBS` and `PW_WORKERS`, for example `TEST_JOBS=2 PW_WORKERS=2 npm test`.
+- A failed test is retried once. If the retry passes, it counts as passed and is listed as flaky (偶發).
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
 - SQLite is the default test database. To verify PostgreSQL, point `AIGILE_TEST_PG_URL` to a local test database and run `npm test`; each test uses an isolated schema.

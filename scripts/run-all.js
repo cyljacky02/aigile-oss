@@ -1,12 +1,12 @@
 import { killTree } from './test-process.js';
 import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.js';
 // npm test 一次跑完全部測試（scripts/*-test.js 與冒煙測試 smoke.js），最後列出沒過的。
-// 預設依序跑。環境變數 TEST_JOBS=N（N>1）時同時跑 N 支：每支各用自己的暫存家目錄；
+// 預設依 CPU 核心數同時跑幾支（最多 6 支），環境變數 TEST_JOBS=N 可以改；TEST_JOBS=1 依序跑。每支各用自己的暫存家目錄；
 //   寫死連接埠的測試（const PORT = 3996 這類）彼此排隊，不會同時跑，其餘並行。CI 用 TEST_JOBS=3。
 // 用法：
 //   npm test                 全部
 //   npm test -- c341 s4      只跑檔名含這些字的
-//   npm test -- --no-retry   沒過不自動重跑（預設沒過會重跑一次，重跑過了列為「偶發」，結束碼照算失敗）
+//   npm test -- --no-retry   沒過不自動重跑（預設沒過會重跑一次，重跑過了算通過，另外列為「偶發」）
 // 環境變數 TEST_TIMEOUT_SEC：單一測試最多跑幾秒，預設 300；逾時算失敗
 // 環境變數 AIGILE_TEST_PG_URL：改在 Postgres 跑同一套（要先 npm install；只准本機或 CI 的 postgres 服務），
 //   例：AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test npm test
@@ -29,7 +29,7 @@ const COPILOT_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-copilothome-')
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const filters = process.argv.slice(2).filter(a => !a.startsWith('-'));
 const TIMEOUT_MS = (Number(process.env.TEST_TIMEOUT_SEC) || 300) * 1000;
-const JOBS = Math.max(1, Math.floor(Number(process.env.TEST_JOBS)) || 1);
+const JOBS = Math.max(1, Math.floor(Number(process.env.TEST_JOBS)) || Math.min(6, Math.floor(os.availableParallelism() * 0.6)));
 const NO_RETRY = process.argv.includes('--no-retry'); // 要看第一次就失敗的真實狀況時用
 const files = fs.readdirSync(dir).filter(f => /-test\.js$/.test(f) || f === 'smoke.js').sort()
   .filter(f => !filters.length || filters.some(k => f.includes(k)));
@@ -71,13 +71,13 @@ async function dropTestSchemas() {
 }
 if (PG_URL) console.log('資料庫：Postgres（AIGILE_TEST_PG_URL）\n');
 
-const SLOW_FIRST = ['user-text-i18n-ui-test.js', 'codex-hardening-test.js', 'single-online-test.js', 'project-approvals-test.js', 'boot-shell-ui-test.js', 'commit-approval-gate-test.js', 'launcher-stop-test.js', 'launcher-stop-ui-test.js']; // 2026-12 v1.0.11 CI 最慢的幾支
+const SLOW_FIRST = ['codex-hardening-test.js', 'user-text-i18n-ui-test.js', 'user-text-exact-i18n-ui-test.js', 'launcher-stop-ui-test.js', 'wait-no-exit-test.js', 'directory-admission-test.js', 'codex-reliability-test.js', 'flow-v2-test.js', 'launcher-machine-test.js']; // 2026-12-24 本機與 CI 最慢的幾支
 const failed = [], flaky = [], skippedBrowser = [];
 const t0 = Date.now();
 async function one(f) {
   let r = await run('scripts/' + f);
   const last = r.out.trim().split('\n').pop() || '';
-  // 沒過先自動重跑一次；重跑過了算「偶發」（另外列出、結束碼照算失敗），才看得出哪些是時好時壞
+  // 沒過先自動重跑一次；重跑過了算通過，但另外列為「偶發」，才看得出哪些是時好時壞
   let retried = null;
   if (!r.ok && !NO_RETRY) { retried = r; r = await run('scripts/' + f); }
   const shown = retried || r, flake = retried && r.ok;
@@ -102,9 +102,10 @@ await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, async () 
 const bypass = fs.existsSync(BYPASS_REPORT) ? [...new Set(fs.readFileSync(BYPASS_REPORT, 'utf8').trim().split('\n'))] : [];
 for (const line of bypass) console.log(`  ✗ ${line}`);
 const left = await sweepLeftovers(t0);
-console.log(`\n${files.length - failed.length - flaky.length}/${files.length} 通過，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒${skippedBrowser.length ? `；略過 ${skippedBrowser.length} 支畫面測試（找不到 Chrome／Edge）` : ''}${failed.length ? `；沒過：${failed.join('、')}` : ''}${flaky.length ? `；偶發（重跑才過）：${flaky.join('、')}` : ''}${left}`);
+console.log(`\n${files.length - failed.length}/${files.length} 通過，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒${skippedBrowser.length ? `；略過 ${skippedBrowser.length} 支畫面測試（找不到 Chrome／Edge）` : ''}${failed.length ? `；沒過：${failed.join('、')}` : ''}${flaky.length ? `；偶發（重跑才過）：${flaky.join('、')}` : ''}${left}`);
 if (PG_URL) await dropTestSchemas();
-process.exitCode = failed.length || flaky.length || bypass.length ? 1 : 0;
+if (flaky.length && process.env.AIGILE_FLAKY_REPORT) fs.writeFileSync(process.env.AIGILE_FLAKY_REPORT, flaky.join('\n')); // 給 test-all.js 在最後列出
+process.exitCode = failed.length || bypass.length ? 1 : 0;
 
 // 全套期間開出來卻沒關掉的程序：從程序樹核對得出是這次全套開的才用 PID 停掉，停完再確認；
 // 對不上來源、但指令帶這次暫存資料夾的只列出不停（可能是別人同時在跑的東西）

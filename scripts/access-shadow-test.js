@@ -109,7 +109,7 @@ try {
   app = open();
   await send(app, humans[0].token, '/api/me');
   await db.run("INSERT INTO access_grants (subject_id, resource_type, resource_id, source, role, granted_at) VALUES (?, 'project', ?, 'legacy', 'admin', 'x')", humans[0].id, projects[1]);
-  await new Promise(resolve => setTimeout(resolve, 5_100)); // 同一人 5 秒內只比對一次
+  { const now = Date.now; Date.now = () => now() + 5_100; } // 同一人 5 秒內只比對一次，直接把時鐘往後撥，不用真的等
   await send(app, humans[0].token, '/api/me');
   const caught = await app.accessShadowReport();
   assert.ok(caught.differences.projection > 0, '沒有發現被改壞的授權');

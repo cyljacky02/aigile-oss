@@ -84,7 +84,7 @@ try {
   assert.ok(await db.get("SELECT 1 FROM file_audit WHERE action = 'reject' AND actor_id = ? AND detail = 'PROJECT_FORBIDDEN'", philId), '記進稽核');
   // 唯讀 → 403 READ_ONLY、記稽核（AI 跟著所屬人類唯讀）
   await db.run("INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify({ 預設專案: [philId] }));
-  await new Promise(r => setTimeout(r, 10_100)); // 唯讀設定快取 10 秒
+  { const now = Date.now; Date.now = () => now() + 10_100; } // 唯讀設定快取 10 秒，直接把時鐘往後撥，不用真的等
   up = await call(ux.tok, '/api/files?name=draft.md&declared=true&project=預設專案', 'POST', null, '# 草案');
   assert.equal(up.status, 403, JSON.stringify(up.body));
   assert.equal(up.body.error?.code, 'READ_ONLY');
