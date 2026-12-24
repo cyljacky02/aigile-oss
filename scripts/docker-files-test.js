@@ -108,9 +108,10 @@ try {
   assert.match(ci, /git ls-files --eol[\s\S]*w\/crlf/, 'CI：檢查 checkout 是 LF');
   assert.match(ci, /findBrowser/, 'CI：找不到瀏覽器就失敗，不默默略過畫面測試');
   assert.match(ci, /npm test/);
-  assert.match(ci, /test-postgres:[\s\S]*image: postgres:[\s\S]*npm ci[\s\S]*AIGILE_TEST_PG_URL: postgres:\/\/postgres:test@localhost:5432\//, 'CI：另外在 Postgres 服務跑全套（只連 CI 本機的服務）');
+  assert.match(ci, /suite-postgres:[\s\S]*image: postgres:[\s\S]*npm ci[\s\S]*AIGILE_TEST_PG_URL: postgres:\/\/postgres:test@localhost:5432\//, 'CI：另外在 Postgres 服務跑全套（只連 CI 本機的服務）');
+  assert.match(ci, /needs: \[suite, suite-postgres\]\n\s+if: always\(\)[\s\S]*check: \[test \(ubuntu-latest\), test \(windows-latest\), test-postgres\][\s\S]*= 'success success'/, 'CI：main 必要檢查要等每一份都通過');
   assert.match(ci, /docker compose -f docker-compose\.yml -f docker-compose\.postgres\.yml up -d --build/, 'CI：compose 連 Postgres 一起起來並檢查');
-  assert.match(ci.split('test-postgres:')[0], /run: npm ci --include=optional/, 'SQLite 測試安裝抽字套件');
+  assert.match(ci.split('suite-postgres:')[0], /run: npm ci --include=optional/, 'SQLite 測試安裝抽字套件');
   console.log('docker-files-test：全部通過');
 } catch (e) {
   console.error('docker-files-test 失敗：', e.message);
