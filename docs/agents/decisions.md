@@ -10,6 +10,16 @@
 
 Reopen if teams ask for personal orders, a priority field, or AI reordering.
 
+## 2026-12-24 — Local tests during development, CI only before main
+
+The owner chose a full local `npm test` as the check during development. Full CI takes 20 to 30 minutes and has flaky tests, so it runs only for pull requests into `main`, before a release, and by hand.
+
+- Feature work and merges into `integrate/*` need a passing local `npm test` on the final commit. Do not start or wait for CI there unless the owner asks.
+- Open a pull request into `main` only when the work is ready to merge. `main` stays protected, so full CI must pass; fix what it finds then.
+- When a test fails, run it alone and check whether the change touches it before treating it as your own defect. Report flaky tests by name.
+
+Windows and PostgreSQL problems can now surface late, at the pull request into `main`. Reopen if that happens often.
+
 ## 2026-12-24 — Skip the Intel macOS CI job
 
 The owner asked to skip `test (macos-15-intel)`. GitHub did not assign a runner for it on #61, so it failed without running a step. The name stays as a skipped job because main requires it. This applies to every CI run, including the one before a release, so nothing is tested on macOS. Reopen if a macOS-only defect is reported or a reliable macOS runner is available.

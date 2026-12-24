@@ -99,6 +99,7 @@ try {
   }
 
   const ci = read('.github/workflows/ci.yml');
+  assert.match(ci, /\non:\n  pull_request:\n    branches: \[main\]\n  workflow_call:\n  workflow_dispatch:\n\n/, 'CI：只有進 main 的 PR、發佈前與手動才跑');
   assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：Linux 與 Windows 都跑');
   assert.match(ci, /name: test \(macos-15-intel\)\n\s+if: false/, 'CI：macOS 略過，但留著 main 必要檢查的名稱');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
