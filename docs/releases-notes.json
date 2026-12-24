@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2.1.1",
+      "at": "2026-12-24T07:26:00.000Z",
+      "title": "看板卡片可以手動排序、已加入的管理員算專案成員、專案清單自動更新 · Manual card order on the board, joined admins count as members and a live project list"
+    },
+    {
       "version": "2.1.0",
       "at": "2026-12-22T19:30:00.000Z",
       "title": "公司帳號免邀請登入、上層管理員包含下層權限、技能同步更可靠 · Company sign-in without invites, inherited admin access and more reliable skill sync"
