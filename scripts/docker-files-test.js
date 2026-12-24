@@ -99,7 +99,7 @@ try {
   }
 
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /os: \[ubuntu-latest, windows-latest, macos-[\w-]+\]/, 'CI：三個平台');
+  assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：Linux 與 Windows');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');
