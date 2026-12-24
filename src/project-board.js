@@ -45,6 +45,13 @@ function effective(card, columns) {
     || columns.find(column => column.category === card.status);
 }
 
+function isDefault(columns) {
+  return columns.length === defaultColumns.length && columns.every((column, i) => {
+    const standard = defaultColumns[i];
+    return column.name === standard.name && column.category === standard.category && column.color === standard.color;
+  });
+}
+
 export function registerProjectBoard({ route, db, ApiError, invalid, readJson, nowIso, projectAccess, canManageProject }) {
   const path = '/api/projects/:id/statuses';
   const conflict = () => new ApiError(409, 'CONFLICT', '看板剛被更新，請重新載入後再試');
@@ -55,11 +62,7 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
       await db.batch(insertColumns(project, defaultColumns));
       columns = await db.all(`${query} WHERE project = ? ORDER BY position, id`, project);
     }
-    const defaultLayout = columns.length === defaultColumns.length && columns.every((column, i) => {
-      const standard = defaultColumns[i];
-      return column.name === standard.name && column.category === standard.category && column.color === standard.color;
-    });
-    return { items: columns.map(show), defaultLayout, ...meta };
+    return { items: columns.map(show), defaultLayout: isDefault(columns), ...meta };
   }
   async function editor({ ctx, me, params }) {
     const project = await projectAccess(ctx, me, params.id, true);
@@ -144,34 +147,48 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     const target = body.moveTo == null ? null : find(remaining, body.moveTo);
     if (target && target.category !== old.category) throw invalid('目的欄位須為同一類別');
     if (count && !target) throw new ApiError(409, 'STATUS_NOT_EMPTY', '請先移走此欄位的卡片');
-    const statements = target ? [cardState.moveColumn(target.id, nowIso(), [condition, values])] : [];
+    const statements = target ? [cardState.moveColumn(target.id, nowIso(), [condition, values], { keepOrder: true })] : [];
     statements.push(['DELETE FROM project_statuses WHERE project = ? AND id = ?', [current.project, old.id]]);
     const result = await save(current, args.me.id, `移除看板欄位「${old.name}」`, statements, [`NOT EXISTS (SELECT 1 FROM cards WHERE ${condition})`, values]);
     return { ...result, moved: count };
   });
 
-  async function cardFields(cards) {
+  async function columnsOf(cards) {
     const ids = [...new Set(cards.map(card => card.project))];
     if (!ids.length) return new Map();
     const rows = await db.all(`${query} WHERE project IN (SELECT value FROM json_each(?)) ORDER BY position, id`, JSON.stringify(ids));
     const byProject = new Map(ids.map(id => [id, []]));
     for (const row of rows) byProject.get(row.project).push(row);
+    return byProject;
+  }
+  // 卡片畫在哪一欄（同一欄同一個值）。預設版面沒有「待整理」欄，併在待處理
+  async function columnKeys(cards) {
+    const byProject = await columnsOf(cards);
+    return new Map(cards.map(card => {
+      const columns = byProject.get(card.project);
+      const column = isDefault(columns) ? null : effective(card, columns);
+      return [card.seq, JSON.stringify([card.project, column ? Number(column.id) : card.status === '待整理' ? '待處理' : card.status])];
+    }));
+  }
+  async function cardFields(cards) {
+    const byProject = await columnsOf(cards);
     return new Map(cards.map(card => {
       const column = effective(card, byProject.get(card.project));
       return [card.seq, { statusId: column ? Number(column.id) : null, statusName: column?.name ?? card.status }];
     }));
   }
   async function move(card, statusId) {
-    const column = await db.get(`${query} WHERE project = ? AND id = ?`, card.project, statusId);
+    const columns = await db.all(`${query} WHERE project = ? ORDER BY position, id`, card.project);
+    const column = columns.find(item => Number(item.id) === Number(statusId));
     if (!column || column.category !== card.status) throw invalid('只能選擇同專案、同類別的看板欄位');
     const [, changes] = await db.batch([
       ['UPDATE projects SET board_revision = board_revision WHERE id = ?', [card.project]],
       cardState.moveColumn(Number(column.id), nowIso(), [`seq = ? AND version = ?
         AND EXISTS (SELECT 1 FROM project_statuses WHERE id = ? AND project = cards.project AND category = cards.status)`,
-      [card.seq, card.version, Number(column.id)]]),
+      [card.seq, card.version, Number(column.id)]], { keepOrder: effective(card, columns) === column }),
     ]);
     if (!changes) throw conflict();
     return { statusId: Number(column.id), statusName: column.name };
   }
-  return { cardFields, move };
+  return { cardFields, columnKeys, move };
 }

@@ -978,6 +978,18 @@ hr { border: 0; border-top: 1px solid var(--border); width: 100%; margin: 4px 0;
 .ctile-flow-hint { display: none; position: absolute; z-index: 4; top: 100%; left: 0; width: min(260px, 100%); padding: 8px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 3px 12px #0003; font-size: 12px; font-weight: normal; pointer-events: none; }
 .ctile:hover .ctile-flow-hint, .ctile:focus-visible .ctile-flow-hint, .ctile:has(button.ctile-title:focus-visible) .ctile-flow-hint { display: block; }
 .ctile.dragging { opacity: .45; }
+.ctile.dragging .ctile-flow-hint { display: none; } /* 提示會蓋住下面的卡，看不到插入線 */
+.ctile:is(.drop-before, .drop-after) { position: relative; }
+.ctile:is(.drop-before, .drop-after)::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--primary); pointer-events: none; }
+.ctile.drop-before::after { top: -7px; }
+.ctile.drop-after::after { bottom: -7px; }
+.ctile-order { margin-left: auto; display: inline-flex; }
+.ctile-order-btn { min-width: 28px; height: 24px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.ctile-order-btn:hover, .ctile-order-btn[data-state="open"] { background: var(--surface-2); color: var(--text); }
+.ctile-order-btn:focus-visible { outline: 2px solid var(--primary); }
+.av-menu.ctile-order-menu { min-width: 160px; }
+.av-menu.ctile-order-menu button:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .ctile-order-btn { min-width: 44px; height: 44px; margin: -12px -10px -12px 0; } }
 .ctile:focus-visible { outline: 2px solid var(--primary); }
 .ctile-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ctile-title { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }

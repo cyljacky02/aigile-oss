@@ -35,6 +35,11 @@ const get = (server: Server, s: Setup, id: string) => call(server, s.token, `/ap
 const tile = (page: Page, id: string) => page.locator(`.ctile[data-card="${id}"]`);
 const column = (page: Page, status: string) => page.locator(`.bcol[data-col="${status}"]`);
 
+const order = (page: Page, status: string) =>
+  column(page, status)
+    .locator('.ctile')
+    .evaluateAll(tiles => tiles.map(x => (x as HTMLElement).dataset.card));
+
 async function showBoard(page: Page, server: Server, lang = 'zh') {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, server, '/p/main/work', lang);
@@ -163,7 +168,7 @@ test('流程卡狀態選單使用同一個跳步視窗', async ({ page, server }
   await expect(dialog).toBeHidden();
 });
 
-test('沒有流程管理權限及唯讀成員不能拖曳流程卡', async ({ page, server }) => {
+test('流程卡：沒有流程管理權限只能在欄內排，唯讀成員不能拖', async ({ page, server }) => {
   const s = await setup(server);
   const id = await createFlowCard(server, s);
   const joined = await call(server, '', '/api/join', 'POST', {
@@ -182,9 +187,16 @@ test('沒有流程管理權限及唯讀成員不能拖曳流程卡', async ({ pa
   await page.goto(server.url + '/p/main/work');
   await page.locator('[data-view="B"]:visible').click();
   const card = tile(page, id);
-  await expect(card).toHaveAttribute('draggable', 'false');
+  const above = await createCard(server, s, '排在上面的卡');
+  await expect(tile(page, above)).toBeVisible();
   await card.hover();
-  await expect(card.locator('[role="tooltip"]')).toContainText('沒有流程管理權限');
+  await expect(card.locator('[role="tooltip"]')).toContainText('沒有流程管理權限，不能換欄');
+  // 欄內可以排，換欄不行
+  await card.dragTo(column(page, '進行中'));
+  await expect(page.getByRole('dialog', { name: '跳到某一步' })).toHaveCount(0);
+  await expect(column(page, '進行中').locator('[data-card]')).toHaveCount(0);
+  await card.dragTo(tile(page, above), { targetPosition: { x: 60, y: 4 } });
+  await expect.poll(() => order(page, '待處理')).toEqual([id, above]);
   await call(server, s.token, '/api/members/matrix', 'PUT', {
     changes: [{ id: member, readOnlyIn: [PROJECT] }],
   });

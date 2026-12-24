@@ -59,6 +59,12 @@ export function emptyCardsCache(): CardsCacheState {
   };
 }
 
+/** 排序不換 version：晚到的舊回應帶的是舊順序，留住比較新的那次排序 */
+export function keepNewerOrder(prev: Card | undefined, next: Card): Card {
+  if (!prev?.boardMovedAt || prev.boardMovedAt <= (next.boardMovedAt ?? '')) return next;
+  return { ...next, boardOrder: prev.boardOrder, boardMovedAt: prev.boardMovedAt };
+}
+
 /**
  * 將單張卡片寫入快取表：
  * - 比對 version，晚到的舊資料不蓋掉較新的資料
@@ -73,6 +79,7 @@ export function putCardInRecord(
   const prev = prevMap[incoming.cardId];
   if (prev && prev.version > incoming.version) return prevMap;
 
+  incoming = keepNewerOrder(prev, incoming);
   let nextCard = incoming;
   if (incoming.links) {
     nextCard = { ...incoming, linkSum: deriveLinkSum(incoming) };
@@ -100,9 +107,7 @@ export function mergeCardsSnapshot(prevMap: Record<string, Card>, incoming: Card
   }
   for (const [id, cur] of Object.entries(prevMap)) {
     const fresh = nextMap[id];
-    if (fresh && cur.version > fresh.version) {
-      nextMap[id] = cur;
-    }
+    if (fresh) nextMap[id] = cur.version > fresh.version ? cur : keepNewerOrder(cur, fresh);
   }
   return nextMap;
 }
