@@ -22,12 +22,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
+  # Server tests and browser tests run as separate jobs, and the browser tests are split again, so nobody waits for one long queue.
+  # GitHub runs at most 20 jobs at a time for this account: more parts make two pull requests wait for each other.
+  suite:
+    name: ${{ matrix.os }}, ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [server, browser 1/2, browser 2/2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -56,23 +59,25 @@ jobs:
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const b = findBrowser(); console.log('browser:', b); if (!b) process.exit(1);"
           node --input-type=module -e "const { findBrowser } = await import('./scripts/browser-kit.js'); const { execFileSync } = await import('node:child_process'); try { console.log(execFileSync(findBrowser(), ['--version'], { encoding: 'utf8', timeout: 20000 }).trim()); } catch (e) { console.log('browser version: ' + e.message); }"
       - name: Verify SQLite without optional packages
+        if: matrix.part == 'server'
         run: node scripts/kb-no-curate-test.js --without-unpdf
       - run: npm ci --include=optional
       - name: Run tests
         run: npm test
         env:
           CI: 'true'
+          TEST_PART: ${{ matrix.part }}
           TEST_TIMEOUT_SEC: '300'
           TEST_JOBS: '3' # 舊全套同時跑 3 支（寫死埠的測試自己排隊）
           PW_WORKERS: '2' # 畫面測試 2 個 worker
       # React frontend (web/): types, lint, format. Unit tests, the build and the browser tests are part of npm test above
       - name: Check the React frontend
-        if: success() || failure()
+        if: matrix.part == 'server' && (success() || failure())
         run: npm run web:check
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-${{ matrix.os }}
+          name: playwright-${{ matrix.os }}-${{ strategy.job-index }}
           path: web/test-results
 
   # Skipped on purpose: hosted Intel macOS runners are often not assigned, so the job fails without running a step.
@@ -86,7 +91,12 @@ jobs:
       - run: 'true'
 
   # Same full suite on Postgres (DATABASE_URL mode). Tests only ever connect to this local service container.
-  test-postgres:
+  suite-postgres:
+    name: postgres, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [server, browser 1/2, browser 2/2]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -114,6 +124,7 @@ jobs:
         run: npm test
         env:
           CI: 'true'
+          TEST_PART: ${{ matrix.part }}
           TEST_TIMEOUT_SEC: '300'
           TEST_JOBS: '3' # 舊全套同時跑 3 支（寫死埠的測試自己排隊）
           PW_WORKERS: '2' # 畫面測試 2 個 worker
@@ -121,8 +132,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-postgres
+          name: playwright-postgres-${{ strategy.job-index }}
           path: web/test-results
+
+  # main requires these three names. Each one passes only when every suite job passed.
+  gate:
+    name: ${{ matrix.check }}
+    needs: [suite, suite-postgres]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [test (ubuntu-latest), test (windows-latest), test-postgres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every suite job to pass
+        run: test "${{ needs.suite.result }} ${{ needs.suite-postgres.result }}" = 'success success'
 
   # Exercise the release build under QEMU without registry credentials or publishing.
   docker-multiarch:

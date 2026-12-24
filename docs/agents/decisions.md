@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — CI runs the suite in parts
+
+Each platform runs one server job and two browser jobs. The owner chose two browser parts after trial runs: 11.4 minutes for one pull request, 29.1 without the split. Two pull requests at once still took 11.2 minutes each. With three parts, one took 10.7 minutes, but two at once took 12.4 and 11.5 because GitHub runs at most 20 jobs at a time for this account. Reopen if the Windows server job, now the slowest at 10 to 11 minutes, is split or gets much faster.
+
 ## 2026-12-24 — A test that passes on retry counts as passed
 
 The owner accepted that `npm test` retries a failed test once and counts it as passed if the retry passes. Server tests used to fail the run in that case, which made agents look for defects in their own change. The run lists every such test as 偶發 (Playwright: flaky). Report those names; fix them separately unless the change caused them. Reopen if a real defect was hidden this way.
