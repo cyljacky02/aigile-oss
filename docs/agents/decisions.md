@@ -8,6 +8,13 @@ The owner widened the modernization to the whole backend and fixed the target: N
 - **Authorized now:** audit, design, local experiments, an end-to-end PoC, a revised ADR and a roadmap. Until the owner approves the architecture and the roadmap: do not merge PRs, change the production backend, mark the ADR as accepted, migrate live databases, create paid resources or do anything irreversible to data.
 - **No paid services**, cloud accounts or provider-specific tests. PgBouncer support is optional.
 
+The owner also accepted the recommended answers to the open questions in [#62](https://github.com/cyljacky02/aigile-oss/issues/62):
+
+- **Node.js 24** is the minimum version of the modernized server, so Node strips the types without our loader.
+- **"Less code"** is judged by lines after the same formatting and by the number of custom components, not by raw lines.
+- **One coordinated release.** `main` is merged into the integration branch every week.
+- **Performance limits**, on the same machine and data: median latency at most 110% of today, p95, startup time and memory at most 120%.
+
 Reopen if a serious technical limit is shown with evidence that can be reproduced.
 
 ## 2026-12-23 — No macOS in CI
