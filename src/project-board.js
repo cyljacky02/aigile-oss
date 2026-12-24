@@ -144,7 +144,7 @@ export function registerProjectBoard({ route, db, ApiError, invalid, readJson, n
     const target = body.moveTo == null ? null : find(remaining, body.moveTo);
     if (target && target.category !== old.category) throw invalid('目的欄位須為同一類別');
     if (count && !target) throw new ApiError(409, 'STATUS_NOT_EMPTY', '請先移走此欄位的卡片');
-    const statements = target ? [cardState.moveColumn(target.id, nowIso(), [condition, values])] : [];
+    const statements = target ? [cardState.moveColumn(target.id, nowIso(), [condition, values], { keepOrder: true })] : [];
     statements.push(['DELETE FROM project_statuses WHERE project = ? AND id = ?', [current.project, old.id]]);
     const result = await save(current, args.me.id, `移除看板欄位「${old.name}」`, statements, [`NOT EXISTS (SELECT 1 FROM cards WHERE ${condition})`, values]);
     return { ...result, moved: count };

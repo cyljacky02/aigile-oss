@@ -1,10 +1,16 @@
 // 看板上的寫入：驗收、拖曳改狀態、批次改狀態、母子卡。寫入不自動重送
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../../shared/api/api';
-import { cardColumn, putListCards, syncCardsIncremental, type Card } from '../../../shared/cards';
+import {
+  cardColumn,
+  patchListCard,
+  putListCards,
+  syncCardsIncremental,
+  type Card,
+} from '../../../shared/cards';
 import { L, t } from '../../../shared/i18n';
 import { toast } from '../../../shared/ui/toast';
-import type { BoardColumn } from './logic';
+import type { BoardColumn, CardPlace } from './logic';
 import { getWorkState, setWorkState } from './store';
 
 const cardPath = (id: string) => `/api/cards/${encodeURIComponent(id)}`;
@@ -47,14 +53,34 @@ async function patchStatus(client: QueryClient, card: Card, status: string) {
   }
 }
 
-/** 放到某一欄：改狀態或驗收通過，自訂欄再記下是哪一欄 */
-async function drop(client: QueryClient, card: Card, column: BoardColumn, openCard: (id: string) => void) {
+/** 欄內上下排：不改卡片版本，也不算有動靜 */
+async function place(client: QueryClient, cardId: string, where: CardPlace) {
+  try {
+    const { boardOrder, respaced } = await api<{ boardOrder: number; respaced?: boolean }>(
+      `${cardPath(cardId)}/board-order`,
+      { method: 'PUT', body: where },
+    );
+    patchListCard(client, { cardId, boardOrder });
+    if (respaced) await sync(client); // 其他卡的順序值也換了
+  } catch (err) {
+    toast((err as Error).message);
+    await sync(client);
+  }
+}
+
+/** 放到某一欄：改狀態或驗收通過，自訂欄再記下是哪一欄。真的換了欄才回 true */
+async function drop(
+  client: QueryClient,
+  card: Card,
+  column: BoardColumn,
+  openCard: (id: string) => void,
+): Promise<boolean> {
   const category = column.category;
   const moved = cardColumn(card) !== category;
   let updated: Card = card;
   if (category === '已完成' && card.status === '已完成' && moved) {
     await verify(client, [card.cardId]);
-    return;
+    return true;
   }
   if (moved && card.status !== category) {
     if (card.flow) {
@@ -64,24 +90,27 @@ async function drop(client: QueryClient, card: Card, column: BoardColumn, openCa
           'This card’s status is controlled by its workflow; use the workflow inside the card.',
         ),
       );
-      return;
+      return false;
     }
     const result = await patchStatus(client, card, category);
-    if (!result) return;
+    if (!result) return false;
     updated = result;
     if (category === '受阻' && result.status === '受阻') openCard(result.cardId);
   }
-  if (column.id == null || updated.status !== category || updated.statusId === column.id) return;
-  if (updated.status === '已完成' && cardColumn(updated) !== category) return;
+  if (updated.status !== category) return false;
+  if (column.id == null || updated.statusId === column.id) return moved;
+  if (updated.status === '已完成' && cardColumn(updated) !== category) return false;
   try {
     const result = await api<Card>(`${cardPath(updated.cardId)}/board-status`, {
       method: 'PUT',
       body: { statusId: column.id },
     });
-    putListCards(client, [result]);
+    patchListCard(client, result);
+    return true;
   } catch (err) {
     toast((err as Error).message);
     await sync(client);
+    return false;
   }
 }
 
@@ -165,6 +194,7 @@ export function useBoardWrites() {
     verify: (ids: string[]) => verify(client, ids),
     drop: (card: Card, column: BoardColumn, openCard: (id: string) => void) =>
       drop(client, card, column, openCard),
+    place: (cardId: string, where: CardPlace) => place(client, cardId, where),
     batchStatus: (cards: Card[], status: string, reason: string) =>
       batchStatus(client, cards, status, reason),
     setParent: (cards: { id: string; version?: number }[], parent: string | null) =>

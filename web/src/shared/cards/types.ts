@@ -75,6 +75,8 @@ export interface Card {
   statusId?: number;
   statusName?: string;
   version: number;
+  /** 欄內順序：大的在上面，全專案共用 */
+  boardOrder?: number;
   owner?: ParticipantRef | null;
   waitFor?: ParticipantRef | null;
   createdBy?: ParticipantRef | null;

@@ -5,12 +5,15 @@ import type { Card } from '../../../shared/cards/types.ts';
 import {
   activityAt,
   boardColumns,
+  byCardOrder,
   columnOfCard,
   EMPTY_FILTERS,
   matchFilters,
   matchTime,
   openCounts,
   parseYmd,
+  placeFromDrop,
+  placeFromStep,
   visibleCards,
 } from './logic.ts';
 
@@ -77,4 +80,39 @@ test('超過上限時標題顯示實際總數；有篩選就只算載進來的',
     total: 1,
     capped: false,
   });
+});
+
+test('欄內照手動順序排，跟最近有沒有動靜無關', () => {
+  const cards = [
+    card({ cardId: 'A', legacyId: 'C-101', boardOrder: 5, updatedAt: '2026-12-09T00:00:00.000Z' }),
+    card({ cardId: 'B', legacyId: 'C-102', boardOrder: 9 }),
+    card({ cardId: 'C', legacyId: 'C-103', boardOrder: 5 }),
+  ];
+  assert.deepEqual(
+    cards.sort(byCardOrder).map(c => c.cardId),
+    ['B', 'C', 'A'],
+  );
+});
+
+test('拖放：緊貼下方那張的前面，欄尾接在最後一張後面，原地放開不動', () => {
+  const ids = ['A', 'B', 'C'];
+  assert.deepEqual(placeFromDrop(ids, 'C', 'A'), { before: 'A' });
+  assert.deepEqual(placeFromDrop(ids, 'A', 'C'), { before: 'C' });
+  assert.deepEqual(placeFromDrop(ids, 'A', undefined), { after: 'C' });
+  assert.equal(placeFromDrop(ids, 'A', 'B'), null);
+  assert.equal(placeFromDrop(ids, 'C', undefined), null);
+  assert.deepEqual(placeFromDrop(ids, '別欄', 'B'), { before: 'B' });
+  assert.deepEqual(placeFromDrop(ids, '別欄', undefined), { after: 'C' });
+  assert.deepEqual(placeFromDrop([], '別欄', undefined), {});
+});
+
+test('選單：到頂到底不能再移；篩選中仍可移到最上面', () => {
+  const ids = ['A', 'B', 'C'];
+  assert.deepEqual(placeFromStep(ids, 'B', 'up'), { before: 'A' });
+  assert.deepEqual(placeFromStep(ids, 'B', 'down'), { after: 'C' });
+  assert.deepEqual(placeFromStep(ids, 'B', 'top'), {});
+  assert.equal(placeFromStep(ids, 'A', 'up'), null);
+  assert.equal(placeFromStep(ids, 'C', 'down'), null);
+  assert.equal(placeFromStep(ids, 'A', 'top'), null);
+  assert.deepEqual(placeFromStep(ids, 'A', 'top', true), {});
 });

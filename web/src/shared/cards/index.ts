@@ -17,6 +17,7 @@ export {
   loadArchivedCards,
   putListCards,
   loadCardsSnapshot,
+  patchListCard,
   loadReviewCards,
   refreshCardCounts,
   syncCardsIncremental,

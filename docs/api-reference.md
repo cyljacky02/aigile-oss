@@ -117,6 +117,7 @@ B. 不接受，等全部完成
 | 列表 | `GET /api/cards?status=open&owner=<你>&project=&q=`（`include=archived` 才含已封存；`brief=1` 每張一列，不含原因、完成條件） |
 | 等確認那一欄 | `GET /api/cards?column=待確認`（待確認＋做完還沒驗收；可帶 `project`、`limit`、`offset`，不能跟 `status`、`since` 一起用） |
 | 增量 | `GET /api/cards?since=<nextSince>`：輪詢用這個 |
+| 看板順序 | 卡片帶 `boardOrder`：同一欄數字大的在上面、先做。`PUT /api/cards/:id/board-order {before?｜after?}`（放在那張卡前面或後面，都不帶＝最上面）只有人能用；不改 `version`、`updatedAt`。`GET /api/cards?status=open&order=board` 各欄從最上面開始取 |
 | 詳情 | `GET /api/cards/:id`（最前面 `claim` 誰在做、`handover` 上一棒；`waitingHint` 還在等的前置卡、`links` 關聯）；`brief=1` 流程只列輪到的與下一步、紀錄最近 5 筆 |
 | 建立 | `POST /api/cards`：`{ requestId, project, title, type?, reason?, ownerId?, status?, next?, blocker?, waitForId?, criteria?, messageIds? }` |
 | 修改 | `PATCH /api/cards/:id`：同上欄位；帶 `version` 防止蓋掉別人的修改（409 `CONFLICT`） |

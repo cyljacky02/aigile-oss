@@ -1,5 +1,15 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — Shared card order on the board
+
+- Unfinished columns use one manual card order per project, shared by everyone. It replaces sorting by recent activity there. Done and Archived stay sorted by time. Position expresses importance; there is no priority field.
+- Human project members who can edit may reorder, including workflow cards within a column. AI members can read the order but not change it. Moving workflow cards and notes between columns keeps its existing rules.
+- New cards, and cards that change column without a drop position, go to the top. A dropped card stays where it was dropped. With filters on, it goes directly before the visible card below it.
+- Desktop uses drag. Move up, move down and move to top cover narrow screens and keyboards. Touch drag is out of scope.
+- Reordering writes no card log, sends no notification and does not count as activity. The board load limit stays, but cards at the top of each column load first.
+
+Reopen if teams ask for personal orders, a priority field, or AI reordering.
+
 ## 2026-12-23 — Merge #40 and release 2.1.0
 
 The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.

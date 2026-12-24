@@ -53,7 +53,7 @@ export async function loadCardsSnapshot(
   boardLimit = 200,
 ): Promise<CardsCacheState> {
   const gen = ++snapshotGen;
-  const open = await loadCardPages('status=open', { counts: true, cap: boardLimit });
+  const open = await loadCardPages('status=open&order=board', { counts: true, cap: boardLimit });
   if (gen !== snapshotGen) {
     return queryClient.getQueryData<CardsCacheState>(keys.cards()) ?? emptyCardsCache();
   }
@@ -134,6 +134,14 @@ export function putListCards(queryClient: QueryClient, items: Card[]) {
   });
 }
 
+/** 只回幾個欄位的寫入（排順序、換自訂欄）：併進原本那張，其他欄位照舊 */
+export function patchListCard(queryClient: QueryClient, patch: Pick<Card, 'cardId'> & Partial<Card>) {
+  queryClient.setQueryData<CardsCacheState>(keys.cards(), prev => {
+    const card = prev?.byId[patch.cardId];
+    return prev && card ? { ...prev, byId: { ...prev.byId, [card.cardId]: { ...card, ...patch } } } : prev;
+  });
+}
+
 /** 重問「已封存幾張、各欄還有幾張沒載入」（舊版 refreshArchivedCount）。失敗留舊數字 */
 export async function refreshCardCounts(queryClient: QueryClient) {
   try {
@@ -166,7 +174,7 @@ export async function loadArchivedCards(queryClient: QueryClient, more = false) 
 
 /** 「等確認」沒載進來的卡補載：從頭讀到要的張數（驗過的會離開這一欄，用 offset 往後接會漏） */
 export async function loadReviewCards(queryClient: QueryClient, project: string, want: number) {
-  const query = `column=${encodeURIComponent('待確認')}&project=${encodeURIComponent(project)}`;
+  const query = `column=${encodeURIComponent('待確認')}&project=${encodeURIComponent(project)}&order=board`;
   const gen = snapshotGen;
   const data = await loadCardPages(query, { cap: want });
   if (gen !== snapshotGen) return; // 途中整包重讀過，那邊會再補

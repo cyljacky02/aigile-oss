@@ -1,10 +1,11 @@
-import { NOTE_TYPE, cardColumn, type Card } from '../../../../shared/cards';
+import { NOTE_TYPE, cardColumn, isClosedStatus, type Card } from '../../../../shared/cards';
 import { L, t } from '../../../../shared/i18n';
 import { useWork } from '../../work/context';
 import type { BoardColumn } from '../../work/logic';
 import { useArchived, useReviewMore } from '../../work/queries';
 import { useWide } from '../../work/use-wide';
 import { BoardTile } from './board-tile';
+import type { DropMark } from './use-board-drag';
 import { DoneBar } from './done-bar';
 import { columnLabel } from './column-label';
 
@@ -15,14 +16,18 @@ interface Props {
   hidden: number;
   onOpen: (cardId: string) => void;
   onShowArchived: () => void;
-  /** 這張卡能不能拖 */
-  draggable: (card: Card) => boolean;
-  /** 正拖到這一欄上面 */
-  over?: boolean;
+  /** 能不能在欄內上下排 */
+  canOrder: (card: Card) => boolean;
+  /** 能不能拖到別欄 */
+  canMove: (card: Card) => boolean;
+  /** 寬版才能拖 */
+  wide: boolean;
+  /** 正拖到這一欄上面；帶著插入線的位置 */
+  over?: DropMark;
 }
 
-export function BoardColumnView({ column, over, ...rest }: Props) {
-  const { cards, hidden } = rest;
+export function BoardColumnView({ column, ...rest }: Props) {
+  const { cards, hidden, over } = rest;
   const { cache } = useWork();
   const category = column.category;
   const count = category === '已封存' ? cache.archived.count : cards.length + hidden;
@@ -48,7 +53,7 @@ export function BoardColumnView({ column, over, ...rest }: Props) {
   );
 }
 
-type BodyProps = Omit<Props, 'column' | 'over'> & { category: string };
+type BodyProps = Omit<Props, 'column'> & { category: string };
 
 function ColumnBody(props: BodyProps) {
   if (props.category === '已完成') return <DoneBody {...props} />;
@@ -56,8 +61,24 @@ function ColumnBody(props: BodyProps) {
   return <OpenBody {...props} />;
 }
 
-const tiles = ({ cards, onOpen, draggable }: BodyProps) =>
-  cards.map(c => <BoardTile key={c.cardId} card={c} onOpen={onOpen} draggable={draggable(c)} />);
+function tiles({ category, cards, onOpen, canOrder, canMove, wide, over }: BodyProps) {
+  const ids = cards.map(c => c.cardId);
+  const mark = (id: string) => (over?.before === id ? 'before' : over?.after === id ? 'after' : undefined);
+  return cards.map(c => {
+    const sortable = canOrder(c) && !isClosedStatus(category);
+    return (
+      <BoardTile
+        key={c.cardId}
+        card={c}
+        onOpen={onOpen}
+        draggable={wide && (sortable || canMove(c))}
+        movable={canMove(c)}
+        siblings={sortable ? ids : undefined}
+        mark={mark(c.cardId)}
+      />
+    );
+  });
+}
 const Empty = ({ text }: { text: string }) => <p className="muted small bempty">{text}</p>;
 
 function DoneBody(props: BodyProps) {

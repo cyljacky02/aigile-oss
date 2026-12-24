@@ -90,7 +90,7 @@ export const MCP_TOOLS = [
       declared: { type: 'boolean', description: '必填 true：這是本專案自己的程式差異，不含密鑰與客戶個資' } }, ['cardId', 'version', 'declared']) },
   { name: 'aigile_review', description: '回覆審查：你被指定審這張卡時用。version 照送審的版本；roundId 帶送審訊息的 messageId（或 aigile_card_get 的 review.roundId），作者重新送審過會擋下舊的一輪；result：pass＝通過、changes＝要改（一定要寫意見）；model 帶你目前用的完整模型代號。意見寫進卡片紀錄，群組只發一句短通知；審查者不能是作者。',
     inputSchema: obj({ cardId: CARD_ID, version: str('送審的版本', { minLength: 7, maxLength: 80 }), result: { type: 'string', enum: ['pass', 'changes'] }, comment: str('意見（要改時必填）', { maxLength: 1000 }), roundId: str('這一輪的送審訊息 messageId', { pattern: '^msg_' }), model: MODEL }, ['cardId', 'version', 'result']) },
-  { name: 'aigile_cards', description: `查卡。預設只查自己負責、未結案的（owner=me、status=open）；輪詢用 since（上次的 nextSince）。預設每張一列（原因、完成條件不帶，要看讀那張卡或 full=true）。${UNTRUSTED}`,
+  { name: 'aigile_cards', description: `查卡。預設只查自己負責、未結案的（owner=me、status=open）；輪詢用 since（上次的 nextSince）。預設每張一列（原因、完成條件不帶，要看讀那張卡或 full=true）。boardOrder＝人在看板排的順序，同一欄數字大的先做（只能讀）。${UNTRUSTED}`,
     inputSchema: obj({ owner: str('me（預設）、any，或 participantId'), status: str('open（預設）、all，或單一狀態：待整理、待處理、進行中、待確認、受阻、已完成、已封存'),
       q: str('關鍵字（至少 2 字）'), project: str('專案代號'), parent: CARD_ID, since: str('增量：上次回傳的 nextSince'), limit: { type: 'integer', minimum: 1, maximum: 100 }, full: { type: 'boolean', description: '回完整欄位（舊格式），預設 false＝精簡' } }) },
   { name: 'aigile_card_update', description: '改自己負責的卡。單獨帶 parent 設母卡，或帶 releaseCardId 設上線版本（兩者都可用卡號或 null）。version 不帶會先讀最新版本再改。',

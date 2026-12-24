@@ -6,7 +6,14 @@ import { FlowStatusModal } from '../../../card/components/flow-status-modal';
 import { NOTE_TYPE, isClosedStatus, type Card } from '../../../../shared/cards';
 import { L, t } from '../../../../shared/i18n';
 import { statusName, useWork } from '../../work/context';
-import { boardColumns, columnOfCard, COLUMNS, hiddenIn, type BoardColumn } from '../../work/logic';
+import {
+  boardColumns,
+  byCardOrder,
+  columnOfCard,
+  COLUMNS,
+  hiddenIn,
+  type BoardColumn,
+} from '../../work/logic';
 import { useArchived, useBoardColumns } from '../../work/queries';
 import { setFilters, setWorkState } from '../../work/store';
 import { useWide } from '../../work/use-wide';
@@ -37,7 +44,10 @@ function useBoard() {
     cards,
     active,
     visible,
-    cardsOf: (column: BoardColumn) => cards.filter(c => columnOfCard(columns, c) === column),
+    cardsOf: (column: BoardColumn) => {
+      const list = cards.filter(c => columnOfCard(columns, c) === column);
+      return isClosedStatus(column.category) ? list : list.sort(byCardOrder); // 已完成、已封存照時間排
+    },
     hiddenFor: (column: BoardColumn) =>
       column === first(column.category) ? hiddenIn(work.cache, work.project, column.category, work.state) : 0,
   };
@@ -51,19 +61,25 @@ export function BoardView({ onOpen }: { onOpen: (cardId: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const edges = useBoardEdges(ref, board.wide);
   const [flowTarget, setFlowTarget] = useState<{ cardId: string; close: boolean } | null>(null);
-  const drag = useBoardDrag(board.columns, onOpen, (cardId, close) => setFlowTarget({ cardId, close }));
   const { me, readOnly } = useWork();
   const projects = useProjects().data;
   const picked = board.cards.filter(c => state.batchSel.includes(c.cardId));
   const human = me.memberType === 'human';
-  const canDrag = (c: Card) =>
-    board.wide &&
+  const canOrder = () => human && !readOnly;
+  const canMove = (c: Card) =>
     !readOnly &&
     (c.type !== NOTE_TYPE || human) &&
     (!c.flow ||
       (human &&
         (isAdminOf(projects, me.participantId) ||
           !!projects?.leaders?.[c.project]?.includes(me.participantId))));
+  const drag = useBoardDrag({
+    columns: board.columns,
+    openCard: onOpen,
+    openFlow: (cardId, close) => setFlowTarget({ cardId, close }),
+    canOrder,
+    canMove,
+  });
 
   function loadArchivedOnce() {
     if (!cache.archived.fetched && !archived.loading) archived.load(false);
@@ -116,8 +132,10 @@ export function BoardView({ onOpen }: { onOpen: (cardId: string) => void }) {
               hidden={board.hiddenFor(column)}
               onOpen={onOpen}
               onShowArchived={showArchived}
-              draggable={canDrag}
-              over={drag.over === column.key}
+              canOrder={canOrder}
+              canMove={canMove}
+              wide={board.wide}
+              over={drag.over?.key === column.key ? drag.over : undefined}
             />
           );
         })}
@@ -161,7 +179,9 @@ function BoardTools(props: {
   const dragHint = cards.length > 0;
   return (
     <div className="board-tools">
-      <span className="muted small">{dragHint ? t('拖曳卡片到其他欄可以改狀態') : ''}</span>
+      <span className="muted small">
+        {dragHint ? t('上下拖曳卡片可以調整順序，拖到其他欄可以改狀態') : ''}
+      </span>
       <span className="grow" />
       <span className="muted small">{t(`已封存 ${cache.archived.count} 張（完成滿 7 天自動收起）`)}</span>
       <button type="button" className="link small" id="toggle-archived" onClick={onToggleArchived}>

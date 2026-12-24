@@ -178,3 +178,40 @@ export function columnOfCard(columns: BoardColumn[], card: Card) {
     first(category)
   );
 }
+
+const seqOf = (c: Card) => Number(/^C-(\d+)$/.exec(c.legacyId || '')?.[1] ?? 0);
+/** 欄內由上到下：順序值大的在上面，同值時新的在上面（跟 src/card-order.js 一致） */
+export const byCardOrder = (a: Card, b: Card) =>
+  (b.boardOrder ?? 0) - (a.boardOrder ?? 0) || seqOf(b) - seqOf(a);
+
+/** 要放在哪張卡旁邊；空物件＝最上面 */
+export interface CardPlace {
+  before?: string;
+  after?: string;
+}
+
+/** 放開滑鼠：below 是放開位置下方那張（沒有就是欄尾）。位置沒變回 null */
+export function placeFromDrop(ids: string[], moving: string, below: string | undefined): CardPlace | null {
+  const from = ids.indexOf(moving);
+  const rest = ids.filter(id => id !== moving);
+  const to = below === undefined ? rest.length : rest.indexOf(below);
+  if (to < 0 || from === to) return null;
+  if (below !== undefined) return { before: below };
+  return rest.length ? { after: rest.at(-1) } : {};
+}
+
+export type CardStep = 'top' | 'up' | 'down';
+/** 選單的上移、下移、移到最上面；不能再移就回 null。篩選中看不到上面還有沒有卡，最上面一律可按 */
+export function placeFromStep(
+  ids: string[],
+  moving: string,
+  step: CardStep,
+  filtered = false,
+): CardPlace | null {
+  const at = ids.indexOf(moving);
+  if (at < 0) return null;
+  if (step === 'top') return at > 0 || filtered ? {} : null;
+  const next = ids[step === 'up' ? at - 1 : at + 1];
+  if (!next) return null;
+  return step === 'up' ? { before: next } : { after: next };
+}
