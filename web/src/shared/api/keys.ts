@@ -5,6 +5,8 @@ const ws = workspaceId || 'default';
 export const keys = {
   health: () => [ws, 'health'] as const,
   me: (token: string | null) => [ws, 'me', token] as const,
+  /** 失效用：不管登入碼是哪個都比對得到（me(null) 比對不到帶登入碼的快取） */
+  anyMe: () => [ws, 'me'] as const,
   projects: () => [ws, 'projects'] as const,
   participants: () => [ws, 'participants'] as const,
   accountPermissions: () => [ws, 'account-permissions'] as const,

@@ -1,8 +1,10 @@
 # Fork maintenance decisions
 
-## 2026-12-24 — Skip macOS Intel in CI
+## 2026-12-24 — Skip the Intel macOS CI job
 
-The owner asked to skip the `macos-15-intel` CI job. The full suite runs on Linux, Windows and PostgreSQL; the release workflow reuses the same CI, so releases are no longer tested on macOS either. When it was removed, `messages-regression.spec.ts:186` had failed there twice in one run without a known cause. Reopen if a macOS-only bug is reported or a stable macOS runner is available.
+The owner asked to skip `test (macos-15-intel)`. GitHub did not assign a runner for it on #61, so it failed without running a step. The name stays as a skipped job because main requires it. This applies to every CI run, including the one before a release, so nothing is tested on macOS. Reopen if a macOS-only defect is reported or a reliable macOS runner is available.
+
+Later the same day the owner approved removing `test (macos-15-intel)` from the required checks on main, so the skipped job is no longer needed there and can be dropped. Before the skip, `messages-regression.spec.ts:186` failed twice on that runner in one run of #74, without a known cause.
 
 ## 2026-12-23 — Merge #40 and release 2.1.0
 

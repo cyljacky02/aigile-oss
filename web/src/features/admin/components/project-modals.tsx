@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
@@ -258,10 +258,7 @@ export function NewProjectModal({
           repoErr = (e2 as Error).message;
         }
       }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-      ]);
+      await refreshProjects(qc);
       toast(
         repoErr
           ? L(`已新增專案「${nm}」，但程式庫沒存：${repoErr}`, `Created "${nm}", repo failed: ${repoErr}`)

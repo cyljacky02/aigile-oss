@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
-import { useProjects } from '../../../shared/api/queries';
+import { refreshProjects, useProjects } from '../../../shared/api/queries';
 import { adminIdsOf } from '../../../shared/permissions/members';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
@@ -83,10 +83,7 @@ export function AdminAccountsSection({
       const changes = entries.map(([id, crossRole]) => ({ id, crossRole }));
       await api('/api/members/matrix', { method: 'PUT', body: { changes } });
       setCrossDraft({});
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-      ]);
+      await refreshProjects(qc);
       toast(L('已儲存', 'Saved'));
     } catch (err) {
       toast((err as Error).message);
@@ -184,10 +181,7 @@ export function AdminAccountsSection({
         method: 'PUT',
         body: { role: grant ? 'admin' : 'member' },
       });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.projects() }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-      ]);
+      await refreshProjects(qc);
       toast(
         grant
           ? L(`已設 ${p.name} 為管理員，他會收到通知。`, `${p.name} is now an admin and will be notified.`)

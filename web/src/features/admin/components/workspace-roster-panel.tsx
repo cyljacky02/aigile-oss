@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
+import { refreshProjects } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
@@ -61,8 +62,7 @@ export function WorkspaceRosterPanel({ meId, onOpenInvites }: { meId: string; on
       });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['workspace', 'roster-full'] }),
-        qc.invalidateQueries({ queryKey: keys.participants() }),
-        qc.invalidateQueries({ queryKey: keys.projects() }),
+        refreshProjects(qc),
       ]);
       toast(L('已更新權限', 'Role updated'));
     } catch (err) {

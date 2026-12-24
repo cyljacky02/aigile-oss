@@ -66,7 +66,7 @@ export function MyProjectsPane(props: {
       setEdits({});
       props.onDirtyChange(false);
       await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.me(null) }),
+        qc.invalidateQueries({ queryKey: keys.anyMe() }),
         qc.invalidateQueries({ queryKey: keys.participants() }),
       ]);
       toast(L('已儲存我的角色', 'My roles saved'));
