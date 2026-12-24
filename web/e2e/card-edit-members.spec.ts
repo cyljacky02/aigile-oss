@@ -55,3 +55,50 @@ test('編輯卡片只列同專案成員，別專案的原負責人標明可改�
     .poll(async () => (await call(server, s.token, `/api/cards/${card}`)).owner?.participantId)
     .toBe(inside);
 });
+
+test('已加入專案但沒設角色的管理員可以指派，沒加入的管理員不列', async ({ page, server }) => {
+  const s = await setup(server);
+  const admin = async (name: string, projects: string[]) => {
+    const r = await call(server, s.token, '/api/join', 'POST', { name });
+    const id = r.participant.participantId as string;
+    if (projects.length) await call(server, s.token, `/api/participants/${id}/projects`, 'PUT', { projects });
+    sql(server, 'UPDATE participants SET is_admin = 1 WHERE id = ?', id); // 任免要再驗證身分，這裡直接設
+    return id;
+  };
+  const joined = await admin('已加入的管理員', ['預設專案']);
+  const outside = await admin('沒加入的管理員', []);
+  const people = (await call(server, s.token, '/api/participants')).items;
+  const find = (id: string) => people.find((p: { participantId: string }) => p.participantId === id);
+  expect(find(joined).projects).toEqual(['預設專案']);
+  expect(find(joined).projectRoles['預設專案']).toBeFalsy();
+  expect(find(outside).projects).toEqual([]);
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openApp(page, server, '/p/main/work');
+  await page.locator('[data-tb-card-new]').click();
+  const modal = page.getByTestId('new-card-form');
+  await modal.locator('[name="title"]').fill('給管理員的卡');
+  await modal.locator('button[aria-label^="負責人"]').click();
+  await expect(option(page, s.aiId)).toHaveCount(1);
+  await expect(option(page, outside)).toHaveCount(0);
+  await expect(option(page, joined)).toHaveCount(1);
+  await option(page, joined).click();
+  await page.getByTestId('new-card-submit').click();
+  const saved = async () =>
+    (await call(server, s.token, '/api/cards')).items.find(
+      (c: { title: string }) => c.title === '給管理員的卡',
+    );
+  await expect.poll(async () => (await saved())?.owner?.participantId).toBe(joined);
+
+  await page.goto(server.url + '/p/main/work');
+  await page.locator('[data-view="B"]:visible').click();
+  await page.locator(`.ctile[data-card="${(await saved()).cardId}"]`).click();
+  await page.locator('#card-drawer [data-act="edit"]').first().click();
+  await expect(field(page, '負責人')).not.toContainText('不在這個專案');
+  for (const label of ['負責人', '等誰']) {
+    await field(page, label).click();
+    await expect(option(page, joined)).toHaveCount(1);
+    await expect(option(page, outside)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
+});

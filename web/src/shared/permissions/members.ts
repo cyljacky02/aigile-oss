@@ -34,14 +34,21 @@ export function isReadOnly(
   return !!human && !!readOnly?.[projectId]?.includes(human);
 }
 
+/** 有沒有加入這個專案（跟伺服器的指派檢查一致）。管理員加入了就算，不必有專案角色；名單、人數、提及才用 memberIn */
+export function joinedIn(
+  p: Participant,
+  projectId: string,
+  list: { crossRoleIds?: readonly string[] } | undefined,
+) {
+  return !!list?.crossRoleIds?.includes(p.participantId) || !!p.projects?.includes(projectId);
+}
+
 /** 能不能當這個專案卡片的負責人、等誰（新增與編輯卡片共用）。humanOnly：人的紀錄只能給人 */
 export function canAssignIn(
   p: Participant,
   projectId: string,
   list:
     | {
-        adminId?: string | null;
-        adminIds?: readonly string[];
         crossRoleIds?: readonly string[];
         readOnly?: Record<string, string[]>;
       }
@@ -54,7 +61,7 @@ export function canAssignIn(
     p.status !== 'deleted' &&
     p.memberType !== 'system' &&
     (!humanOnly || p.memberType === 'human') &&
-    (!!list?.crossRoleIds?.includes(p.participantId) || memberIn(p, projectId, adminIdsOf(list))) &&
+    joinedIn(p, projectId, list) &&
     !isReadOnly(list?.readOnly, p, projectId)
   );
 }
