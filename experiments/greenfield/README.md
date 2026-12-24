@@ -7,6 +7,7 @@
 | 實驗 | 指令（在這個資料夾） | 結果 |
 | --- | --- | --- |
 | 全部 SQL 轉成 Drizzle，比對型別、執行計畫、大小 | `node codemod/extract.mjs && node codemod/run.mjs` | `results/codemod.json` |
+| 在有資料的資料庫實際執行兩種版本 | 接著 `node codemod/execute.mjs` | `results/execute.json` |
 | 八種 schema 變更、編輯器改名 | 接著 `node refactor/run.mjs` | `results/refactor.json` |
 | 三個模組的兩種寫法 | `npx tsc -p poc && node poc/measure.mjs` | `results/poc-size.json` |
 | 接回產品跑測試（先在根目錄 `npm run web:build`） | 在根目錄 `POC=drizzle NODE_OPTIONS="--import $PWD/experiments/greenfield/poc/product/register.mjs" node scripts/run-all.js kb- project- release-batch card-state workflow- backup-test cards-test`，`POC=native` 是另一版 | 27／27 |

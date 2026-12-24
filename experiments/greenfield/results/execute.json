@@ -1,0 +1,34 @@
+{
+ "statements": 1332,
+ "runs": 53163,
+ "touchedRows": 62057,
+ "bothError": 3564,
+ "statementsWithRows": 948,
+ "different": [
+  [
+   "login.js:252",
+   "different",
+   1,
+   1,
+   "SELECT p.*, o.status AS owner_status FROM participants p LEFT JOIN participants o ON o.id = p.owner_id WHERE p.token = $1"
+  ],
+  [
+   "login.js:254",
+   "different",
+   1,
+   1,
+   "SELECT p.*, o.status AS owner_status FROM participants p LEFT JOIN participants o ON o.id = p.owner_id WHERE p.token = $1 AND p.token NOT ILIKE 'h:%'"
+  ],
+  [
+   "login.js:260",
+   "different",
+   1,
+   1,
+   "SELECT p.*, d.id AS dv_id, d.revoked_at AS dv_revoked, d.expires_at AS dv_expires, d.last_used_at AS dv_last, d.login_provider AS dv_provider FROM devices d LEFT JOIN par"
+  ]
+ ],
+ "extraRowid": 47,
+ "emptyTables": [
+  "card_links"
+ ]
+}
