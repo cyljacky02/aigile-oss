@@ -160,15 +160,12 @@ export function AdminMembersSection(props: Props) {
     pj: string,
     next: Drafts,
     ro: { project: string; ids: string[] } | null,
-    myRole: string,
   ) {
     const before = ids.map(id => {
       const p = perm.byId(id)!;
       return {
         id,
-        ...(perm.cross(p) ? {} : { projects: [...perm.base(p).projects] }),
-        // 本來就在專案、只是沒角色的管理員：復原要把角色清掉（移出專案的人，角色伺服器會一起清）
-        ...(id === meId && myRole && perm.wasIn(p, pj) ? { projectRoles: { [pj]: '' } } : {}),
+        projects: [...perm.base(p).projects],
       };
     });
     const changes = createPerm(env, next).changes(); // 直接加入時草稿裡只有這次勾的人
@@ -191,10 +188,10 @@ export function AdminMembersSection(props: Props) {
           toast((err as Error).message);
         }
       };
-      toast(L(`已加入 ${names}`, `Added ${names}`), 10_000, {
-        label: L('復原', 'Undo'),
-        run: () => void undo(),
-      });
+      const added = L(`已加入 ${names}`, `Added ${names}`);
+      // 跨專案角色的人不能移出專案，伺服器會擋，所以不給復原
+      if (ids.some(id => perm.cross(perm.byId(id)!))) toast(added);
+      else toast(added, 10_000, { label: L('復原', 'Undo'), run: () => void undo() });
     } catch (err) {
       toast((err as Error).message);
     }
@@ -211,12 +208,17 @@ export function AdminMembersSection(props: Props) {
     if (myRole) draft.setRole(draft.byId(meId)!, project, myRole);
     // 管理員不能設唯讀
     const ro = asReadOnly
-      ? { project, ids: ids.filter(id => perm.byId(id)?.memberType === 'human' && !(myRole && id === meId)) }
+      ? {
+          project,
+          ids: ids.filter(
+            id => perm.byId(id)?.memberType === 'human' && !env.adminIds.includes(id) && id !== meId,
+          ),
+        }
       : null;
     setPicker(false);
     setDrafts(next);
     if (direct)
-      void addNow(ids, project, next, ro, myRole); // 加入沒有破壞性，直接儲存，10 秒內可復原
+      void addNow(ids, project, next, ro); // 加入沒有破壞性，直接儲存，10 秒內可復原
     else if (ro) setPendingRo(ro);
   }
 
@@ -317,7 +319,7 @@ export function AdminMembersSection(props: Props) {
 
   const q = pq.trim().toLowerCase();
   const projectList = permProjects.filter(pj => !q || projName(pj).toLowerCase().includes(q));
-  const members = env.people.filter(p => perm.member(p, project));
+  const members = env.people.filter(p => perm.inProj(p, project));
   const admin = perm.byId(env.adminIds[0]);
   const join = (projData as { join?: Record<string, JoinSetting> } | undefined)?.join?.[project];
   const changesIn = (pj: string) =>
@@ -377,7 +379,7 @@ export function AdminMembersSection(props: Props) {
                       {L(`${changesIn(pj)} 變更`, `${changesIn(pj)} changes`)}
                     </span>
                   )}
-                  <span className="muted small">{env.people.filter(p => perm.member(p, pj)).length}</span>
+                  <span className="muted small">{env.people.filter(p => perm.inProj(p, pj)).length}</span>
                 </button>
               ))}
               {!projectList.length && (
@@ -434,7 +436,7 @@ export function AdminMembersSection(props: Props) {
             {perm.canEdit(project) && (
               <JoinPanel project={project} projectName={projName(project)} join={join} />
             )}
-            {admin && perm.ghost(admin, project) && (
+            {admin && !perm.inProj(admin, project) && (
               <p className="muted small pm-admin-note">
                 {admin.name === '管理員'
                   ? L('管理員可以看所有專案', 'Admin can see every project')
@@ -442,8 +444,8 @@ export function AdminMembersSection(props: Props) {
                 {isAdmin && (
                   <>
                     {L(
-                      '，在這裡沒有角色所以不列在成員裡。',
-                      '; with no role here they are not listed as a member. ',
+                      '，還沒加入這個專案，所以不列在成員裡。',
+                      '; they have not joined this project, so they are not listed as a member. ',
                     )}
                     <button
                       type="button"
@@ -451,7 +453,7 @@ export function AdminMembersSection(props: Props) {
                       data-pm-goto-mem={admin.participantId}
                       onClick={() => gotoMember(admin.participantId)}
                     >
-                      {L('設定他在這個專案的角色', 'Set their role in this project')}
+                      {L('把他加入專案', 'Add them to a project')}
                     </button>
                   </>
                 )}

@@ -7,7 +7,7 @@ import { L, lang, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { toast } from '../../../shared/ui/toast';
 import './membership-section.css';
-import { adminIdsOf } from '../../../shared/permissions/members';
+import { adminIdsOf, memberIn } from '../../../shared/permissions/members';
 
 type MemberP = Participant & {
   status?: string;
@@ -64,8 +64,6 @@ export function SettingsMembershipSection({
     p => p.status !== 'disabled' && p.status !== 'deleted' && p.memberType !== 'system',
   );
 
-  const memberIn = (p: MemberP, pj: string) =>
-    crossRoleIds.includes(p.participantId) || (p.projects ?? []).includes(pj);
   const roOf = (p: MemberP, pj: string) =>
     (p.readOnlyIn ?? []).includes(pj) || (projData?.readOnly?.[pj] ?? []).includes(p.participantId);
 

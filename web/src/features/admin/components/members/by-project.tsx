@@ -24,7 +24,7 @@ interface Props extends ViewActions {
 
 export function ProjectMembers(props: Props) {
   const { perm, project: pj, find, onFind } = props;
-  const members = perm.env.people.filter(p => perm.member(p, pj));
+  const members = perm.env.people.filter(p => perm.inProj(p, pj));
   const roles = [...new Set(members.map(p => roleIn(p, pj)).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, 'zh-Hant'),
   );

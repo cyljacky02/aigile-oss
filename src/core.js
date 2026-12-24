@@ -601,13 +601,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   });
 
   // 查詢帶 ?project= 時，人類的 role 換成那個專案的角色（未設定＝空字串）；沒帶給原本的值
-  // 管理員看得到、管得了所有專案，但在沒有專案角色的專案不算成員（名單、人數、團隊狀態、@所有人都不算）
-  const ghostAdminIn = (p, pj, admins) => !!p && p.kind === 'human' && admins.has(p.id) && !!pj && !projRoles[p.id]?.[pj];
+  // 加入專案的人就是成員，有沒有專案角色都一樣。管理員只有管理權、沒加入的專案不算成員（名單、人數、團隊狀態、@所有人都不算）
   function roleForProject(items, url, admins = null) {
     const pj = url?.searchParams.get('project');
     if (!pj || !PROJECTS.includes(pj)) return items;
     for (const it of items) if (it.memberType === 'human' && it.projectRoles) it.role = it.projectRoles[pj] || '';
-    return admins?.size ? items.filter(it => !(it.memberType === 'human' && admins.has(it.participantId) && !projRoles[it.participantId]?.[pj])) : items;
+    return admins?.size ? items.filter(it => !(it.memberType === 'human' && admins.has(it.participantId) && !it.projects?.includes(pj))) : items;
   }
   const settingsOf = p => ({
     roleKey: p.role_key, duties: p.duties, style: p.style, autonomy: p.autonomy,
@@ -1046,7 +1045,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     }
     const id = randId('msg');
     const createdAt = nowIso();
-    if (audience && project) { await loadProjectRoles(); const adminIds = adminOf.ids(people); for (const rid of [...recipientIds]) if (!projectsOf(people.get(rid)).includes(project) || ghostAdminIn(people.get(rid), project, adminIds)) recipientIds.delete(rid); } // 沒角色的管理員不通知
+    if (audience && project) for (const rid of [...recipientIds]) if (!projectsOf.joined(people.get(rid)).includes(project)) recipientIds.delete(rid); // 只通知加入的人；有管理權但沒加入的管理員不通知
     const reasons = new Map();
     for (const rid of recipientIds) reasons.set(rid, [audience ? 'all' : 'mention']);
     const replyPerson = replyTo && people.get(replyTo.author_id);
@@ -2303,13 +2302,12 @@ ${ending}`;
       loadProjectRoles(), db.all('SELECT project, description FROM project_descriptions')]);
     const counts = new Map(); // 在這裡數（GROUP BY 要排序，會再算一次讀取）
     for (const r of countRows) counts.set(r.project, (counts.get(r.project) || 0) + 1);
-    const adminIds = adminOf.ids(people);
     const inUse = (pj, d) => [...people.values()].filter(p => p.status === 'active' && listOf(p).includes(pj) && (p.kind === 'ai' ? p.role_key === d.key : projRoles[p.id]?.[pj] === d.role)).length;
     const descriptions = new Map(descRows.map(r => [r.project, r.description]));
     return projectRows.map(r => ({ id: r.id, name: r.name, workspaceId: workspaceOf(r), visibility: r.visibility, description: descriptions.get(r.id) || '', slug: slugs[r.id], code: projCodes[r.id] || null, archived: !!r.archived, createdAt: r.created_at, repo: repos[r.id] ? { url: repos[r.id].url, branch: repos[r.id].branch } : null, repositories: (repos[r.id]?.items || []).map(item => ({ ...item, hasReadKey: !!repoKeys[r.id]?.has(repoCanon(item.url)) })), // ；C-xxx 網址英文名；只帶有沒有讀取金鑰
       roles: (rdefs[r.id] || []).map(d => ({ ...d, createdByName: people.get(d.createdBy)?.name || null, inUse: inUse(r.id, d) })), // 本專案角色
       dm: dms[r.id] ? { ...dms[r.id], byName: people.get(dms[r.id].by)?.name || null } : { on: false, by: null, at: null, byName: null },
-      memberCount: [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && listOf(p).includes(r.id) && !ghostAdminIn(p, r.id, adminIds)).length,
+      memberCount: [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && listOf(p).includes(r.id)).length,
       openCards: counts.get(r.id) || 0 }));
   }
   async function projectsResponse(ctx, extra = {}) {

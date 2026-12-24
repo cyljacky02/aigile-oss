@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adminIdsOf, canAssignIn, isAdminOf, joinedIn } from './members.ts';
+import { adminIdsOf, canAssignIn, isAdminOf, memberIn } from './members.ts';
 
 test('every admin in adminIds counts as an admin, not only the first', () => {
   const list = { adminId: 'a', adminIds: ['a', 'b'] };
@@ -32,11 +32,11 @@ test('a platform admin viewing a workspace counts as its admin without being lis
 const person = (extra: object) => ({ participantId: 'p', name: 'P', memberType: 'human' as const, ...extra });
 
 test('joining counts from either member list format, with or without a project role', () => {
-  assert.equal(joinedIn(person({ projects: ['a'], projectRoles: { a: '' } }), 'a'), true);
-  assert.equal(joinedIn(person({ memberships: [{ project: 'a' }] }), 'a'), true);
-  assert.equal(joinedIn(person({ projects: ['b'] }), 'a'), false);
-  assert.equal(joinedIn(person({ memberships: [{ project: 'b' }] }), 'a'), false);
-  assert.equal(joinedIn(person({}), 'a'), false);
+  assert.equal(memberIn(person({ projects: ['a'], projectRoles: { a: '' } }), 'a'), true);
+  assert.equal(memberIn(person({ memberships: [{ project: 'a' }] }), 'a'), true);
+  assert.equal(memberIn(person({ projects: ['b'] }), 'a'), false);
+  assert.equal(memberIn(person({ memberships: [{ project: 'b' }] }), 'a'), false);
+  assert.equal(memberIn(person({}), 'a'), false);
 });
 
 test('a cross-project member who has not joined a private project cannot be assigned there', () => {

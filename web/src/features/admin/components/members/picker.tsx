@@ -1,5 +1,5 @@
 // 「＋ 加入成員」挑選面板（照舊版 permPickerHtml）：勾人時名下的 AI 列在下面；主人不在的 AI 鎖住
-// 管理員自己還不是這個專案的成員時列在最上面，勾了要選角色才能加入
+// 管理員自己還不是這個專案的成員時列在最上面，勾了可以順便選角色（不選也能加入）
 import { useState } from 'react';
 import { L, t, personName } from '../../../../shared/i18n';
 import { SearchInput } from '../../../../shared/ui/search-input';
@@ -33,8 +33,7 @@ export function MemberPicker({ perm, project: pj, choices, onCancel, onAdd }: Pr
     return env.isAdmin || (!projects.length && !perm.cross(p)) || projects.some(x => mine.includes(x));
   };
   const me = perm.byId(env.meId);
-  const self = env.isAdmin && me?.memberType === 'human' && !perm.member(me, pj) ? me : null;
-  const needRole = !!self && sel.includes(self.participantId) && !myRole;
+  const self = env.isAdmin && me?.memberType === 'human' && !perm.inProj(me, pj) ? me : null;
   const people = out.filter(p => p.memberType === 'human' && p !== self && humanOk(p));
   const humans = self ? [self, ...people] : people;
   const ownerIn = (a: AdminParticipant) => {
@@ -99,7 +98,7 @@ export function MemberPicker({ perm, project: pj, choices, onCancel, onAdd }: Pr
             testId="pm-pick-myrole"
             value={myRole}
             options={[
-              { value: '', label: L('選擇角色', 'Choose a role'), keep: true },
+              { value: '', label: L('角色（可不選）', 'Role (optional)'), keep: true },
               ...choices.filter(o => o.value),
             ]}
             onChange={setMyRole}
@@ -182,7 +181,7 @@ export function MemberPicker({ perm, project: pj, choices, onCancel, onAdd }: Pr
           type="button"
           className="btn primary"
           data-pm-pick-ok=""
-          disabled={!sel.length || needRole}
+          disabled={!sel.length}
           onClick={() => onAdd(sel, ro, self && sel.includes(self.participantId) ? myRole : '')}
         >
           {pending

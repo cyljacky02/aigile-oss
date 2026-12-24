@@ -1,18 +1,16 @@
 // 下拉裡的人與每個選項有幾張
-import { useProjects } from '../../../../shared/api/queries';
 import type { Participant } from '../../../../shared/api/types';
 import { NOTE_TYPE, cardColumn, type Card } from '../../../../shared/cards';
 import { lang } from '../../../../shared/i18n';
-import { adminIdsOf, memberIn } from '../../../../shared/permissions/members';
+import { memberIn } from '../../../../shared/permissions/members';
 import { useWork } from '../../work/context';
 import { matchFilters, matchTime, NONE_OWNER, typeOf, type FilterColumn } from '../../work/logic';
 
 /** 這個專案的成員，加上不在名單裡但手上有卡的、已經勾了的 */
 export function useFilterPeople() {
   const { project, people, all, state } = useWork();
-  const adminIds = adminIdsOf(useProjects().data);
   const list = people
-    .filter(p => p.status !== 'disabled' && memberIn(p, project, adminIds))
+    .filter(p => p.status !== 'disabled' && memberIn(p, project))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   const more = new Set(state.owners);
   for (const c of all)
