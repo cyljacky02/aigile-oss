@@ -1,5 +1,15 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — One backend modernization: TypeScript, Hono, Zod and Drizzle
+
+The owner widened the modernization to the whole backend and fixed the target: Node.js, strict TypeScript, Hono, Zod, Drizzle ORM first with parameterized raw SQL where it is needed (option D of the [evaluation](../research/greenfield-data-layer.md)), a Drizzle schema as the source of truth, Drizzle Kit to generate migrations, and a minimal runner of our own to execute them. PostgreSQL 17 is the minimum and 18 is recommended. The SQL checker proposed in PR #56 is not built. Everything is converted in one initiative with one coordinated release, in many PRs.
+
+- **Replaces:** "ORM or query builder … open" and "older supported versions are not dropped" in "PostgreSQL only, Node.js only" (2026-12-23), and "Existing SQL does not have to be converted first" in "Merge the modernization into main after Phases 1 and 2" (2026-12-23).
+- **Authorized now:** audit, design, local experiments, an end-to-end PoC, a revised ADR and a roadmap. Until the owner approves the architecture and the roadmap: do not merge PRs, change the production backend, mark the ADR as accepted, migrate live databases, create paid resources or do anything irreversible to data.
+- **No paid services**, cloud accounts or provider-specific tests. PgBouncer support is optional.
+
+Reopen if a serious technical limit is shown with evidence that can be reproduced.
+
 ## 2026-12-23 — No macOS in CI
 
 The owner dropped every macOS job from CI: the server is never deployed there, and the owner's Mac is enough. CI runs on Linux and Windows. Members do run the watcher, launcher and setup scripts on Macs, so run the server suite on a Mac before a release that changes `public/*.mjs` or `packages/aigile-launcher`. Reopen if the server is to be supported on macOS.
