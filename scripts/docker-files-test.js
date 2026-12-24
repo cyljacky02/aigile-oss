@@ -101,10 +101,12 @@ try {
   }
 
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：伺服器會部署的兩個平台跑全套');
-  assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
+  assert.match(ci, /\non:\n  pull_request:\n    branches: \[main\]\n  workflow_call:\n  workflow_dispatch:\n\n/, 'CI：只有進 main 的 PR、發佈前與手動才跑');
+  assert.match(ci, /os: ubuntu-latest, postgres: 18[\s\S]*os: windows-latest, postgres: 18[\s\S]*os: ubuntu-latest, postgres: 16/, 'CI：伺服器會部署的兩個平台，最新和最舊支援的 PostgreSQL');
+  assert.match(ci, /runs-on: \$\{\{ matrix\.target\.os \}\}/, 'CI：照 matrix 跑');
+  assert.match(ci, /part: \[server, browser 1\/2, browser 2\/2\]/, 'CI：每一份都有人跑');
+  assert.match(ci, /needs: \[suite, upgrades, oldest-node, native-windows\]\n\s+if: always\(\)[\s\S]*check: \[test \(ubuntu-latest\), test \(windows-latest\), test-postgres\][\s\S]*= 'success success success success'/, 'CI：main 必要檢查要等每一份都通過');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
-  assert.match(ci, /postgres: \[18\][\s\S]*postgres: 16/, 'CI：最新和最舊支援的 PostgreSQL');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');
   assert.match(ci, /git ls-files --eol[\s\S]*w\/crlf/, 'CI：檢查 checkout 是 LF');
   assert.match(ci, /findBrowser/, 'CI：找不到瀏覽器就失敗，不默默略過畫面測試');

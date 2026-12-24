@@ -35,6 +35,12 @@ export function trackChild(kids, child) {
 
 export async function stopBrowsers(ws, kids) {
   const [server, ...browsers] = kids;
+  // Chrome helpers can hold the output pipes for about 15 seconds after Chrome itself exits, which delays 'close'.
+  // Windows still waits for them, because the profile folder stays locked until they are gone.
+  if (process.platform !== 'win32') for (const child of browsers) {
+    const release = () => { child.stdout?.destroy(); child.stderr?.destroy(); };
+    if (child.exitCode !== null || child.signalCode !== null) release(); else child.once('exit', release);
+  }
   const browsersClosed = Promise.all(browsers.map(child => closedChildren.get(child)));
   try {
     if (ws?.readyState === WebSocket.OPEN) {
