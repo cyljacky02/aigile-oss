@@ -31,10 +31,12 @@ const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
+let registered = 0; // 平台收到幾次等待腳本的登記
 const server = http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const base = `http://${req.headers.host}`;
   const r = await app(new Request(new URL(req.url, base), { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }), base);
+  if (req.method === 'POST' && req.url === '/api/me/online' && r.ok) registered++;
   res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -71,7 +73,7 @@ try {
   const m1 = mkWork('PO', po.tok);
   const w1 = runWait(m1.work, 'PO');
   await until(() => fs.existsSync(path.join(m1.dir, 'wait.pid')) && fs.readFileSync(path.join(m1.dir, 'wait.pid'), 'utf8').trim() === String(w1.p.pid), 8000, '第一個等待腳本寫 wait.pid');
-  await sleep(1500); // 等它登記完
+  await until(() => registered === 1, 15_000, '第一個向平台登記');
   const w2 = runWait(m1.work, 'PO');
   let r = await w2.done;
   assert.equal(r.code, 50, '第二個結束碼 50：' + r.lines.join('|')); assert.equal(r.lines.at(-1), `ALREADY_RUNNING ${w1.p.pid}`);
@@ -79,10 +81,12 @@ try {
   assert.equal(w1.p.exitCode, null, '第一個還在跑');
   // --replace：比對命令列確定是等待腳本才停掉它
   const w3 = runWait(m1.work, 'PO', ['--replace']);
-  r = await Promise.race([w1.done, sleep(60_000).then(() => null)]); // 最多等 60 秒，不卡到整支逾時
-  assert.ok(r && (w1.p.exitCode !== null || w1.p.signalCode !== null), '舊的被停掉（Linux／macOS 是被訊號停掉，exitCode 為 null、signalCode 有值）：' + w3.out().slice(-300));
+  await until(() => w1.p.exitCode !== null || w1.p.signalCode !== null, 60_000, '舊的被停掉：' + w3.out().slice(-300));
+  assert.ok((w1.p.exitCode !== null || w1.p.signalCode !== null), '舊的被停掉（Linux／macOS 是被訊號停掉，exitCode 為 null、signalCode 有值）：' + w3.out().slice(-300));
   await until(() => /--replace：已停掉舊的等待腳本/.test(w3.out()), 15000, '接手訊息');
-  assert.equal(fs.readFileSync(path.join(m1.dir, 'wait.pid'), 'utf8').trim(), String(w3.p.pid), 'wait.pid 換成新的');
+  // 停掉舊的之後才寫 wait.pid、向平台登記；要等它登記完才開下一個，不然先後會顛倒
+  await until(() => fs.readFileSync(path.join(m1.dir, 'wait.pid'), 'utf8').trim() === String(w3.p.pid), 15_000, 'wait.pid 換成新的');
+  await until(() => registered === 2, 15_000, '接手的向平台登記');
 
   // A 跨電腦：另一台（另一個資料夾）後登記 → 舊的被叫醒時 SUPERSEDED、不叫醒；新的照常 PENDING
   const m2 = mkWork('PO', po.tok);

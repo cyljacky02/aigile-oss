@@ -75,6 +75,10 @@ export interface Card {
   statusId?: number;
   statusName?: string;
   version: number;
+  /** 欄內順序：大的在上面，全專案共用 */
+  boardOrder?: number;
+  /** 最近一次手動排序的時間；排序不換 version，靠這個分新舊 */
+  boardMovedAt?: string;
   owner?: ParticipantRef | null;
   waitFor?: ParticipantRef | null;
   createdBy?: ParticipantRef | null;

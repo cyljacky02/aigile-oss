@@ -1,5 +1,43 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — CI runs the suite in parts
+
+Each platform runs one server job and two browser jobs. The owner chose two browser parts after trial runs: 11.4 minutes for one pull request, 29.1 without the split. Two pull requests at once still took 11.2 minutes each. With three parts, one took 10.7 minutes, but two at once took 12.4 and 11.5 because GitHub runs at most 20 jobs at a time for this account. Reopen if the Windows server job, now the slowest at 10 to 11 minutes, is split or gets much faster.
+
+## 2026-12-24 — A test that passes on retry counts as passed
+
+The owner accepted that `npm test` retries a failed test once and counts it as passed if the retry passes. Server tests used to fail the run in that case, which made agents look for defects in their own change. The run lists every such test as 偶發 (Playwright: flaky). Report those names; fix them separately unless the change caused them. Reopen if a real defect was hidden this way.
+
+## 2026-12-24 — Joining a project makes an admin a member, with or without a project role
+
+The owner decided that an admin who joined a project is a member like anyone else: listed, counted, mentionable, assignable and notified by `@all`, whether or not they have a project role. An admin who can only access or manage a project without joining is not a member and gets no `@all` notification. This replaces the older rule that hid admins without a project role. A project role is a job title and never decides membership. Creating a project joins its creator, and a cross-project role joins every project that is not private, so those admins start receiving `@all` there. They stop by leaving the project; with a cross-project role, another admin has to turn that role off first. Reopen if admins report unwanted notifications.
+
+## 2026-12-24 — Shared card order on the board
+
+- Unfinished columns use one manual card order per project, shared by everyone. It replaces sorting by recent activity there. Done and Archived stay sorted by time. Position expresses importance; there is no priority field.
+- Human project members who can edit may reorder, including workflow cards within a column. AI members can read the order but not change it. Moving workflow cards and notes between columns keeps its existing rules.
+- New cards, and cards that change column without a drop position, go to the top. A dropped card stays where it was dropped. With filters on, it goes directly before the visible card below it.
+- Desktop uses drag. Move up, move down and move to top cover narrow screens and keyboards. Touch drag is out of scope.
+- Reordering writes no card log, sends no notification and does not count as activity. The board load limit stays, but cards at the top of each column load first.
+
+Reopen if teams ask for personal orders, a priority field, or AI reordering.
+
+## 2026-12-24 — Local tests during development, CI only before main
+
+The owner chose a full local `npm test` as the check during development. Full CI takes 20 to 30 minutes and has flaky tests, so it runs only for pull requests into `main`, before a release, and by hand.
+
+- Feature work and merges into `integrate/*` need a passing local `npm test` on the final commit. Do not start or wait for CI there unless the owner asks.
+- Open a pull request into `main` only when the work is ready to merge. `main` stays protected, so full CI must pass; fix what it finds then.
+- When a test fails, run it alone and check whether the change touches it before treating it as your own defect. Report flaky tests by name.
+
+Windows and PostgreSQL problems can now surface late, at the pull request into `main`. Reopen if that happens often.
+
+## 2026-12-24 — Skip the Intel macOS CI job
+
+The owner asked to skip `test (macos-15-intel)`. GitHub did not assign a runner for it on #61, so it failed without running a step. The name stays as a skipped job because main requires it. This applies to every CI run, including the one before a release, so nothing is tested on macOS. Reopen if a macOS-only defect is reported or a reliable macOS runner is available.
+
+Later the same day the owner approved removing `test (macos-15-intel)` from the required checks on main, so the skipped job is no longer needed there and can be dropped. Before the skip, `messages-regression.spec.ts:186` failed twice on that runner in one run of #74, without a known cause.
+
 ## 2026-12-23 — Merge #40 and release 2.1.0
 
 The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.

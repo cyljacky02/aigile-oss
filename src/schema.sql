@@ -192,12 +192,16 @@ CREATE TABLE IF NOT EXISTS cards (
   is_release INTEGER NOT NULL DEFAULT 0,
   release_card_seq INTEGER REFERENCES cards(seq) ON DELETE SET NULL,
   status_id INTEGER,
+  board_order INTEGER NOT NULL DEFAULT 0,  -- 欄內順序，大的在上面
+  board_moved_at TEXT,                     -- 最近一次手動排序（增量同步用）
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cards_updated ON cards (updated_at);
 CREATE INDEX IF NOT EXISTS idx_cards_status ON cards (status);
+CREATE INDEX IF NOT EXISTS idx_cards_board_order ON cards (project, board_order);
+CREATE INDEX IF NOT EXISTS idx_cards_board_moved ON cards (board_moved_at);
 CREATE INDEX IF NOT EXISTS idx_cards_parent ON cards (parent_seq);
 CREATE INDEX IF NOT EXISTS idx_cards_release ON cards (release_card_seq);
 CREATE INDEX IF NOT EXISTS idx_cards_release_project ON cards (project, is_release);

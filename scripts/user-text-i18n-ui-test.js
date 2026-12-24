@@ -1,13 +1,11 @@
 // 英文介面不翻使用者打的字：每個使用者欄位都塞「剛好符合句型」的字（等甲T01＝字典的「等…」），逐頁找有沒有被換掉
 // 1. 看板、工作總覽、卡片詳情、要你處理、專案首頁、總覽、團隊、訊息、文件、設定：使用者的字照原文
-// 2. 第二輪：每個欄位塞一句字典裡整句就有的字，畫面上不能出現它的英文
+// 2. 第二輪（EXACT=1，由 user-text-exact-i18n-ui-test.js 跑）：每個欄位塞一句字典裡整句就有的字，畫面上不能出現它的英文
 // 3. 標題叫「等我回」「看板」「已完成」照原文；系統固定的字照樣是英文（欄名、側欄）
 // 本機暫存資料庫＋無頭 Chrome／Edge。用法：node scripts/user-text-i18n-ui-test.js（PROBE=1 只列出被翻的地方，不判紅）
 import './test-home.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { startKit, until, findBrowser, sleep } from './browser-kit.js';
 
 if (!findBrowser()) { console.log('user-text-i18n-ui-test：略過（找不到 Chrome／Edge）'); process.exit(0); }
@@ -136,7 +134,5 @@ try {
   console.log(`專案名建立：${p2.status}；塞了 ${no} 個欄位，被翻 ${found.size} 處`);
   for (const [k, v] of found) console.log(' -', k, '｜', v);
   if (!process.env.PROBE) assert.deepEqual([...found.keys()], [], '使用者打的字被翻了');
-  console.log('user-text-i18n-ui-test：全部通過');
-  // 第二輪：整句跟字典一樣的字（另開一個程序，資料庫重來）
-  if (!EXACT && !process.env.PROBE) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, EXACT: '1' }, stdio: 'inherit' }); assert.equal(r.status, 0, '整句那一輪'); }
+  console.log(`user-text-i18n-ui-test${EXACT ? '（整句那一輪）' : ''}：全部通過`);
 } finally { await kit.stop(); }

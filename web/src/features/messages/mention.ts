@@ -1,6 +1,7 @@
 // 群組輸入框打 @：誰可以選、送出時換成什麼收件人（舊版 mentionCandidates、resolveRecipients）
 import type { Participant } from '../../shared/api/types';
 import { store } from '../../shared/auth/store';
+import { memberIn } from '../../shared/permissions/members';
 
 export const ALL_NAME = '所有人';
 const MINE_RE = /@(我的所有 AI|All my AIs)(?![A-Za-z])/;
@@ -10,22 +11,19 @@ export interface MentionScope {
   /** 發到哪個專案；null＝跨專案 */
   project: string | null;
   meId: string;
-  adminIds?: readonly string[];
   readOnly?: Record<string, string[]>;
 }
 
 const humanOf = (p: Participant) => (p.memberType === 'ai' ? p.ownerParticipantId : p.participantId);
 
 export function mentionPeople(people: Participant[], scope: MentionScope): Participant[] {
-  const { project, meId, adminIds, readOnly } = scope;
+  const { project, meId, readOnly } = scope;
   return people.filter(p => {
     if (p.participantId === meId || p.status === 'disabled' || p.status === 'deleted') return false;
     if (p.memberType === 'system') return false;
     if (!project) return true;
-    if (!p.projects?.includes(project)) return false;
-    // 管理員在沒有專案角色的專案不算成員；唯讀的人不列
-    if (adminIds?.includes(p.participantId) && p.memberType === 'human' && !p.projectRoles?.[project])
-      return false;
+    // 沒加入的人（含只有管理權的管理員）與唯讀的人不列
+    if (!memberIn(p, project)) return false;
     return !readOnly?.[project]?.includes(humanOf(p) ?? '');
   });
 }

@@ -11,7 +11,7 @@
     if (document.hidden) h['X-Aigile-Bg'] = '1';
     var win = matchMedia('(max-width: 640px)').matches ? '/api/messages?limit=10' : '/api/messages?limit=300&span=12&min=20';
     var people = workspace && workspace !== 'default' ? '/api/roster' : '/api/participants';
-    ['/api/me', '/api/projects', people, '/api/team-status', '/api/cards?status=open&limit=200&offset=0&counts=1', win].forEach(function (p) { reqs[p] = fetch(p, { headers: h }); reqs[p].catch(function () {}); });
+    ['/api/me', '/api/projects', people, '/api/team-status', '/api/cards?status=open&order=board&limit=200&offset=0&counts=1', win].forEach(function (p) { reqs[p] = fetch(p, { headers: h }); reqs[p].catch(function () {}); });
     window.__aigileEarly = { token: t, workspaceId: workspace, reqs: reqs };
   } catch (e) {}
 })();

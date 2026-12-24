@@ -29,6 +29,7 @@ export async function tableNames(db) {
 export async function peekTestDb(file) {
   if (TEST_PG_URL) return openTestDb(file, { legacyProjects: false });
   const db = new DatabaseSync(file);
+  db.exec('PRAGMA busy_timeout = 5000'); // 伺服器剛好在寫就等一下，不要直接 database is locked
   return {
     async get(sql, ...args) { return db.prepare(sql).get(...args) ?? null; },
     async all(sql, ...args) { return db.prepare(sql).all(...args); },

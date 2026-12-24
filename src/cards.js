@@ -3,6 +3,7 @@
 // 「已驗證」必須由完成者以外的人或 AI 標記。
 // AI 建議（第三階段）：AI 只能建議改別人的卡片／替別人建卡，由人類採用或略過。
 // 決策卡片（第二階段）：只有指定決策者（人類）能決定；要求補充會把球丟回提案人，補充後自動回到決策者。AI 建議在後續階段。
+import { createCardOrder, topOfColumnsFirst } from './card-order.js';
 import { isBrief, slimCard, slimCardList } from './slim.js';
 import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
@@ -136,7 +137,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
   const view = (c, people) => ({
     cardId: pub(c), key: pub(c), legacyId: cardNo(c.seq), type: c.type, project: c.project, title: c.title, reason: c.reason, status: c.status, // key＝專案代號號；cardId 也是
     owner: ref(people, c.owner_id), next: c.next, blocker: c.blocker, waitFor: ref(people, c.wait_for_id), criteria: c.criteria,
-    createdBy: ref(people, c.created_by), createdAt: c.created_at, updatedAt: c.updated_at, version: c.version,
+    createdBy: ref(people, c.created_by), createdAt: c.created_at, updatedAt: c.updated_at, version: c.version, boardOrder: Number(c.board_order), ...(c.board_moved_at ? { boardMovedAt: c.board_moved_at } : {}),
     done: mark(people, c.done_by, c.done_at), verified: mark(people, c.verified_by, c.verified_at),
     ...(c.type === '決策' ? { decision: decisionView(c, people) } : {}),
     ...(c.merged_into ? { mergedInto: c.merged_into } : {}),
@@ -171,6 +172,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     }
   };
 
+  const cardOrder = createCardOrder({ db, nowIso });
   const releases = createCardReleases({ db, nowIso, ApiError, invalid, load, pub, projectsOf, assertWritable, requireEdit });
 
   // 指派（負責人、等誰）只能選同專案成員；跨專案擋下並說明
@@ -352,9 +354,12 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const status = q.get('status'), column = q.get('column'); // column=待確認 只回看板「等確認」那一欄（待確認＋做完還沒驗收），跟 counts.byColumn 同一個算法
     if (column && (column !== '待確認' || status || q.get('since'))) throw invalid('column 只能是「待確認」，而且不能跟 status、since 一起用');
     if (column) where.push(`(status IN ('待確認','已完成') AND type != '${NOTE}' AND (status = '待確認' OR (verified_at IS NULL AND type != '決策')))`);
+    else if (status === 'open' && q.has('order')) where.push(`(status IN ${UNFINISHED_SQL} OR (status = '已完成' AND verified_at IS NULL AND type NOT IN ('決策', '${NOTE}')))`); // 看板的「等確認」含做完還沒驗收的
     else if (status === 'open') where.push(`status IN ${UNFINISHED_SQL}`);
     else if (status) { where.push('status = ?'); args.push(checkStatus(status)); }
     else if (!q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
+    const boardFirst = q.has('order'); // 看板載入：各欄從最上面開始取
+    if (boardFirst && (q.get('order') !== 'board' || !(column || status === 'open') || q.get('owner') || q.get('since'))) throw invalid('order 只能是 board，並搭配 status=open 或 column，不能跟 owner、since 一起用');
     if (q.get('owner')) { where.push('owner_id = ?'); args.push(q.get('owner')); }
     if (q.get('type')) { where.push('type = ?'); args.push(checkType(q.get('type'))); }
     else if (me.kind !== 'human') where.push("type != '人類紀錄'"); // AI 平常的列表、增量不含
@@ -399,26 +404,39 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const small = (column || status === 'open' || ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成'].includes(status)) && !q.get('owner') && !q.get('since');
     let pool = small ? await db.all(`SELECT * FROM cards WHERE ${where.join(' AND ')}`, ...args) : null;
     if (column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) === column); } // 流程走完的不用另外驗收；先濾掉再分頁
+    if (boardFirst) {
+      if (!column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) !== '已完成'); }
+      // 做完還沒驗收的放在「等確認」；備忘固定放在第一個待辦欄（跟網頁的 columnOfCard 一致）
+      const shownAs = c => (columnOf(c) === '待確認' && c.status === '已完成' ? { ...c, status: '待確認', status_id: null }
+        : c.type === NOTE ? { ...c, status: '待處理', status_id: null } : c);
+      const columns = await projectBoard.columnKeys(pool.map(shownAs));
+      pool = topOfColumnsFirst(pool, c => columns.get(c.seq));
+    }
     // 增量同步要維持時間順序，才不會跨過 nextSince 游標。
     const rankExact = !!exactMatch && !rawSince;
     const exactRank = c => Number(rankExact && (kwSeq !== null ? c.seq === kwSeq : c.project === numberProject && c.proj_no === number));
     const order = rawSince ? 'updated_at ASC, seq ASC' : (search ? "CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END, " : '') + 'updated_at DESC, seq DESC'; // 搜尋：沒結案的排前面（完整卡號仍最前）
     const rows = small
-      ? pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq)).slice(offset, offset + limit + 1)
+      ? (boardFirst ? pool : pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq))).slice(offset, offset + limit + 1)
       : await db.all(`SELECT * FROM cards ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
         ORDER BY ${rankExact ? `CASE WHEN ${exactMatch} THEN 0 ELSE 1 END, ` : ''}${order} LIMIT ? OFFSET ?`, ...args, ...(rankExact ? exactArgs : []), limit + 1, offset);
     const hasMore = rows.length > limit;
     const items = rows.slice(0, limit);
     const people = await peopleMap(ctx);
     const stale = await staleHints();
-    let out = items;
+    let out = items, movedAt = '';
     if (q.get('since')) { // 增量同步：過時狀態會隨時間改變、卡片本身沒更新，所以把目前過時的卡也一併帶回
       const have = new Set(items.map(c => c.seq));
-      const extra = [...stale.keys()].filter(seq => !have.has(seq));
+      // 只改順序的卡 updated_at 不變，網頁要另外帶回才會跟著換位置。剛排完 10 秒內一律再帶：可能在上次同步讀完之後才寫進去。
+      // AI 不帶：排順序不算卡片有變，不該讓輪詢的 AI 以為有事要處理；順序在一般列表就讀得到
+      const reordered = me.kind === 'human' ? await db.all('SELECT seq FROM cards WHERE board_moved_at > ? OR board_moved_at > ?', sinceAt, new Date(Date.now() - 10_000).toISOString()) : [];
+      const extra = [...new Set([...stale.keys(), ...reordered.map(c => c.seq)])].filter(seq => !have.has(seq));
       if (extra.length) out = [...items, ...(await db.all(`SELECT * FROM cards WHERE seq IN (SELECT value FROM json_each(?))
         AND ${canReadProject}${pf ? ' AND ' + pf.sql : ''}`,
       JSON.stringify(extra), ...scope, ...(pf ? pf.args : [])))].filter(c => me.kind === 'human' || c.type !== NOTE || q.get('type') === NOTE)
         .filter(c => !isolatedFrom(me) || projectsOf(me).includes(c.project)); // 過時提示的卡也只能是看得到的專案（曾經會帶出別專案的卡）
+      const moved = new Set(reordered.map(c => c.seq));
+      movedAt = out.reduce((m, c) => (moved.has(c.seq) && c.board_moved_at > m ? c.board_moved_at : m), ''); // 游標跟著往前，不然沒有別的更新時會一直重送
     }
     let counts;
     if (q.get('counts') === '1') { // 已封存總數＋未結案總數與看板上限（依可見專案）
@@ -448,7 +466,7 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
       projectBoard.cardFields(out),
     ]);
     const lastItem = items[items.length - 1];
-    const nextSince = (hasMore && lastItem ? `${lastItem.updated_at}|${lastItem.seq}` : items.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), sinceAt || '')) || sinceAt || null;
+    const nextSince = boardFirst ? (offset ? null : pool.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), '') || null) : (hasMore && lastItem ? `${lastItem.updated_at}|${lastItem.seq}` : items.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), movedAt > (sinceAt || '') ? movedAt : sinceAt || '')) || sinceAt || null;
     const noFlow = me.kind !== 'human' && q.get('project') && projectsOf(me).includes(q.get('project')) ? await flowWarning(q.get('project')) : null;
     const parentInfo = await parents.summaries(out.filter(c => projectsOf(me).includes(c.project)));
     // 關鍵字搜尋回真正的總數（畫面顯示「共 N 張」，往下分頁看完）
@@ -577,6 +595,21 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     const id = Number((await readJson(req)).statusId);
     if (!Number.isSafeInteger(id) || id < 1) throw invalid('statusId 必須是看板欄位 ID');
     return { cardId: pub(card), project: card.project, status: card.status, ...await projectBoard.move(card, id), version: Number(card.version) + 1 };
+  });
+  // 欄內上下排：before／after 擇一放在那張卡旁邊，都不給就放最上面
+  route('PUT', '/api/cards/:id/board-order', async ({ me, params, req }) => {
+    if (me.kind !== 'human') throw new ApiError(403, 'HUMAN_ONLY', '卡片順序由人決定，AI 只能讀。');
+    const card = await load(params.id, me);
+    if (!projectsOf(me).includes(card.project)) throw notFound();
+    await assertWritable(me, card.project);
+    const { before, after } = await readJson(req);
+    if (before && after) throw invalid('before 和 after 只能給一個');
+    const anchor = before || after ? await load(String(before || after), me) : null;
+    if (anchor && (anchor.seq === card.seq || anchor.project !== card.project)) throw invalid('要放在同專案的另一張卡旁邊');
+    await markByFlow([card]);
+    if (CLOSED_ST.includes(columnOf(card))) throw new ApiError(409, 'CARD_CLOSED', '已完成、已封存的卡照時間排，不能手動調整順序。');
+    if (anchor?.status === '已封存') throw new ApiError(409, 'CONFLICT', '旁邊那張卡剛被封存，請再排一次。');
+    return { cardId: pub(card), project: card.project, ...await cardOrder.place(card, anchor, !!before) };
   });
   route('POST', '/api/cards/:id/parent-prompt', async ({ ctx, me, params }) => {
     const c = await load(params.id, me);

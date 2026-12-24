@@ -3,7 +3,7 @@ import { call, requestId } from './board-helpers';
 import { tokenLogin } from './settings-helpers';
 import { react, test } from './server';
 
-test('administrators without a project role can manage it without appearing in its roster', async ({
+test('an administrator is a member of the projects they joined, with or without a role, and only of those', async ({
   page,
   server,
 }) => {
@@ -20,35 +20,40 @@ test('administrators without a project role can manage it without appearing in i
   await expect(profile).toContainText('管理員');
   await expect(profile).not.toContainText('Sponsor');
 
-  const { id: project, slug } = await call(server, admin.token, '/api/projects', 'POST', { name: 'Testing' });
+  const create = (name: string) => call(server, admin.token, '/api/projects', 'POST', { name });
+  const { id: project, slug } = await create('Testing');
+  const { id: outside, slug: outsideSlug } = await create('Outside');
   const memberId = member.participant.participantId;
   const otherId = other.participant.participantId;
+  // 管理員留在 Testing（沒設角色），離開 Outside（只剩管理權）
   await call(server, admin.token, '/api/members/matrix', 'PUT', {
     changes: [
-      { id: memberId, projects: [main, project] },
-      { id: otherId, projects: [project] },
+      { id: adminId, projects: [main, project] },
+      { id: memberId, projects: [main, project, outside] },
+      { id: otherId, projects: [project, outside] },
     ],
   });
-  await call(server, admin.token, `/api/participants/${memberId}/project-roles`, 'PUT', {
-    roles: { [project]: 'BA' },
-  });
-  await call(server, admin.token, `/api/participants/${adminId}/project-roles`, 'PUT', {
-    roles: { [main]: 'PO' },
-  });
   const { items } = await call(server, admin.token, '/api/projects');
-  expect(items.find((item: { id: string }) => item.id === project).memberCount).toBe(2);
-  for (const endpoint of ['/api/participants', '/api/team-status']) {
-    const result = await call(server, member.token, endpoint + '?project=' + encodeURIComponent(project));
-    expect(
-      (result.members ?? result.items).map((item: { participantId: string }) => item.participantId),
-    ).not.toContain(adminId);
-  }
+  const count = (id: string) => items.find((item: { id: string }) => item.id === id).memberCount;
+  expect([count(project), count(outside)]).toEqual([3, 2]);
+  const listed = async (endpoint: string, id: string) => {
+    const result = await call(server, member.token, `${endpoint}?project=${encodeURIComponent(id)}`);
+    return (result.members ?? result.items).some(
+      (item: { participantId: string }) => item.participantId === adminId,
+    );
+  };
+  for (const endpoint of ['/api/participants', '/api/team-status'])
+    expect([await listed(endpoint, project), await listed(endpoint, outside)], endpoint).toEqual([
+      true,
+      false,
+    ]);
   const pending = async () =>
     (await call(server, admin.token, '/api/notifications?status=pending')).items.length;
-  const count = await pending();
+  const before = await pending();
+  // 沒加入的專案 @所有人 不通知管理員；加入的就算沒角色也通知
   for (const [id, expected] of [
-    [project, count],
-    [main, count + 1],
+    [outside, before],
+    [project, before + 1],
   ]) {
     await call(server, member.token, '/api/messages', 'POST', {
       project: id,
@@ -59,11 +64,12 @@ test('administrators without a project role can manage it without appearing in i
     expect(await pending()).toBe(expected);
   }
   await page.goto(server.url + '/members');
-  await page.locator(`[data-pm-proj="${project}"]`).click();
+  await page.locator(`[data-pm-proj="${outside}"]`).click();
   await expect(page.locator('.pm-dtitle')).toContainText('2 人');
   await expect(page.locator('.pm-admin-note')).toContainText('管理員 林志明 可以看所有專案');
   await expect(page.locator('.pm-table .c-name').filter({ hasText: '林志明' })).toHaveCount(0);
-  await page.locator(`[data-pm-proj="${main}"]`).click();
+  await page.locator(`[data-pm-proj="${project}"]`).click();
+  await expect(page.locator('.pm-dtitle')).toContainText('3 人');
   await expect(page.locator('.pm-table .c-name').filter({ hasText: '林志明' })).toBeVisible();
   await expect(page.locator('.pm-admin-note')).toHaveCount(0);
 
@@ -74,12 +80,18 @@ test('administrators without a project role can manage it without appearing in i
     ownerId: memberId,
   });
   const path = '/p/' + encodeURIComponent(slug || project);
+  const mentionable = async (where: string) => {
+    await page.goto(server.url + where + '/messages');
+    await page.getByRole('button', { name: /提及成員/ }).click();
+    const list = page.locator('[role=listbox]:visible');
+    await expect(list).toContainText('王大明');
+    return list;
+  };
   await tokenLogin(page, server, member.token, path + '/messages');
-  const mention = page.getByRole('button', { name: /提及成員/ });
-  await mention.click();
-  const mentions = page.locator('[role=listbox]:visible');
-  await expect(mentions).toContainText('王大明');
-  await expect(mentions).not.toContainText('林志明');
+  await expect(await mentionable(path)).toContainText('林志明');
+  await expect(await mentionable('/p/' + encodeURIComponent(outsideSlug || outside))).not.toContainText(
+    '林志明',
+  );
   await page.goto(server.url + path + '/work');
   await page.locator(`[data-card="${cardId}"]:visible`).click();
   if (react) {
@@ -90,5 +102,5 @@ test('administrators without a project role can manage it without appearing in i
   }
   const options = page.locator('#card-drawer [data-ho-to] option');
   await expect(options.filter({ hasText: '王大明' })).toHaveCount(1);
-  await expect(options.filter({ hasText: '林志明' })).toHaveCount(0);
+  await expect(options.filter({ hasText: '林志明' })).toHaveCount(1);
 });

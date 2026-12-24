@@ -4,9 +4,9 @@ import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
-import { useParticipants, useProjects } from '../../../shared/api/queries';
+import { useParticipants } from '../../../shared/api/queries';
 import { L, t } from '../../../shared/i18n';
-import { adminIdsOf, memberIn } from '../../../shared/permissions/members';
+import { memberIn } from '../../../shared/permissions/members';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { toast } from '../../../shared/ui/toast';
 import { useWorkflowConfig } from '../queries';
@@ -35,7 +35,6 @@ export function FlowAutomationPanel({ project }: { project: string }) {
   });
   const workflow = useWorkflowConfig(project);
   const participants = useParticipants();
-  const projects = useProjects();
   const [tab, setTab] = useState<Tab>('conns');
   const [selected, setSelected] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('log');
@@ -53,9 +52,8 @@ export function FlowAutomationPanel({ project }: { project: string }) {
   const flows = ((workflow.data?.flows ?? []) as unknown as UsageFlow[]).filter(f =>
     f.steps?.some(s => s.version === 2),
   );
-  const adminIds = adminIdsOf(projects.data);
   const people = (participants.data ?? [])
-    .filter(p => p.memberType === 'human' && p.status !== 'deleted' && memberIn(p, project, adminIds))
+    .filter(p => p.memberType === 'human' && p.status !== 'deleted' && memberIn(p, project))
     .map(p => ({ id: p.participantId, name: p.name }));
   const conn = data.connections.find(c => c.id === selected) ?? null;
 

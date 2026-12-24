@@ -62,10 +62,11 @@ test('members-perm: 管理員灰字、分組、加入面板、依成員、唯讀
   await page.locator(`[data-pm-proj="${pj}"]`).click();
   const title = page.locator('.pm-dtitle');
   await expect(title).toContainText('testing');
-  await expect(title).toContainText('1 人');
-  await expect(page.locator('.pm-admin-note')).toContainText(`管理員 王小明 可以看所有專案`);
-  await expect(page.locator('.pm-table .c-name')).toHaveCount(1);
-  await expect(page.locator('.pm-grp-tr').first()).toContainText('人 · 1');
+  // 建立專案的管理員有加入，沒設角色也算成員
+  await expect(title).toContainText('2 人');
+  await expect(page.locator('.pm-admin-note')).toHaveCount(0);
+  await expect(page.locator('.pm-table .c-name')).toHaveCount(2);
+  await expect(page.locator('.pm-grp-tr').first()).toContainText('人 · 2');
 
   // 加入面板：勾人後名下 AI 才列在下面；沒有其他變更就直接儲存，可復原
   await page.locator('[data-pm-pick]').click();

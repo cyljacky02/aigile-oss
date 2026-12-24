@@ -5,6 +5,7 @@ import { useWork } from '../../work/context';
 import { setWorkState } from '../../work/store';
 import { toast } from '../../../../shared/ui/toast';
 import { CardId, FamilyBadge, TypeTag, WhoLine } from './card-bits';
+import { OrderMenu } from './order-menu';
 import { DoneCheck, useVerifyRules } from './done-bar';
 import { useBoardWrites } from '../../work/writes';
 
@@ -74,19 +75,31 @@ interface Props {
   card: Card;
   onOpen: (cardId: string) => void;
   draggable: boolean;
+  /** 能拖到別欄（流程卡要有流程管理權限） */
+  movable: boolean;
+  /** 這一欄看得到的卡，由上到下；不能排順序就不給 */
+  siblings?: string[];
+  /** 插入線畫在這張的上面或下面 */
+  mark?: 'before' | 'after';
 }
 
-export function BoardTile({ card, onOpen, draggable }: Props) {
+export function BoardTile({ card, onOpen, draggable, movable, siblings, mark }: Props) {
   const { title } = useWork();
   const selectable = useSelectable();
   const titleButton = useRef<HTMLButtonElement>(null);
   const cardTitle = title(card);
   const flow = card.flow;
   const flowHint = L(
-    draggable ? '拖曳後可選擇流程步驟並填寫原因。' : '唯讀或沒有流程管理權限，無法拖曳此卡。',
-    draggable
+    movable
+      ? '拖曳後可選擇流程步驟並填寫原因。'
+      : siblings
+        ? '可以上下調整順序；沒有流程管理權限，不能換欄。'
+        : '唯讀或沒有流程管理權限，無法拖曳此卡。',
+    movable
       ? 'Drag to choose a workflow step and enter a reason.'
-      : 'Read-only users and non-managers cannot drag this workflow card.',
+      : siblings
+        ? 'You can reorder this card, but only workflow managers can move it to another column.'
+        : 'Read-only users and non-managers cannot drag this workflow card.',
   );
   const open = () => {
     titleButton.current?.focus({ preventScroll: true });
@@ -94,7 +107,7 @@ export function BoardTile({ card, onOpen, draggable }: Props) {
   };
   return (
     <div
-      className={flow?.urgent ? 'ctile ctile-urgent' : 'ctile'}
+      className={['ctile', flow?.urgent && 'ctile-urgent', mark && `drop-${mark}`].filter(Boolean).join(' ')}
       data-card={card.cardId}
       draggable={draggable}
       onClick={open}
@@ -104,6 +117,7 @@ export function BoardTile({ card, onOpen, draggable }: Props) {
         <CardId card={card} />
         <TypeTag card={card} />
         <FamilyBadge card={card} />
+        {siblings && <OrderMenu card={card} siblings={siblings} />}
       </div>
       <button
         ref={titleButton}

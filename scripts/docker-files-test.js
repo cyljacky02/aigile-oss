@@ -99,16 +99,19 @@ try {
   }
 
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /os: \[ubuntu-latest, windows-latest, macos-[\w-]+\]/, 'CI：三個平台');
+  assert.match(ci, /\non:\n  pull_request:\n    branches: \[main\]\n  workflow_call:\n  workflow_dispatch:\n\n/, 'CI：只有進 main 的 PR、發佈前與手動才跑');
+  assert.match(ci, /os: \[ubuntu-latest, windows-latest\]/, 'CI：Linux 與 Windows 都跑');
+  assert.match(ci, /name: test \(macos-15-intel\)\n\s+if: false/, 'CI：macOS 略過，但留著 main 必要檢查的名稱');
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /node-version: 22/, 'CI：Node 22');
   assert.match(ci, /git ls-files --eol[\s\S]*w\/crlf/, 'CI：檢查 checkout 是 LF');
   assert.match(ci, /findBrowser/, 'CI：找不到瀏覽器就失敗，不默默略過畫面測試');
   assert.match(ci, /npm test/);
-  assert.match(ci, /test-postgres:[\s\S]*image: postgres:[\s\S]*npm ci[\s\S]*AIGILE_TEST_PG_URL: postgres:\/\/postgres:test@localhost:5432\//, 'CI：另外在 Postgres 服務跑全套（只連 CI 本機的服務）');
+  assert.match(ci, /suite-postgres:[\s\S]*image: postgres:[\s\S]*npm ci[\s\S]*AIGILE_TEST_PG_URL: postgres:\/\/postgres:test@localhost:5432\//, 'CI：另外在 Postgres 服務跑全套（只連 CI 本機的服務）');
+  assert.match(ci, /needs: \[suite, suite-postgres\]\n\s+if: always\(\)[\s\S]*check: \[test \(ubuntu-latest\), test \(windows-latest\), test-postgres\][\s\S]*= 'success success'/, 'CI：main 必要檢查要等每一份都通過');
   assert.match(ci, /docker compose -f docker-compose\.yml -f docker-compose\.postgres\.yml up -d --build/, 'CI：compose 連 Postgres 一起起來並檢查');
-  assert.match(ci.split('test-postgres:')[0], /run: npm ci --include=optional/, 'SQLite 測試安裝抽字套件');
+  assert.match(ci.split('suite-postgres:')[0], /run: npm ci --include=optional/, 'SQLite 測試安裝抽字套件');
   console.log('docker-files-test：全部通過');
 } catch (e) {
   console.error('docker-files-test 失敗：', e.message);

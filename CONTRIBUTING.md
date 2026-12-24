@@ -15,12 +15,14 @@ npm start      # http://localhost:3000，資料存在 ./data
 ## 測試
 
 ```bash
-npm test                 # 跑完整測試（scripts 內約 263 支＋單元測試＋Playwright 兩版畫面測試；CI 跑完一輪約 20 分鐘），最後列出失敗項目
+npm test                 # 跑完整測試（伺服器測試、單元測試、Playwright 畫面測試），最後列出失敗與偶發項目
 npm test -- skill        # 只跑檔名含 skill 的測試
 node scripts/<名稱>-test.js   # 單獨跑一支
 ```
 
 - 測試會在暫存資料夾開獨立的本機伺服器，不會碰你的 `./data`。
+- 依 CPU 核心數同時跑：伺服器測試最多 6 支、畫面測試最多 4 個 worker。用 `TEST_JOBS`、`PW_WORKERS` 調整，例如 `TEST_JOBS=2 PW_WORKERS=2 npm test`。
+- 沒過的測試會重跑一次，重跑通過就算通過，另外列為「偶發」。
 - 需要兩個專案的測試會設 `AIGILE_TEST_PROJECTS=1`，讓伺服器先建「預設專案」「第二專案」兩個固定代號的專案。
 - 檔名結尾是 `-ui-test.js` 的是畫面測試，會用無頭的 Chrome 或 Edge；本機找不到瀏覽器時測試會印出略過原因，並在結尾明確印出「略過 N 支畫面測試」。
 - SQLite 是預設測試環境。要驗證 PostgreSQL，將 `AIGILE_TEST_PG_URL` 指向本機測試資料庫，再跑 `npm test`。測試會用獨立 schema。
@@ -28,7 +30,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 
 ## 送 PR 前
 
-1. `npm test` 全部通過。
+1. 本機 `npm test` 全部通過。CI 只在 PR 要進 `main`、發佈前或手動觸發時才跑，其他分支以本機結果為準。
 2. 新功能或修 bug 附一支測試：修 bug 的測試要在修正前會失敗。
 3. 改了給 AI 看的規則或接入設定，請跑 `node scripts/doc-rules-test.js`。規則版最多 7,000 字，各工具的初次接入與重新接上設定各最多 7,500 字。
 4. 註解說明程式行為和設計理由。提交訊息用功能或修正的名稱描述改動。

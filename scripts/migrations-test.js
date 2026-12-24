@@ -117,6 +117,10 @@ try {
     .replace('  status_id INTEGER,\n', '')
     .replace(/CREATE TABLE IF NOT EXISTS project_statuses \([\s\S]*?WHERE retired_at IS NULL;\s*/, '')
     .replace(/CREATE INDEX IF NOT EXISTS idx_(?:messages_purge|messages_clear|projects_recovery|projects_purge_due) [^;]+;\n/g, '');
+  // 052 之前：沒有卡片順序
+  const withoutOrder = source => withoutColumns(source, 'cards', ['board_order', 'board_moved_at'])
+    .replace(/^CREATE INDEX IF NOT EXISTS idx_cards_board_[^;]+;\n/gm, '');
+  priorSchema = withoutOrder(priorSchema);
   priorSchema = priorSchema.replace(/^CREATE INDEX IF NOT EXISTS idx_file_audit_workspace_at[^;]+;\n/m, '');
   priorSchema = priorSchema.replace(/^CREATE INDEX IF NOT EXISTS idx_invites_workspace_created[^;]+;\n/m, '');
   priorSchema = priorSchema.replace(/^CREATE VIEW IF NOT EXISTS pending_response_messages[^;]+;\n/m, '');
@@ -153,7 +157,7 @@ try {
         '034_audit_log.sql', '035_device_reauth.sql', '036_message_recovery.sql', '037_project_recovery.sql', '038_workspace_delete_policy.sql',
         '039_project_creation_requests.sql', '040_project_identity_claims.sql', '041_directory_identities.sql', '042_account_review_actors.sql',
         '043_workspace_attachments.sql', '044_workspace_admission.sql', '045_recovery_purge.sql', '046_clear_stale_flow_asks.sql', '047_shared_skills.sql', '048_push_subscriptions.sql',
-        '049_pending_response_messages.sql', '050_card_releases.sql', '051_access_grants.sql']);
+        '049_pending_response_messages.sql', '050_card_releases.sql', '051_access_grants.sql', '052_card_order.sql']);
     assert.equal(parentColumn().name, 'parent_seq');
     assert.equal(legacy.prepare("SELECT recipient_id FROM pending_response_messages WHERE notification_id = 'migration-notif'").get().recipient_id, 'p_one');
     legacy.prepare("UPDATE notifications SET status = 'acked' WHERE id = 'migration-notif'").run();
@@ -164,6 +168,7 @@ try {
       { workspace_id: 'default', visibility: 'review' });
     assert.deepEqual({ ...legacy.prepare("SELECT status, status_id FROM cards WHERE uid = 'old-board-card'").get() },
       { status: '進行中', status_id: null });
+    assert.equal(legacy.prepare("SELECT board_order AS n FROM cards WHERE uid = 'old-board-card'").get().n, 1767225600000000, '初始順序照更新時間（2026-01-01 UTC）');
     assert.equal(legacy.prepare('SELECT value FROM app_settings WHERE key = ?').get(historicalKey).value, historicalValue);
     assert.deepEqual(legacy.prepare(legacyAudit).all().map(row => ({ ...row })), [historicalAudit]);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'flow_deliver_%'").get().n, 3);
@@ -189,7 +194,7 @@ try {
   ];
   {
     const beforeReleaseDir = dirOf('before-release', Object.fromEntries(builtin.filter(f => Number(f.name.slice(0, 3)) < 50).map(f => [f.name, f.sql])));
-    const beforeRelease = BASE
+    const beforeRelease = withoutOrder(BASE)
       .replace('  is_release INTEGER NOT NULL DEFAULT 0,', '')
       .replace('  release_card_seq INTEGER REFERENCES cards(seq) ON DELETE SET NULL,', '')
       .replace(/^CREATE INDEX IF NOT EXISTS idx_cards_release[^;]+;\n/gm, '');
@@ -197,7 +202,7 @@ try {
     try {
       migrateNode(sqlite, { schema: beforeRelease, dir: beforeReleaseDir });
       sqlite.exec(releaseFixture);
-      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_access_grants.sql']);
+      assert.deepEqual(migrateNode(sqlite, { schema: BASE, dir: builtinDir }).applied, ['050_card_releases.sql', '051_access_grants.sql', '052_card_order.sql']);
       assert.deepEqual(sqlite.prepare(releaseSelection).all().map(row => ({ ...row })), backfilled);
     } finally {
       sqlite.close();
@@ -233,6 +238,7 @@ try {
         { name: 'Existing project', workspace_id: 'default', visibility: 'review' });
       assert.deepEqual((await pgPool.query("SELECT parent_seq, status, status_id FROM cards WHERE uid = 'child'")).rows[0],
         { parent_seq: parent.rows[0].seq, status: '進行中', status_id: null });
+      assert.equal(Number((await pgPool.query("SELECT board_order AS n FROM cards WHERE uid = 'child'")).rows[0].n), 1767225600000000);
       assert.equal((await pgPool.query('SELECT value FROM app_settings WHERE key = $1', [historicalKey])).rows[0].value, historicalValue);
       assert.deepEqual((await pgPool.query(legacyAudit)).rows, [historicalAudit]);
       assert.deepEqual((await migratePg(pgPool, { schema: BASE, dir: builtinDir })).applied, []);

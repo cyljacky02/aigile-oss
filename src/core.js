@@ -300,6 +300,17 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const viewers = await liveViewers(people, workspace);
     live.toPeople(viewers.filter(p => projectDiscoverable(row, p) && projectsOf(p).includes(project)).map(p => p.id), 'card', { cardId }, workspace);
   }
+  // 會改到專案清單、成員資格或角色的寫入。成功後請連著的人重讀，不然要重新整理網頁才看得到
+  const TEAM_WRITES = new RegExp('^/api/(' + [
+    'projects', 'projects/:id', 'projects/:id/(members|members/:pid|visibility|repo|code|slug|dm|roles/:key|archive|unarchive|delete|restore|join|join-settings)',
+    'members/matrix', 'participants/:id/(projects|project-roles|workspace-role|platform-role|remove|disable|enable)', 'leave',
+    'join-requests/:id/approve', 'project-creation-requests/:id/approve', 'role-proposals/:id/create', 'admin/(demo|transfer)',
+  ].join('|') + ')$');
+  async function liveTeam(ctx, me) {
+    const workspace = workspaceOf(me);
+    const viewers = await liveViewers(await peopleMap(ctx), workspace);
+    live.toPeople(viewers.filter(p => p.kind === 'human').map(p => p.id), 'projects', {}, workspace);
+  }
   // 知會類通知不叫醒（留在清單，下次被叫醒時一起看）：對方標了不用你回、只是回覆你、[接單]／[完成]／[進度]。
   // 私訊、指定要你回覆（replyFrom）一律叫醒
   const FYI_PREFIX = /^\s*\[(接單|完成|進度[^\]\n]{0,6})\]/; // [進度同步] 等 [進度…] 也算
@@ -590,13 +601,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   });
 
   // 查詢帶 ?project= 時，人類的 role 換成那個專案的角色（未設定＝空字串）；沒帶給原本的值
-  // 管理員看得到、管得了所有專案，但在沒有專案角色的專案不算成員（名單、人數、團隊狀態、@所有人都不算）
-  const ghostAdminIn = (p, pj, admins) => !!p && p.kind === 'human' && admins.has(p.id) && !!pj && !projRoles[p.id]?.[pj];
+  // 加入專案的人就是成員，有沒有專案角色都一樣。管理員只有管理權、沒加入的專案不算成員（名單、人數、團隊狀態、@所有人都不算）
   function roleForProject(items, url, admins = null) {
     const pj = url?.searchParams.get('project');
     if (!pj || !PROJECTS.includes(pj)) return items;
     for (const it of items) if (it.memberType === 'human' && it.projectRoles) it.role = it.projectRoles[pj] || '';
-    return admins?.size ? items.filter(it => !(it.memberType === 'human' && admins.has(it.participantId) && !projRoles[it.participantId]?.[pj])) : items;
+    return admins?.size ? items.filter(it => !(it.memberType === 'human' && admins.has(it.participantId) && !it.projects?.includes(pj))) : items;
   }
   const settingsOf = p => ({
     roleKey: p.role_key, duties: p.duties, style: p.style, autonomy: p.autonomy,
@@ -1035,7 +1045,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     }
     const id = randId('msg');
     const createdAt = nowIso();
-    if (audience && project) { await loadProjectRoles(); const adminIds = adminOf.ids(people); for (const rid of [...recipientIds]) if (!projectsOf(people.get(rid)).includes(project) || ghostAdminIn(people.get(rid), project, adminIds)) recipientIds.delete(rid); } // 沒角色的管理員不通知
+    if (audience && project) for (const rid of [...recipientIds]) if (!projectsOf.joined(people.get(rid)).includes(project)) recipientIds.delete(rid); // 只通知加入的人；有管理權但沒加入的管理員不通知
     const reasons = new Map();
     for (const rid of recipientIds) reasons.set(rid, [audience ? 'all' : 'mention']);
     const replyPerson = replyTo && people.get(replyTo.author_id);
@@ -2292,13 +2302,12 @@ ${ending}`;
       loadProjectRoles(), db.all('SELECT project, description FROM project_descriptions')]);
     const counts = new Map(); // 在這裡數（GROUP BY 要排序，會再算一次讀取）
     for (const r of countRows) counts.set(r.project, (counts.get(r.project) || 0) + 1);
-    const adminIds = adminOf.ids(people);
     const inUse = (pj, d) => [...people.values()].filter(p => p.status === 'active' && listOf(p).includes(pj) && (p.kind === 'ai' ? p.role_key === d.key : projRoles[p.id]?.[pj] === d.role)).length;
     const descriptions = new Map(descRows.map(r => [r.project, r.description]));
     return projectRows.map(r => ({ id: r.id, name: r.name, workspaceId: workspaceOf(r), visibility: r.visibility, description: descriptions.get(r.id) || '', slug: slugs[r.id], code: projCodes[r.id] || null, archived: !!r.archived, createdAt: r.created_at, repo: repos[r.id] ? { url: repos[r.id].url, branch: repos[r.id].branch } : null, repositories: (repos[r.id]?.items || []).map(item => ({ ...item, hasReadKey: !!repoKeys[r.id]?.has(repoCanon(item.url)) })), // ；C-xxx 網址英文名；只帶有沒有讀取金鑰
       roles: (rdefs[r.id] || []).map(d => ({ ...d, createdByName: people.get(d.createdBy)?.name || null, inUse: inUse(r.id, d) })), // 本專案角色
       dm: dms[r.id] ? { ...dms[r.id], byName: people.get(dms[r.id].by)?.name || null } : { on: false, by: null, at: null, byName: null },
-      memberCount: [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && listOf(p).includes(r.id) && !ghostAdminIn(p, r.id, adminIds)).length,
+      memberCount: [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && listOf(p).includes(r.id)).length,
       openCards: counts.get(r.id) || 0 }));
   }
   async function projectsResponse(ctx, extra = {}) {
@@ -5918,6 +5927,7 @@ ${ending}`;
         } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
         if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
         if (live && r.method !== 'GET' && out && typeof out === 'object' && !(out instanceof Response) && typeof out.cardId === 'string' && out.project) await liveCard(ctx, out.cardId, out.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
+        if (live && me && r.method !== 'GET' && out?.dryRun !== true && TEAM_WRITES.test(r.pattern)) await liveTeam(ctx, me).catch(() => {}); // 專案或成員有變：只說「有變」，內容由各人自己讀
         timing.mark('route');
         if (out instanceof Response) { try { out.headers.set('Server-Timing', timing.header()); } catch {} return out; } // 有些 Response 的標頭不能改（例如轉送的），就不加
         const status = out.__status || 200;

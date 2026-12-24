@@ -4,7 +4,7 @@ import { useProjects } from '../../../shared/api/queries';
 import type { Participant, Project } from '../../../shared/api/types';
 import { NOTE_TYPE } from '../../../shared/cards';
 import { L, t } from '../../../shared/i18n';
-import { adminIdsOf, canAssignIn, memberIn } from '../../../shared/permissions/members';
+import { canAssignIn, memberIn } from '../../../shared/permissions/members';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Select } from '../../../shared/ui/select';
 import { toast } from '../../../shared/ui/toast';
@@ -76,10 +76,7 @@ export function CardEditForm({
           : !isNote || p.memberType === 'human',
       )
       .map(p => {
-        const outside =
-          !!project &&
-          !projData?.crossRoleIds?.includes(p.participantId) &&
-          !memberIn(p, project, adminIdsOf(projData));
+        const outside = !!project && !memberIn(p, project);
         return outside
           ? {
               value: p.participantId,

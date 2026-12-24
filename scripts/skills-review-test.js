@@ -68,7 +68,7 @@ try {
   assert.notEqual(r.status, 200, 'leader 本來就不能設唯讀（核准端的唯讀檢查只是保險）');
   // 唯讀的人就算被設成 leader 也不能核准：直接寫設定模擬（平台介面不允許這樣設）
   await db.run("INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify({ 預設專案: [id(chen), id(wang)] }));
-  await new Promise(ok => setTimeout(ok, 10_100)); // 唯讀設定有 10 秒快取
+  { const now = Date.now; Date.now = () => now() + 10_100; } // 唯讀設定有 10 秒快取，直接把時鐘往後撥，不用真的等
   r = await call(wang.token, `/api/skills/${pend.skillId}/review`, 'POST', { action: 'approve' });
   assert.equal(r.body.error?.code, 'READ_ONLY', 'N6 唯讀的 leader 不能核准：' + JSON.stringify(r.body));
   assert.ok(!(await call(wang.token, `/api/skills/${pend.skillId}`)).body.canReview, '唯讀 leader 畫面不給核准');

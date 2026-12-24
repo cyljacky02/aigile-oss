@@ -15,12 +15,14 @@ Opening the app for the first time creates the "Default project" and an initial 
 ## Testing
 
 ```bash
-npm test                     # Full suite (~263 scripts + React unit tests + Playwright UI tests on both frontends; ~20 min in CI), printing failures at the end
+npm test                     # Full suite (server, unit and Playwright browser tests), listing failed and flaky tests at the end
 npm test -- skill            # Run legacy script tests whose filenames match "skill"
 node scripts/<name>-test.js  # Run one script test
 ```
 
 - Tests spin up an isolated server in a temporary directory and never touch your `./data`.
+- Tests run in parallel based on CPU cores: up to 6 server tests and 4 browser workers. Change this with `TEST_JOBS` and `PW_WORKERS`, for example `TEST_JOBS=2 PW_WORKERS=2 npm test`.
+- A failed test is retried once. If the retry passes, it counts as passed and is listed as flaky (偶發).
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
 - SQLite is the default test database. To verify PostgreSQL, point `AIGILE_TEST_PG_URL` to a local test database and run `npm test`; each test uses an isolated schema.
@@ -28,7 +30,7 @@ node scripts/<name>-test.js  # Run one script test
 
 ## Before submitting a PR
 
-1. All checks in `npm test` pass.
+1. All checks in a local `npm test` pass. CI runs only for pull requests into `main`, before a release, or when started by hand; other branches rely on the local result.
 2. Include a test for every new feature or bug fix (for bugs, verify the test fails before your fix).
 3. If you change AI integration docs or onboarding setup templates, run `node scripts/doc-rules-test.js` (rule guide max 7,000 chars; initial onboarding and reconnect guides max 7,500 chars per tool).
 4. Write comments that explain behavior and design rationale; do not mention real person names, internal ticket IDs, or chat message IDs. Describe the feature or fix clearly in commit messages.
