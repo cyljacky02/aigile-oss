@@ -84,7 +84,8 @@ test('ai-custom-style: 個人設定我的風格、請 AI 設計、預覽套用�
 
   // 2. 有雲端 AI 時（mock aiThemeReady + hasCloudAi + generate）：產生、預覽、套用並儲存
   await page.route('**/api/me', async route => {
-    const res = await route.fetch();
+    // 網頁會在背景重讀 /api/me；閒置連線剛好被伺服器關掉時重送一次（瀏覽器自己也會這樣做）
+    const res = await route.fetch({ maxRetries: 2 });
     const json = await res.json();
     if (json.prefs) {
       json.prefs.aiThemeReady = true;
