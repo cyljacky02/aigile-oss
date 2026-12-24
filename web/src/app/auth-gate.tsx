@@ -28,7 +28,7 @@ import { RecoveryModal, SetupWizardModal } from '../features/admin';
 import { FilesPage } from '../features/docs';
 import { HelpPage, ReleasesPage } from '../features/help';
 import { APP_MODE } from './installed/mode';
-import { useProjects } from '../shared/api/queries';
+import { useProjects, useReloadOnMembershipChange } from '../shared/api/queries';
 import { lazyPage } from '../shared/lazy';
 import { LoadBoundary } from '../shared/ui/load-boundary';
 import { Boot } from './boot';
@@ -131,6 +131,7 @@ function readHashCardId(): string | null {
 
 function AuthenticatedApp({ me }: { me: Me }) {
   const navigate = useNavigate();
+  useReloadOnMembershipChange(me);
   const projData = useProjects().data;
   const amAdmin = isAdminOf(projData, me.participantId);
   const projects = useMemo(() => projData?.items ?? [], [projData?.items]);

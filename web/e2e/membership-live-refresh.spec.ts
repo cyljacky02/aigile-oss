@@ -73,3 +73,51 @@ test('membership-live-refresh: 背景重讀我的資料失敗時，留著目前�
   await page.waitForTimeout(300); // 等失敗結果畫出來
   await expect(page.locator('#desktop-projects')).toBeVisible();
 });
+
+test('membership-live-refresh: 沒有即時通道，我的資料又先被別的操作重讀過，新專案的舊訊息仍會補上', async ({
+  page,
+  server,
+}) => {
+  const boss = await server.createAdmin();
+  const first = await newProject(server, boss, 'first');
+  const second = await newProject(server, boss, 'second');
+  const say = (project: string, text: string) =>
+    ok(server, boss, '/api/messages', 'POST', { requestId: `m-${text}`, project, text });
+  await say(first, 'first-old');
+  await say(second, 'second-old');
+  const joined = await server.post('/api/join', { name: 'PollMember', role: 'QA' });
+  const id = joined.participant.participantId as string;
+  const save = (projects: string[]) =>
+    ok(server, boss, '/api/members/matrix', 'PUT', { changes: [{ id, projects }] });
+  await save([first]);
+
+  await page.clock.install();
+  await page.route('**/api/live', route => route.fulfill({ status: 404, json: {} }));
+  await tokenLogin(page, server, joined.token);
+  // 先看過訊息頁：訊息已經在快取裡
+  await sideProject(page, first).click();
+  await page.getByTestId('nav-messages').click();
+  await expect(page.getByText('first-old').first()).toBeVisible();
+
+  await save([first, second]);
+  // 換風格會單獨重讀我的資料，比定期更新早一步
+  await page.getByRole('button', { name: 'PollMember 的個人選單' }).click();
+  await page.getByRole('menuitem', { name: /個人設定/ }).click();
+  const reread = page.waitForResponse(r => r.url().endsWith('/api/me') && r.ok());
+  await page.locator('[data-style-opt="b"]').click();
+  await reread;
+  await page.keyboard.press('Escape');
+
+  await page.clock.runFor(35_000); // 定期更新
+  await page.locator('.side-brand').click();
+  await sideProject(page, second).click();
+  await page.getByTestId('nav-messages').click();
+  await expect(page.getByText('second-old').first()).toBeVisible();
+
+  // 被移出：這次沒有別的操作，只靠定期更新
+  await save([first]);
+  await page.locator('.side-brand').click();
+  await expect(sideProject(page, second)).toBeVisible();
+  await page.clock.runFor(35_000);
+  await expect(sideProject(page, second)).toHaveCount(0);
+});
