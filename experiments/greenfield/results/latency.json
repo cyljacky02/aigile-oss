@@ -1,0 +1,52 @@
+{
+ "one row by key": {
+  "native": {
+   "median": 0.308,
+   "p95": 0.4
+  },
+  "drizzle": {
+   "median": 0.38,
+   "p95": 0.508
+  }
+ },
+ "200 whole rows": {
+  "native": {
+   "median": 0.95,
+   "p95": 1.32
+  },
+  "drizzle": {
+   "median": 1.192,
+   "p95": 1.625
+  }
+ },
+ "search, two terms": {
+  "native": {
+   "median": 0.838,
+   "p95": 1.346
+  },
+  "drizzle": {
+   "median": 0.948,
+   "p95": 1.547
+  }
+ },
+ "group by": {
+  "native": {
+   "median": 0.377,
+   "p95": 0.49
+  },
+  "drizzle": {
+   "median": 0.492,
+   "p95": 0.685
+  }
+ },
+ "transaction, two inserts": {
+  "native": {
+   "median": 0.672,
+   "p95": 0.975
+  },
+  "drizzle": {
+   "median": 0.732,
+   "p95": 1.101
+  }
+ }
+}

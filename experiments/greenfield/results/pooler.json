@@ -1,0 +1,962 @@
+[
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg16",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_namespace_nspname_index\""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg16",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "FAIL",
+  "note": "6 of 6 servers got the exclusive lock"
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg16",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg17",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_namespace_nspname_index\""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg17",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "FAIL",
+  "note": "6 of 6 servers got the exclusive lock"
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg17",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "direct",
+  "version": "pg18",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_namespace_nspname_index\""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer session",
+  "version": "pg18",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "FAIL",
+  "note": "6 of 6 servers got the exclusive lock"
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction",
+  "version": "pg18",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "four servers start at once on an empty database",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "our runner",
+  "name": "start again, nothing to do",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "native",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "native",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "600 reads and writes, 20 clients",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "interactive transactions: 100 increments with FOR UPDATE",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "drizzle",
+  "name": "named statement, .prepare(\"name\"), 300 executions",
+  "result": "FAIL",
+  "note": "prepared statement \"by_key\" already exists"
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "driver",
+  "name": "pg query with a name, 300 executions",
+  "result": "FAIL",
+  "note": "prepared statement \"n1\" already exists"
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "application",
+  "name": "transaction-level advisory lock keeps others out (restore lock)",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "application",
+  "name": "session-level advisory lock keeps a second server out (server-lock.js)",
+  "result": "FAIL",
+  "note": "6 of 6 servers got the exclusive lock"
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "application",
+  "name": "DATABASE_SCHEMA: search_path in the startup options",
+  "result": "PASS",
+  "note": ""
+ },
+ {
+  "where": "PgBouncer transaction, max_prepared_statements=0",
+  "version": "pg18",
+  "layer": "Drizzle's migrator",
+  "name": "four servers start at once on an empty database",
+  "result": "FAIL",
+  "note": "3 of 4 failed: duplicate key value violates unique constraint \"pg_collation_name_enc_nsp_index\""
+ }
+]

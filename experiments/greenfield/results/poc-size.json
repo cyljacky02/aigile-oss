@@ -1,0 +1,88 @@
+{
+ "kb-pages": {
+  "native": {
+   "lines": 206,
+   "ofWhichImports": 1,
+   "tokens": 1883,
+   "functions": 25,
+   "manualRowTypes": 15
+  },
+  "drizzle": {
+   "lines": 296,
+   "ofWhichImports": 24,
+   "tokens": 2022,
+   "functions": 25,
+   "manualRowTypes": 0,
+   "sqlFragments": 1
+  }
+ },
+ "release-batches": {
+  "native": {
+   "lines": 123,
+   "ofWhichImports": 1,
+   "tokens": 909,
+   "functions": 11,
+   "manualRowTypes": 8
+  },
+  "drizzle": {
+   "lines": 121,
+   "ofWhichImports": 10,
+   "tokens": 872,
+   "functions": 11,
+   "manualRowTypes": 0,
+   "sqlFragments": 1
+  }
+ },
+ "project-board": {
+  "native": {
+   "lines": 141,
+   "ofWhichImports": 1,
+   "tokens": 1145,
+   "functions": 12,
+   "manualRowTypes": 4
+  },
+  "drizzle": {
+   "lines": 168,
+   "ofWhichImports": 18,
+   "tokens": 1208,
+   "functions": 12,
+   "manualRowTypes": 0,
+   "sqlFragments": 3
+  }
+ },
+ "db": {
+  "native": {
+   "lines": 44,
+   "ofWhichImports": 2,
+   "tokens": 539,
+   "functions": 0,
+   "manualRowTypes": 0
+  },
+  "drizzle": {
+   "lines": 39,
+   "ofWhichImports": 5,
+   "tokens": 392,
+   "functions": 0,
+   "manualRowTypes": 0,
+   "sqlFragments": 1
+  }
+ },
+ "total": {
+  "native": {
+   "lines": 470,
+   "ofWhichImports": 3,
+   "tokens": 3937,
+   "functions": 48,
+   "manualRowTypes": 27,
+   "sqlFragments": 0
+  },
+  "drizzle": {
+   "lines": 585,
+   "ofWhichImports": 52,
+   "tokens": 4102,
+   "functions": 48,
+   "manualRowTypes": 0,
+   "sqlFragments": 5
+  }
+ }
+}

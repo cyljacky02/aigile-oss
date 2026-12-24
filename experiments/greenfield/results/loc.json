@@ -1,0 +1,36 @@
+{
+ "srcOtherThanData": 24492,
+ "connectionAndRunner": 186,
+ "ofWhichNumbering": 13,
+ "ofWhichQueryAdapter": 26,
+ "schemaSql": 1122,
+ "dbTablesGenerated": 870,
+ "dbTablesScript": 33,
+ "checker": 242,
+ "checkerTs7": 246,
+ "schemaTs": 1144,
+ "extrasSql": 84,
+ "exportedSqlGenerated": 1012,
+ "nativeDb": 44,
+ "drizzleDb": 39,
+ "queriesNativeMeasured": 10949,
+ "queriesDrizzleMeasured": 12365,
+ "queriesNativeScaled": 13113,
+ "queriesDrizzleScaled": 14809,
+ "pocNative": {
+  "lines": 470,
+  "ofWhichImports": 3,
+  "tokens": 3937,
+  "functions": 48,
+  "manualRowTypes": 27,
+  "sqlFragments": 0
+ },
+ "pocDrizzle": {
+  "lines": 585,
+  "ofWhichImports": 52,
+  "tokens": 4102,
+  "functions": 48,
+  "manualRowTypes": 0,
+  "sqlFragments": 5
+ }
+}

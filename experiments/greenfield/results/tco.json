@@ -1,0 +1,102 @@
+{
+ "scenarios": {
+  "low": {
+   "rework": 3,
+   "prs": 10,
+   "prHours": 0.6,
+   "changes": 60,
+   "late": 0,
+   "lateHours": 0.3
+  },
+  "base": {
+   "rework": 5,
+   "prs": 15,
+   "prHours": 0.9,
+   "changes": 150,
+   "late": 0,
+   "lateHours": 0.5
+  },
+  "high": {
+   "rework": 8,
+   "prs": 25,
+   "prHours": 1.2,
+   "changes": 300,
+   "late": 12,
+   "lateHours": 0.75
+  }
+ },
+ "out": {
+  "low": {
+   "A-min (checker, existing SQL stays)": {
+    "once": 1.2,
+    "perYear": 1.6,
+    "year1": 2.8,
+    "year2": 4.4,
+    "year3": 6
+   },
+   "A (all queries as typed native SQL modules)": {
+    "once": 7.8,
+    "perYear": 1.6,
+    "year1": 9.4,
+    "year2": 11,
+    "year3": 12.6
+   },
+   "D (Drizzle, raw SQL where needed, our runner)": {
+    "once": 7.8,
+    "perYear": 2.4,
+    "year1": 10.2,
+    "year2": 12.6,
+    "year3": 15
+   },
+   "breakEven": "D is cheaper than A-min after 3 years when it prevents 10 late errors per year at 0.3 h each"
+  },
+  "base": {
+   "A-min (checker, existing SQL stays)": {
+    "once": 1.8,
+    "perYear": 3.1,
+    "year1": 4.9,
+    "year2": 8.1,
+    "year3": 11.2
+   },
+   "A (all queries as typed native SQL modules)": {
+    "once": 16.2,
+    "perYear": 3.1,
+    "year1": 19.4,
+    "year2": 22.5,
+    "year3": 25.7
+   },
+   "D (Drizzle, raw SQL where needed, our runner)": {
+    "once": 16.4,
+    "perYear": 3.6,
+    "year1": 20,
+    "year2": 23.6,
+    "year3": 27.2
+   },
+   "breakEven": "D is cheaper than A-min after 3 years when it prevents 11 late errors per year at 0.5 h each"
+  },
+  "high": {
+   "A-min (checker, existing SQL stays)": {
+    "once": 2.4,
+    "perYear": 14.4,
+    "year1": 16.8,
+    "year2": 31.2,
+    "year3": 45.5
+   },
+   "A (all queries as typed native SQL modules)": {
+    "once": 33.9,
+    "perYear": 14.4,
+    "year1": 48.3,
+    "year2": 62.7,
+    "year3": 77.1
+   },
+   "D (Drizzle, raw SQL where needed, our runner)": {
+    "once": 34.1,
+    "perYear": 4.8,
+    "year1": 38.9,
+    "year2": 43.7,
+    "year3": 48.5
+   },
+   "breakEven": "D is cheaper than A-min after 3 years when it prevents 14 late errors per year at 0.75 h each"
+  }
+ }
+}

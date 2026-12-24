@@ -1,0 +1,105 @@
+{
+ "sitesInSrc": 1715,
+ "attempted": 1432,
+ "converted": 1432,
+ "notConverted": [],
+ "kind": {
+  "builder": 1072,
+  "fragments": 260,
+  "raw": 100
+ },
+ "rawReasons": {
+  "INSERT … SELECT without FROM (conditional insert)": 49,
+  "INSERT … SELECT of some columns": 32,
+  "column cards.project": 5,
+  "WITH RECURSIVE": 4,
+  "RangeFunction": 4,
+  "SELECT without FROM": 2,
+  "column rowid": 2,
+  "relation columns": 1,
+  "relation pending_response_messages": 1
+ },
+ "pg": {
+  "same plan": 1331,
+  "raw": 100,
+  "other plan": 1
+ },
+ "tscMs": 1744,
+ "tscErrors": 10,
+ "assertions": 260,
+ "withFragments": 360,
+ "all": {
+  "statements": 1432,
+  "nativeLines": 10949,
+  "drizzleLines": 12365,
+  "nativeChars": 274435,
+  "drizzleChars": 305642,
+  "nativeTokens": 85567,
+  "drizzleTokens": 96697
+ },
+ "builder": {
+  "statements": 1072,
+  "nativeLines": 6939,
+  "drizzleLines": 7945,
+  "nativeChars": 172040,
+  "drizzleChars": 185700,
+  "nativeTokens": 54674,
+  "drizzleTokens": 57663
+ },
+ "fragments": {
+  "statements": 260,
+  "nativeLines": 2458,
+  "drizzleLines": 3572,
+  "nativeChars": 67056,
+  "drizzleChars": 83130,
+  "nativeTokens": 19721,
+  "drizzleTokens": 26901
+ },
+ "raw": {
+  "statements": 100,
+  "nativeLines": 1552,
+  "drizzleLines": 848,
+  "nativeChars": 35339,
+  "drizzleChars": 36812,
+  "nativeTokens": 11172,
+  "drizzleTokens": 12133
+ },
+ "byHow": {
+  "all": {
+   "statements": 300,
+   "nativeLines": 2378,
+   "drizzleLines": 3186,
+   "nativeChars": 64261,
+   "drizzleChars": 77469,
+   "nativeTokens": 19848,
+   "drizzleTokens": 22761
+  },
+  "batch": {
+   "statements": 427,
+   "nativeLines": 3675,
+   "drizzleLines": 3988,
+   "nativeChars": 93537,
+   "drizzleChars": 99464,
+   "nativeTokens": 29116,
+   "drizzleTokens": 32531
+  },
+  "run": {
+   "statements": 290,
+   "nativeLines": 2561,
+   "drizzleLines": 2414,
+   "nativeChars": 53205,
+   "drizzleChars": 57092,
+   "nativeTokens": 17068,
+   "drizzleTokens": 18563
+  },
+  "get": {
+   "statements": 415,
+   "nativeLines": 2335,
+   "drizzleLines": 2777,
+   "nativeChars": 63432,
+   "drizzleChars": 71617,
+   "nativeTokens": 19535,
+   "drizzleTokens": 22842
+  }
+ }
+}

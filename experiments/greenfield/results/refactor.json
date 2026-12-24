@@ -1,0 +1,409 @@
+{
+ "statements": 1432,
+ "leftOut": 31,
+ "scenarios": [
+  {
+   "scenario": "No change (false alarms)",
+   "broken": 0,
+   "native": {
+    "tsc": 0,
+    "checker": 0,
+    "either": 0,
+    "withRequiredColumnCheck": 0,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 0,
+    "missed": 0,
+    "missedByKind": {},
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Rename a column: cards.owner_id → assignee_id",
+   "broken": 63,
+   "native": {
+    "tsc": 56,
+    "checker": 16,
+    "either": 63,
+    "withRequiredColumnCheck": 63,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 61,
+    "missed": 2,
+    "missedByKind": {
+     "raw": 2
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [
+     [
+      "approvals.js:366",
+      "raw",
+      "the column the caller reads is gone",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = $1 AND project = $2 UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_s"
+     ],
+     [
+      "card-parents.js:117",
+      "raw",
+      "the column the caller reads is gone",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE seq = $1 AND project = $2 UNION SELECT c.parent_seq FROM cards c JOIN family f ON f.seq = c.seq WHER"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Rename a column: messages.author_id → sender_id",
+   "broken": 30,
+   "native": {
+    "tsc": 22,
+    "checker": 23,
+    "either": 30,
+    "withRequiredColumnCheck": 30,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 30,
+    "missed": 0,
+    "missedByKind": {},
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Drop a column: docs.kb_card",
+   "broken": 15,
+   "native": {
+    "tsc": 8,
+    "checker": 8,
+    "either": 15,
+    "withRequiredColumnCheck": 15,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 15,
+    "missed": 0,
+    "missedByKind": {},
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Change a type: cards.version bigint → text",
+   "broken": 57,
+   "native": {
+    "tsc": 48,
+    "checker": 9,
+    "either": 57,
+    "withRequiredColumnCheck": 57,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 47,
+    "missed": 10,
+    "missedByKind": {
+     "raw": 4,
+     "fragments": 6
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [
+     [
+      "approvals.js:366",
+      "raw",
+      "caller expects another type",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = $1 AND project = $2 UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_s"
+     ],
+     [
+      "approvals.js:878",
+      "fragments",
+      "operator does not exist: text + integer",
+      "UPDATE cards SET updated_at = $1, version = version + 1 WHERE seq = $2"
+     ],
+     [
+      "card-parents.js:76",
+      "fragments",
+      "operator does not exist: text + integer",
+      "UPDATE cards SET updated_at = $1, version = version + 1 WHERE seq = $2 AND EXISTS (SELECT 1 FROM cards WHERE uid = $3)"
+     ],
+     [
+      "card-parents.js:117",
+      "raw",
+      "caller expects another type",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE seq = $1 AND project = $2 UNION SELECT c.parent_seq FROM cards c JOIN family f ON f.seq = c.seq WHER"
+     ],
+     [
+      "cards.js:1419",
+      "fragments",
+      "operator does not exist: text + integer",
+      "UPDATE cards SET updated_at = $1, version = version + 1 WHERE seq = $2"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Add a required column: card_log.source",
+   "broken": 46,
+   "native": {
+    "tsc": 0,
+    "checker": 0,
+    "either": 0,
+    "withRequiredColumnCheck": 46,
+    "requiredFalseAlarms": 0,
+    "missed": 46,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 31,
+    "missed": 15,
+    "missedByKind": {
+     "raw": 15
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [
+     [
+      "approvals.js:320",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES ($1,$2,$3,$4,$5)"
+     ],
+     [
+      "approvals.js:714",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES ($1,$2,$3,$4,$5)"
+     ],
+     [
+      "approvals.js:886",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES ($1,$2,$3,$4,$5)"
+     ]
+    ],
+    "drizzle": [
+     [
+      "card-parents.js:74",
+      "raw",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq, $1, $2, $3, $4 FROM cards WHERE uid = $5"
+     ],
+     [
+      "card-parents.js:75",
+      "raw",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM cards WHERE uid = $6)"
+     ],
+     [
+      "cards.js:757",
+      "raw",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq,$1,$2,$3,$4 FROM cards WHERE uid = $5"
+     ],
+     [
+      "cards.js:1308",
+      "raw",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT CAST($1 AS BIGINT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), CAST($5 AS TEXT) WHERE EX"
+     ],
+     [
+      "cards.js:1653",
+      "raw",
+      "NOT NULL column missing: fails when it runs",
+      "INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq,$1,$2,$3,$4 FROM cards WHERE uid = $5"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "A column may now be NULL: cards.title",
+   "broken": 57,
+   "native": {
+    "tsc": 57,
+    "checker": 0,
+    "either": 57,
+    "withRequiredColumnCheck": 57,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 55,
+    "missed": 2,
+    "missedByKind": {
+     "raw": 2
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [
+     [
+      "approvals.js:366",
+      "raw",
+      "caller does not expect NULL",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE parent_seq = $1 AND project = $2 UNION SELECT c.seq FROM cards c JOIN family f ON f.seq = c.parent_s"
+     ],
+     [
+      "card-parents.js:117",
+      "raw",
+      "caller does not expect NULL",
+      "WITH RECURSIVE family(seq) AS ( SELECT seq FROM cards WHERE seq = $1 AND project = $2 UNION SELECT c.parent_seq FROM cards c JOIN family f ON f.seq = c.seq WHER"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Rename a table: card_msgs → card_messages",
+   "broken": 32,
+   "native": {
+    "tsc": 3,
+    "checker": 32,
+    "either": 32,
+    "withRequiredColumnCheck": 32,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 29,
+    "missed": 3,
+    "missedByKind": {
+     "raw": 3
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [
+     [
+      "cards.js:758",
+      "raw",
+      "relation \"card_msgs\" does not exist",
+      "INSERT INTO card_msgs (card_seq, message_id) SELECT seq,$1 FROM cards WHERE uid = $2 ON CONFLICT DO NOTHING"
+     ],
+     [
+      "core.js:3765",
+      "raw",
+      "relation \"card_msgs\" does not exist",
+      "UPDATE cards SET title = '已刪除', reason = '', next = '', blocker = '', criteria = '', question = '', recommendation = '', options = '', impact = '', after_next ="
+     ],
+     [
+      "demo.js:188",
+      "raw",
+      "relation \"card_msgs\" does not exist",
+      "INSERT INTO card_msgs (card_seq, message_id) SELECT seq, $1 FROM cards WHERE uid = $2"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  },
+  {
+   "scenario": "Change a relation: card_links points to cards.uid instead of cards.seq",
+   "broken": 11,
+   "native": {
+    "tsc": 4,
+    "checker": 10,
+    "either": 11,
+    "withRequiredColumnCheck": 11,
+    "requiredFalseAlarms": 0,
+    "missed": 0,
+    "falseAlarms": 0
+   },
+   "drizzle": {
+    "tsc": 10,
+    "missed": 1,
+    "missedByKind": {
+     "raw": 1
+    },
+    "falseAlarms": 0
+   },
+   "examples": {
+    "native": [],
+    "drizzle": [
+     [
+      "cards.js:1307",
+      "raw",
+      "operator does not exist: bigint = text",
+      "INSERT INTO app_settings (key, value) SELECT CAST($1 AS TEXT), CAST($2 AS TEXT) WHERE EXISTS (SELECT 1 FROM cards WHERE seq = $3 AND status IN ('待整理','待處理','進行中"
+     ]
+    ],
+    "falseDrizzle": []
+   }
+  }
+ ],
+ "rename": [
+  {
+   "column": "cards.owner_id",
+   "editorReferences": 19,
+   "editorRenames": 19,
+   "ms": 430,
+   "statementsAffected": 17,
+   "stillWrongAfterRename": {
+    "callersOnly": 46,
+    "query": 3,
+    "rawSql": 0
+   },
+   "nativeTextMatches": 63,
+   "nativeMatchesOfOtherTables": 46
+  },
+  {
+   "column": "messages.author_id",
+   "editorReferences": 26,
+   "editorRenames": 26,
+   "ms": 47,
+   "statementsAffected": 24,
+   "stillWrongAfterRename": {
+    "callersOnly": 9,
+    "query": 3,
+    "rawSql": 0
+   },
+   "nativeTextMatches": 28,
+   "nativeMatchesOfOtherTables": 4
+  },
+  {
+   "column": "card_log.by_id",
+   "editorReferences": 9,
+   "editorRenames": 9,
+   "ms": 62,
+   "statementsAffected": 53,
+   "stillWrongAfterRename": {
+    "callersOnly": 0,
+    "query": 31,
+    "rawSql": 15
+   },
+   "nativeTextMatches": 119,
+   "nativeMatchesOfOtherTables": 66
+  }
+ ]
+}

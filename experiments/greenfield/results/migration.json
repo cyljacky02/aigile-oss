@@ -1,0 +1,128 @@
+[
+ {
+  "v": "pg16",
+  "name": "new site from schema.ts = new site from schema.sql",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "existing site is adopted without a special step, keeps its 51 records",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "drift check: upgraded site = new site from the changed schema.ts",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "drift check notices a forgotten migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "old program refuses the newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "eight servers upgrade at once: applied exactly once",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg16",
+  "name": "a failing migration leaves nothing behind",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "new site from schema.ts = new site from schema.sql",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "existing site is adopted without a special step, keeps its 51 records",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "drift check: upgraded site = new site from the changed schema.ts",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "drift check notices a forgotten migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "old program refuses the newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "eight servers upgrade at once: applied exactly once",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg17",
+  "name": "a failing migration leaves nothing behind",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "new site from schema.ts = new site from schema.sql",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "existing site is adopted without a special step, keeps its 51 records",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "drift check: upgraded site = new site from the changed schema.ts",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "drift check notices a forgotten migration",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "old program refuses the newer database",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "eight servers upgrade at once: applied exactly once",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "v": "pg18",
+  "name": "a failing migration leaves nothing behind",
+  "status": "PASS",
+  "note": ""
+ }
+]
