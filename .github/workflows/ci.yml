@@ -1,4 +1,4 @@
-# CI: run the full test suite (including the real-browser UI tests) on Linux, Windows and macOS,
+# CI: run the full test suite (including the real-browser UI tests) on Linux and Windows,
 # and build the Docker image, on every push and pull request.
 # SQLite uses unpdf for PDF extraction and does not need the optional Postgres driver.
 # The Postgres job installs the one optional dependency (pg) and runs the same full suite against a Postgres service.
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
       # UI tests drive a real headless Chrome (scripts/browser-kit.js looks in the usual install path of each OS;
-      # GitHub's Ubuntu, Windows and macOS images all ship Google Chrome). Fail here instead of silently skipping UI tests.
+      # GitHub's Ubuntu and Windows images both ship Google Chrome). Fail here instead of silently skipping UI tests.
       - name: Show tool versions
         run: |
           node --version

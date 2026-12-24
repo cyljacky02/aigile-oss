@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-24 — Skip macOS Intel in CI
+
+The owner asked to skip the `macos-15-intel` CI job. The full suite runs on Linux, Windows and PostgreSQL; the release workflow reuses the same CI, so releases are no longer tested on macOS either. When it was removed, `messages-regression.spec.ts:186` had failed there twice in one run without a known cause. Reopen if a macOS-only bug is reported or a stable macOS runner is available.
+
 ## 2026-12-23 — Merge #40 and release 2.1.0
 
 The owner asked to merge #40 into main and publish the stable release. Company sign-in has not been tested against Microsoft Active Directory, and `ACCESS_SHADOW=1` has not run for a week on a live site; the release notes state the first as a known limit. Reopen if either check fails. The content-bound skill delivery design (#43) is not part of this release and is still undecided.
