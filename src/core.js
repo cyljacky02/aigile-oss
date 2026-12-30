@@ -38,7 +38,7 @@ import { projectTemplates, readVisibility } from './project-templates.ts';
 import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { createDirectoryAccess } from './directory-auth.js';
-import { registerDocs, DOC_MAX_TOTAL_BYTES } from './docs.js'; // 專案文件區
+import { projectDocs } from './docs.ts'; // 專案文件區
 import { kbPages } from './kb-pages.ts'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
 import { registerFlowExt } from './flow-ext.js';
@@ -5381,10 +5381,11 @@ ${ending}`;
     return workspaceAdmin(who) || platformAdmin(who) || adminOf.is(people, me) || ((await loadLeaders())[pj] || []).includes(me.id);
   };
   api.route('/', cardTimingReports({ orm, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
-  const docsApi = registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
+  const docsApi = projectDocs({ orm, cardSeqByKey, cardKey, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
     findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
-    maxTotalBytes: (Number(config.docMaxTotalMb) || 0) * 1048576 || DOC_MAX_TOTAL_BYTES });
+    maxTotalBytes: (Number(config.docMaxTotalMb) || 0) * 1048576 || undefined });
+  api.route('/', docsApi.routes);
   const skillsApi = registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly, roIn, readOnlyError, setupSha: SETUP_SHA256, roleDefsMap, storage,
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectRows.find(row => row.id === pj), me) });
   const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {

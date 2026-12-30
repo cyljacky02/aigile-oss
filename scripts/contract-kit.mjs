@@ -32,9 +32,10 @@ export async function contractKit(name, config = {}) {
     return known.get(found);
   }));
   const call = async (person, url, method = 'GET', body) => {
-    const { status, body: result } = await sendAs(person)(person?.token, encodeURI(url), method, body);
-    log.push(plain({ person: person?.name, method, url, body, status, result }));
-    return { status, body: result };
+    const file = body instanceof Uint8Array; // 上傳的檔案原樣送出，紀錄只寫大小
+    const { status, body: result, text } = await sendAs(person)(person?.token, encodeURI(url), method, body, file);
+    log.push(plain({ person: person?.name, method, url, body: file ? `${body.length} bytes` : body, status, result: result ?? text }));
+    return { status, body: result ?? text };
   };
   /** 成功就回內容 */
   const ok = async (...args) => {
@@ -66,5 +67,7 @@ export async function contractKit(name, config = {}) {
     await db.close?.();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  return { app, db, call, ok, fails, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
+  /** 把資料庫裡留下的東西也記進紀錄，一起比對 */
+  const note = (what, value) => log.push(plain({ note: what, value }));
+  return { app, db, call, ok, fails, note, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
 }
