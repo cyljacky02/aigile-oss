@@ -108,6 +108,7 @@ export function FlowAiPanel({
   const [loadError, setLoadError] = useState('');
   const [sendError, setSendError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [ignoreDirty, setIgnoreDirty] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
   const [typed, setTyped] = useState('');
@@ -167,7 +168,11 @@ export function FlowAiPanel({
   const resetSession = () => {
     setLoadError('');
     setSendError('');
-    return runReset();
+    // 換新討論的期間先不能打字和送出：新討論回來會清空輸入，送給舊討論的會被拒絕
+    setResetting(true);
+    return runReset().finally(() => {
+      if (mountedRef.current) setResetting(false);
+    });
   };
 
   useEffect(() => {
@@ -403,7 +408,7 @@ export function FlowAiPanel({
     s.turns >= data.limits.turns ||
     (!withAi && (s.tokens >= data.limits.tokens || data.today.tokens >= data.limits.dayTokens));
   const wait = s.wait;
-  const disabled = busy || overLimit || !!wait;
+  const disabled = busy || resetting || overLimit || !!wait;
   const lastMsg = s.messages[s.messages.length - 1];
   const stamp = [data.baseline.at ? shortTime(data.baseline.at) : '', data.baseline.by]
     .filter(Boolean)
