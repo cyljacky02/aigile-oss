@@ -36,7 +36,8 @@ export async function emptySchema(file) {
 
 /** 查詢計畫（文字）。不准整張掃，資料再少也看得出來有沒有索引可以用 */
 export async function explain(db, sql, ...args) {
-  const [, plan] = await db.batch([['SET LOCAL enable_seqscan = off', []], ['EXPLAIN ' + sql, args]], { rows: true });
+  const query = typeof sql === 'string' ? 'EXPLAIN ' + sql : { text: 'EXPLAIN ' + sql.text }; // 物件是 Drizzle 送的，參數已經編好號
+  const [, plan] = await db.batch([['SET LOCAL enable_seqscan = off', []], [query, args]], { rows: true });
   return plan.map(row => row['QUERY PLAN']).join('\n');
 }
 

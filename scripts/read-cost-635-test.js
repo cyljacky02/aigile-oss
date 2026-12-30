@@ -1,4 +1,4 @@
-// 讀取成本（PLAT-635 第 2、3 點）：沒有要人同意的流程不查請示；已封存總數 5 分鐘快取，封存或重開時清掉。
+// 讀取成本（PLAT-635 第 2、3 點）：沒有要人同意的流程不查請示；已封存總數是即時的。
 // 用法：node scripts/read-cost-635-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,19 +46,12 @@ try {
   await open(c2);
   assert.ok(countOf(ASK_SQL) >= 2, '有要同意的步驟：照樣查請示');
 
-  // 第 3 點：已封存總數快取
-  const arch = async () => { seen = []; const r = await call(owner.token, '/api/cards?counts=1'); assert.equal(r.status, 200); return { n: r.body.counts.archived, queries: countOf(/COUNT\(\*\) AS n FROM cards WHERE status = '已封存'/) }; };
-  const first = await arch();
-  assert.equal(first.n, 0); assert.equal(first.queries, 1);
+  // 第 3 點：已封存總數每次都是現在的數字
+  const archived = async () => (await call(owner.token, '/api/cards?counts=1')).body.counts.archived;
   const c3 = await card('要封存的卡');
-  await raw.run("UPDATE cards SET status = '已封存' WHERE title = '要封存的卡'"); // 繞過 API：快取不知道
-  const second = await arch();
-  assert.equal(second.queries, 0, '5 分鐘內不重數');
-  assert.equal(second.n, 0, '快取內的舊數字');
-  await raw.run("UPDATE cards SET status = '已完成' WHERE title = '要封存的卡'");
-  const r = await call(owner.token, `/api/cards/${encodeURIComponent(c3)}`, 'PATCH', { status: '已封存' }); // 經 API 封存：清快取
-  assert.ok([200, 409].includes(r.status), JSON.stringify(r.body));
-  if (r.status === 200) { const third = await arch(); assert.equal(third.n, 1, '封存後數字立刻對'); assert.equal(third.queries, 1); }
+  assert.equal(await archived(), 0);
+  await raw.run("UPDATE cards SET status = '已封存' WHERE project = ? AND proj_no = ?", pj, Number(c3.split('-')[1]));
+  assert.equal(await archived(), 1, '封存後數字立刻對');
   console.log('read-cost-635-test: ok');
 } finally { await raw.close?.(); fs.rmSync(dataDir, { recursive: true, force: true }); }
 process.exit(0);
