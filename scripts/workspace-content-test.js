@@ -139,7 +139,7 @@ try {
   let uploading, deleting;
   db.batch = async function (statements) {
     const result = await originalBatch.call(this, statements);
-    if (statements.some(([sql, args]) => sql.startsWith('INSERT INTO docs ') && args.includes(concurrentName))) {
+    if (statements.some(([sql, args]) => /^insert into "?docs"? /i.test(sql.text ?? sql) && args.includes(concurrentName))) {
       inserted.resolve();
       await finishUpload.promise;
     }
