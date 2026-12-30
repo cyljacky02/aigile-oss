@@ -163,7 +163,7 @@ const sesKey = (pj, me) => `flowAi:${pj}:${me.id}`, useKey = pj => 'flowAiUse:' 
 const historyPrefix = pj => `flowAiPast:${encodeURIComponent(pj)}:`;
 const historyKey = (pj, id) => historyPrefix(pj) + id;
 const inHistory = 'substr(key, 1, ?) = ?';
-const inProject = `(${inHistory} OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT LIKE '%:%'))`;
+const inProject = `(${inHistory} OR (substr(key, 1, ?) = ? AND substr(key, ?) NOT ILIKE '%:%'))`;
 const historyArgs = pj => [historyPrefix(pj).length, historyPrefix(pj)];
 const projectArgs = pj => {
   const prefix = sesKey(pj, { id: '' });
@@ -172,7 +172,7 @@ const projectArgs = pj => {
 };
 export const clearFlowAiHistory = pj => [`DELETE FROM app_settings WHERE ${inProject}`, projectArgs(pj)];
 
-export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles, v2On, workflowRead, hosted = false, cloud, writeDm, readJson, ApiError, invalid, randId, nowIso }) {
+export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles, v2On, workflowRead, cloud, writeDm, readJson, ApiError, invalid, randId, nowIso }) {
   const path = '/api/projects/:id/flow-ai';
   const day = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10); // 台北時間
   async function gate(ctx, me, pj) {
@@ -196,7 +196,7 @@ export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isMana
     const others = flows.filter(f => f !== selected);
     const target = others.find(f => f.id === selected?.after?.flowId);
     const version = `流程設定 v${revision}`;
-    const saved = revision && await db.get('SELECT at, actor_id FROM project_events WHERE project_id = ? AND (text = ? OR text LIKE ?) ORDER BY at DESC LIMIT 1', pj, version, version + '（%');
+    const saved = revision && await db.get('SELECT at, actor_id FROM project_events WHERE project_id = ? AND (text = ? OR text ILIKE ?) ORDER BY at DESC LIMIT 1', pj, version, version + '（%');
     const info = { revision, name: selected?.name || null, others: others.map(f => f.name), ...(saved ? { at: saved.at, by: (await peopleMap(ctx)).get(saved.actor_id)?.name || null } : {}) };
     return { info, original: selected?.steps || [], stage: { flows: others.map(({ id, name }) => ({ id, name })), next: target ? { flow: target.name, how: 'pick', ...(selected.after.title ? { title: selected.after.title } : {}) } : null } };
   }
@@ -216,7 +216,7 @@ export function registerFlowAi({ route, db, getJson, setJson, projectsOf, isMana
     const prefix = historyPrefix(pj);
     const count = await db.get(`SELECT COUNT(*) AS n FROM app_settings WHERE ${inHistory}`, prefix.length, prefix);
     const { info } = await baseline(pj, s.flowId, ctx);
-    return { ready: models.length > 0 || ais.some(a => a.online) || !!s.wait, hosted, models, talkers: ais, limits: { turns: FLOW_AI_LIMITS.turns, tokens: FLOW_AI_LIMITS.tokens, dayTokens: FLOW_AI_LIMITS.dayTokens, files: FLOW_AI_LIMITS.files, fileChars: FLOW_AI_LIMITS.fileChars }, today: await used(pj), session: pub(s), baseline: info, historyCount: Number(count.n) };
+    return { ready: models.length > 0 || ais.some(a => a.online) || !!s.wait, models, talkers: ais, limits: { turns: FLOW_AI_LIMITS.turns, tokens: FLOW_AI_LIMITS.tokens, dayTokens: FLOW_AI_LIMITS.dayTokens, files: FLOW_AI_LIMITS.files, fileChars: FLOW_AI_LIMITS.fileChars }, today: await used(pj), session: pub(s), baseline: info, historyCount: Number(count.n) };
   }
   route('GET', path, async ({ ctx, me, params }) => {
     await gate(ctx, me, params.id);

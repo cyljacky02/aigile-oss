@@ -31,7 +31,7 @@ async function start(mode, trust, allowHttp = 'false') {
   const port = await freePort(), base = 'http://127.0.0.1:' + port;
   const child = spawnLogged(children, process.execPath, ['--import', preload, server], {
     PORT: String(port), HOST: '127.0.0.1', DATA_DIR: path.join(dir, mode),
-    DATABASE_URL: '', AIGILE_TEST_PG_URL: '', TRUST_PROXY: trust, AD_ALLOW_INSECURE_HTTP: allowHttp,
+    DATABASE_URL: '', TRUST_PROXY: trust, AD_ALLOW_INSECURE_HTTP: allowHttp,
     AIGILE_TEST_PROJECTS: '1',
   });
   await untilStarted(child, () => fetch(base + '/api/health').then(res => res.ok), 'Node 公司登入');

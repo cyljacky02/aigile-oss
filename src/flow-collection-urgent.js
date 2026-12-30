@@ -1,5 +1,6 @@
 import { descendants, protectSha, PROTECT_ACTIONS, resetsOf } from './flow-v2.js';
 import { includesCommit } from './review-manifest.js';
+import { whileWaiting } from './write-turns.js';
 
 const OPEN = "status NOT IN ('已完成','已封存','已取消')";
 const MARK = 'collectionUrgent', OUT = 'collectionUrgentOut', DEPLOY = 'collectionUrgentDeployed';
@@ -59,7 +60,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     const at = nowIso(), data = { collection: group.id, ...(access.parentId ? { parentId: access.parentId } : {}) };
     const saved = "EXISTS (SELECT 1 FROM card_step_events e WHERE e.card_seq = ? AND e.ev = ? AND e.by_id = ? AND e.at = ?)";
     const marker = [c.seq, MARK, me.id, at];
-    const atParent = `COALESCE((SELECT CAST(json_extract(e.value, '$.to') AS INTEGER) FROM card_step_events e WHERE e.card_seq = ? AND e.step_id = '_stage' AND e.ev = 'stage' AND json_extract(e.value, '$.from') IS NULL ORDER BY e.seq LIMIT 1), 0) = ?`;
+    const atParent = `COALESCE((SELECT CAST((e.value::json ->> 'to') AS BIGINT) FROM card_step_events e WHERE e.card_seq = ? AND e.step_id = '_stage' AND e.ev = 'stage' AND (e.value::json ->> 'from') IS NULL ORDER BY e.seq LIMIT 1), 0) = ?`;
     const rows = [[EVENT + ` SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM cards WHERE seq = ? AND ${OPEN}) AND ${atParent}
       AND EXISTS (SELECT 1 FROM card_flows WHERE card_seq = ? AND snapshot = ?)
       AND NOT EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = ? AND ev = ?)`,
@@ -71,7 +72,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     [LOG + ' SELECT ?,?,?,?,? WHERE ' + saved,
       [c.seq, at, me.id, '網頁', `標成緊急：${reason}。改走「${target.name}」${access.parentId ? `，退出 ${access.parentId}` : ''}。`, ...marker]]];
     if (parent) rows.push([EVENT + ` SELECT j.card_seq,'_stage',NULL,?,j.seq,'{}',?,?,? FROM card_step_events j
-      WHERE j.card_seq = ? AND j.step_id = '_stage' AND j.ev = 'stageJoin' AND json_extract(j.value, '$.from') = ? AND ${saved}`,
+      WHERE j.card_seq = ? AND j.step_id = '_stage' AND j.ev = 'stageJoin' AND (j.value::json ->> 'from') = ? AND ${saved}`,
     [OUT, reason, me.id, at, parent, c.seq, ...marker]]);
     const [changed] = await db.batch(rows);
     if (!changed) throw new ApiError(409, 'COLLECTION_CHANGED', '卡片或集合已變更，請重新整理卡片');
@@ -105,7 +106,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     const bases = f.v2.events.filter(e => e.condition_id === COLLECTION_BASE);
     const prior = bases.at(-1);
     const latest = await db.get(`SELECT e.* FROM card_step_events e JOIN cards origin ON origin.seq = e.card_seq
-      WHERE origin.project = ? AND e.ev = ? AND json_extract(e.value, '$.collection') = ? AND e.seq > ? ORDER BY e.seq DESC LIMIT 1`, c.project, DEPLOY, f.flow.id, prior?.round || 0);
+      WHERE origin.project = ? AND e.ev = ? AND (e.value::json ->> 'collection') = ? AND e.seq > ? ORDER BY e.seq DESC LIMIT 1`, c.project, DEPLOY, f.flow.id, prior?.round || 0);
     if (!latest || ['已完成','已封存','已取消'].includes(c.status)) return prior ? parse(prior.value).base : null;
     const base = { ...parse(latest.value), at: latest.at };
     const reset = f.flow.steps.filter(s => s.action === 'integrate');
@@ -140,7 +141,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     if (!repo || !SHA.test(target || '') || (reported && reported !== target)) fail(`請交包含緊急 ${base.cardId} 的完整候選 SHA`);
     if (step.action === 'integrate') {
       const token = await repoKeyOf(c.project, repo.url).catch(() => '');
-      const ok = await includesCommit(repo, base.sha, target, { fetchImpl: gitFetch, token }).catch(() => null);
+      const ok = await whileWaiting(() => includesCommit(repo, base.sha, target, { fetchImpl: gitFetch, token })).catch(() => null);
       if (ok !== true) fail(ok === null ? '無法確認緊急版本是否在候選 SHA 裡，請重試' : `候選 SHA 尚未包含緊急 ${base.cardId}`);
       return target;
     }
@@ -155,7 +156,7 @@ export function registerCollectionUrgent({ route, db, approvals, cardSeqByKey, c
     if (!f.flow.collection?.urgent || (step.action !== 'integrate' && !PROTECT_ACTIONS.has(step.action))) return { sql: '', args: [] };
     const latest = f.v2.events.findLast(e => e.condition_id === COLLECTION_BASE);
     return { sql: ` WHERE NOT EXISTS (SELECT 1 FROM card_step_events e JOIN cards origin ON origin.seq = e.card_seq
-      WHERE origin.project = ? AND e.ev = ? AND json_extract(e.value, '$.collection') = ? AND e.seq > ?)`,
+      WHERE origin.project = ? AND e.ev = ? AND (e.value::json ->> 'collection') = ? AND e.seq > ?)`,
       args: [c.project, DEPLOY, f.flow.id, latest?.round || 0] };
   }
 

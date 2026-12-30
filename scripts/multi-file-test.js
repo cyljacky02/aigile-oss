@@ -4,7 +4,7 @@
 // 3. 讀訊息：file＝第一個（舊版照讀）、files＝全部、照上傳順序；單檔不帶 files（跟 file 一樣）
 // 4. 擋：超過 4 個、重複、空陣列、別人的檔、已掛在別則的檔、過期／刪除的檔；同一 requestId 重送回同一則
 // 5. MCP aigile_read 回傳全部檔案；AI 自己也能一次發多張
-// 6. 資料庫升級 003_files_message.sql：舊站重開會補套、有索引 idx_files_message（SQLite；設 AIGILE_TEST_PG_URL 時是 Postgres）
+// 6. 資料庫升級 003_files_message.sql：舊站重開會補套、有索引 idx_files_message
 // 本機暫存資料庫，不連任何站。用法：node scripts/multi-file-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openTestDb, TEST_PG_URL } from './test-db.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
@@ -35,9 +35,7 @@ const tool = async (token, name, args) => {
   assert.equal(r.status, 200, `${name} HTTP ${r.status}`);
   return JSON.parse(r.body.result.content[0].text);
 };
-const hasIndex = async d => !!(TEST_PG_URL
-  ? await d.get("SELECT 1 AS x FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_files_message'")
-  : await d.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'idx_files_message'"));
+const hasIndex = async d => !!(await d.get("SELECT 1 AS x FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_files_message'"));
 
 try {
   const lin = (await req(null, '/api/join', 'POST', { name: '林志明', role: 'PO' })).body;
@@ -150,7 +148,7 @@ try {
   assert.ok(await hasIndex(db), '6 補套後有索引');
   assert.ok(await db.get("SELECT 1 AS x FROM schema_migrations WHERE name = '003_files_message.sql'"), '6 記成已套');
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM files WHERE message_id = ?', m.messageId)).n, 3, '6 升級後資料照舊');
-  console.log(`multi-file-test：全部通過（${TEST_PG_URL ? 'Postgres' : 'SQLite'}）`);
+  console.log('multi-file-test：全部通過');
 } finally {
   try { await db.close?.(); } catch {}
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

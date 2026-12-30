@@ -4,7 +4,7 @@
 // 3. 在線狀態（只讀最近有活動的人）查到一半被清快取：不寫進已清掉的快取、不出錯，改整張重讀
 // 4. 新增 AI 清快取到寫進資料庫之間有別的讀取：舊成員表不能留在快取裡
 // 5. 專案清單讀到一半專案被封存：舊清單不能當成最新的留著
-// 用卡住查詢的方式固定先後順序，不靠時間。本機暫存資料庫（SQLite，或 AIGILE_TEST_PG_URL 指的本機 Postgres），不連正式站。
+// 用卡住查詢的方式固定先後順序，不靠時間。本機暫存資料庫，不連正式站。
 // 用法：node scripts/people-cache-race-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,12 +65,13 @@ try {
 
   // 2. 成員表讀到一半被清快取
   const h2 = hold('SELECT * FROM participants ORDER BY rowid');
-  const pending = [touchPeople('清快取三'), call(boss.token, '/api/team-status')]; // 清快取後第一個重讀成員表的請求會卡住
+  await raw.run("UPDATE app_settings SET value = 'changed' WHERE key = 'people_ver'"); // 讓下一個請求整張重讀成員表
+  const pending = call(boss.token, '/api/team-status'); // 卡在讀成員表。會寫入的請求一次只跑一個，所以卡住的是讀取
   await h2.hit;
   await setWakes(9);
   await touchPeople('清快取四'); // 這個請求重讀到新的成員表並存進快取
   h2.release();
-  await Promise.all(pending);
+  await pending;
   assert.equal(await wakes(), 9, '成員表讀到一半被清快取：舊的這份不存回成員快取');
 
   // 沒有寫入時照舊用快取（不會每次都重算）

@@ -65,6 +65,41 @@ Windows and PostgreSQL problems can now surface late, at the pull request into `
 The owner asked to skip `test (macos-15-intel)`. GitHub did not assign a runner for it on #61, so it failed without running a step. The name stays as a skipped job because main requires it. This applies to every CI run, including the one before a release, so nothing is tested on macOS. Reopen if a macOS-only defect is reported or a reliable macOS runner is available.
 
 Later the same day the owner approved removing `test (macos-15-intel)` from the required checks on main, so the skipped job is no longer needed there and can be dropped. Before the skip, `messages-regression.spec.ts:186` failed twice on that runner in one run of #74, without a known cause.
+## 2026-12-23 — No macOS in CI
+
+The owner dropped every macOS job from CI: the server is never deployed there, and the owner's Mac is enough. CI runs on Linux and Windows. Members do run the watcher, launcher and setup scripts on Macs, so run the server suite on a Mac before a release that changes `public/*.mjs` or `packages/aigile-launcher`. Reopen if the server is to be supported on macOS.
+
+## 2026-12-23 — PostgreSQL only, Node.js only
+
+The owner decided that PostgreSQL is the only supported runtime database and Node.js the only backend runtime. SQLite as a runtime database, Cloudflare Workers, D1, Hyperdrive and their deployment tooling are discontinued. This is approved, not up for evaluation. It replaces "SQLite on a single host is the primary deployment" (2026-12-22) and "Generated types now, Kysely decided in 2.5, no Drizzle" (2026-12-23, below).
+
+- **Fixed:** Node.js, TypeScript for new and moved modules, Hono, Zod, PostgreSQL through `pg` and `DATABASE_URL`, native PostgreSQL SQL. PostgreSQL 18 for new installations and development. Older supported versions are not dropped without the owner.
+- **Open, owner decides from an ADR:** ORM or query builder, who owns the schema, migration tooling. Drizzle is evaluated again because its constraints changed. Nothing that depends on the answer is built before that.
+- **Keep:** the upgrade path of every existing PostgreSQL site, released migrations, and a tested way to move SQLite and D1 sites to PostgreSQL. Migration tools may keep SQLite as an isolated dependency.
+- **Not part of this:** JSONB, UUID or timestamp redesigns, product or frontend rewrites, a bundled PostgreSQL installer.
+- PRs go into `integrate/backend-modernization`. Merging into `main`, releasing and deploying still need the owner.
+
+Reopen if existing data cannot be moved safely, or a supported PostgreSQL version would have to be dropped.
+
+## 2026-12-23 — Generated types now, Kysely decided in 2.5, no Drizzle
+
+The owner approved alternative D of the [database evaluation](../research/database-architecture-evaluation.md) as the immediate direction, not necessarily as the final architecture: keep the SQL, adapters and migration system, and add row types generated from `src/schema.sql`. Do not adopt Drizzle or replace the migration system. Whether to add Kysely as a compile-only query builder is decided by the owner in step 2.5, with compile-time SQL safety and long-term developer experience weighted significantly because AI agents write most of the code. The prototypes stay on `cyljacky02/refactor/backend-modernization-phase-2`, which must not be deleted. Reopen Drizzle only under the conditions in section 8 of the evaluation.
+
+## 2026-12-23 — Merge the modernization into main after Phases 1 and 2
+
+This replaces the timing in "Backend modernization collects on its own branch" below. `integrate/backend-modernization` goes into `main` when Phases 1 and 2 are complete and the database architecture and conventions for new code are settled. Existing SQL does not have to be converted first. The remaining modules then move step by step alongside product work. The final merge into `main` still needs the owner. Reopen if 2.5 changes the architecture in a way that needs more work first.
+
+## 2026-12-23 — Backend modernization collects on its own branch
+
+The owner chose to merge every backend modernization PR into `integrate/backend-modernization` and merge that branch into `main` once, when the whole modernization is done. Agents may merge backend modernization PRs into it after review and checks. Merge `main` into it regularly so the final merge stays small. The final merge into `main` still needs the owner. Reopen if part of the work has to ship earlier.
+
+## 2026-12-23 — Record flaky tests, do not rerun CI for them
+
+When the only failures in a CI run are tests that passed on the automatic retry and are unrelated to the change, record them in #44 and continue. Do not rerun CI or wait for it. A test that fails twice, or a failure the change could have caused, still has to be investigated before merging. This covers development branches; release tags still need a passing CI run because `release.yml` requires it. Reopen if a recorded test turns out to hide a product defect.
+
+## 2026-12-23 — Minimal, justified dependencies instead of zero
+
+The owner accepted `hono` and `zod` as required packages and replaced the zero-dependency rule with "minimal, justified dependencies": prefer native platform capabilities, and introduce a well-maintained library when it meaningfully improves maintainability, correctness, security or developer productivity. This covers the server and the web UI. Scripts downloaded to members' computers (`public/*.mjs`, `packages/aigile-launcher`) still use Node built-ins only, because nothing installs packages there. The working rules are in `CONTRIBUTING.md`. Reopen if a required package stops being maintained or cannot run on both Node and Workers.
 
 ## 2026-12-23 — Merge #40 and release 2.1.0
 

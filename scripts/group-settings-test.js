@@ -77,7 +77,7 @@ try {
   assert.equal(r3.body.openJoin, false); assert.equal(r3.body.source.openJoin, 'web');
   assert.equal((await call2(null, '/api/health')).body.openJoin, false);
   assert.equal((await call2(null, '/api/join', 'POST', { name: '李志豪', role: 'PG' })).body.error?.code, 'JOIN_CLOSED', '關了就不能自己註冊');
-  // 另一份程式（Workers 多個執行個體）也立刻生效
+  // 另一份程式也立刻生效
   const call3 = await mk('a.db', { roomCode: ENV_CODE, openJoin: '1' });
   assert.equal((await call3(null, '/api/join', 'POST', { name: '李志豪', role: 'PG' })).status, 403, '別份程式也立刻關閉，環境變數 OPEN_JOIN=1 不會蓋回去');
   await call3(boss.token, '/api/group/settings', 'PUT', { openJoin: true });

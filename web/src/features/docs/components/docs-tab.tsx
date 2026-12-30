@@ -256,7 +256,7 @@ export function DocsTab({
       {!d.enabled && (
         <div className="warn-box">
           {L(
-            '這個環境還沒開通專案文件區的儲存空間（Cloudflare R2），暫時不能上傳。',
+            '這個環境還沒開通專案文件區的儲存空間，暫時不能上傳。',
             'Project document storage is not enabled in this environment yet.',
           )}
           {isAdmin && onGoAdminAudit && (

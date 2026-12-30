@@ -36,8 +36,6 @@ export interface ModelLogEntry {
 export interface ProjectModelsRes {
   canEdit: boolean;
   masterKey?: string;
-  customUrl?: boolean;
-  hosted?: boolean;
   leaders?: string[];
   kinds: ModelKind[];
   connections: ModelConn[];

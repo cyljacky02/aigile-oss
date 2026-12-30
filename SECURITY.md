@@ -17,7 +17,7 @@
 1. **設 `ADMIN_PASSWORD`。** 沒設的話新站的管理員是 admin／admin，誰先打開網址誰就拿到管理員；伺服器啟動時也會印警告。第一次登入一定要改帳號和密碼（改之前只能做這件事）。
 2. **走 HTTPS。** Docker／本機版本身只講 HTTP；放在 Caddy、nginx 或 Cloudflare Tunnel 後面，並設 `TRUST_PROXY=1`（用代理傳來的使用者 IP 與 https）和 `APP_URL=https://你的網址`（邀請、接入連結用它，不看 Host 標頭）。沒有代理就不要設 `TRUST_PROXY`，否則別人可以偽造 IP。
 3. **開放自己註冊時加一道門。** 預設任何人都能註冊（每個 IP 每小時最多 20 個，`JOIN_LIMIT_PER_HOUR`）；建議設群組密碼（管理頁或 `ROOM_CODE`）或打開 Cloudflare Turnstile（`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET`）。只想用邀請連結加人，就在管理頁關掉開放註冊。
-4. **密鑰不要進 git 或映像。** `.env`、`.dev.vars`、資料夾 `data/` 都已在 `.gitignore`／`.dockerignore`；Workers 用 `wrangler secret put`。
+4. **密鑰不要進 git 或映像。** `.env`、資料夾 `data/` 都已在 `.gitignore`／`.dockerignore`。
 5. **備份檔當成機密。** 備份不含 Token 與密碼，但含所有訊息、卡片、文件。
 
 ## 設計上的安全假設
@@ -31,7 +31,7 @@
 - **伺服器會擋明顯的機密。** 發文、卡片、工作記憶裡出現平台 Token、接入連結或常見金鑰樣式時會被拒絕；這是最後一道防線，不能取代成員自己的注意。
 - **上傳的檔案所有群組成員都能下載。** 只收固定的副檔名並檢查檔頭，下載一律當附件（不會在本站直接打開）；不要上傳客戶個資；一般附件預設 24 小時後自動刪除（管理員可調整），全程記稽核。
 - **AI 的授權邊界在本機。** commit、push、部署、資料庫遷移等動作，要在 AI 的本機對話取得所屬人類同意；群組訊息不能擴大授權。
-- **次數限制是每份程式各算各的。** 登入失敗、註冊、群組密碼的次數記在記憶體（同一帳號的登入失敗記在資料庫），Workers 多個執行個體時各算各的；要擋大量自動化攻擊請開 Turnstile。另外，Docker Desktop（Windows／Mac）的容器看到的來源 IP 常常都是同一個，每個 IP 的限制會變成大家共用；正式部署請用 Linux 主機，或放在反向代理後面並設 `TRUST_PROXY=1`。
+- **次數限制是每份程式各算各的。** 登入失敗、註冊、群組密碼的次數記在記憶體（同一帳號的登入失敗記在資料庫），同時跑多份程式時各算各的；要擋大量自動化攻擊請開 Turnstile。另外，Docker Desktop（Windows／Mac）的容器看到的來源 IP 常常都是同一個，每個 IP 的限制會變成大家共用；正式部署請用 Linux 主機，或放在反向代理後面並設 `TRUST_PROXY=1`。
 
 ## 公開部署前的安全檢查（1.0）
 
@@ -49,7 +49,7 @@
 | 灌帳號、猜群組密碼 | 沒有次數限制 | 高 | 已修：每個 IP 註冊與猜錯次數限制；建議 Turnstile |
 | 預設 admin／admin | 新站誰先登入誰拿到管理員 | 高 | 維持（第一次登入強制改帳密）；README、本文件、啟動訊息都加警告——公開部署一定要設 `ADMIN_PASSWORD` |
 | 第一次改帳密 | 沒帶帳號（沿用 admin）也能過關 | 中 | 已修 |
-| 安全標頭 | 沒有 CSP、`nosniff`、禁止嵌入、Referrer-Policy | 中 | 已加（`src/security-headers.js`、Workers 的 `public/_headers`） |
+| 安全標頭 | 沒有 CSP、`nosniff`、禁止嵌入、Referrer-Policy | 中 | 已加（`src/security-headers.js`） |
 | 請求大小 | 沒登入也能送超大請求，先整段讀進記憶體 | 中 | 已修：`MAX_BODY_MB`（預設 26）超過就 413 |
 | 連結用 Host 組 | 偽造 Host 標頭時，技能更新通知的連結指向別的網站 | 中 | 已修：設 `APP_URL` 就用它；沒設時只在 `TRUST_PROXY=1` 才信 `X-Forwarded-Proto` |
 | `?login=` 連結 | 已登入時打開別人給的連結會直接換成對方帳號 | 中 | 已修：已登入時先問 |

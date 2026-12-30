@@ -4,7 +4,7 @@
 // 3. 新增雲端 AI：只能建在自己負責的專案，只能選那個專案的設定；一般成員不能建
 // 4. 雲端 AI 只屬於一個專案：不能改所屬專案
 // 5. 系統設定總覽：各專案設定數、雲端 AI 數；只能刪沒搬的舊全站設定
-// 用法：node scripts/project-models-test.js（設 AIGILE_TEST_PG_URL 就改用本機 Postgres）
+// 用法：node scripts/project-models-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 
 const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 async function cloudFetch(url) { // 假的模型伺服器：測試連線一律成功
@@ -22,7 +22,7 @@ async function cloudFetch(url) { // 假的模型伺服器：測試連線一律�
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-project-models-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const docStorage = memStorage();
-const mkApp = (dbx = db, extra = {}) => createApp({ db: dbx, storage: dbStorage(db), docStorage, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch, hosted: true, ...extra } });
+const mkApp = (dbx = db, extra = {}) => createApp({ db: dbx, storage: dbStorage(db), docStorage, docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', cloudAuto: '0', cloudFetch, ...extra } });
 let app = mkApp();
 const callOn = async (ap, token, p, method = 'GET', body) => {
   const r = await ap(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined }), 'http://localhost');
@@ -152,10 +152,10 @@ try {
   assert.equal(del.body.affected, 1, '負責人能刪，用它的 AI 叫不醒');
   assert.match((await call(lead.token, MC(P1))).body.log[0].text, /專案 OpenAI：刪除整組設定/);
 
-  // ---------- 6. 換網址不沿用存好的金鑰（可以自訂網址的開源版）----------
+  // ---------- 6. 換網址不沿用存好的金鑰----------
   const seen = [];
   const recFetch = async (url, init = {}) => { seen.push({ url: String(url), auth: (init.headers || {}).Authorization || '' }); return res(200, { data: [{ id: 'm1' }] }); };
-  const own = mkApp(db, { hosted: false, cloudFetch: recFetch });
+  const own = mkApp(db, { cloudFetch: recFetch });
   const oc = await callOn(own, admin.token, MC(P1), 'POST', { kind: 'custom', name: '代理 A', url: 'https://a.example.com/v1', key: 'sk-old-key-1111', models: ['m1'] });
   assert.equal(oc.status, 201, oc.text);
   await callOn(own, admin.token, `${MC(P1)}/discover`, 'POST', { id: oc.body.connection.id, url: 'https://b.example.com/v1' });

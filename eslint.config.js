@@ -1,12 +1,25 @@
-// 只檢查 React 前端（web/）；舊程式與後端不掃
+// 檢查 React 前端（web/）與後端的 TypeScript（src/*.ts）；後端既有的 JavaScript 只查沒定義的名稱
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import hooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
-  { ignores: ["**/*", "!web/", "!web/**"] },
+  { ignores: ["**/*", "!web/", "!web/**", "!src/", "!src/**/*.{ts,js}"] },
+  // core.js 是一個大函式，搬走一段很容易留下沒定義的名稱，要執行到那一行才會壞
   {
-    files: ["web/**/*.{ts,tsx}"],
+    files: ["src/**/*.js"],
+    languageOptions: {
+      globals: Object.fromEntries(
+        "AbortController AbortSignal Buffer CompressionStream DecompressionStream File FormData Headers ReadableStream Request Response TextDecoder TextEncoder TransformStream URL URLSearchParams WebSocket atob btoa clearInterval clearTimeout console crypto fetch performance process queueMicrotask setInterval setTimeout structuredClone"
+          .split(" ")
+          .map((name) => [name, "readonly"]),
+      ),
+    },
+    linterOptions: { reportUnusedDisableDirectives: "off" },
+    rules: { "no-undef": "error" },
+  },
+  {
+    files: ["web/**/*.{ts,tsx}", "src/**/*.ts"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     // 不再有單一大檔：超過 1000 行（不含空行與註解）就擋，不開例外
     rules: {
@@ -16,6 +29,8 @@ export default tseslint.config(
       ],
     },
   },
+  // 由 scripts/db-tables.mjs 產生，長度跟著資料表走
+  { files: ["src/db-tables.ts"], rules: { "max-lines": "off" } },
   // 外框（第一次開網頁一定會下載的程式）只能 import 功能的 index（輕介面）：頁面、彈窗由 index 用 lazyPage／lazyModal 匯出，
   // 直接 import 功能裡的檔案會把整頁程式拉回第一包（scripts/web-bundle-budget-test.js 量大小）
   {

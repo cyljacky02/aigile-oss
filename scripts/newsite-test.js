@@ -6,13 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb, tableNames } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 const databases = [];
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-new-'));
-const mk = (file, opts) => {
-  const db = openNodeDb(path.join(dataDir, file), opts);
+const mk = async (file, opts) => {
+  const db = await openTestDb(path.join(dataDir, file), opts);
   databases.push(db);
   return { db, app: createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000' } }) };
 };
@@ -23,7 +23,7 @@ const caller = app => async (token, p, method = 'GET', body) => {
 
 try {
   // 全新的站：沒有任何專案 → 第一次啟動自動建「預設專案」，第一個人（管理員）在裡面
-  const { app, db } = mk('new.db', { legacyProjects: false });
+  const { app, db } = await mk('new.db', { legacyProjects: false });
   const call = caller(app);
   assert.equal((await call(null, '/api/health')).body.setup, true, '還沒有人');
   const boss = (await call(null, '/api/join', 'POST', { name: '林志明', role: 'PO' })).body;
@@ -38,14 +38,16 @@ try {
   for (const [m, p] of [['GET', '/api/reports'], ['POST', '/api/reports'], ['GET', '/api/wishes'], ['POST', '/api/wishes'], ['PUT', '/api/settings/feedback-project']]) {
     assert.equal((await call(boss.token, p, m, m === 'GET' ? undefined : { title: 'x', project: ops.id })).status, 404, `${m} ${p} 已拿掉`);
   }
-  for (const t of ['reports', 'report_shots', 'wishes', 'wish_votes']) assert.ok(!(await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?", t)), `不建 ${t} 資料表`);
+  const tables = await tableNames(db);
+  assert.ok(tables.includes('cards'));
+  for (const t of ['reports', 'report_shots', 'wishes', 'wish_votes']) assert.ok(!tables.includes(t), `不建 ${t} 資料表`);
 
   // 管理員可以再建專案
   const pj2 = (await call(boss.token, '/api/projects', 'POST', { name: '外食減脂助手' })).body.id;
   assert.ok(pj2, '建第二個專案');
 
   // 原本的站：照舊有「預設專案」，不多建
-  const legacy = caller(mk('legacy.db').app);
+  const legacy = caller((await mk('legacy.db')).app);
   const a = (await legacy(null, '/api/join', 'POST', { name: '林志明', role: 'PO' })).body;
   r = await legacy(a.token, '/api/projects');
   assert.equal(r.body.items.filter(p => p.name === '預設專案').length, 1, '原本的站不多建一個');

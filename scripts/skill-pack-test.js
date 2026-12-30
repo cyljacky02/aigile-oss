@@ -87,7 +87,7 @@ try {
   const single = Array.from({ length: 101 }, (_, i) => ({ path: `ref/f${i}.md`, text: 'x' }));
   assert.equal((await up([{ path: 'SKILL.md', text: '---\nname: one\ndescription: x\n---\n' }, ...single])).status, 400, '單一技能維持 100 檔');
 
-  // 3. 超過 D1 單列 2 MB 的包：本體拆存在分塊儲存，skills.files 只存小清單；AI 下載拿得到完整檔案、雜湊對得上
+  // 3. 超過 2 MB 的包：本體拆存在分塊儲存，skills.files 只存小清單；AI 下載拿得到完整檔案、雜湊對得上
   const mid = Array.from({ length: 4 }, (_, i) => ({ path: `skills/alpha/ref/mid${i}.md`, text: `第 ${i} 份\n` + 'b'.repeat(800 * 1024) }));
   r = await up(pack('mid-pack', mid));
   assert.equal(r.status, 201, JSON.stringify(r.body));

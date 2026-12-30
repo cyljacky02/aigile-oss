@@ -1,7 +1,6 @@
-// 雲端 AI 呼叫模型用的 fetch（Node 版，server.js 用）：在「真的要連線」那一層檢查位址。
-// 用 http(s).request 的 lookup：DNS 查到的每個 IP 都要過 addrRestricted，有一個是雲端 metadata（或 hosted 時的內網）就不連；
+// 雲端 AI 呼叫模型用的 fetch（server.js 用）：在「真的要連線」那一層檢查位址。
+// 用 http(s).request 的 lookup：DNS 查到的每個 IP 都要過 addrRestricted，有一個是雲端 metadata（或 hosted 時的內網，FLOW_NET=cloud／strict 用）就不連；
 // 連線用的就是檢查過的那個 IP，不會被「檢查時是公網、連線時換成內網」（DNS rebinding）繞過。網址直接寫 IP 時 Node 不查 DNS，先自己檢查。
-// Worker 不載入這支（沒有 node:http）。
 import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';

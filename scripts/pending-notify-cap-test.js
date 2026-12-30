@@ -72,7 +72,7 @@ try {
   assert.equal(await st(ai.participantId, m3.messageId), 'pending', 'AI 的就算舊也不動（AI 該處理）');
   const ts = (await call(boss.token, '/api/team-status')).body.members.find(x => x.participantId === bossId);
   assert.equal(ts.pendingCount, 1, '團隊狀態的待處理數跟著變少');
-  assert.ok(fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8').includes('pendingAutoAcked: await autoAckPending()'), '排程有接上');
+  assert.ok('pendingAutoAcked' in await app.runScheduled(), '排程有接上');
   // R2（PLAT-635 第 4 點）：AI 的「全部／角色廣播」通知超過 3 天也自動確認；@ 指名、私訊、回覆、新的都不動；只改狀態不刪資料
   const A = ai.participantId, d4 = new Date(Date.now() - 4 * 86400_000).toISOString(), d1 = new Date(Date.now() - 86400_000).toISOString();
   const ins = async (id, rid, reasons, at) => { const mid = (await say(boss.token, { text: '測試廣播 ' + id, recipientIds: [] })).body.messageId; await db.run('INSERT INTO notifications (id, recipient_id, message_id, reasons, created_at) VALUES (?,?,?,?,?)', id, rid, mid, reasons, at); };

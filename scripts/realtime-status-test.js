@@ -29,9 +29,9 @@ async function testApiModes() {
         },
       });
       const call = async (token, p, method = 'GET', body) => {
-        const waits = [];
-        const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost', { waitUntil: pr => waits.push(pr) });
-        await Promise.allSettled(waits);
+        const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
+        await app.flushBells();
+        await app.flushBackground();
         return { status: r.status, body: await r.json().catch(() => ({})) };
       };
       const admin = (await call(null, '/api/join', 'POST', { name: '林志明', role: 'PO' })).body;

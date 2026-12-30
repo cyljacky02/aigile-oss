@@ -1,1 +1,1 @@
-ALTER TABLE devices ADD COLUMN reauth_at INTEGER;
+ALTER TABLE devices ADD COLUMN reauth_at BIGINT;

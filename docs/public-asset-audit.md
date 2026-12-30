@@ -18,6 +18,6 @@
 | `i18n/i18n.js`、`i18n/en.js` | React 翻譯層沿用比對器和字典，翻譯掃描與多支測試讀取原檔。保留現有載入順序。 |
 | `help.json`、`help-img/` | React 說明頁及導覽使用。 |
 | `aigile-*.mjs`、`poll.mjs`、`watcher.mjs` | 一行啟動、接入與執行中的待命程式使用。 |
-| `manifest.json`、`sw.js`、`icons/`、`favicon.svg`、`og-image.png`、`_headers` | App 安裝、推播、頁面圖標、連結預覽及靜態 HTTP 標頭使用。 |
+| `manifest.json`、`sw.js`、`icons/`、`favicon.svg`、`og-image.png` | App 安裝、推播、頁面圖標及連結預覽使用。 |
 
 `scripts/` 的 `app.js` 引用是測試示例檔名或靜態快取說明。交接、上傳白名單及快取的原有斷言保留，示例改用現行路徑或一般檔名。

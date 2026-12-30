@@ -35,25 +35,17 @@ function useUrlCheck(base: string, kind: string, url: string) {
 
 function UrlNote({
   check,
-  data,
   kind,
   onOfficial,
 }: {
   check: UrlCheck | null;
-  data: ProjectModelsRes;
   kind: ModelKind | undefined;
   onOfficial: () => void;
 }) {
   if (!check) return null;
   if (!check.ok) return <p className="mc-bad">⛔ {t(check.error ?? '')}</p>;
   if (check.official)
-    return (
-      <p className="field-hint">
-        {data.customUrl === false
-          ? t('平台版只能用官方網址；要接公司代理或地端模型，請用開源版（架在公司內）。')
-          : t('不改就直接用官方服務。改成自己的網址，就當成「私人模型」。')}
-      </p>
-    );
+    return <p className="field-hint">{t('不改就直接用官方服務。改成自己的網址，就當成「私人模型」。')}</p>;
   return (
     <>
       <p className="mc-priv">
@@ -265,7 +257,6 @@ export function ModelForm({
                 name="url"
                 value={url}
                 spellCheck={false}
-                readOnly={data.customUrl === false}
                 aria-invalid={check ? !check.ok : undefined}
                 aria-describedby={`${fieldId}-url-note`}
                 onChange={e => changeUrl(e.target.value)}
@@ -282,12 +273,7 @@ export function ModelForm({
               </span>
             </div>
             <div className="mc-urlnote" id={`${fieldId}-url-note`}>
-              <UrlNote
-                check={check}
-                data={data}
-                kind={kindOf(kind)}
-                onOfficial={() => setUrl(kindOf(kind)?.url ?? '')}
-              />
+              <UrlNote check={check} kind={kindOf(kind)} onOfficial={() => setUrl(kindOf(kind)?.url ?? '')} />
             </div>
           </div>
           <div className="field">

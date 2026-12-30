@@ -1,9 +1,10 @@
-
 CREATE TABLE IF NOT EXISTS project_descriptions (
-  project TEXT PRIMARY KEY, description TEXT NOT NULL DEFAULT ''
+  rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  project TEXT COLLATE "C" PRIMARY KEY, description TEXT COLLATE "C" NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS project_preferences (
-  participant_id TEXT NOT NULL, project TEXT NOT NULL,
-  starred INTEGER NOT NULL DEFAULT 0, visited_at TEXT,
+  rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  participant_id TEXT COLLATE "C" NOT NULL, project TEXT COLLATE "C" NOT NULL,
+  starred BIGINT NOT NULL DEFAULT 0, visited_at TEXT COLLATE "C",
   PRIMARY KEY (participant_id, project)
 );

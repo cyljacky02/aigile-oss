@@ -2,23 +2,23 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { startKit, until, findBrowser } from './browser-kit.js';
+import { emptySchema } from './test-db.js';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
 const repo = 'https://github.com/example/batch-demo';
 const migration = readdirSync(new URL('../migrations/', import.meta.url)).find(file => /^\d+_release_batches\.sql$/.test(file));
 assert.ok(migration, 'release batches migration is present');
-const local = new DatabaseSync(':memory:');
+const { pool, rows } = await emptySchema(mkdtempSync(join(tmpdir(), 'aigile-release-batches-')));
 try {
-  local.exec("CREATE TABLE retained (value TEXT); INSERT INTO retained VALUES ('keep');");
-  local.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
-  assert.deepEqual(local.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('batches', 'batch_versions', 'card_exceptions') ORDER BY name").all().map(t => t.name),
+  await pool.query("CREATE TABLE retained (value TEXT); INSERT INTO retained VALUES ('keep');");
+  await pool.query(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+  assert.deepEqual((await rows("SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema() AND tablename IN ('batches', 'batch_versions', 'card_exceptions') ORDER BY 1")).map(t => t.name),
     ['batch_versions', 'batches', 'card_exceptions']);
-  assert.equal(local.prepare('SELECT value FROM retained').get().value, 'keep');
+  assert.deepEqual(await rows('SELECT value FROM retained'), [{ value: 'keep' }]);
 } finally {
-  local.close();
+  await pool.end();
 }
 const kit = await startKit('release-batches');
 try {

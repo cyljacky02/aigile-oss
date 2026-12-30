@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { projectAccess, roleOn } from '../src/access-policy.js';
-import { touchesAccess } from '../src/access-grants.js';
+import { createAccessShadow, touchesAccess } from '../src/access-grants.js';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
@@ -64,6 +64,15 @@ try {
     assert.equal(made.status, 201, JSON.stringify(made.body));
     ais.push({ id: made.body.participantId, owner: owner.id, token: await testToken(db, made.body.participantId) });
   }
+  // 用 RETURNING 改到授權的來源資料，授權列也要跟著重算
+  const shadow = createAccessShadow({ db });
+  await shadow.reconcile();
+  assert.equal(await shadow.reconcile(), 0);
+  await shadow.db.get("UPDATE participants SET platform_role = 'admin' WHERE id = ? RETURNING id", humans[5].id);
+  assert.equal(await shadow.reconcile(), 1);
+  await shadow.db.all("UPDATE participants SET platform_role = 'none' WHERE id = ? RETURNING id", humans[5].id);
+  assert.equal(await shadow.reconcile(), 1);
+
   let decisions = 0, apiChecks = 0;
   for (let round = 0; round < 40; round++) {
     const leaders = {}, readOnly = {}, memberOf = new Map();

@@ -143,9 +143,9 @@ export function createCardParents({ db, nowIso, ApiError, invalid, load, pub, pr
     if (!rows.length) return new Map();
     const parentIds = [...new Set(rows.map(c => c.parent_seq).filter(Boolean))];
     const [parents, totals] = await Promise.all([
-      parentIds.length ? db.all('SELECT seq, title, status, project, proj_no FROM cards WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(parentIds)) : [],
+      parentIds.length ? db.all('SELECT seq, title, status, project, proj_no FROM cards WHERE seq = ANY(?)', parentIds) : [],
       db.all(`SELECT parent_seq, COUNT(*) AS n, SUM(CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END) AS done
-        FROM cards WHERE parent_seq IN (SELECT value FROM json_each(?)) GROUP BY parent_seq`, JSON.stringify(rows.map(c => c.seq))),
+        FROM cards WHERE parent_seq = ANY(?) GROUP BY parent_seq`, rows.map(c => c.seq)),
     ]);
     const p = new Map(parents.map(c => [c.seq, ref(c)])), t = new Map(totals.map(c => [c.parent_seq, { childCount: Number(c.n), doneChildCount: Number(c.done) }]));
     return new Map(rows.map(c => [c.seq, { ...(p.has(c.parent_seq) ? { parent: p.get(c.parent_seq) } : {}), ...t.get(c.seq) }]));
@@ -168,18 +168,18 @@ export function createCardParents({ db, nowIso, ApiError, invalid, load, pub, pr
   async function closeAttached(me, row, selection = {}) {
     if (!(await db.get('SELECT seq FROM cards WHERE parent_seq = ? LIMIT 1', row.seq))) return [];
     const at = nowIso(), trigger = `隨母卡 ${pub(row)} 結案`;
-    const doneFlow = "EXISTS (SELECT 1 FROM card_flows f WHERE f.card_seq = cards.seq AND f.flow_id <> '' AND json_extract(f.state, '$.kind') = 'done')";
+    const doneFlow = "EXISTS (SELECT 1 FROM card_flows f WHERE f.card_seq = cards.seq AND f.flow_id <> '' AND (f.state::json ->> 'kind') = 'done')";
     const guard = `seq IN (SELECT seq FROM family) AND status NOT IN ${CLOSED}
       ${selection.flowOnly ? 'AND ' + doneFlow : ''}
       AND EXISTS (SELECT 1 FROM cards WHERE seq = ? AND status = '已完成')`;
     const tree = descendantArgs(row);
-    const chosen = selection.choice ? ' AND seq IN (SELECT value FROM json_each(?))' : '';
-    const picked = [row.seq, ...(selection.choice ? [JSON.stringify(selection.choice)] : [])];
+    const chosen = selection.choice ? ' AND seq = ANY(?)' : '';
+    const picked = [row.seq, ...(selection.choice ? [selection.choice] : [])];
     const dropped = selection.detach ? [
-      [`${DESCENDANTS} ${LOG} SELECT seq, ?, ?, ?, ? FROM cards WHERE ${guard} AND seq NOT IN (SELECT value FROM json_each(?))`,
+      [`${DESCENDANTS} ${LOG} SELECT seq, ?, ?, ?, ? FROM cards WHERE ${guard} AND seq <> ALL(?)`,
         [...tree, at, me.id, viaOf(me), `母卡 ${pub(row)} 結案時移出`, ...picked]],
       [`${DESCENDANTS} UPDATE cards SET parent_seq = NULL, updated_at = ?, version = version + 1
-        WHERE ${guard} AND seq NOT IN (SELECT value FROM json_each(?))`, [...tree, at, ...picked]],
+        WHERE ${guard} AND seq <> ALL(?)`, [...tree, at, ...picked]],
     ] : [];
     const changes = await db.batch([
       lock(row.project, at),

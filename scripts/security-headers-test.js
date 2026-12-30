@@ -1,4 +1,4 @@
-// 安全標頭單元測試（src/security-headers.js 與 public/_headers、API 回應標頭）
+// 安全標頭單元測試（src/security-headers.js、API 回應標頭）
 // 用法：node scripts/security-headers-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -90,16 +90,7 @@ assert.equal(API_HEADERS['Referrer-Policy'], 'no-referrer');
 assert.equal(API_HEADERS['X-Content-Type-Options'], PAGE_HEADERS['X-Content-Type-Options']);
 assert.equal(API_HEADERS['Referrer-Policy'], PAGE_HEADERS['Referrer-Policy']);
 
-// 4. public/_headers 與 PAGE_HEADERS 的共通標頭一致
-{
-  const headersFile = fs.readFileSync(path.join(ROOT_DIR, 'public', '_headers'), 'utf8');
-  for (const key of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy']) {
-    const expectedLine = `${key}: ${PAGE_HEADERS[key]}`;
-    assert.ok(headersFile.includes(expectedLine), `public/_headers 應包含「${expectedLine}」`);
-  }
-}
-
-// 5. 整合驗證：core.js 的 API 回應帶有 API_HEADERS 與 Cache-Control: no-store
+// 4. 整合驗證：core.js 的 API 回應帶有 API_HEADERS 與 Cache-Control: no-store
 {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-sec-headers-'));
   let db;

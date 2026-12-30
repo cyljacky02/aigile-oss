@@ -4,7 +4,7 @@
 // 3. Token 重發或過期＋watcher 執行中：重新貼一行啟動自動換新 Token、停舊 watcher、開新 watcher
 // 4. 空的 foreground.lock 不永久卡死；非簽到 requestId 內容不同仍回 409（不破壞一般冪等檢查）
 // 用法：node scripts/start-repeat-test.js
-import { stopServer } from './test-process.js';
+import { removeFixture, stopServer } from './test-process.js';
 import './test-home.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -160,5 +160,5 @@ try {
   for (let i = 0; i < 40 && pids.some(alive); i++) await new Promise(resolve => setTimeout(resolve, 50));
   await stopServer(server);
   await db.close();
-  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await removeFixture(dataDir);
 }

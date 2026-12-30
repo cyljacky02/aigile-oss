@@ -1,10 +1,11 @@
 // 授權列的投影與新舊比對。投影來源是現行欄位；比對結果只記錄，不影響權限。
 import { projectAccess } from './access-policy.js';
+import { returnsRows } from './guarded-writes.js';
 
 export const LEGACY = 'legacy';
 const KEYS = ['project_leaders', 'read_only'];
 const ACTIONS = ['discover', 'read', 'write', 'manage'];
-const INSERT_ROWS = 16; // D1 一句最多 100 個參數
+const INSERT_ROWS = 500; // 每列 6 個參數；一句的參數有上限（65,535）
 const list = value => String(value ?? '').split(',').map(id => id.trim()).filter(Boolean);
 
 // 純函式：現行資料 → 應有的授權列
@@ -42,6 +43,9 @@ export function createAccessShadow({ db, onDifference = () => {} }) {
   // 寫入完成後才標記：先標記的話，別的請求可能拿寫入前的資料投影完又清掉標記
   observed.run = async (sql, ...args) => { try { return await db.run(sql, ...args); } finally { watch([[sql, args]]); } };
   observed.batch = async (statements, ...rest) => { try { return await db.batch(statements, ...rest); } finally { watch(statements); } };
+  for (const method of ['get', 'all']) { // 用 RETURNING 的寫入
+    observed[method] = async (sql, ...args) => { try { return await db[method](sql, ...args); } finally { if (returnsRows(sql)) watch([[sql, args]]); } };
+  }
 
   async function expected() {
     const [participants, memberships, projects, settings] = await Promise.all([

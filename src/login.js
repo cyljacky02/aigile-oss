@@ -251,7 +251,7 @@ export function registerLogin(d) {
   async function byToken(token) {
     const key = await tokenKey(token), row = await db.get(PERSON_SQL, key);
     if (row || token.startsWith('h:')) return row || null; // 拿雜湊本身來登入不算數
-    const old = await db.get(PERSON_SQL + " AND p.token NOT LIKE 'h:%'", token);
+    const old = await db.get(PERSON_SQL + " AND p.token NOT ILIKE 'h:%'", token);
     if (old) { await db.run('UPDATE participants SET token = ? WHERE id = ? AND token = ?', key, old.id, token); old.token = key; }
     return old || null;
   }
@@ -540,7 +540,7 @@ export function registerLogin(d) {
     const dev = me.deviceId ? await db.get('SELECT label FROM devices WHERE id = ?', me.deviceId) : null;
     const label = dev?.label || (me.authKind === 'code' ? '用登入碼登入的裝置' : '不明裝置');
     const id = `ntc_code_${me.deviceId || me.id}_${Math.floor(Date.now() / 86_400_000)}`;
-    await db.run('INSERT OR IGNORE INTO account_notices (id, participant_id, kind, detail, created_at) VALUES (?,?,?,?,?)', id, me.id, 'login_code_read', label.slice(0, 200), Date.now())
+    await db.run('INSERT INTO account_notices (id, participant_id, kind, detail, created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING', id, me.id, 'login_code_read', label.slice(0, 200), Date.now())
       .catch(e => console.error('notice failed:', e.message));
     return { code };
   }

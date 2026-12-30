@@ -18,7 +18,7 @@ try {
  const pc=await call(null,'/api/launcher/pair','POST',{otp,name:'PC',platform:'win32',workspace:folder});
  writeConfig({base:kit.BASE,token:pc.token},home);
  await pollOnce({home,localDialog:async()=>assert.fail('unexpected prompt')});
- // The confirmation timeout is 120 seconds on both SQLite and PostgreSQL.
+ // The confirmation timeout is 120 seconds.
  const expiryAi=await call(owner.token,'/api/my-ais','POST',{projects:['預設專案'],roleKey:'PG',role:'PG',name:'Expiry',duties:'t',style:'t',autonomy:'t',mustConfirm:'t',handoff:'t'});
  const expiryPath='/api/my-ais/'+expiryAi.participantId+'/launch';
  const expiryTarget={launcherId:pc.launcherId,folder,tool:'codex'};

@@ -493,7 +493,7 @@ export function registerWorkflow({ route, db, getJson, projectsOf, isManager, as
     const changed = definition.flows.filter(f => hasV2(f) && was.has(f.id) && was.get(f.id) !== JSON.stringify(f));
     if (!changed.length) return;
     const rows = await db.all(`SELECT c.seq, c.proj_no, c.project, c.owner_id, f.flow_id, f.revision FROM card_flows f JOIN cards c ON c.seq = f.card_seq
-      WHERE c.project = ? AND c.status NOT IN ('已完成','已封存') AND f.revision < ? AND f.flow_id IN (SELECT value FROM json_each(?))`, project, definition.revision, JSON.stringify(changed.map(f => f.id)));
+      WHERE c.project = ? AND c.status NOT IN ('已完成','已封存') AND f.revision < ? AND f.flow_id = ANY(?)`, project, definition.revision, changed.map(f => f.id));
     const people = await peopleMap(ctx), byOwner = new Map();
     for (const r of rows) if (r.owner_id && r.owner_id !== me.id && people.get(r.owner_id)?.status === 'active') byOwner.set(r.owner_id, [...(byOwner.get(r.owner_id) || []), r]);
     for (const [owner, cards] of byOwner) {

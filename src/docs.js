@@ -1,5 +1,5 @@
 // 專案文件區：每個專案一個長期保存的文件區（不自動過期），有資料夾（最多兩層）。
-// 本體存 R2（docStorage；本機用資料夾、測試用記憶體），目錄與中繼資料存 D1 的 docs／doc_folders。
+// 本體存 docStorage（DATA_DIR/docs 資料夾；測試用記憶體），目錄與中繼資料存資料庫的 docs／doc_folders。
 // 權限：只有該專案成員看得到（別專案的人一律 404，API 也一樣）；唯讀成員只能看、下載。
 // 上傳沿用訊息附件的規則：類型白名單、檔頭比對、Office 巨集檢查、必須聲明不含客戶個資；單檔上限 20 MB。
 // 每次上傳、下載、刪除、改名、搬移都記在 file_audit；放檔、改名、搬移、刪除、建資料夾也寫進專案異動紀錄。
@@ -7,7 +7,7 @@ import { inspectFile, cleanFileName, FileRejected, formatBytes } from './files.j
 import { KB_TEXT_EXTS, KB_MAX_CHARS_PER_DOC, KB_MAX_TOTAL_CHARS, KB_MAX_PROJECT_CHUNKS, extractChunks, kbTerms, likeArg, rankChunks, snippet } from './kb.js'; // 知識庫底層
 
 export const DOC_MAX_FILE_BYTES = 20 * 1024 * 1024;          // 單檔 20 MB
-export const DOC_MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024;   // 全部專案合計 9 GB（R2 免費 10 GB，留一點空間）
+export const DOC_MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024;   // 全部專案合計 9 GB（DOC_MAX_TOTAL_MB 可調）
 export const FOLDER_DEPTH = 2;                               // 資料夾最多兩層
 
 export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage, maxFileBytes = DOC_MAX_FILE_BYTES, maxTotalBytes = DOC_MAX_TOTAL_BYTES,
@@ -21,7 +21,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     memberOf(me, pj);
     await assertWritable(me, pj);
   }
-  const requireStore = () => { if (!docStorage) throw new ApiError(503, 'DOCS_DISABLED', '此環境還沒開通專案文件區的儲存空間（R2）'); };
+  const requireStore = () => { if (!docStorage) throw new ApiError(503, 'DOCS_DISABLED', '此環境沒有專案文件區的儲存空間'); };
   const event = (pj, me, text) => db.run('INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', pj, nowIso(), me.id, text);
 
   async function folderOf(pj, id) {
@@ -76,7 +76,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
   const kbState = d => (!d.in_kb ? 'off' : d.kb_status === 'pending' && Date.now() - Date.parse(d.kb_at || 0) > KB_STUCK_MS ? 'failed' : d.kb_status === 'pdf_package_missing' ? 'original' : d.kb_status || 'none');
   const kbView = d => ({ inKb: !!d.in_kb, status: kbState(d), ...(d.in_kb && d.kb_status === 'pdf_package_missing' ? { note: pdfPackageNote } : {}), chunks: d.kb_chunks || 0, chars: d.kb_chars || 0, truncated: !!d.kb_truncated });
   const setKb = (id, status, n = 0, chars = 0, truncated = 0) => db.run('UPDATE docs SET kb_status = ?, kb_chunks = ?, kb_chars = ?, kb_truncated = ?, kb_at = ? WHERE id = ?', status, n, chars, truncated ? 1 : 0, nowIso(), id);
-  // 抽字並寫入 kb_chunks（舊的先刪）。一次 INSERT 多段（json_each），D1 每次請求的查詢數有上限
+  // 抽字並寫入 kb_chunks（舊的先刪）。一次 INSERT 多段，減少來回
   // by：誰放進知識庫（leader／管理員放的才自動排整理卡）
   async function indexDoc(d, bytes, by) {
     try {
@@ -94,7 +94,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
       if (!(await db.get('SELECT id FROM docs WHERE id = ? AND deleted_at IS NULL AND in_kb = 1', d.id))) return; // 抽字期間被刪掉或移出知識庫了
       const at = nowIso(), rows = r.chunks.map((c, i) => ({ id: randId('kbc'), idx: i, s: c.section, c: c.content }));
       const stmts = [];
-      for (let i = 0; i < rows.length; i += 50) stmts.push(["INSERT INTO kb_chunks (id, project, doc_id, idx, section, content, doc_sha256, created_at) SELECT json_extract(value, '$.id'), ?, ?, CAST(json_extract(value, '$.idx') AS INTEGER), json_extract(value, '$.s'), json_extract(value, '$.c'), ?, ? FROM json_each(?)",
+      for (let i = 0; i < rows.length; i += 50) stmts.push(["INSERT INTO kb_chunks (id, project, doc_id, idx, section, content, doc_sha256, created_at) SELECT (value::json ->> 'id'), ?, ?, CAST((value::json ->> 'idx') AS BIGINT), (value::json ->> 's'), (value::json ->> 'c'), ?, ? FROM json_array_elements(?::json) AS j(value)",
         [d.project, d.id, d.sha256, at, JSON.stringify(rows.slice(i, i + 50))]]);
       stmts.push(['UPDATE docs SET kb_status = ?, kb_chunks = ?, kb_chars = ?, kb_truncated = ?, kb_at = ? WHERE id = ?', ['indexed', rows.length, r.chars, r.truncated ? 1 : 0, at, d.id]]);
       await db.batch(stmts);
@@ -140,7 +140,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const args = [];
     const q = (query.get('q') || '').trim();
     if (q.length > 100) throw invalid('q 最多 100 字');
-    if (q) { where += " AND LOWER(name) LIKE ? ESCAPE '\\'"; args.push(likeArg(q.toLowerCase())); }
+    if (q) { where += " AND LOWER(name) ILIKE ? ESCAPE '\\'"; args.push(likeArg(q.toLowerCase())); }
     else if (query.has('folderId')) {
       const folderId = query.get('folderId');
       if (folderId) { where += ' AND folder_id = ?'; args.push(folderId); }
@@ -277,7 +277,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     if (toKb) await setKb(id, indexText ? 'pending' : 'original');
     // 先讀上傳回覆的初始狀態，再啟動背景工作，避免快速抽字覆蓋回覆的 pending。
     const d = await db.get('SELECT * FROM docs WHERE id = ?', id);
-    if (toKb) background(indexText ? indexDoc(d, bytes, me) : kbHooks.afterIndex?.(id, me));
+    if (toKb) background(() => (indexText ? indexDoc(d, bytes, me) : kbHooks.afterIndex?.(id, me)));
     await audit('upload', me, { ...d, declared: declared ? 1 : 0 }, {});
     if (!card) await kbHooks.afterUpload?.(d, me); // 同名新文件取代舊的 → 引用舊文件的知識頁標可能過時
     if (!card || card.type !== '人類紀錄') await event(pj, me, `${me.name} 上傳文件「${name}」到 ${await pathOf(pj, folderId)}（${formatBytes(bytes.length)}${toKb ? (noCurate ? '，放進知識庫、不整理' : '，放進知識庫') : ''}）`);
@@ -427,7 +427,7 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const total = docs.reduce((n, d) => n + d.kb_chunks, 0);
     if (total > kbMaxProjectChunks) throw new ApiError(409, 'KB_TOO_MANY', `這個專案的文件太多（${total} 段，上限 ${kbMaxProjectChunks} 段），請縮小範圍：刪掉不用的文件，或請管理員評估改用全文索引`);
     const terms = kbTerms(q);
-    const cond = terms.map(() => "(content LIKE ? ESCAPE '\\' OR section LIKE ? ESCAPE '\\')").join(' AND ');
+    const cond = terms.map(() => "(content ILIKE ? ESCAPE '\\' OR section ILIKE ? ESCAPE '\\')").join(' AND ');
     const rows = total ? await db.all(`SELECT id, doc_id, idx, section, content FROM kb_chunks WHERE project = ? AND ${cond} LIMIT 1000`, pj, ...terms.flatMap(t => [likeArg(t), likeArg(t)])) : [];
     const names = new Map(docs.map(d => [d.id, d.name]));
     const ranked = rankChunks(rows.filter(r => names.has(r.doc_id)), terms, names);
@@ -469,13 +469,13 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const all = one ? [one] : (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND in_kb = 1 ORDER BY created_at', pj)).filter(d => ['none', 'failed'].includes(kbState(d)));
     const batch = all.slice(0, 10);
     for (const d of batch) await setKb(d.id, KB_TEXT_EXTS.includes(d.ext) ? 'pending' : 'original');
-    background((async () => {
+    background(async () => {
       for (const d of batch) {
         if (!KB_TEXT_EXTS.includes(d.ext)) continue;
         const bytes = await docStorage.get(`docs/${d.id}`).catch(() => null);
         if (bytes) await indexDoc(d, bytes, me); else await setKb(d.id, 'failed');
       }
-    })());
+    });
     if (batch.length) await event(pj, me, `${me.name} 補建知識庫索引（${batch.length} 份）`);
     return { started: batch.length, remaining: all.length - batch.length };
   });
@@ -494,26 +494,26 @@ export function registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, inval
     const ids = [...new Set(Array.isArray(body.docIds) ? body.docIds.map(String) : [])];
     if (!ids.length || ids.length > 20) throw invalid('docIds 要 1～20 份文件');
     const add = body.action === 'add', stop = body.action === 'stop';
-    const docs = (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT a.doc_id FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.human_only = 1 OR c.type = \'人類紀錄\') ORDER BY created_at', pj, JSON.stringify(ids)))
+    const docs = (await db.all('SELECT * FROM docs WHERE project = ? AND deleted_at IS NULL AND id = ANY(?) AND id NOT IN (SELECT a.doc_id FROM card_attachments a JOIN cards c ON c.seq = a.card_seq WHERE a.human_only = 1 OR c.type = \'人類紀錄\') ORDER BY created_at', pj, ids))
       .filter(d => (stop ? d.in_kb && d.kb_org !== 'off' : !!d.in_kb !== add)); // 照上傳順序排整理卡
     const done = docs.map(d => d.id), skipped = ids.filter(id => !done.includes(id));
     if (!docs.length) return { action: body.action, done, skipped };
     if (stop) {
-      await db.run("UPDATE docs SET kb_org = 'off', kb_card = NULL WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(done));
+      await db.run("UPDATE docs SET kb_org = 'off', kb_card = NULL WHERE id = ANY(?)", done);
     } else if (add) {
-      await db.run('UPDATE docs SET in_kb = 1, kb_org = ? WHERE id IN (SELECT value FROM json_each(?))', body.curate === false ? 'off' : null, JSON.stringify(done));
+      await db.run('UPDATE docs SET in_kb = 1, kb_org = ? WHERE id = ANY(?)', body.curate === false ? 'off' : null, done);
       for (const d of docs) await setKb(d.id, KB_TEXT_EXTS.includes(d.ext) ? 'pending' : 'original');
-      background((async () => {
+      background(async () => {
         for (const d of docs) {
           if (!KB_TEXT_EXTS.includes(d.ext)) { await kbHooks.afterIndex?.(d.id, me); continue; }
           const bytes = await docStorage.get(`docs/${d.id}`).catch(() => null);
           if (bytes) await indexDoc(d, bytes, me); else await setKb(d.id, 'failed');
         }
-      })());
+      });
     } else {
       await db.batch([
-        ['DELETE FROM kb_chunks WHERE doc_id IN (SELECT value FROM json_each(?))', [JSON.stringify(done)]],
-        ['UPDATE docs SET in_kb = 0, kb_status = NULL, kb_chunks = 0, kb_chars = 0, kb_truncated = 0, kb_at = NULL, kb_org = NULL, kb_card = NULL WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(done)]],
+        ['DELETE FROM kb_chunks WHERE doc_id = ANY(?)', [done]],
+        ['UPDATE docs SET in_kb = 0, kb_status = NULL, kb_chunks = 0, kb_chars = 0, kb_truncated = 0, kb_at = NULL, kb_org = NULL, kb_card = NULL WHERE id = ANY(?)', [done]],
       ]);
       for (const d of docs) await kbHooks.afterRemove?.(d, me);
     }

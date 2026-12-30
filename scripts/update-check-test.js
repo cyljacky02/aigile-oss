@@ -45,7 +45,7 @@ try {
   const boss = (await A.call(null, '/api/join', 'POST', { name: '王小明', role: 'PO' })).body;
   const chen = (await A.call(null, '/api/join', 'POST', { name: '陳大文', role: 'PG' })).body;
   const check = tok => A.call(tok, '/api/admin/update-check');
-  const age = async ms => { const r = await A.db.get("SELECT value FROM app_settings WHERE key = 'update_check'"); await A.db.run("UPDATE app_settings SET value = ? WHERE key = 'update_check'", JSON.stringify({ ...JSON.parse(r.value), at: Date.now() - ms })); }; // 兩種資料庫都能跑（不用 SQLite 的 json_set）
+  const age = async ms => { const r = await A.db.get("SELECT value FROM app_settings WHERE key = 'update_check'"); await A.db.run("UPDATE app_settings SET value = ? WHERE key = 'update_check'", JSON.stringify({ ...JSON.parse(r.value), at: Date.now() - ms })); };
 
   // 4. 只有管理員
   assert.equal((await check(chen.token)).status, 403, '非管理員不能看');

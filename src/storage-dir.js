@@ -1,7 +1,10 @@
-// 本機（node server.js）的專案文件存放處：data/docs 資料夾，介面同 storage-r2.js。Worker 不載入這支。
+// 專案文件區的檔案本體存放處：DATA_DIR/docs 資料夾。
+// 介面：put(key, bytes, { mime, name })、get(key) → Uint8Array|null、delete(key)、read(key)（讀取出錯會丟例外）、create(key, bytes)（已經有就回 false）
 import fs from 'node:fs';
 import path from 'node:path';
-import { safeKey } from './storage-r2.js';
+
+// key 只允許英數、底線、斜線、連字號（由程式產生，不含使用者輸入）
+export const safeKey = key => { if (!/^[A-Za-z0-9_\-/]+$/.test(key) || key.includes('..')) throw new Error('bad storage key'); return key; };
 
 export function dirStorage(dir) {
   const file = key => path.join(dir, ...safeKey(key).split('/'));

@@ -1,7 +1,7 @@
 // 驗收測試
 // 修正前：
 //   - watcher、等待、接入檢查、opencode 腳本的 SHA-256 手寫在 src/core.js，改腳本忘了更新，AI 下載後核對失敗（測試事後才抓）
-//   - 23 個 cf:db:migrate-* 指令；50 多個測試沒有單一入口，容易漏跑
+//   - 50 多個測試沒有單一入口，容易漏跑
 //   - 規格與 README 寫「15 分鐘」標可能斷線／尚未回應，程式是 20 分鐘；README 寫邀請連結 15 分鐘， 起預設 24 小時
 // 用法：node scripts/script-hashes-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
@@ -31,15 +31,7 @@ try {
   assert.deepEqual(Object.keys(h), HASHED_SCRIPTS, '四個腳本都有雜湊');
   for (const f of HASHED_SCRIPTS) assert.equal(h[f], crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'public', f))).digest('hex'), `${f} 雜湊等於檔案內容`);
 
-  // C4：部署前 releases.mjs 產生 generated/script-hashes.json，worker.js 打包並傳給 createApp
-  const g = node('scripts/releases.mjs');
-  assert.equal(g.status, 0, 'releases.mjs 跑得起來：' + g.stderr);
-  assert.deepEqual(JSON.parse(read('generated/script-hashes.json')), h, 'generated/script-hashes.json 跟檔案一致');
-  const worker = read('worker.js');
-  assert.match(worker, /import scriptHashes from '\.\/generated\/script-hashes\.json'/, 'worker.js 讀產生的雜湊');
-  assert.match(worker, /^\s+scriptHashes,$/m, 'worker.js 傳給 createApp');
-  assert.match(read('server.js'), /scriptHashes: scriptHashes\(\)/, '本機 server.js 現算');
-  assert.match(JSON.parse(read('package.json')).scripts.deploy, /^node scripts\/releases\.mjs --deployed && /, 'npm run deploy 先跑 releases.mjs（才有最新雜湊）');
+  assert.match(read('server.js'), /scriptHashes: scriptHashes\(\)/, 'server.js 啟動時現算');
 
   // C4：API 回的就是傳進來的雜湊
   db = await openTestDb(path.join(dataDir, 'switch.db'));
@@ -54,12 +46,9 @@ try {
   const wenv = (await call(aiTok, '/api/me/watcher-env')).body;
   assert.deepEqual(wenv.files, { 'watcher.mjs': h['watcher.mjs'], 'aigile-wait.mjs': h['aigile-wait.mjs'], 'aigile-opencode.mjs': h['aigile-opencode.mjs'], 'aigile-mcp.mjs': h['aigile-mcp.mjs'], 'aigile-codex.mjs': h['aigile-codex.mjs'], 'aigile-codex-ui.mjs': h['aigile-codex-ui.mjs'], 'aigile-antigravity.mjs': h['aigile-antigravity.mjs'], 'aigile-start.mjs': h['aigile-start.mjs'], 'aigile-hook.mjs': h['aigile-hook.mjs'], 'aigile-doctor.mjs': h['aigile-doctor.mjs'] }, 'watcher-env 的雜湊');
 
-  // C5：migration 只剩一個指令；npm test 是單一入口
+  // C5：npm test 是單一入口
   const scripts = JSON.parse(read('package.json')).scripts;
-  assert.deepEqual(Object.keys(scripts).filter(k => k.startsWith('cf:db:migrate-')), [], '沒有 cf:db:migrate-* 了');
-  assert.equal(scripts['cf:db:migrate'], 'node scripts/migrate.js', 'npm run cf:db:migrate -- <檔>');
   assert.equal(scripts.test, 'node scripts/test-all.js', 'npm test'); // 串舊全套、單元、畫面測試
-  assert.doesNotMatch(read('README.md'), /cf:db:migrate-/, 'README 不再提舊指令');
   const messages = await db.all('SELECT id FROM messages ORDER BY id');
   const one = node('scripts/run-all.js', 'bell-test');
   assert.equal(one.status, 0, 'run-all 帶篩選只跑那個：' + one.stdout.slice(-300));

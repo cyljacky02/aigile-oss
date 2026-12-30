@@ -1,5 +1,5 @@
-// 驗收測試：內建即時通道（本機／Docker 版，GET /api/live，不用 Supabase）
-// 1. 要登入；沒有內建即時通道的環境（Cloudflare 版）回 404，用戶端退回輪詢
+// 驗收測試：內建即時通道（GET /api/live，不用 Supabase）
+// 1. 要登入；沒有內建即時通道（LIVE=0）回 404，用戶端退回輪詢
 // 2. 推送：新訊息、要你回覆的通知、私訊、卡片變動、叫醒 AI 的門鈴；只帶 ID，不帶內文
 // 3. 隔離：只推給看得到的人（別專案的人收不到那個專案的訊息與卡片；知會類訊息不送門鈴）
 // 4. 連線數上限（全站、每人）；連太久送 bye 後關掉；用戶端斷線就移除
@@ -42,7 +42,7 @@ try {
   // 1. 沒有內建即時通道 → 404；沒登入 → 401
   const plain = await mkApp('plain', null);
   const p0 = (await plain.json(null, '/api/join', 'POST', { name: '甲', role: 'PO' })).body;
-  assert.equal((await plain.json(p0.token, '/api/live')).body.error?.code, 'LIVE_DISABLED', 'Cloudflare 版：404');
+  assert.equal((await plain.json(p0.token, '/api/live')).body.error?.code, 'LIVE_DISABLED', '沒有內建即時通道：404');
   assert.equal((await plain.json(p0.token, '/api/health')).body.live, false);
 
   const hub = createLiveHub({ maxConnections: 6, maxPerMember: 2, heartbeatMs: 50, maxAgeMs: 60_000 });

@@ -1,8 +1,8 @@
-// 內建即時通道（本機／Docker 版，node server.js）：不用 Supabase，伺服器用一條長連線（Server-Sent Events）把「有新東西」推給連著的成員
+// 內建即時通道：不用 Supabase，伺服器用一條長連線（Server-Sent Events）把「有新東西」推給連著的成員
 // - 只推「哪一類有變」與 ID，不推內容；網頁與 watcher 收到後再用自己的 Token 呼叫 API 拿資料（專案隔離由 API 照舊把關）
 // - 誰收得到由呼叫端決定（core 只推給看得到那則訊息、那張卡的人；門鈴只推給要叫醒的 AI）
 // - 連線數有上限（全站、每人）；每 25 秒送一行心跳；連太久（預設 1 小時）或寫不出去就關掉，用戶端自己重連
-// - Cloudflare Workers 版沒有這條（每個請求可能在不同機器上，推不到彼此），照舊用 Supabase 或巡檢
+// - 只推給連到這份程式的人；LIVE=0 關掉後用 Supabase 或巡檢
 export function createLiveHub({ maxConnections = 500, maxPerMember = 5, heartbeatMs = 25_000, maxAgeMs = 3600_000 } = {}) {
   const conns = new Map(); // id → { pid, kind, write, close, at }
   let seq = 0;

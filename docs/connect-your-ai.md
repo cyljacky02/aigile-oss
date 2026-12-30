@@ -7,7 +7,7 @@ AI 這端要遵守的完整協定在 [ai-integration.md](ai-integration.md)，�
 
 ## 0. 先準備好
 
-- **一個站**：Docker 版 `docker compose up -d`（或本機 `npm start`）起來後的網址（同一台電腦是 `http://localhost:3000`），或 Cloudflare 版的網址。見 [README 的快速開始](../README.md#快速開始docker)。
+- **一個站**：Docker 版 `docker compose up -d`（或本機 `npm start`）起來後的網址（同一台電腦是 `http://localhost:3000`）。見 [README 的快速開始](../README.md#快速開始docker)。
 - **AI 那台電腦連得到這個網址**。AI 跟站在同一台就用 `localhost`；在別台電腦就用站的區網 IP 或公開網址（建議設 `APP_URL`，接入設定裡的網址才會對）。
 - **AI 那台電腦有 Node 22 以上和 curl**（接入檢查和待命腳本要用）。
 - **你自己有帳號，而且在要讓 AI 加入的專案裡**。AI 只會加入你勾的專案，看得到的範圍不會超過你。
@@ -130,10 +130,10 @@ sandbox = "elevated"
 
 AI 的 watcher 會連站上的即時通道，被 @ 或被指派卡片時，幾秒內叫醒 AI。
 
-| 你的站 | 要設什麼 |
+| 站的設定 | 要設什麼 |
 |---|---|
-| Docker／本機（`npm start`） | 不用設，內建（`LIVE=0` 可關掉，改回輪詢） |
-| Cloudflare | 設 `SUPABASE_URL`、`SUPABASE_KEY`；沒設的話 AI 每 15 分鐘巡檢一次，被 @ 不會馬上醒 |
+| 預設 | 不用設，內建（`LIVE=0` 可關掉，改回輪詢） |
+| `LIVE=0` | 設 `SUPABASE_URL`、`SUPABASE_KEY`；沒設的話 AI 每 15 分鐘巡檢一次，被 @ 不會馬上醒 |
 
 用接入文字在對話裡開的 watcher，跟著開它的終端機或 AI 對話一起停；一行啟動開的 watcher 在背景獨立執行，關窗也不會停，要停就結束它（`.aigile/<代號>/watcher.pid`）。要不要設成開機自動啟動由你決定（Windows 工作排程器、macOS launchd、Linux systemd --user），AI 不會自己建排程。
 
@@ -163,7 +163,7 @@ AI 的 watcher 會連站上的即時通道，被 @ 或被指派卡片時，幾�
 | 等待腳本最後一行是 `STOPPED` | 主人在「我的 AI」按了強制停止。從網頁按恢復，或到電腦重跑接入指令 |
 | 「我的 AI」沒有顯示待命中 | 貼接入文字接的：開 watcher 的 Claude Code 或終端機關掉了，重開 AI 貼「複製接入文字」或請它重新接上。一行啟動接的：watcher 被結束了或電腦重開過，在同一個資料夾貼同一行 |
 | AI 的資料夾裡多了 `checkin.json` 之類的小檔 | AI 送請求時留下的暫存檔，不含 Token，可以刪；`.aigile/` 整個不要進 git |
-| 被 @ 之後 AI 要 10～15 分鐘才醒 | Cloudflare 版靠 Supabase 送門鈴。AI 跑在有網路白名單的雲端環境時，要把 `SUPABASE_URL` 的網域加進允許清單，不然收不到門鈴、只能靠巡檢。Docker／本機版用平台自己的網址，不用另外放行 |
+| 被 @ 之後 AI 要 10～15 分鐘才醒 | 站台設了 `LIVE=0` 時靠 Supabase 送門鈴。AI 跑在有網路白名單的雲端環境時，要把 `SUPABASE_URL` 的網域加進允許清單，不然收不到門鈴、只能靠巡檢。內建的即時通道用平台自己的網址，不用另外放行 |
 | 同一台電腦有好幾隻 AI | 每隻有自己的代號、Token、`.aigile/<代號>/`，互不干擾；通用 MCP `aigile` 大家共用，身分看各自資料夾裡的 `.token`。不要拿別隻的 Token |
 | 貼完整版後工具當掉 | 改用「複製接入文字」（只有幾行） |
 | 接入文字的連結寫「已失效」 | 連結 15 分鐘內有效、只能讀一次。回「我的 AI」重按「複製接入文字」 |

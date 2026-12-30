@@ -43,9 +43,16 @@ try {
   assert.ok(ev.some(e => e.text === 'Lin loaded demo data'), '異動紀錄英文');
   const pjs = (await call(boss.token, '/api/projects')).body.items;
   assert.deepEqual(pjs.find(x => x.id === r.body.projectId)?.repositories?.map(x => x.name), ['Event web frontend', 'Sign-up API'], '程式庫名稱英文');
+  // 清除做到一半失敗：還算載入中，可以再清一次，不會留下清不掉的示範專案
+  await db.run("CREATE FUNCTION demo_stop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'stop'; END $$");
+  await db.run("CREATE TRIGGER demo_stop BEFORE DELETE ON projects FOR EACH ROW EXECUTE FUNCTION demo_stop()");
+  assert.equal((await call(boss.token, '/api/admin/demo', 'DELETE')).status, 500);
+  assert.equal((await call(boss.token, '/api/admin/demo')).body.loaded, true, '沒清完就還算載入中');
+  await db.run('DROP TRIGGER demo_stop ON projects');
   // 清掉再載中文：照舊
   assert.equal((await call(boss.token, '/api/admin/demo', 'DELETE')).status, 200);
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM cards')).n, 0, '清掉了');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM projects WHERE id = ANY(?)', [r.body.projectId, ...r.body.extraProjects])).n, 0, '示範專案也清掉了');
   const z = await call(boss.token, '/api/admin/demo', 'POST');
   assert.equal(z.body.projectName, '示範：活動報名網站', '沒帶 lang 照舊中文');
   assert.ok((await db.all('SELECT title FROM cards WHERE project = ?', z.body.projectId)).some(c => c.title === '報名成功寄確認信'));

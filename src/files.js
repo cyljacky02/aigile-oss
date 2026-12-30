@@ -1,8 +1,7 @@
 // 上傳文件的檢查規則（需求 v1.1）：白名單、檔頭比對、Office 巨集檢查。
-// 只依賴標準 Web API，本機與 Cloudflare Workers 共用。
 
-export const MAX_FILE_BYTES = 2 * 1024 * 1024;         // 單檔 2 MB（檔案存 D1）
-export const MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024; // 總容量 4 GB（D1 免費額度 5 GB，留空間給訊息）
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;         // 單檔 2 MB（檔案存資料庫）
+export const MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024; // 總容量 4 GB（檔案存資料庫；FILE_MAX_TOTAL_MB 可調）
 
 // 副檔名 → MIME 與檢查方式
 export const ALLOWED = {
