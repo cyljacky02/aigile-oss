@@ -1,10 +1,10 @@
-// 請同意 commit 的版本比對（只在伺服器 src/reviews.js 算一次；網頁只顯示 review.asks 的結果，不再自己比）
+// 請同意 commit 的版本比對（只在伺服器 src/review-rules.ts 算一次；網頁只顯示 review.asks 的結果，不再自己比）
 // - 只比標明是版本的碼（版本／指紋／SHA、請同意 push／部署／正式庫遷移：）；基底、疊在、候選、父提交、「從 … 開」等不比
 // - 對不上時回傳真正對不上的那個碼（兩版指紋時不能回第一個碼）
 // - 64 碼指紋寫開頭幾碼也認得
 // 純函式測試，不連任何資料庫。用法：node scripts/commit-ask-version-test.js
 import assert from 'node:assert';
-import { askVersions, askMismatch } from '../src/reviews.js';
+import { askVersions, askMismatch } from '../src/review-rules.ts';
 
 const FP = 'b03f15dd1a46ab04287c2aa95cd886edac53929e9f3fe353ef079487ac0e62e4', FP2 = '7749d16befd1bd934ecd70bb364fa60cbf1c9198fee6f91e2dd2ac9ac48fb162';
 const B1 = '500c790ee837022e1890d79053177572dee527fd', B2 = 'e6d0e704b87bc7ad68ef299a461628d89ce256cd';

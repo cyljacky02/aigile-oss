@@ -45,7 +45,7 @@ import { registerFlowExt } from './flow-ext.js';
 import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
-import { registerReviews } from './reviews.js'; // 審查者
+import { reviews } from './reviews.ts'; // 審查者
 import { registerCardTemplates } from './card-templates.js'; // 專案級卡片範本
 import { registerBackup } from './backup.js'; // 備份匯出與匯入
 import { registerUpdateCheck, UPDATE_REPO } from './update.js'; // 管理頁「有新版本」
@@ -5459,10 +5459,11 @@ ${ending}`;
       if (picked) await cardsApi.resolveParentPrompt(c);
     },
   });
-  const reviewsApi = registerReviews({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, projectsOf, roIn, nameOf, isManager: kbManager, getJson, setJson, createMessage, cardSeqByKey, cardKey, isolatedFrom,
+  const reviewsApi = reviews({ orm, db, readJson, readBody, randId, nowIso, sha256, peopleMap, projectsOf, roIn, isManager: kbManager, getJson, setJson, createMessage, cardSeqByKey, cardKey, isolatedFrom,
     roleNamesIn, loadRoles: () => loadProjectRoles(), repoOf: async pj => (await reposMap())[pj] || null, repoKeyOf, gitFetch: config.gitFetch, docStorage, audit, flowReviewOf: (c, ctx) => approvalsApi.reviewStepOf(c, ctx), syncFlow: approvalsApi.syncFlow, onReviewed: x => flowV2Api.reviewed(x),
     flowReposOf: async (pj, ctx) => { const d = (await workflow.forProjects([pj], ctx))[pj]; return d?.mode === 'configured' ? d.repositories : null; },
     projectFlowReview: async pj => { const d = (await workflow.forProjects([pj]))[pj]; return d?.mode === 'configured' ? { revision: d.revision, steps: d.flows.flatMap(f => f.steps.filter(s => s.review).map(s => ({ flowId: f.id, flowName: f.name, stepId: s.id, name: s.name, review: s.review }))) } : null; } }); // 審查規則看流程；讀取金鑰；測試可換假的 GitHub
+  api.route('/', reviewsApi.routes);
   async function launcherSetupText(ai, base, tool, currentToken) {
     await assertToolOn(tool);
     if (typeof currentToken === 'string' && currentToken.length <= 256 && ai.token_expires_at > Date.now() && await tokenKey(currentToken) === ai.token) {
@@ -5561,7 +5562,7 @@ ${ending}`;
       human ? source('/api/flow-v2/delegated') : { items: [] },
       human && inScope('/api/join-requests') ? joinApi.pendingRequests(ctx, me) : [],
       human ? source('/api/skills') : { items: [] },
-      human ? source('/api/reviews/mine') : { items: [] },
+      human && inScope('/api/reviews/mine') ? reviewsApi.waitingFor(ctx, me).then(items => ({ items })) : { items: [] },
       human ? source('/api/suggestions', '?limit=200') : { items: [] },
       human && workspaceAdmin(me) && !project
         ? source('/api/project-creation-requests', '?scope=review&state=pending&limit=100') : { items: [] },

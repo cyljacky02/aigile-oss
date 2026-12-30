@@ -58,7 +58,7 @@ interface Content {
   actions: string[];
   comparisons: Proof[];
 }
-/** reviews.js 的 reviewOf 裡這裡用到的 */
+/** reviews.ts 的 reviewOf 裡這裡用到的 */
 interface Review {
   state: string;
   roundId: string | null;
