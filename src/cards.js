@@ -1,13 +1,14 @@
 // 工作卡片 API（第一階段）：卡片、狀態、完成／驗證、紀錄、關聯訊息。
 // 權限：人類可改所有卡片；AI 只能建立卡片（負責人限自己或不指派）、修改自己負責的卡片。
 // 「已驗證」必須由完成者以外的人或 AI 標記。
-// AI 建議（第三階段）：AI 只能建議改別人的卡片／替別人建卡，由人類採用或略過。
+// AI 建議在 card-suggestions.ts。
 // 決策卡片（第二階段）：只有指定決策者（人類）能決定；要求補充會把球丟回提案人，補充後自動回到決策者。AI 建議在後續階段。
 import { createCardOrder, topOfColumnsFirst } from './card-order.js';
 import { isBrief, slimCard, slimCardList } from './slim.js';
 import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
+import { cardSuggestions } from './card-suggestions.ts';
 import * as cardState from './card-state.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
 export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
@@ -95,7 +96,7 @@ export async function teamCards(db, keyOf = c => cardNo(c.seq), workspace = 'def
   return { work, open, decisions: decisions.map(d => ({ cardId: keyOf(d), title: d.question || d.title, createdAt: d.created_at, proposerId: d.proposer_id, deciderId: d.decider_id, project: d.project })) };
 }
 
-export function registerCards({ projectBoard, workspaceOf, accessList, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, archivedCountMs = 5 * 60_000, PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
+export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, accessList, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, archivedCountMs = 5 * 60_000, PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
   const STALE_CARD_MS = (cardStaleHours !== undefined && cardStaleHours !== '' && Number.isFinite(Number(cardStaleHours)) ? Number(cardStaleHours) : 24) * 3600_000; // 卡片多久沒更新才可能過時
   const BOARD_LIMIT = boardLimit;
   const notFound = () => new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
@@ -1467,207 +1468,15 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
     return { cardId: pub(c), messageId: mid };
   });
 
-  // ===== AI 建議（第三階段） =====
-  const SUG_PENDING_MAX = 20;
-  const sugNo = id => `S-${id}`;
-  const parseSug = id => {
-    const m = /^S-(\d+)$/.exec(id);
-    if (!m) throw new ApiError(404, 'NOT_FOUND', '找不到這則建議');
-    return Number(m[1]);
-  };
-  // 建議所屬專案＝卡片專案，沒有卡（新建建議）用建議內容的專案
-  const SUG_PROJECT_SQL = "COALESCE((SELECT c.project FROM cards c WHERE c.seq = s.card_seq), (s.payload::json ->> 'project'))";
-  async function loadSug(id, me = null) {
-    const r = await db.get(`SELECT s.*, ${SUG_PROJECT_SQL} AS sug_project FROM suggestions s WHERE s.id = ?`, parseSug(id));
-    if (!r || (me && isolatedFrom(me) && !projectsOf(me).includes(r.sug_project))) throw new ApiError(404, 'NOT_FOUND', '找不到這則建議');
-    return r;
+  // 新增卡片、給專案卡號、套流程。silent：流程自己會通知
+  async function addCard(row, me) {
+    const flowLock = await createFlowLock(row.project, row.type, undefined, me, row.uid, row.created_at);
+    await db.batch([cardState.insert(row), [ASSIGN_PROJ_NO_SQL, [row.uid]], ...(flowLock ? [flowLock.statement] : [])]);
+    return { card: await db.get('SELECT * FROM cards WHERE uid = ?', row.uid), silent: !!flowLock?.manual };
   }
-  // 針對某張卡的建議：卡片在建議之後有任何存檔就算過期，只能略過
-  const isExpired = (r, card) => r.state === 'pending' && !!card && card.updated_at > r.created_at;
-  // cardMap：清單先一次查好卡片（避免每則各查一次）
-  async function sugView(r, people, cardMap = null) {
-    const p = JSON.parse(r.payload || '{}');
-    const one = seq => db.get('SELECT seq, title, status, updated_at, project, proj_no FROM cards WHERE seq = ?', seq);
-    const card = !r.card_seq ? null : cardMap ? cardMap.get(r.card_seq) ?? null : await one(r.card_seq);
-    const result = !r.result_card_seq ? null : (cardMap?.get(r.result_card_seq) ?? await one(r.result_card_seq));
-    return {
-      project: card?.project ?? p.project ?? null,
-      suggestionId: sugNo(r.id), kind: r.kind, state: r.state, expired: isExpired(r, card), from: ref(people, r.from_id), why: r.why, basisMessageId: r.basis_message_id, createdAt: r.created_at,
-      card: card ? { cardId: pub(card), title: card.title, status: card.status } : null,
-      to: p.to ?? null, waitFor: ref(people, p.waitForId),
-      create: r.kind === 'create' ? { type: p.type, title: p.title, reason: p.reason, owner: ref(people, p.ownerId), next: p.next, blocker: p.blocker, waitFor: ref(people, p.waitForId), criteria: p.criteria } : null,
-      resolvedBy: ref(people, r.resolved_by), resolvedAt: r.resolved_at, resultCardId: result ? pub(result) : r.result_card_seq ? cardNo(r.result_card_seq) : null,
-    };
-  }
+  const suggestions = cardSuggestions({ orm, readJson, guard: cardGuard, nowIso, randId, peopleMap, projectsOf, PROJECTS, isolatedFrom, parseLimit, invalidatePeople, createMessage,
+    tools: { keyOf: pub, view, personRef: ref, load, readText: text, readType: checkType, readStatus: checkStatus, readPerson: validPerson, canEdit, assertManualStatus: notFlow, statusChange, save, addCard, notify: notifyCard, afterStatus: afterClosedChange, noteReadOnly: aiNoteForbidden } });
 
-  route('POST', '/api/suggestions', async ({ ctx, me, req }) => {
-    if (me.kind !== 'ai') throw invalid('建議是給 AI 用的：人類請直接建立或修改卡片。');
-    const body = await readJson(req);
-    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
-    if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
-    const people = await peopleMap(ctx);
-    const dup = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
-    if (dup) return { __status: 200, ...(await sugView(dup, people)), duplicate: true };
-    const why = String(body.why ?? '').trim();
-    if (!why) throw invalid('why 為必填：請說明為什麼建議這樣改');
-    if (why.length > 300) throw invalid('why 上限 300 字');
-    if (body.basisMessageId && !(await db.get('SELECT id FROM messages WHERE id = ?', String(body.basisMessageId)))) throw invalid('找不到 basisMessageId 這則訊息');
-    const pending = (await db.get("SELECT COUNT(*) AS n FROM suggestions WHERE from_id = ? AND state = 'pending'", me.id)).n;
-    if (pending >= SUG_PENDING_MAX) throw new ApiError(429, 'TOO_MANY_SUGGESTIONS', `你還有 ${pending} 則建議沒被處理，請先等人類處理再提新的。`);
-
-    const kind = body.kind;
-    let cardSeq = null, payload;
-    if (kind === 'create') {
-      const title = text(body, 'title', { required: true });
-      if (title === undefined) throw invalid('title 為必填');
-      const type = checkType(body.type ?? '工作');
-      if (type === '決策') throw invalid('決策卡片請直接用 POST /api/cards 建立（它本來就是等人類決定）。');
-      if (type === NOTE) throw new ApiError(403, 'HUMAN_ONLY', '人類紀錄只有人類能建立。');
-      const owner = await validPerson(people, body.ownerId, '負責人');
-      if (!owner || owner === me.id) throw new ApiError(400, 'USE_POST', '替自己建卡或不指派負責人，請直接用 POST /api/cards；建議只用在「把工作指派給別人」。');
-      const mineP = projectsOf.joined(me);
-      const sp = body.project ?? (mineP.length === 1 ? mineP[0] : undefined);
-      if (!PROJECTS.includes(sp)) throw invalid(`project 為必填：${projectsOf(me).join('、')}`);
-      payload = { type, project: sp, title, reason: text(body, 'reason') ?? '', ownerId: owner, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
-        waitForId: await validPerson(people, body.waitForId, '等誰'), criteria: text(body, 'criteria') ?? '' };
-    } else if (kind === 'status') {
-      const c = await load(String(body.cardId ?? ''), me); // 看不到的卡不能提建議
-      if (c.type === NOTE) throw aiNoteForbidden();
-      const to = checkStatus(body.status);
-      if (canEdit(me, c)) throw new ApiError(400, 'USE_PATCH', '這張是你負責的卡片，請直接用 PATCH /api/cards/:id 修改。');
-      if (c.status === to) throw new ApiError(400, 'NO_CHANGE', `這張卡片已經是「${to}」了。`);
-      await notFlow(c, to);
-      if (c.type === '決策' && to === '已完成') throw new ApiError(400, 'USE_DECIDE', '決策卡片要由決策者決定，不能建議直接完成。');
-      cardSeq = c.seq;
-      payload = { to, waitForId: await validPerson(people, body.waitForId, '等誰') };
-      const same = await db.get("SELECT * FROM suggestions WHERE from_id = ? AND state = 'pending' AND kind = 'status' AND card_seq = ? AND payload = ?", me.id, cardSeq, JSON.stringify(payload));
-      if (same) return { __status: 200, ...(await sugView(same, people)), duplicate: true };
-    } else throw invalid("kind 需為 'create' 或 'status'");
-    const at = nowIso();
-    await db.run('INSERT INTO suggestions (kind, from_id, card_seq, payload, basis_message_id, why, request_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      kind, me.id, cardSeq, JSON.stringify(payload), body.basisMessageId ? String(body.basisMessageId) : null, why, requestId, at);
-    const row = await db.get('SELECT * FROM suggestions WHERE from_id = ? AND request_id = ?', me.id, requestId);
-    return { __status: 201, ...(await sugView(row, people)) };
-  });
-
-  route('GET', '/api/suggestions', async ({ ctx, me, url }) => {
-    const st = url.searchParams.get('state') || 'pending';
-    if (!['pending', 'applied', 'skipped'].includes(st)) throw invalid('state 需為 pending、applied 或 skipped');
-    const limit = parseLimit(url, 100, 200);
-    const mine = isolatedFrom(me) || projectsOf.joined(me).length < projectsOf(me).length ? projectsOf.joined(me) : null; // 只列實際加入的專案
-    const rows = me.kind !== 'human'
-      ? await db.all('SELECT * FROM suggestions WHERE state = ? AND from_id = ? ORDER BY id DESC LIMIT ?', st, me.id, limit)
-      : !mine
-        ? await db.all('SELECT * FROM suggestions WHERE state = ? ORDER BY id DESC LIMIT ?', st, limit)
-        : mine.length
-          ? await db.all(`SELECT s.* FROM suggestions s WHERE s.state = ? AND ${SUG_PROJECT_SQL} IN (${mine.map(() => '?').join(',')}) ORDER BY s.id DESC LIMIT ?`, st, ...mine, limit)
-          : [];
-    const people = await peopleMap(ctx);
-    const seqs = [...new Set(rows.flatMap(r => [r.card_seq, r.result_card_seq]).filter(Boolean))];
-    const cardMap = new Map(seqs.length ? (await db.all('SELECT seq, title, status, updated_at, project, proj_no FROM cards WHERE seq = ANY(?)', seqs)).map(c => [c.seq, c]) : []);
-    return { items: await Promise.all(rows.map(r => sugView(r, people, cardMap))) };
-  });
-
-  const humanOnly = me => { if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '只有人類成員能採用或略過建議。'); };
-  async function claim(r, me, at, resultSeq = null, state = 'applied') {
-    const res = await db.run("UPDATE suggestions SET state = ?, resolved_by = ?, resolved_at = ?, result_card_seq = ? WHERE id = ? AND state = 'pending'", state, me.id, at, resultSeq, r.id);
-    if (!res.changes) throw new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
-  }
-
-  route('POST', '/api/suggestions/:id/apply', async ({ ctx, me, req, params }) => {
-    humanOnly(me);
-    const body = await readJson(req);
-    return applySuggestion(ctx, me, await loadSug(params.id, me), body, null);
-  });
-
-  // collect：批次時傳入陣列，通知先收集起來，最後每位收件人合併成一則；單筆採用維持原本逐筆通知
-  async function applySuggestion(ctx, me, r, body, collect) {
-    if (r.state !== 'pending') throw new ApiError(409, 'NOT_PENDING', '這則建議已經被處理過了。');
-    const people = await peopleMap(ctx), p = JSON.parse(r.payload || '{}'), at = nowIso();
-    const aiName = people.get(r.from_id)?.name || 'AI';
-    const note = (c, ids, summary, key) => (collect ? collect.push({ c, ids, summary }) : notifyCard(ctx, me, c, ids, summary, key));
-    if (r.kind === 'status') {
-      const c = await db.get('SELECT * FROM cards WHERE seq = ?', r.card_seq);
-      if (!c) throw notFound();
-      if (c.updated_at > r.created_at) throw new ApiError(409, 'EXPIRED', '這張卡在建議之後已有變動，建議已過期，只能略過。');
-      if (c.status === p.to) { await claim(r, me, at, c.seq); return view(c, people); }
-      await notFlow(c, p.to);
-      const ch = statusChange(c, p.to, me, at);
-      const sets = { ...ch.sets }, logs = ch.logs.map((t, i) => (i === 0 ? `採用 ${aiName} 的建議：${t}` : t));
-      if (p.waitForId && p.waitForId !== c.wait_for_id) { sets.wait_for_id = p.waitForId; logs.push(`等誰改為 ${people.get(p.waitForId)?.name}`); }
-      await save(c, sets, logs, me, at);
-      await claim(r, me, at, c.seq);
-      invalidatePeople();
-      await note(c, [r.from_id, p.waitForId], `採用了 ${aiName} 的建議：狀態改為 ${p.to}`, `sug${r.id}`);
-      await afterClosedChange(ctx, me, c, c.status, p.to); // 卡片關聯
-      return view(await db.get('SELECT * FROM cards WHERE seq = ?', c.seq), people);
-    }
-    // create：採用時可以先改欄位
-    const f = { ...p };
-    for (const k of ['title', 'reason', 'next', 'blocker', 'criteria']) { const v = text(body, k, { required: k === 'title' }); if (v !== undefined) f[k] = v; }
-    if (body.type !== undefined) { f.type = checkType(body.type); if (f.type === '決策') throw invalid('決策卡片請直接建立'); }
-    if (body.project !== undefined) { if (!PROJECTS.includes(body.project)) throw invalid(`project 需為：${projectsOf(me).join('、')}`); f.project = body.project; }
-    if (body.ownerId !== undefined) f.ownerId = await validPerson(people, body.ownerId, '負責人');
-    if (body.waitForId !== undefined) f.waitForId = await validPerson(people, body.waitForId, '等誰');
-    const status = f.type === '阻塞' ? '受阻' : '待處理';
-    const uid = randId('card');
-    const project = f.project || PROJECTS[0];
-    const flowLock = await createFlowLock(project, f.type, undefined, me, uid, at);
-    await db.batch([
-      cardState.insert({
-        uid, type: f.type, title: f.title, reason: f.reason ?? '', owner_id: f.ownerId ?? null, status, next: f.next ?? '', blocker: f.blocker ?? '',
-        wait_for_id: f.waitForId ?? null, criteria: f.criteria ?? '', created_by: r.from_id, request_id: `sug_${r.id}`, created_at: at, updated_at: at, project,
-      }),
-      [ASSIGN_PROJ_NO_SQL, [uid]],
-      ...(flowLock ? [flowLock.statement] : []),
-    ]);
-    const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
-    await db.batch([
-      ...logStmt(c.seq, me, [`採用 ${aiName} 的建議建立卡片（類型：${f.type}）`], at),
-      ...(r.basis_message_id ? [['INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', [c.seq, r.basis_message_id]]] : []),
-    ]);
-    await claim(r, me, at, c.seq);
-    invalidatePeople();
-    if (!flowLock?.manual) await note(c, [r.from_id, f.ownerId, f.waitForId], `採用了 ${aiName} 的建議建立這張卡${f.ownerId ? '，負責人 ' + people.get(f.ownerId)?.name : ''}`, `sug${r.id}`);
-    return { __status: 201, ...view(c, people) };
-  }
-
-  // 批次採用／略過：只接受明確列出的建議（上限 50），不做「全部採用」；僅人類；逐筆沿用單筆邏輯，部分失敗不中斷
-  route('POST', '/api/suggestions/batch', async ({ ctx, me, req }) => {
-    humanOnly(me);
-    const body = await readJson(req);
-    if (!['apply', 'skip'].includes(body.action)) throw invalid("action 需為 'apply' 或 'skip'");
-    const ids = [...new Set(Array.isArray(body.ids) ? body.ids.map(String) : [])];
-    if (!ids.length) throw invalid('ids 為必填：要處理的建議編號（例如 ["S-1","S-2"]）');
-    if (ids.length > 50) throw invalid('一次最多 50 則');
-    const results = [], collect = [];
-    for (const id of ids) {
-      try {
-        const r = await loadSug(id, me);
-        if (body.action === 'skip') await claim(r, me, nowIso(), null, 'skipped');
-        else await applySuggestion(ctx, me, r, {}, collect);
-        results.push({ id, ok: true });
-      } catch (e) { results.push({ id, ok: false, error: e.code || 'ERROR', message: e.message }); }
-    }
-    // 通知合併：每位收件人（提案 AI、新負責人、等待對象）只發一則，列出與他有關的卡
-    const byTo = new Map();
-    for (const it of collect) for (const to of new Set(it.ids)) if (to && to !== me.id) { if (!byTo.has(to)) byTo.set(to, new Map()); byTo.get(to).set(pub(it.c), it.c.project); }
-    const sample = ids.slice(0, 3).join('');
-    for (const [to, cards] of byTo) {
-      const nos = [...cards.keys()], projects = new Set(cards.values());
-      try {
-        await createMessage(ctx, me, { text: `[通知] 批次採用了 AI 建議，與你有關的 ${nos.length} 張卡：${nos.join('、')}`.slice(0, 1900), requestId: `sugbatch_${to}_${sample}_${nos.length}_${Date.now()}`.slice(0, 128), recipientIds: [to], project: projects.size === 1 ? [...projects][0] : undefined });
-      } catch (err) { console.error('batch notify failed:', err.message); }
-    }
-    return { action: body.action, results, done: results.filter(x => x.ok).length, failed: results.filter(x => !x.ok).length };
-  });
-
-  route('POST', '/api/suggestions/:id/skip', async ({ ctx, me, params }) => {
-    humanOnly(me);
-    const r = await loadSug(params.id, me);
-    await claim(r, me, nowIso(), null, 'skipped');
-    return sugView(await loadSug(params.id), await peopleMap(ctx));
-  });
   // 伺服器代開工作卡（知識庫整理卡）：負責人直接是指定的 AI、狀態待處理；建立者記 me（按的人或上傳的人）
   async function createCardBy(me, { project, title, reason = '', next = '', criteria = '', ownerId, requestId, initialFlow }) {
     const at = nowIso(), uid = randId('card');
@@ -1690,16 +1499,10 @@ export function registerCards({ projectBoard, workspaceOf, accessList, route, fl
         : await db.get('SELECT * FROM cards WHERE created_by = ? AND request_id = ?', me.id, requestId);
       return { ...c, key: pub(c) };
     }
-    const flowLock = await createFlowLock(project, '工作', undefined, me, uid, at);
-    await db.batch([
-      cardState.insert({ ...row, owner_id: ownerId }),
-      [ASSIGN_PROJ_NO_SQL, [uid]],
-      ...(flowLock ? [flowLock.statement] : []),
-    ]);
-    const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
+    const { card: c } = await addCard({ ...row, owner_id: ownerId }, me);
     await db.batch(logStmt(c.seq, me, ['建立卡片（類型：工作）'], at));
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { listCards, projectTimeline, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { routes: suggestions.routes, listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }
