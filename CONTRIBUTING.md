@@ -99,8 +99,8 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 `src/db/schema.ts` 是資料庫結構的唯一來源（函式、觸發器、view 在 `src/db/extras.sql`）。改資料表一定要三件一起做：
 
-1. 在 `migrations/` 新增 `NNN_說明.sql`：三位數編號接著最後一個（053 起，更早的已經併進 `schema.sql`）、英文小寫說明，例 `054_add_nickname.sql`。已經發佈的升級檔只增不改；要修就再加一個。
-2. 改 `src/db/schema.ts`。
+1. 改 `src/db/schema.ts`。
+2. 執行 `npm run db:draft -- add_nickname`，在 `migrations/` 產生下一個編號的升級檔草稿（053 起，更早的已經併進 `schema.sql`）。它比對 git 上的舊結構；分不出是改名還是新增時會停下來問。**草稿一定要看過**：要搬的資料自己補，不該刪的拿掉。要自己寫也可以，檔名是三位數編號加英文小寫說明。已經發佈的升級檔只增不改；要修就再加一個。
 3. 執行 `npm run db:schema`，重新產生 `src/schema.sql`：全新的站直接用它建表，現有升級會標成已套、不重跑。忘了的話 `npm run server:check` 和 CI 會失敗；升級檔跟結構不一致，`migration-safety-test` 會失敗。
 
 - 啟動時自動套沒套過的，全部在一個交易裡；失敗會整個回復、印出檔名與原因、停止啟動。同時啟動兩個伺服器時，第二個會等第一個做完。舊程式不會開比它新的資料庫。已套過的記在資料庫的 `schema_migrations` 表。
