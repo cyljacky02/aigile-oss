@@ -1,4 +1,5 @@
 // 管理稽核查詢：目前工作區內、只有管理員能讀
+import { and, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import * as z from "zod";
 import {
@@ -6,14 +7,14 @@ import {
   invalid,
   queryOf,
   type ApiEnv,
-  type Db,
   type RequestScope,
-  type Row,
   type Viewer,
 } from "./api.ts";
+import type { Orm } from "./db/client.ts";
+import { audit_log as log, projects } from "./db/schema.ts";
 
 interface Deps {
-  db: Db;
+  orm: Orm;
   requireAdmin(ctx: RequestScope, me: Viewer, what: string): Promise<void>;
   workspaceOf(me: Viewer): string;
 }
@@ -43,17 +44,18 @@ const Query = z.object({
   ),
 });
 
-export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
+export const auditLog = ({ orm, requireAdmin, workspaceOf }: Deps) =>
   new Hono<ApiEnv>().get("/api/audit-log", async (c) => {
     const me = c.get("me");
     await requireAdmin(c.get("ctx"), me, "查看管理稽核");
 
     const workspace = workspaceOf(me);
-    const projects = await db.all<Row<"projects", "id">>(
-      "SELECT id FROM projects WHERE workspace_id = ?",
-      workspace,
-    );
-    const allowed = projects.map((row) => row.id);
+    const allowed = (
+      await orm
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.workspace_id, workspace))
+    ).map((row) => row.id);
     const query = queryOf(c);
     const project = query.project || undefined;
     if (project && !allowed.includes(project))
@@ -63,34 +65,33 @@ export const auditLog = ({ db, requireAdmin, workspaceOf }: Deps) =>
     if (!parsed.success) throw invalid(parsed.error.issues[0].message);
     const { action, actorId, from, until, before, limit } = parsed.data;
 
-    const where = ["workspace_id = ?", "(project IS NULL OR project = ANY(?))"];
-    const args: unknown[] = [workspace, allowed];
-    const filter = (clause: string, value: unknown) => {
-      if (value === undefined) return;
-      where.push(clause);
-      args.push(value);
-    };
-    filter("project = ?", project);
-    filter("action = ?", action);
-    filter("actor_id = ?", actorId);
-    filter("at >= ?", from);
-    filter("at < ?", until);
-    filter("seq < ?", before);
-
-    const rows = await db.all<Row<"audit_log">>(
-      `SELECT * FROM audit_log WHERE ${where.join(" AND ")} ORDER BY seq DESC LIMIT ?`,
-      ...args,
-      limit + 1,
-    );
-    const items = rows.slice(0, limit).map((row) => ({
-      id: row.seq,
-      action: row.action,
-      actorId: row.actor_id,
-      project: row.project,
-      targetId: row.target_id,
-      at: row.at,
-      detail: JSON.parse(row.detail) as unknown,
-    }));
+    // undefined 的條件 Drizzle 會略過
+    const rows = await orm
+      .select({
+        id: log.seq,
+        action: log.action,
+        actorId: log.actor_id,
+        project: log.project,
+        targetId: log.target_id,
+        at: log.at,
+        detail: log.detail,
+      })
+      .from(log)
+      .where(
+        and(
+          eq(log.workspace_id, workspace),
+          or(isNull(log.project), inArray(log.project, allowed)),
+          project ? eq(log.project, project) : undefined,
+          action ? eq(log.action, action) : undefined,
+          actorId ? eq(log.actor_id, actorId) : undefined,
+          from ? gte(log.at, from) : undefined,
+          until ? lt(log.at, until) : undefined,
+          before === undefined ? undefined : lt(log.seq, before),
+        ),
+      )
+      .orderBy(desc(log.seq))
+      .limit(limit + 1);
+    const items = rows.slice(0, limit);
     return c.json({
       items,
       nextBefore: rows.length > limit ? items[items.length - 1].id : null,

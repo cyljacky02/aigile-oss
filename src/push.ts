@@ -1,14 +1,15 @@
 // 推播通知：每台裝置自己開。只推三種：要你回覆、要你同意、輪到你；一般 @ 只留在平台上
+import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
   invalid,
   type ApiEnv,
-  type Db,
   type ReadJson,
-  type Row,
   type Viewer,
 } from "./api.ts";
+import type { Orm } from "./db/client.ts";
+import { devices, push_subscriptions as subs } from "./db/schema.ts";
 import {
   allowedEndpoint,
   importVapid,
@@ -62,14 +63,13 @@ export function pushContent(message: {
   };
 }
 
-type Subscription = Row<
-  "push_subscriptions",
-  "id" | "endpoint" | "p256dh" | "auth"
->;
-type DeviceRow = Row<
-  "push_subscriptions",
-  "id" | "device_id" | "label" | "created_at" | "endpoint"
->;
+const KEYS = {
+  id: subs.id,
+  endpoint: subs.endpoint,
+  p256dh: subs.p256dh,
+  auth: subs.auth,
+};
+type Subscription = Pick<typeof subs.$inferSelect, keyof typeof KEYS>;
 interface VapidKeys {
   publicKey: string;
   key: CryptoKey;
@@ -77,7 +77,7 @@ interface VapidKeys {
 }
 
 interface Deps {
-  db: Db;
+  orm: Orm;
   config: {
     vapidPublicKey?: string;
     vapidPrivateKey?: string;
@@ -91,7 +91,7 @@ interface Deps {
 }
 
 export function push({
-  db,
+  orm,
   config,
   readJson,
   requireHuman,
@@ -120,14 +120,19 @@ export function push({
   const vapid = () => (vapidPromise ??= loadVapid());
 
   // 推播跟著登入的裝置：那台登出或登入過期就不再送
+  const deviceOfSub = and(
+    eq(devices.id, subs.device_id),
+    eq(devices.participant_id, subs.participant_id),
+  );
+  const signedIn = () =>
+    and(isNull(devices.revoked_at), gt(devices.expires_at, Date.now()));
   const liveSubs = (ids: string[]) =>
-    db.all<Subscription>(
-      `SELECT s.id, s.participant_id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s
-    JOIN devices d ON d.id = s.device_id AND d.participant_id = s.participant_id
-    WHERE s.participant_id IN (${ids.map(() => "?").join(",")}) AND d.revoked_at IS NULL AND d.expires_at > ?`,
-      ...ids,
-      Date.now(),
-    );
+    orm
+      .select(KEYS)
+      .from(subs)
+      .innerJoin(devices, deviceOfSub)
+      .where(and(inArray(subs.participant_id, ids), signedIn()));
+  const remove = (id: string) => orm.delete(subs).where(eq(subs.id, id));
 
   async function deliver(
     sub: Subscription,
@@ -137,8 +142,7 @@ export function push({
     const status = await outsideTransaction(() =>
       sendPush(sub, payload, keys, config.pushFetch || fetch),
     );
-    if (status === 404 || status === 410)
-      await db.run("DELETE FROM push_subscriptions WHERE id = ?", sub.id);
+    if (status === 404 || status === 410) await remove(sub.id);
     return status;
   }
 
@@ -163,12 +167,18 @@ export function push({
     .get("/api/push", async (c) => {
       const me = c.get("me");
       requireHuman(me);
-      const rows = await db.all<DeviceRow>(
-        `SELECT s.id, s.device_id, s.label, s.created_at, s.endpoint FROM push_subscriptions s
-      JOIN devices d ON d.id = s.device_id WHERE s.participant_id = ? AND d.revoked_at IS NULL AND d.expires_at > ? ORDER BY s.created_at`,
-        me.id,
-        Date.now(),
-      );
+      const rows = await orm
+        .select({
+          id: subs.id,
+          device_id: subs.device_id,
+          label: subs.label,
+          created_at: subs.created_at,
+          endpoint: subs.endpoint,
+        })
+        .from(subs)
+        .innerJoin(devices, eq(devices.id, subs.device_id))
+        .where(and(eq(subs.participant_id, me.id), signedIn()))
+        .orderBy(asc(subs.created_at));
       return c.json({
         publicKey: (await vapid()) ? publicKey : null,
         items: rows.map((row) => {
@@ -195,57 +205,64 @@ export function push({
       )
         throw invalid("這個瀏覽器的推播服務不支援");
       const { p256dh, auth }: Record<string, unknown> = Object(keys);
-      if (!validKeys(p256dh, auth)) throw invalid("推播訂閱資料不完整");
+      if (
+        typeof p256dh !== "string" ||
+        typeof auth !== "string" ||
+        !validKeys(p256dh, auth)
+      )
+        throw invalid("推播訂閱資料不完整");
       const id = randId("push");
-      await db.batch([
-        [
-          "DELETE FROM push_subscriptions WHERE endpoint = ? OR (participant_id = ? AND device_id = ?)",
-          [endpoint, me.id, deviceId],
-        ],
-        [
-          "INSERT INTO push_subscriptions (id, participant_id, device_id, endpoint, p256dh, auth, label, created_at) VALUES (?,?,?,?,?,?,?,?)",
-          [
-            id,
-            me.id,
-            deviceId,
-            endpoint,
-            p256dh,
-            auth,
-            clip(String(label || "").trim(), 60),
-            nowIso(),
-          ],
-        ],
-      ]);
-      const all = await db.all<Row<"push_subscriptions", "id">>(
-        "SELECT id FROM push_subscriptions WHERE participant_id = ? ORDER BY created_at DESC, id",
-        me.id,
-      );
-      for (const old of all.slice(MAX_PER_PERSON))
-        await db.run("DELETE FROM push_subscriptions WHERE id = ?", old.id);
+      await orm
+        .delete(subs)
+        .where(
+          or(
+            eq(subs.endpoint, endpoint),
+            and(eq(subs.participant_id, me.id), eq(subs.device_id, deviceId)),
+          ),
+        );
+      await orm.insert(subs).values({
+        id,
+        participant_id: me.id,
+        device_id: deviceId,
+        endpoint,
+        p256dh,
+        auth,
+        label: clip(String(label || "").trim(), 60),
+        created_at: nowIso(),
+      });
+      const extra = await orm
+        .select({ id: subs.id })
+        .from(subs)
+        .where(eq(subs.participant_id, me.id))
+        .orderBy(desc(subs.created_at), asc(subs.id))
+        .offset(MAX_PER_PERSON);
+      for (const old of extra) await remove(old.id);
       return c.json({ id });
     })
     .delete("/api/push/:id", async (c) => {
       const me = c.get("me");
       requireHuman(me);
-      const { changes } = await db.run(
-        "DELETE FROM push_subscriptions WHERE id = ? AND participant_id = ?",
-        c.req.param("id"),
-        me.id,
-      );
-      if (!changes) throw new ApiError(404, "NOT_FOUND", "找不到這台裝置");
+      const { rowCount } = await orm
+        .delete(subs)
+        .where(
+          and(eq(subs.id, c.req.param("id")), eq(subs.participant_id, me.id)),
+        );
+      if (!rowCount) throw new ApiError(404, "NOT_FOUND", "找不到這台裝置");
       return c.json({ ok: true });
     })
     .post("/api/push/test", async (c) => {
       const me = c.get("me");
       const deviceId = deviceOf(me);
       const keys = await requireVapid();
-      const sub =
-        (await liveSubs([me.id])).length > 0 &&
-        (await db.get<Subscription>(
-          "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE participant_id = ? AND device_id = ?",
-          me.id,
-          deviceId,
-        ));
+      // 只要這個人還有任何一台登入中的裝置，就試送這一台
+      const [sub] = (await liveSubs([me.id])).length
+        ? await orm
+            .select(KEYS)
+            .from(subs)
+            .where(
+              and(eq(subs.participant_id, me.id), eq(subs.device_id, deviceId)),
+            )
+        : [];
       if (!sub) throw new ApiError(404, "NOT_FOUND", "這台裝置還沒開通知");
       const status = await deliver(
         sub,
@@ -271,9 +288,9 @@ export function push({
     if (!participantIds.length) return;
     const keys = await vapid();
     if (!keys) return;
-    const subs = await liveSubs(participantIds);
+    const receivers = await liveSubs(participantIds);
     const results = await Promise.allSettled(
-      subs.map((sub) => deliver(sub, content, keys)),
+      receivers.map((sub) => deliver(sub, content, keys)),
     );
     for (const r of results)
       if (r.status === "rejected")

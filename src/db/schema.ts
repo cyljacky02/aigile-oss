@@ -303,7 +303,9 @@ export const audit_log = pgTable(
     actor_account_id: text(),
     action: text().notNull(),
     target_id: text(),
-    detail: text().default("{}").notNull(),
+    detail: json<unknown>()
+      .default(sql`'{}'`)
+      .notNull(),
     at: text().notNull(),
   },
   (table) => [
