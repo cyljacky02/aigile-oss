@@ -13,7 +13,8 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
-import { extractChunks, splitLong, kbTerms, KB_MAX_CHARS_PER_DOC } from '../src/kb.js';
+import { extractChunks, splitLong, KB_MAX_CHARS_PER_DOC } from '../src/kb-extract.ts';
+import { kbTerms } from '../src/kb-search.ts';
 import { makeZip, makeDocx, makePptx, makeXlsx } from './kb-fixtures.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-kb-'));

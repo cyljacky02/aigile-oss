@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2026-12-31 — Merge #98 with two small API differences
+
+The owner approved merging #98 (writing cards, #62) once every CI check passes, although two edge cases differ from before: an unexpected database error in a batch status change is reported as `ERROR` instead of the PostgreSQL code, and decision-only text sent with a normal card is ignored even when it is too long. This covers #98 only. The standing permission for other #62 PRs still requires that the API behaves the same.
+
 ## 2026-12-30 — Agents merge the #62 pull requests
 
 The owner allowed agents to merge pull requests that move features to Hono, TypeScript and Drizzle (#62) into `main` without asking each time. All of these must hold:

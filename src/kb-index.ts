@@ -26,14 +26,9 @@ import { card_attachments, cards, docs, kb_chunks } from "./db/schema.ts";
 import {
   extractChunks,
   KB_MAX_CHARS_PER_DOC,
-  KB_MAX_PROJECT_CHUNKS,
-  KB_MAX_TOTAL_CHARS,
   KB_TEXT_EXTS,
-  kbTerms,
-  likeArg,
-  rankChunks,
-  snippet,
-} from "./kb.js";
+} from "./kb-extract.ts";
+import { kbTerms, likeArg, rankChunks, snippet } from "./kb-search.ts";
 import type { kbPages } from "./kb-pages.ts";
 
 export type Doc = typeof docs.$inferSelect;
@@ -47,6 +42,10 @@ export interface DocStorage {
   delete(key: string): Promise<unknown>;
 }
 
+/** 全站最多幾個字，超過的新文件只存原檔 */
+const KB_MAX_TOTAL_CHARS = 50_000_000;
+/** 專案超過這麼多段就不搜：每次都要整個掃過 */
+const KB_MAX_PROJECT_CHUNKS = 20_000;
 const STUCK_MS = 10 * 60_000; // 抽字中超過 10 分鐘還沒結束（背景工作被停掉）就當失敗，可以補建索引重試
 const PDF_NOTE =
   "這台伺服器沒有裝 PDF 抽字套件，請執行 npm install；或讓 AI 整理";
@@ -324,7 +323,7 @@ export function kbIndex(
             .limit(1000)
         : [];
       const names = new Map(indexed.map(({ id, name }) => [id, name]));
-      const ranked: ((typeof rows)[number] & { score: number })[] = rankChunks(
+      const ranked = rankChunks(
         rows.filter((row) => names.has(row.doc_id)),
         terms,
         names,
