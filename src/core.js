@@ -5365,7 +5365,7 @@ ${ending}`;
       if (p && roIn(p, pj)) throw new ApiError(400, 'READ_ONLY_MEMBER', `${p.name} 在「${nameOf(pj)}」是唯讀，不能當負責人、交接對象或決策者。`);
     }
   }
-  const joinApi = joinRequests({ db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
+  const joinApi = joinRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
     projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
   api.route('/', joinApi.routes);
