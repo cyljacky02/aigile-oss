@@ -1,5 +1,19 @@
 # Fork maintenance decisions
 
+## 2026-12-30 — PostgreSQL only ships first, on its own
+
+The owner agreed to these scope decisions. PostgreSQL 17 is the minimum and 18 the default; Node.js is the only runtime.
+
+- **Start from `integrate/backend-modernization`.** Merge `main` into it instead of removing SQLite, D1, Hyperdrive and Workers again.
+- **Release PostgreSQL-only before any rewrite of the data layer.** This replaces "one coordinated release" (2026-12-24, on `research/greenfield-data-layer`).
+- **No SQLite or D1 import tools in the new version.** Those sites move to PostgreSQL with 2.1.1 first, then upgrade. The server still refuses to start when it finds SQLite data that was not moved. Before removing the tools, check that 2.1.1 imports text with NUL characters completely.
+- **Stop merging `alansid/aigile-oss`** and turn off the nightly sync. Port wanted fixes by hand. This replaces the upstream part of "Product main and independent releases" (2026-12-18).
+- **One running server per database in this phase.** More than one is a later step.
+- **Keep Windows as a server host until deployment moves to containers**, if a real server runs on it. The owner has not yet said whether one does.
+- **Remove Supabase Realtime.** Clients use the built-in live channel and fall back to polling. Turnstile stays: it does not depend on Workers.
+
+This replaces "SQLite on a single host is the primary deployment" (2026-12-22). Reopen if a site with data that matters cannot take the 2.1.1 route.
+
 ## 2026-12-24 — CI runs the suite in parts
 
 Each platform runs one server job and two browser jobs. The owner chose two browser parts after trial runs: 11.4 minutes for one pull request, 29.1 without the split. Two pull requests at once still took 11.2 minutes each. With three parts, one took 10.7 minutes, but two at once took 12.4 and 11.5 because GitHub runs at most 20 jobs at a time for this account. Reopen if the Windows server job, now the slowest at 10 to 11 minutes, is split or gets much faster.
