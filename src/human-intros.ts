@@ -1,4 +1,5 @@
 // 成員介紹：每個人的業務、專長、決定範圍、聯絡方式，和在各專案的角色與分工。AI 只能建議，由本人決定要不要採用
+import { and, asc, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import {
   ApiError,
@@ -10,10 +11,19 @@ import {
   type Person,
   type ReadJson,
   type RequestScope,
-  type Row,
   type Statement,
   type Viewer,
 } from "./api.ts";
+import { anyOf, type Orm } from "./db/client.ts";
+import {
+  app_settings as settings,
+  human_intro_fields as fields,
+  human_intro_notices as changeNotices,
+  human_intro_profile_notices as profileNotices,
+  human_intro_suggestions as suggestions,
+  messages,
+  notifications,
+} from "./db/schema.ts";
 
 /** 不分專案的欄位；responsibility 是各專案自己的分工 */
 const GLOBAL_FIELDS = ["business", "skills", "decisions", "contact"];
@@ -23,6 +33,8 @@ const SUMMARY_MAX = 150;
 type Roles = Record<string, ByProject<string> | undefined>;
 
 interface Deps {
+  orm: Orm;
+  /** 只給 projEvent 用，它還是 SQL 文字 */
   db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
@@ -44,9 +56,8 @@ interface Deps {
   invalidatePeople(): void;
 }
 
-const UPSERT =
-  "ON CONFLICT(participant_id, project, field) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at";
-const PENDING = "participant_id = ? AND resolved_at IS NULL";
+const pendingFor = (person: string) =>
+  and(eq(suggestions.participant_id, person), isNull(suggestions.resolved_at));
 const length = (value: string) => Array.from(value).length;
 
 /** 一項修改：專案的分工（projects 裡的專案），或不分專案的欄位 */
@@ -65,6 +76,7 @@ function readEdit(edit: unknown, projects: string[]) {
 }
 
 export function memberIntros({
+  orm,
   db,
   readJson,
   randId,
@@ -82,25 +94,37 @@ export function memberIntros({
 }: Deps) {
   const forbidden = (message: string) =>
     new ApiError(403, "FORBIDDEN", message);
-  const saveField = (
+  async function saveField(
     person: string,
     { project, field, value }: ReturnType<typeof readEdit>,
     by: string,
     at: string,
-  ): Statement => [
-    `INSERT INTO human_intro_fields (participant_id, project, field, value, updated_by, updated_at) VALUES (?,?,?,?,?,?) ${UPSERT}`,
-    [person, project, field, value, by, at],
-  ];
-  const notification = (
-    id: string,
+  ) {
+    const next = { value, updated_by: by, updated_at: at };
+    await orm
+      .insert(fields)
+      .values({ participant_id: person, project, field, ...next })
+      .onConflictDoUpdate({
+        target: [fields.participant_id, fields.project, fields.field],
+        set: next,
+      });
+  }
+  async function notify(
     recipient: string,
     message: string,
     reasons: string[],
     at: string,
-  ): Statement => [
-    "INSERT INTO notifications (id, recipient_id, message_id, reasons, created_at) VALUES (?,?,?,?,?)",
-    [id, recipient, message, JSON.stringify(reasons), at],
-  ];
+  ) {
+    const id = randId("notif");
+    await orm.insert(notifications).values({
+      id,
+      recipient_id: recipient,
+      message_id: message,
+      reasons: JSON.stringify(reasons),
+      created_at: at,
+    });
+    return id;
+  }
 
   /** 看誰的介紹（沒帶 id＝自己）、看得到哪些專案、能改哪些 */
   async function access(c: Context<ApiEnv>) {
@@ -136,36 +160,41 @@ export function memberIntros({
       await access(c);
     const visible = (row: { project: string }) =>
       !row.project || projects.includes(row.project);
-    const fields = await db.all<
-      Row<
-        "human_intro_fields",
-        "project" | "field" | "value" | "updated_by" | "updated_at"
-      >
-    >(
-      "SELECT project, field, value, updated_by, updated_at FROM human_intro_fields WHERE participant_id = ? ORDER BY updated_at DESC",
-      target.id,
-    );
+    const written = await orm
+      .select({
+        project: fields.project,
+        field: fields.field,
+        value: fields.value,
+        updated_by: fields.updated_by,
+        updated_at: fields.updated_at,
+      })
+      .from(fields)
+      .where(eq(fields.participant_id, target.id))
+      .orderBy(desc(fields.updated_at));
     // 建議只有本人看得到
-    const suggestions = self
-      ? await db.all<
-          Row<
-            "human_intro_suggestions",
-            "id" | "project" | "field" | "value" | "reason" | "proposed_by"
-          >
-        >(
-          `SELECT id, project, field, value, reason, proposed_by FROM human_intro_suggestions WHERE ${PENDING} ORDER BY created_at`,
-          target.id,
-        )
+    const proposed = self
+      ? await orm
+          .select({
+            id: suggestions.id,
+            project: suggestions.project,
+            field: suggestions.field,
+            value: suggestions.value,
+            reason: suggestions.reason,
+            proposed_by: suggestions.proposed_by,
+          })
+          .from(suggestions)
+          .where(pendingFor(target.id))
+          .orderBy(asc(suggestions.created_at))
       : [];
     return c.json({
-      fields: fields.filter(visible).map((row) => ({
+      fields: written.filter(visible).map((row) => ({
         ...row,
         updatedByName: people.get(row.updated_by)?.name || "",
       })),
       projects,
       writable,
       canEdit,
-      suggestions: suggestions.filter(visible).map((row) => ({
+      suggestions: proposed.filter(visible).map((row) => ({
         ...row,
         proposerName: people.get(row.proposed_by)?.name || "AI",
       })),
@@ -190,26 +219,25 @@ export function memberIntros({
     )
       throw invalid("Invalid intro fields");
     const at = nowIso();
-    const writes: Statement[] = [];
-    const seen = new Set<string>();
+    const changes: ReturnType<typeof readEdit>[] = [];
     for (const raw of edits) {
       const edit = readEdit(raw, []); // 專案的分工要從專案頁改
-      if (seen.has(edit.field)) throw invalid("Duplicate field");
-      seen.add(edit.field);
+      if (changes.some((other) => other.field === edit.field))
+        throw invalid("Duplicate field");
       await assertWritable(me, null);
-      writes.push(saveField(target.id, edit, me.id, at));
+      changes.push(edit);
     }
-    if (!self && writes.length) {
-      const id = randId("notif");
-      writes.push(
-        notification(id, target.id, randId("intro"), ["profileIntro"], at),
-        [
-          "INSERT INTO human_intro_profile_notices (notification_id, author_id) VALUES (?,?)",
-          [id, me.id],
-        ],
-      );
-    }
-    if (writes.length) await db.batch(writes);
+    for (const edit of changes) await saveField(target.id, edit, me.id, at);
+    if (!self && changes.length)
+      await orm.insert(profileNotices).values({
+        notification_id: await notify(
+          target.id,
+          randId("intro"),
+          ["profileIntro"],
+          at,
+        ),
+        author_id: me.id,
+      });
     return profile(c);
   }
 
@@ -223,15 +251,17 @@ export function memberIntros({
         throw forbidden("Project membership required");
       const leaders = (await loadLeaders(true))[project];
       const roles = await loadProjectRoles(true);
-      const rows = await db.all<
-        Row<
-          "human_intro_fields",
-          "participant_id" | "value" | "updated_by" | "updated_at"
-        >
-      >(
-        "SELECT participant_id, value, updated_by, updated_at FROM human_intro_fields WHERE project = ? AND field = 'responsibility'",
-        project,
-      );
+      const rows = await orm
+        .select({
+          participant_id: fields.participant_id,
+          value: fields.value,
+          updated_by: fields.updated_by,
+          updated_at: fields.updated_at,
+        })
+        .from(fields)
+        .where(
+          and(eq(fields.project, project), eq(fields.field, "responsibility")),
+        );
       const details = new Map(rows.map((row) => [row.participant_id, row]));
       const members = [...people.values()]
         .filter(
@@ -295,17 +325,23 @@ export function memberIntros({
       if (typeof body.role !== "string") throw invalid("Role required");
       const role = readRole(body.role);
       await loadProjectRoles(true); // 沒有這筆設定時會先建立
-      const setting = await db.get<Row<"app_settings", "value">>(
-        "SELECT value FROM app_settings WHERE key = 'project_roles'",
-      );
+      const [setting] = await orm
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, "project_roles"));
       if (!setting) throw new ApiError(500, "INTERNAL", "讀不到專案角色設定");
       const roles: Roles = JSON.parse(setting.value);
       const roleBefore = roles[target.id]?.[project] ?? "";
-      const row = await db.get<Row<"human_intro_fields", "value">>(
-        "SELECT value FROM human_intro_fields WHERE participant_id = ? AND project = ? AND field = 'responsibility'",
-        target.id,
-        project,
-      );
+      const [row] = await orm
+        .select({ value: fields.value })
+        .from(fields)
+        .where(
+          and(
+            eq(fields.participant_id, target.id),
+            eq(fields.project, project),
+            eq(fields.field, "responsibility"),
+          ),
+        );
       const valueBefore = row?.value || "";
       const edit = readEdit(
         {
@@ -323,63 +359,51 @@ export function memberIntros({
       if (!roleChanged && !valueChanged) return c.json({ ok: true });
 
       const at = nowIso();
-      const writes: Statement[] = [];
       if (roleChanged) {
         const next = {
           ...roles,
           [target.id]: { ...roles[target.id], [project]: role },
         };
-        writes.push(
-          // 同時有人改過角色：value 變成 NULL，違反 NOT NULL，整批取消
-          [
-            "UPDATE app_settings SET value = CASE WHEN value = ? THEN ? ELSE NULL END WHERE key = 'project_roles'",
-            [setting.value, JSON.stringify(next)],
-          ],
-          projEvent(
-            project,
-            me.id,
-            `${me.name} 更新 ${target.name} 的專案角色：${role}`,
-            at,
-          ),
-        );
-      }
-      writes.push(saveField(target.id, edit, me.id, at));
-      if (!self) {
-        const id = randId("msg");
-        writes.push(
-          [
-            "INSERT INTO messages (id, author_id, text, project, created_at) VALUES (?,?,?,?,?)",
-            [
-              id,
-              me.id,
-              `[通知] 已更新 ${target.name} 的專案角色與分工`,
-              project,
-              at,
-            ],
-          ],
-          notification(
-            randId("notif"),
-            target.id,
-            id,
-            ["mention", "memberRole"],
-            at,
-          ),
-          [
-            "INSERT INTO human_intro_notices (message_id, new_role, new_responsibility) VALUES (?,?,?)",
-            [id, roleChanged ? role : null, valueChanged ? edit.value : null],
-          ],
-        );
-      }
-      try {
-        await db.batch(writes);
-      } catch (error) {
-        if (roleChanged && /not.null/i.test(String(error)))
+        // 要在其他寫入之前：同時有人改過角色就整個不做
+        const { rowCount } = await orm
+          .update(settings)
+          .set({ value: JSON.stringify(next) })
+          .where(
+            and(
+              eq(settings.key, "project_roles"),
+              eq(settings.value, setting.value),
+            ),
+          );
+        if (!rowCount)
           throw new ApiError(
             409,
             "CONFLICT",
             "Project roles changed. Reopen and retry.",
           );
-        throw error;
+        const [event, args] = projEvent(
+          project,
+          me.id,
+          `${me.name} 更新 ${target.name} 的專案角色：${role}`,
+          at,
+        );
+        await db.run(event, ...args);
+      }
+      await saveField(target.id, edit, me.id, at);
+      if (!self) {
+        const id = randId("msg");
+        await orm.insert(messages).values({
+          id,
+          author_id: me.id,
+          text: `[通知] 已更新 ${target.name} 的專案角色與分工`,
+          project,
+          created_at: at,
+        });
+        await notify(target.id, id, ["mention", "memberRole"], at);
+        await orm.insert(changeNotices).values({
+          message_id: id,
+          new_role: roleChanged ? role : null,
+          new_responsibility: valueChanged ? edit.value : null,
+        });
       }
       await loadProjectRoles(true);
       invalidatePeople();
@@ -400,17 +424,16 @@ export function memberIntros({
         throw invalid("Maximum 200 characters for suggestion reason");
       await assertWritable(me, project || null);
       const id = randId("intro");
-      await db.run(
-        "INSERT INTO human_intro_suggestions (id, participant_id, proposed_by, project, field, value, reason, created_at) VALUES (?,?,?,?,?,?,?,?)",
+      await orm.insert(suggestions).values({
         id,
-        target.id,
-        me.id,
+        participant_id: target.id,
+        proposed_by: me.id,
         project,
         field,
         value,
-        reason.trim(),
-        nowIso(),
-      );
+        reason: reason.trim(),
+        created_at: nowIso(),
+      });
       return c.json({ id });
     })
     .post("/api/me/intro/suggestions/:id", async (c) => {
@@ -420,13 +443,15 @@ export function memberIntros({
       if (resolution !== "accept" && resolution !== "reject")
         throw invalid("Invalid resolution");
       const id = c.req.param("id");
-      const suggestion = await db.get<
-        Row<"human_intro_suggestions", "project">
-      >(
-        `SELECT project FROM human_intro_suggestions WHERE id = ? AND ${PENDING}`,
-        id,
-        me.id,
-      );
+      const mine = and(eq(suggestions.id, id), pendingFor(me.id));
+      const [suggestion] = await orm
+        .select({
+          project: suggestions.project,
+          field: suggestions.field,
+          value: suggestions.value,
+        })
+        .from(suggestions)
+        .where(mine);
       if (
         !suggestion ||
         (suggestion.project && !projectsOf(me).includes(suggestion.project))
@@ -434,20 +459,12 @@ export function memberIntros({
         throw invalid("Suggestion unavailable");
       await assertWritable(me, suggestion.project || null);
       const at = nowIso();
-      const writes: Statement[] = [
-        [
-          `UPDATE human_intro_suggestions SET resolved_at = ?, resolution = ? WHERE id = ? AND ${PENDING}`,
-          [at, resolution, id, me.id],
-        ],
-      ];
-      // 先套用再標成已處理；同時按兩次，第二次兩句都不會有作用
       if (resolution === "accept")
-        writes.unshift([
-          `INSERT INTO human_intro_fields (participant_id, project, field, value, updated_by, updated_at)
-          SELECT participant_id, project, field, value, ?, ? FROM human_intro_suggestions WHERE id = ? AND ${PENDING} ${UPSERT}`,
-          [me.id, at, id, me.id],
-        ]);
-      await db.batch(writes);
+        await saveField(me.id, suggestion, me.id, at);
+      await orm
+        .update(suggestions)
+        .set({ resolved_at: at, resolution })
+        .where(mine);
       return c.json({ ok: true });
     });
 
@@ -468,15 +485,20 @@ export function memberIntros({
         visible.set(person.id, "");
     }
     if (!visible.size) return visible;
-    const rows = await db.all<
-      Row<"human_intro_fields", "participant_id" | "value">
-    >(
-      `SELECT participant_id, value FROM human_intro_fields
-      WHERE participant_id = ANY(?) AND (project = '' OR project = ?) AND value <> ''
-      ORDER BY project DESC, CASE field WHEN 'business' THEN 1 WHEN 'skills' THEN 2 WHEN 'decisions' THEN 3 ELSE 4 END`,
-      [...visible.keys()],
-      project || "",
-    );
+    const rows = await orm
+      .select({ participant_id: fields.participant_id, value: fields.value })
+      .from(fields)
+      .where(
+        and(
+          anyOf(fields.participant_id, [...visible.keys()]),
+          or(eq(fields.project, ""), eq(fields.project, project || "")),
+          ne(fields.value, ""),
+        ),
+      )
+      .orderBy(
+        desc(fields.project),
+        sql`CASE ${fields.field} WHEN 'business' THEN 1 WHEN 'skills' THEN 2 WHEN 'decisions' THEN 3 ELSE 4 END`,
+      );
     for (const { participant_id: id, value } of rows) {
       const joined = [visible.get(id), value].filter(Boolean).join(" · ");
       visible.set(id, Array.from(joined).slice(0, SUMMARY_MAX).join(""));

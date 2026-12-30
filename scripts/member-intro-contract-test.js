@@ -83,16 +83,25 @@ try {
   assert.ok(!('canEdit' in row(await ok(amy, members(B)), admin)), '專案沒有負責人時不帶這一欄');
 
   // 同時有人改了角色：整批取消、回 409
-  const get = db.get;
-  db.get = async (sql, ...args) => {
-    if (!/FROM "?human_intro_fields\b/i.test(sql)) return get(sql, ...args);
-    db.get = get;
+  const { query, get } = db;
+  let raced = false;
+  const race = async sql => {
+    if (raced || !/FROM "?human_intro_fields\b/i.test(sql)) return;
+    raced = true;
     await db.run("UPDATE app_settings SET value = value || ' ' WHERE key = 'project_roles'");
-    return get(sql, ...args);
   };
+  db.query = async (config, values) => { await race(config.text); return query(config, values); };
+  db.get = async (sql, ...args) => { await race(sql); return get(sql, ...args); };
   await fails(409, 'CONFLICT', ...assign(lead, A, amy, { role: 'BA', responsibility: 'lost' }));
-  db.get = get;
+  Object.assign(db, { query, get });
+  assert.ok(raced);
   assert.equal(row(await ok(lead, members(A)), amy).responsibility, 'API', '其他寫入也一起取消');
+
+  // 唯讀的人改好幾項：先看第一項和權限，才看第二項
+  await ok(admin, `/api/projects/${A}/members/${amy.id}`, 'PUT', { role: 'viewer' });
+  await fails(403, 'READ_ONLY', amy, '/api/me/intro', 'PATCH', { edits: [{ field: 'skills', value: 'x' }, { field: 'nope', value: 'x' }] });
+  await fails(400, 'INVALID_REQUEST', amy, '/api/me/intro', 'PATCH', { edits: [{ field: 'nope', value: 'x' }, { field: 'skills', value: 'x' }] });
+  await ok(admin, `/api/projects/${A}/members/${amy.id}`, 'PUT', { role: 'member' });
 
   // AI 建議、本人決定
   const suggest = (someone, target, body) => [someone, `${intro(target)}/suggestions`, 'POST', body];

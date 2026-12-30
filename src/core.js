@@ -5429,7 +5429,7 @@ ${ending}`;
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
-  const introsApi = memberIntros({ db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
+  const introsApi = memberIntros({ orm, db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
   api.route('/', introsApi.routes);
   const legacyStages = registerFlowStage({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
     cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn,
