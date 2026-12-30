@@ -35,12 +35,3 @@ export const anyOf = <Of extends Column>(
   column: Of,
   values: GetColumnData<Of, "raw">[],
 ) => sql<boolean>`${column} = ANY(${sql.param(values)})`;
-
-/** 還沒搬的模組組好的 SQL 條件（參數用 ?）放進 Drizzle 查詢。全部搬完就刪 */
-export function fromText(text: string, args: unknown[]) {
-  const [first, ...rest] = text.split("?");
-  return sql.join([
-    sql.raw(first),
-    ...rest.flatMap((part, i) => [sql.param(args[i]), sql.raw(part)]),
-  ]);
-}

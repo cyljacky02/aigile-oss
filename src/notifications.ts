@@ -18,7 +18,6 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import {
   invalid,
@@ -31,7 +30,7 @@ import {
 } from "./api.ts";
 import type { Card } from "./card-view.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
-import { anyOf, fromText, type Orm } from "./db/client.ts";
+import { anyOf, type Orm } from "./db/client.ts";
 import {
   app_settings,
   card_msgs,
@@ -46,6 +45,7 @@ import {
   projects,
 } from "./db/schema.ts";
 import type { forceStop } from "./force-stop.ts";
+import type { MessageAccess } from "./message-access.ts";
 import { askOf, byPlatform, needsWake } from "./message-rules.ts";
 import { legacyApprovalOwner, messageResponseItem } from "./response-items.js";
 
@@ -91,11 +91,7 @@ interface Deps {
   peopleMap(ctx: Scope, needed?: string[]): Promise<People>;
   /** 專案卡號；沒有是 null */
   cardKey(card: Pick<Card, "project" | "proj_no">): string | null;
-  /** 看得到的訊息：SQL 條件，表的別名是 as */
-  messageScope(
-    me: Person,
-    as: string,
-  ): Promise<{ sql: string; args: unknown[] }>;
+  access: Pick<MessageAccess, "scope">;
   forceStop: Pick<ReturnType<typeof forceStop>, "get" | "beat">;
   /** 各專案核准規則的版本 */
   approvalRuleVersions(me: Person): Promise<object>;
@@ -161,7 +157,7 @@ export function notificationCenter({
   workspaceOf,
   peopleMap,
   cardKey,
-  messageScope,
+  access,
   forceStop,
   approvalRuleVersions,
   readState,
@@ -172,8 +168,6 @@ export function notificationCenter({
   // ---------- 條件 ----------
   /** 自己的、看得到內容的通知 */
   async function mine(me: Person) {
-    const m = alias(messages, "m");
-    const scope = await messageScope(me, "m");
     const workspace = workspaceOf(me);
     return and(
       eq(notifications.recipient_id, me.id),
@@ -198,12 +192,12 @@ export function notificationCenter({
         ),
         exists(
           orm
-            .select({ id: m.id })
-            .from(m)
+            .select({ id: messages.id })
+            .from(messages)
             .where(
               and(
-                eq(m.id, notifications.message_id),
-                fromText(scope.sql, scope.args),
+                eq(messages.id, notifications.message_id),
+                await access.scope(me),
               ),
             ),
         ),
