@@ -39,7 +39,7 @@ import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { createDirectoryAccess } from './directory-auth.js';
 import { registerDocs, DOC_MAX_TOTAL_BYTES } from './docs.js'; // 專案文件區
-import { registerKbPages } from './kb-pages.js'; // 知識頁、整理卡
+import { kbPages } from './kb-pages.ts'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
 import { registerFlowExt } from './flow-ext.js';
 import { memberIntros } from './human-intros.ts';
@@ -5480,7 +5480,9 @@ ${ending}`;
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
-  Object.assign(kbHooks, registerKbPages({ route, db, ApiError, invalid, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf, kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) }));
+  const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf: seqs => claimsOf(db, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
+  Object.assign(kbHooks, kbPagesApi.hooks);
+  api.route('/', kbPagesApi.routes);
 
   // 只屬部分專案的人：每個人的目前工作、張數、待處理則數只算看的人也在的專案（卡片看專案、訊息照隔離規則）
   async function scopeTeamMembers(me, members, priv, project) {
