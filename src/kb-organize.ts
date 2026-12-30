@@ -1,16 +1,5 @@
 // 把知識庫的工作交給 AI：指定的整理 AI、整理卡、更新卡
-import {
-  and,
-  count,
-  eq,
-  ilike,
-  isNotNull,
-  isNull,
-  ne,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, count, eq, ilike, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   ApiError,
   type ByProject,
@@ -19,13 +8,8 @@ import {
   type RequestScope,
 } from "./api.ts";
 import { anyOf, type Orm } from "./db/client.ts";
-import {
-  card_attachments as attachments,
-  card_msgs,
-  cards,
-  docs,
-  kb_pages as pages,
-} from "./db/schema.ts";
+import { visibleDocs } from "./kb-index.ts";
+import { card_msgs, cards, docs, kb_pages as pages } from "./db/schema.ts";
 
 const CARD_DOCS = 10; // 一張整理卡最多 10 份文件（一輪做太久會被 watcher 停掉）
 export const ORGANIZABLE = ["indexed", "original", "pdf_package_missing"]; // 含密鑰、抽字失敗、還沒抽完的不整理（AI 讀原檔一樣會讀到密鑰）
@@ -289,26 +273,7 @@ export function kbOrganizer({
       .select()
       .from(docs)
       .where(
-        and(
-          liveDocs(project),
-          anyOf(docs.id, ids),
-          notExists(
-            orm
-              .select({ id: attachments.doc_id })
-              .from(attachments)
-              .innerJoin(cards, eq(cards.seq, attachments.card_seq))
-              .where(
-                and(
-                  eq(attachments.doc_id, docs.id),
-                  or(
-                    eq(attachments.human_only, 1),
-                    eq(cards.type, "人類紀錄"),
-                    ne(cards.project, docs.project),
-                  ),
-                ),
-              ),
-          ),
-        ),
+        and(liveDocs(project), anyOf(docs.id, ids), visibleDocs(orm, "ai")),
       );
   const sourceDocs = (page: Page) =>
     readableDocs(

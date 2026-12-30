@@ -141,7 +141,7 @@ export function kbPages(deps: Deps) {
   ) {
     await orm.insert(project_events).values({ project_id, at, actor_id, text });
   }
-  // ---------- 文件事件（docs.js 呼叫） ----------
+  // ---------- 文件事件（docs.ts、kb-index.ts 呼叫） ----------
   /** note 不寫時間：網頁用 staleAt 照看的人的時區顯示 */
   async function markStale(project: string, docId: string, note: string) {
     const at = nowIso();
@@ -281,7 +281,7 @@ export function kbPages(deps: Deps) {
         }),
       );
     },
-    /** 搜知識頁（docs.js 的 /kb/search 一起用）：標題、一行說明、內文都比對；標題命中加權 */
+    /** 搜知識頁（kb-index.ts 的 /kb/search 一起用）：標題、一行說明、內文都比對；標題命中加權 */
     async searchPages(project: string, terms: string[]) {
       const rows = await orm
         .select({
