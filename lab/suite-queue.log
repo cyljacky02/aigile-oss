@@ -1,0 +1,328 @@
+✓ launcher-stop-test.js           6.4s  launcher-stop-test：全部通過
+✓ commit-approval-gate-test.js    7.4s  commit-approval-gate-test：全部通過（五種誤判不過、沒輪到與退回、推部署、不追溯、按鈕與提示）
+✓ project-approvals-test.js       5.2s  project-approvals-test：全部通過
+✓ launcher-stop-ui-test.js       35.3s  launcher-stop-ui-test：全部通過
+✓ access-shadow-test.js          11.4s  access-shadow-test: 8640 decisions and 492 API responses matched; corrupted gran
+✓ ack-cursor-test.js              0.9s  ack-cursor-test：全部通過
+✓ admin-access-test.js            1.0s  admin-access-test：全部通過
+✓ admin-inheritance-test.js       2.6s  admin-inheritance-test: allow, deny, participation, AI, direct message and revoc
+✓ admin-warn-startup-test.js      2.1s  admin-warn-startup-test：全部通過
+✓ agent-tools-test.js             0.5s  agent-tools-test: passed
+✓ ai-tools-off-test.js            1.6s  ai-tools-off-test 通過
+✓ antigravity-cli-test.js         6.9s  antigravity-cli-test：全部通過
+✓ ask-proxy-test.js               3.5s  ask-proxy-test：全部通過
+✓ ask-test.js                     0.9s  ask-test：全部通過
+✓ audit-log-test.js               1.0s  audit-log-test: workspace role events, no-op suppression, filters, paging and ap
+✓ audit-test.js                   1.0s  audit-test：全部通過
+✓ single-online-test.js          62.1s  single-online-test：全部通過
+✓ auth-hardening-test.js          2.9s  c335: all checks passed
+✓ bell-invite-wake-test.js        1.4s  bell-invite-wake-test：全部通過
+✓ codex-hardening-test.js        74.4s  codex-hardening-test：全部通過
+✓ bell-signature-test.js          1.5s  bell-signature-test：全部通過
+✓ bell-test.js                    0.3s  bell-test：全部通過
+✓ board-note-test.js              3.7s  board-note-test：一般工作卡計數、待處理備忘標籤及總覽連結通過
+✓ boot-early-test.js              4.4s  boot-early-test：全部通過
+✓ card-claim-owner-test.js        1.1s  card-claim-owner-test：全部通過
+✓ backup-test.js                 10.3s  backup-test：全部通過
+✓ card-cursor-workflow-test.js    1.0s  card-cursor-workflow-test: all checks passed
+✓ card-claim-test.js              1.5s  card-claim-test：全部通過
+✓ card-number-test.js             0.9s  card-number-test：伺服器部分通過
+✓ card-key-test.js                1.7s  card-key-test：全部通過
+✓ card-read-query-count-test.js    0.6s  card-read-query-count-test: passed (21 pool queries)
+✓ card-links-test.js              1.9s  card-links-test：全部通過
+✓ card-start-test.js              0.9s  card-start-test：全部通過
+✓ card-state-test.js              0.9s  ℹ duration_ms 868.3535
+✓ card-parents-test.js            3.2s  card-parents-test passed
+✓ card-templates-test.js          1.4s  card-templates-test：全部通過
+✓ card-state-current-test.js      5.0s  PASS card-state-current-test
+✓ card-stats-test.js              4.3s  card-stats-test：全部通過
+✓ card-timing-test.js             4.1s  PASS: card timing, project and AI visibility, reporting and 1280 px entry points
+✓ codex-approvals-test.js         0.1s  Codex approvals: missing entries, explicit policies, CRLF and repeat setup passe
+✓ codex-bin-test.js               0.1s  codex-bin-test：全部通過
+✓ cloud-ai-test.js                2.6s  cloud-ai-test：全部通過（網址規則、只有管理員、金鑰加密只回末 4 碼、測試連線、新增雲端 AI、被 @ 跑一輪、替它回覆、不並行、每輪上限與再跑一
+✓ cards-test.js                   4.5s  cards: all checks passed
+✓ codex-network-test.js           0.5s  codex-network-test：全部通過
+✓ codex-doctor-test.js            2.9s  codex-doctor-test：全部通過
+✓ codex-foreground-test.js        4.1s  codex-foreground: bound thread, busy queue, close, fallback and MCP launch check
+✓ codex-standby-test.js          11.2s  codex-standby-test：全部通過
+✓ user-text-i18n-ui-test.js      98.0s  user-text-i18n-ui-test：全部通過
+✓ codex-reliability-test.js      17.4s  codex-reliability-test：全部通過
+✓ commit-ask-version-test.js      0.1s  commit-ask-version-test：全部通過（13 種請示：只比標明的版本、回報真正對不上的碼、指紋縮寫認得；網頁不再自己比）
+✓ codex-wake-test.js              5.5s  codex-wake: foreground delivery, retained notification, and closed window passed
+✓ codex-start-test.js            15.0s  codex-start-test：全部通過
+✓ concurrency-limits-test.js      1.4s  c343: all checks passed
+✓ connection-templates-test.js    3.6s  connection-templates 權限、固定網址、版次、範本清單與建連線介面通過
+✓ convo-test.js                   3.2s  convo-test：全部通過
+✓ commit-waiver-test.js           4.7s  project protection rules: passed
+✓ concurrent-writes-test.js       4.7s  concurrent-writes-test：7 種同時寫入都沒有遺失
+✓ db-pg-test.js                   0.5s  db-pg-test：全部通過
+✓ copilot-cli-test.js             1.5s  copilot-cli-test：全部通過
+✓ cross-test.js                   0.8s  cross-test：全部通過
+✓ decision-routing-test.js        0.7s  decision-routing-test：全部通過（跨程式已處理／回覆馬上不列、指定人類、沒指定給 leader／管理員、全 AI 不列、AI 看所屬人類清單
+✓ demo-en-test.js                 0.9s  demo-en-test：全部通過
+✓ demo-test.js                    0.9s  demo-test：全部通過
+✓ default-admin-test.js           2.9s  default-admin-test：全部通過
+✓ db-write-cost-test.js           3.7s  c336: all checks passed
+✓ directory-config-test.js        0.0s  ℹ duration_ms 8.886125
+✓ directory-cli-test.js           1.0s  ℹ duration_ms 474.690375
+✓ directory-adapter-test.js       3.0s  ℹ duration_ms 2539.617042
+✓ directory-lifecycle-test.js     0.8s  directory-lifecycle-test: expiry, temporary outage, confirmed revocation and liv
+✓ directory-https-test.js         1.5s  directory-https-test: TLS before request content, trusted proxy and explicit int
+✓ dm-test.js                      0.8s  dm-test：全部通過
+✓ docker-files-test.js            0.0s  docker-files-test：全部通過
+✓ doc-rules-test.js               0.8s  doc-rules-test：全部通過（規則 71 條；接入設定 claude 初次 7033／重接 6396、codex 初次 6876／重接 6155、an
+✓ directory-admission-test.js     4.2s  directory-admission-test: auto admission, linking, private membership and refres
+✓ files-edge-test.js              0.0s  files-edge-test：全部通過
+✓ dup-name-test.js                1.4s  dup-name-test：全部通過
+✓ file-ttl-test.js                2.6s  file-ttl-test：全部通過（管理員才能改、只收 6 種值、預設 24 小時、FILE_TTL_HOURS 是初始值、新檔照新設定、舊檔不變、內文照各檔
+✓ directory-ldaps-test.js         4.6s  公司登入畫面通過：准入提示、公司及本機登入、目錄邀請使用帳密或既有目錄裝置加入
+✓ first-turn-test.js              1.6s  首步通知測試通過
+✓ flow-ask-clear-test.js          1.5s  flow-ask-clear: passed
+✓ flow-assign-789-test.js         1.5s  flow-assign-789-test passed
+✓ files-test.js                   4.5s  files: all acceptance checks passed
+✓ flow-atomic-writes-test.js      2.6s  flow-atomic-writes-test：全部通過
+✓ flow-close-waiver-test.js       1.5s  flow-close-waiver-test：全部通過
+✓ flow-jump-branch-test.js        1.0s  flow-jump-branch-test：跳到另一條分支會改選決策點並停在指定步驟
+✓ flow-proposal-roundtrip-test.js    0.1s  flow proposal round trip passed
+✓ flow-owner-transfer-test.js     1.4s  flow-owner-transfer: passed
+✓ flow-deliveries-test.js         3.0s  flow-deliveries-test：全部通過
+✓ flow-qa-notice-test.js          1.6s  flow-qa-notice-test：全部通過（卡號、標題、摘要、連結、掛在卡上、長文截短）
+✓ flow-step-notify-792-test.js    1.6s  flow-step-notify-792-test passed
+✓ flow-templates-test.js          0.1s  flow-templates-test：全部通過
+✓ flow-proposal-save-test.js      3.6s  PASS: browser import/save/reopen, human, AI direct + wait, judge, next flow and 
+✓ flow-templates-api-test.js      1.6s  flow-templates-api-test：全部通過
+✓ flow-qa-atomic-test.js          6.6s  flow-qa-atomic-test：全部通過
+✓ force-stop-contract-test.js     2.4s  force-stop-contract-test：全部通過
+✓ foreground-approval-test.js     1.4s  foreground-approval-test：全部通過
+✓ flow-trigger-test.js            5.1s  flow-trigger-test：全部通過
+✓ handoff-warning-test.js         0.0s  
+✓ help-test.js                    2.2s  help-test：全部通過
+✓ force-stop-test.js              4.3s  force-stop-test：全部通過
+✓ group-settings-test.js          4.9s  group-settings-test：全部通過
+✓ http-contract-test.js           2.7s  http-contract-test：全部通過（標頭、404／HEAD、參數解碼、失敗不生效、優先順序、請求內容、並行身分、AI 標示）
+✓ i18n-test.js                    1.5s  i18n-test：全部通過（2939 段中文都有英文）
+✓ hook-exit-test.js               4.8s  hook-exit-test：全部通過
+✓ i18n-auto-test.js               7.4s  i18n-auto-test 通過
+✓ invite-ttl-test.js              1.9s  invite-ttl-test：全部通過
+✓ isolate-test.js                 2.7s  isolate-test：全部通過
+✓ i18n-ui-test.js                12.6s  i18n-ui-test：全部通過
+✓ join-contract-test.js           1.1s  join-contract-test：全部通過
+✓ inbox-verify-test.js           13.7s  inbox-verify-test：全部通過
+✓ join-request-test.js            1.7s  join-request-test：全部通過
+✓ kb-no-curate-test.js            1.9s  kb-no-curate-test：全部通過
+✓ kb-opt-in-test.js               1.5s  kb-opt-in-test：全部通過
+✓ kb-test.js                      1.8s  kb-test：全部通過
+✓ kb-pages-test.js                2.6s  kb-pages-test：全部通過
+✓ launcher-cross-version-test.js    0.1s  launcher-cross-version-test: skipped (set AIGILE_CLI_145_DIR to 1.4.5 checkout)
+✓ launcher-early-exit-test.js     0.2s  launcher-early-exit-test: passed
+✓ flow-v2-test.js                30.8s  flow v2 test passed
+✓ launcher-close-before-ack-test.js    0.9s  launcher-close-before-ack-test: passed
+✓ issue-feedback-test.js          9.3s  issue-feedback-test passed (URL, config, 1280/375 browser checks)
+✓ launcher-folder-request-test.js    0.9s  folder request isolation tests passed
+✓ launcher-local-binding-test.js    0.0s  local binding unit tests passed
+✓ launcher-last-closed-test.js    0.8s  launcher-last-closed-test：全部通過
+✓ launcher-local-dialog-test.js    0.1s  local dialog unit tests passed
+✓ launcher-mac-terminal-test.js    0.1s  macOS 開終端機測試通過
+✓ launcher-local-consent-test.js    1.6s  local consent integration tests passed
+✓ launcher-editions-test.js       4.2s  launcher-editions-test: passed
+✓ launcher-package-test.js        0.0s  launcher-package-test: passed
+✓ launcher-otp-test.js            1.4s  Launcher reboot state, OTP pairing and paired rerun passed
+✓ launcher-folder-ui-test.js      5.8s  legacy folder picker UI test passed
+✓ launcher-stdin-secret-test.js    0.1s  launcher-stdin-secret-test: passed
+✓ launcher-upgrade-status-test.js    0.8s  launcher upgrade status tests passed
+✓ launcher-upgrade-test.js        0.0s  isolated launcher upgrade tests passed
+✓ launcher-version-guard-test.js    0.6s  launcher-version-guard-test: passed
+✓ launcher-watcher-binding-test.js    0.7s  Watcher suppressed the unbound folder and delivered after binding was restored.
+✓ launcher-script-test.js         6.5s  launcher-script-test：全部通過
+✓ live-test.js                    2.5s  live-test：全部通過
+✓ login-test.js                   1.3s  ✅ login-test 全部通過
+✓ manual-status-test.js           2.5s  API and available browser checks passed
+✓ mcp-name-test.js                0.0s  mcp-name-test：全部通過
+✓ mcp-install-test.js             1.8s  mcp-install-test：全部通過
+✓ mcp-slim-test.js                1.3s  mcp-slim-test：全部通過
+✓ mcp-test.js                     1.1s  mcp-test：全部通過
+✓ mcp-write-tools-test.js         0.9s  mcp-write-tools-test：全部通過
+✓ member-admin-test.js            1.0s  member-admin-test：全部通過
+✓ member-intro-contract-test.js    0.8s  member-intro-contract-test：全部通過
+✓ member-intro-test.js            0.7s  Member intro access, notification, summary and suggestion checks passed
+✓ message-docs-test.js            1.4s  message-docs-test：全部通過
+✓ launcher-machine-test.js       17.0s  launcher-machine-test：全部通過
+✓ message-card-approve-test.js    2.4s  message-card-approve-test：全部通過
+✓ message-recovery-contract-test.js    1.4s  message-recovery-contract-test：全部通過
+✓ launcher-pairing-test.js       15.4s  Launcher OTP pairing, shared folder, unbind and responsive layout passed
+✓ missing-role-test.js            0.0s  missing-role-test：全部通過
+✓ multi-admin-test.js             0.6s  multi-admin-test: 設為／取消管理員、通知、新管理員權限、最後一位、AI 不能設 通過
+✓ multi-file-test.js              1.4s  multi-file-test：全部通過
+✓ newsite-test.js                 1.1s  newsite-test：全部通過
+✓ npx-stdin-secret-test.js        0.6s  npx-stdin-secret-test: passed
+✓ notes-test.js                   1.3s  notes: all checks passed
+✓ onboard-test.js                 0.8s  onboard-test：全部通過
+✓ onboard-realtime-test.js        2.3s  onboard-realtime-test：全部通過
+✓ onboard-tool-test.js            1.3s  onboard-tool-test：API 通過
+✓ open-join-test.js               1.7s  open-join-test：全部通過
+✓ migrations-test.js              7.9s  migrations-test：全部通過
+✓ password-forgot-test.js         1.0s  password-forgot-test：全部通過
+✓ paste-attach-test.js            1.4s  paste-attach-test：全部通過
+✓ password-test.js                2.1s  password-test 全部通過
+✓ pending-notify-cap-test.js      0.7s  pending-notify-cap-test：全部通過
+✓ people-cache-race-test.js       0.9s  people-cache-race-test：全部通過
+✓ post-format-test.js             0.0s  post-format-test：全部通過
+✓ poll-test.js                    0.7s  poll-test：全部通過
+✓ one-line-start-test.js          5.8s  one-line-start-test：全部通過
+✓ project-approval-rules-test.js    1.2s  Project approval rules: API, version sync, wake-on-tightening, and safe fallback
+✓ project-delete-test.js          1.5s  project-delete-test：全部通過
+✓ project-docs-test.js            2.0s  project-docs-test：全部通過
+✓ project-models-test.js          1.2s  project-models-test：全部通過（搬家與複製、中斷整組回復、同時搬只搬一次、換網址不沿用舊金鑰、沒人用的不搬、搬家提示一次、負責人＋管理員能改、
+✓ project-overview-test.js        1.2s  project-overview: API passed
+✓ project-templates-test.js       1.1s  project-templates-test：全部通過（權限、欄位檢查、衝突、刪除、工作區分開）
+✓ project-governance-test.js      3.1s  project-governance-test: board, recovery, workspace requests and directory sessi
+✓ project-workflow-test.js        4.1s  Project workflow revision, access, validation, routing and responsive editor pas
+✓ push-test.js                    1.9s  push-test ok
+✓ projects-test.js                6.4s  projects: all checks passed
+✓ questions-test.js               2.0s  questions-test：全部通過
+✓ read-cost-635-test.js           1.8s  read-cost-635-test: ok
+✓ protect-approver-test.js        8.1s  平台保護認對人、認對版本：通過
+✓ readonly-test.js                2.0s  readonly-test：全部通過
+✓ realtime-status-test.js         2.0s  ✓ API 三模式與權限通過
+✓ reauth-test.js                  1.5s  reauth-test：全部通過（敏感操作要再驗證、10 分鐘有效、綁裝置、沒密碼與沒裝置各自說明、權限先判斷、不敏感的不擋、輸錯計入鎖定、AI 不行）
+✓ read-cost-test.js               7.7s  read-cost-test：全部通過
+✓ recommend-test.js               3.6s  recommend-test：全部通過
+✓ register-cred-test.js           2.2s  register-cred-test：全部通過
+✓ release-notes-test.js           0.1s  release-notes-test：全部通過（34 版）
+✓ releases-test.js                3.4s  releases-test：全部通過
+✓ release-batches-test.js         4.5s  Release batch approval versions, review proofs, emergency workflow and audit pas
+✓ repo-read-key-test.js           1.5s  repo-read-key-test：全部通過
+✓ resolution-test.js              2.2s  resolution-test：全部通過
+✓ migration-safety-test.js       41.5s  migration-safety-test：全部通過（2.1.0 之後的升級檔 0 個）
+✓ review-change-set-test.js       0.1s  GitHub review snapshots, restricted statistics, error handling and connection ch
+✓ review-bridge-test.js           1.3s  review-bridge-test：全部通過（送審只收版本與說明、附 diff 另一個工具、watcher 回合兩種附件都擋且不送出、讀檔前檢查聲明與專案開關
+✓ review-content-switch-test.js    1.1s  review-content-switch-test：全部通過（沒開流程設定看舊設定、程式庫自己的開關優先、兩個程式庫都開才傳、沒列到的退回舊設定）
+✓ review-model-bridge-test.js     1.1s  review-model-bridge-test：全部通過（aigile_use 帶 model 回報、格式不對照實說、兩隻 AI 選身分時回報、接入檢查 --
+✓ read-cost-cards-test.js        21.1s  read-cost-cards-test：全部通過
+✓ review-model-test.js            1.3s  review-model-test：全部通過（三段設定與舊設定轉換、AI 回報模型、團隊狀態工具・模型、不同模型／不同家／不明當作不一樣、審查紀錄記當時的工具與
+✓ role-test.js                    0.8s  role-test：全部通過
+✓ roles-test.js                   1.1s  roles: all checks passed
+✓ rollback-warning-test.js        0.6s  流程提示測試通過
+✗ runtime-deps-test.js            0.1s  exit 1
+        '    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:378:9)\n' +
+        '    at packageResolve (node:internal/modules/esm/resolve:751:25)\n' +
+        '    at moduleResolve (node:internal/modules/esm/resolve:840:18)\n' +
+        '    at defaultResolve (node:internal/modules/esm/resolve:973:11)\n' +
+        '    at #cachedDefaultResolve (node:internal/modules/esm/loader:756:20)\n' +
+        '    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:776:38)\n' +
+        '    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:814:56)\n' +
+        '    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:655:27)\n' +
+        '    at ModuleJobSync.syncLink (node:internal/modules/esm/module_job:328:33)\n' +
+        '    at ModuleJobSync.link (node:internal/modules/esm/module_job:626:17) {\n' +
+        "  code: 'ERR_MODULE_NOT_FOUND'\n" +
+        '}\n' +
+        '\n' +
+        'Node.js v26.14.0\n',
+      expected: /缺少執行需要的套件，請先執行 npm ci --omit=dev/,
+      operator: 'match',
+      diff: 'simple'
+    }
+    
+    Node.js v26.14.0
+✓ review-test.js                  3.1s  review-test：全部通過（預設不審、設定權限與紀錄、沒通過就擋 commit、審查者不能是作者／同一家／作者的主人、送審→要改→重新送審→通過、版本對不
+✓ review-script-test.js           3.8s  review-script-test：全部通過（任何主機的 remote、已提交範圍差異、兩版一次送、專案開關、沒附提醒、MCP 共用同一段）
+✓ schema-test.js                  0.3s  schema-test：全部通過
+✓ scheduled-cost-test.js          1.2s  scheduled-cost-test: ok
+✓ script-hashes-test.js           0.8s  script-hashes-test：全部通過
+✓ reply-report-audit-test.js     11.4s  reply-report-audit-test：全部通過
+✓ secret-test.js                  0.5s  secret-test：全部通過
+✓ search-test.js                  1.4s  search-test：全部通過
+✓ security-headers-test.js        0.6s  security-headers-test: all assertions passed
+✓ server-args-test.js             1.4s  server-args-test：全部通過
+✓ security-isolation-test.js      2.3s  security-isolation-test：全部通過
+✓ setup-link-test.js              0.5s  setup-link-test：全部通過
+✓ settings-redesign-ui-test.js    4.0s  settings-redesign-ui-test：全部通過
+✓ security-hardening-test.js      6.3s  security-hardening-test：全部通過
+✓ setup-test.js                   0.8s  setup-test 全部通過
+✓ setup-wizard-test.js            1.1s  setup-wizard-test：全部通過
+✓ shared-skills-test.js           1.0s  shared-skills-test：全部通過
+✓ skill-own-folder-test.js        0.9s  skill-own-folder-test：全部通過
+✓ setup-script-test.js            6.3s  setup-script-test：全部通過
+✓ skill-pack-test.js              1.3s  skill-pack-test：全部通過
+✓ skill-sync-clock-test.js        1.4s  skill-sync-clock-test：全部通過
+✓ skill-sync-test.js              1.5s  skill-sync-test：全部通過
+✓ skill-sync-scope-test.js        2.5s  skill-sync-scope-test：全部通過
+✓ skill-template-test.js          0.8s  skill-template-test：全部通過
+✓ skill-target-test.js            1.4s  skill-target-test：全部通過
+✓ skill-install-interrupt-test.js    8.3s  skill-install-interrupt-test：全部通過
+✓ skills-layout-ui-test.js        2.9s  skills-layout-ui-test：全部通過
+✓ skills-test.js                  1.7s  skills-test：全部通過
+✓ slug-optional-test.js           0.7s  slug-optional-test：全部通過
+✓ smoke.js                        1.2s  smoke: all checks passed
+✓ server-lock-test.js            19.8s  server-lock-test：獨占、互斥、斷線擋下與恢復都正常
+✓ sqlite-left-behind-test.js      2.7s  sqlite-left-behind-test：全部通過
+✓ start-line-secret-test.js       0.5s  start-line-secret-test: passed
+✓ slow-outside-test.js            6.2s  slow-outside-test：外部服務慢、沒登入的請求、新站第一批請求都不會擋住寫入
+✓ start-shell-api-test.js         0.8s  start-shell-api-test: passed
+✓ state-test.js                   0.7s  state: all checks passed
+✓ static-files-test.js            0.6s  static-files-test：全部通過
+✓ start-repeat-test.js            2.6s  start-repeat-test：全部通過
+✓ skills-review-test.js          11.3s  skills-review-test：全部通過
+✓ sweep-leftovers-test.js         0.4s  sweep-leftovers-test：全部通過
+✓ suggestions-test.js             1.1s  suggestions: all checks passed
+✓ system-dm-notify-test.js        0.9s  system-dm-notify-test：全部通過
+✓ team-status-race-test.js        1.0s  team-status-race-test: all checks passed
+✓ theme-ai-791-test.js            1.5s  theme-ai-791-test: all assertions passed
+✓ theme-ai-test.js                0.0s  theme-ai-test: all assertions passed
+✓ token-warn-test.js              0.6s  token-warn-test：全部通過
+✓ switch-flow-test.js             3.8s  switch-flow-test：全部通過
+✓ typo-warning-test.js            0.9s  typo-warning-test：全部通過
+✓ turnstile-test.js               1.9s  turnstile-test：全部通過
+✓ unknown-param-test.js           1.1s  unknown-param: all checks passed（呼叫端組合 19 個）
+✓ sqlite-to-pg-test.js           11.0s  sqlite-to-pg-test：全部通過
+✓ untrusted-content-test.js       0.9s  untrusted-content-test：全部通過
+✓ update-check-test.js            1.1s  update-check-test：全部通過
+✓ verify-human-done-test.js       0.4s  verify-human-done-test：全部通過
+✓ version-test.js                 0.0s  version-test：全部通過
+✓ update-edge-test.js             0.8s  update-edge-test：全部通過
+✓ team-test.js                    9.0s  team: all checks passed
+✓ upload-only-test.js             4.2s  upload-only-test：全部通過
+✓ wake-count-test.js              5.3s  wake-count-test：全部通過
+✓ wake-fyi-test.js                6.5s  wake-fyi-test：全部通過
+✓ wait-test.js                   13.3s  wait-test：全部通過
+✓ wake-merge-test.js             11.6s  wake-merge-test：全部通過
+✓ watcher-live-test.js            8.9s  watcher-live-test：全部通過
+✓ watcher-role-retry-test.js      0.0s  watcher-role-retry-test: all checks passed
+✓ web-bundle-budget-cleanup-test.js    0.2s  web-bundle-budget-cleanup-test：全部通過
+✓ web-bundle-budget-test.js       0.9s  web-bundle-budget-test：全部通過
+✓ web-serving-test.js             0.0s  web-serving-test：全部通過
+✓ windows-hide-test.js            0.1s  windows-hide: background child processes stay hidden; interactive fallback remai
+✓ wording-test.js                 0.1s  wording-test：全部通過（掃 128 個檔）
+✓ watcher-limit-test.js          13.6s  watcher-limit-test：全部通過
+✓ wait-no-exit-test.js           24.4s  wait-no-exit-test：全部通過
+✓ watcher-reload-test.js          6.4s  watcher-reload-test：全部通過
+✓ workflow-project-role-test.js    5.9s  workflow-project-role ok
+✓ workflow-builtin-test.js        9.2s  workflow-builtin-test：全部通過
+✓ workflow-settings-sync-test.js    7.4s  workflow-settings-sync-test：全部通過
+✓ workflow-delegation-test.js    10.2s  plat576-delegate-test：全部通過
+✓ workflow-skill-test.js          7.4s  Workflow skill test passed
+✓ workspace-cross-role-test.js    4.1s  workspace-cross-role-test: scoped grants, future projects, private projects, rem
+✓ workspace-content-test.js       4.9s  workspace-content-test: notifications, attachments, documents, knowledge search,
+✓ workspace-admission-test.js     6.1s  workspace-admission-test: scoped invitations, directory, TTL, requests, removal 
+✓ workspace-deployment-test.js    1.9s  workspace-deployment-test: drift, activation and workspace write fence passed
+✗ write-turns-test.js             0.5s  exit 1
+    node:internal/modules/run_main:111
+        triggerUncaughtException(
+        ^
+    
+    AssertionError [ERR_ASSERTION]: 不用等慢的那個結束
+        at file:///private/tmp/aigile-lab/scripts/write-turns-test.js:58:8 {
+      generatedMessage: false,
+      code: 'ERR_ASSERTION',
+      actual: false,
+      expected: true,
+      operator: '==',
+      diff: 'simple'
+    }
+    
+    Node.js v26.14.0
+✓ workspace-reset-login-test.js    3.8s  workspace-reset-login-test: roster, denial, redemption and scope changes passed
+✓ write-guards-test.js            3.9s  write-guards-test：全部通過（還原鎖、還原期間登入、權限比對、次工作區）
+✓ workspaces-slim-ui-test.js      7.1s  workspaces-slim-ui-test：全部通過
+
+289/291 通過，共 305 秒；沒過：runtime-deps-test.js、write-turns-test.js

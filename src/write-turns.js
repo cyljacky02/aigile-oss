@@ -1,53 +1,54 @@
-// 一次只讓一個會寫入的請求跑。很多 API 先讀出整份設定、改一格、再整份寫回，中間都要等資料庫；兩個請求交錯時，後寫的會蓋掉先寫的。
-// 只管同一個程序裡的請求。單句 SQL 和一個 batch 的完整性由資料庫交易負責。
-// 等資料庫以外的東西（模型、Webhook、公司目錄、密碼雜湊…）時要包在 whileWaiting 裡，讓別人先寫，不然一次慢的外部呼叫會擋住全站。
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-const holding = new AsyncLocalStorage();
-
-/** maxHoldMs：外部呼叫忘了包 whileWaiting 時，最多擋這麼久就放行並記一筆錯誤 */
-export function createWriteTurns({ maxHoldMs = 30_000 } = {}) {
-  let last = Promise.resolve(), waiting = 0;
-  async function take(label) {
-    const before = last;
-    let release;
-    last = new Promise(resolve => { release = resolve; });
-    waiting++;
-    await before;
-    const timer = setTimeout(() => { console.error(`寫入佔用超過 ${maxHoldMs / 1000} 秒，先讓其他請求寫入：${label}`); done(); }, maxHoldMs);
-    timer.unref();
-    const done = () => { if (release) { waiting--; release(); release = null; } };
-    return () => { clearTimeout(timer); done(); };
-  }
-  /** 輪到了才執行 work。已經輪到自己時（例如 API 裡再呼叫另一支）直接執行 */
-  async function run(label, work) {
-    if (holding.getStore()?.open) return work();
-    const turn = { open: true, take: () => take(label), release: await take(label) };
-    try { return await holding.run(turn, work); }
-    finally { turn.open = false; turn.release?.(); }
-  }
-  return {
-    run,
-    /** 背景工作：不跟著目前的請求，自己排一次。同時跑好幾個時各排各的 */
-    apart: (label, work) => holding.exit(() => run(label, work)),
-    /** 現在有沒有人在寫或在排 */
-    busy: () => waiting > 0,
-  };
+// LAB. LAB_MODE: queue | none | tx | txlock | txrw | ssi
+import * as queue from './write-turns-queue.js';
+import { txStore, stats } from './db-pg.js';
+const MODE = process.env.LAB_MODE || 'queue';
+const TX = MODE.startsWith('tx') || MODE === 'ssi';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+class Again extends Error {}
+// routes that only append rows
+const APPEND = /^POST \/api\/(messages|dm|notifications\/ack|files)$/;
+async function begin(t) {
+  t.client = await t.pool.connect(); t.drop = () => {}; t.client.on('error', t.drop);
+  await t.client.query(MODE === 'ssi' ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN');
+  if (MODE === 'txlock') await t.client.query('SELECT pg_advisory_xact_lock(99, hashtext(current_schema()))');
+  if (MODE === 'txrw') await t.client.query(`SELECT pg_advisory_xact_lock${APPEND.test(t.label) ? '_shared' : ''}(99, hashtext(current_schema()))`);
+  t.open = true; t.chain = Promise.resolve();
 }
-
-/**
- * 等外部服務：先放行，回來再排隊。work 裡不要讀出資料再改寫，那時候沒有輪到自己。
- * 一個請求一次只能等一個：同時的幾個要包在同一個 whileWaiting，不然先回來的會佔著，其他人要陪著等最慢的那個。
- */
-export async function whileWaiting(work) {
-  const turn = holding.getStore();
-  if (!turn?.open) return work();
-  if (!turn.release) throw new Error('同一個請求同時用了兩個 whileWaiting');
-  turn.release();
-  turn.release = null;
-  try { return await holding.exit(work); }
-  finally {
-    const release = await turn.take();
-    if (turn.open) turn.release = release; else release();
+async function end(t, ok) {
+  await t.chain; t.open = false;
+  try {
+    if (globalThis.LAB_DEAD) { await t.client.query('ROLLBACK'); throw new Error('server stopped'); }
+    if (!ok || t.conflict || t.poisoned) { await t.client.query('ROLLBACK'); if (t.conflict) throw t.conflict; if (ok && t.poisoned) throw t.poisoned; }
+    else { await t.client.query('COMMIT'); stats.commit++; }
+  } finally { t.client.off('error', t.drop); t.client.release(); }
+}
+const conflict = e => ['40001', '40P01'].includes(e?.code);
+export function createWriteTurns({ db } = {}) {
+  if (MODE === 'queue') { const q = queue.createWriteTurns(); return { ...q, after: f => f(), retrying: f => f() }; }
+  if (!TX) return { run: (_, w) => w(), apart: (_, w) => Promise.resolve().then(w), busy: () => false, after: f => f(), retrying: f => f() };
+  async function run(label, work) {
+    if (txStore.getStore()?.active) return work();
+    const t = { pool: db.pool, label, active: true, after: [], split: false };
+    let out, err;
+    await begin(t);
+    try { out = await txStore.run(t, work); } catch (e) { err = e; }
+    const keep = !err || (err.status && err.status < 500); // 4xx keeps its writes (failed sign-in counters)
+    try { await end(t, keep); } catch (e) { t.active = false; if (conflict(e)) { if (t.split) { stats.giveup++; throw e; } stats.retry++; throw Object.assign(new Again('retry'), { code: 'AGAIN' }); } throw e; }
+    t.active = false;
+    if (keep) for (const f of t.after) f();
+    if (err) throw err;
+    return out;
   }
+  const loop = async fn => { for (let n = 0; ; n++) { try { return await fn(); } catch (e) { if (e.code !== 'AGAIN') throw e; if (n > 40) { stats.giveup++; throw new Error('gave up'); } await wait(Math.random() * Math.min(50, 2 ** n)); } } };
+  return { run: (l, w) => txStore.getStore()?.active ? w() : run(l, w), transactional: MODE === 'ssi',
+    apart: (label, work) => { const t = txStore.getStore(); const go = () => txStore.exit(() => loop(() => run(label, work)));
+      return t?.active ? new Promise((ok, no) => t.after.push(() => go().then(ok, no))) : go(); },
+    busy: () => false, after: f => { const t = txStore.getStore(); t?.active ? t.after.push(f) : f(); }, retrying: loop };
+}
+export async function whileWaiting(work) {
+  if (MODE === 'queue') return queue.whileWaiting(work);
+  const t = txStore.getStore();
+  if (!TX || !t?.open) return work();
+  await end(t, true); t.split = true; // commit, wait outside, start again
+  try { return await txStore.exit(work); } finally { await begin(t); }
 }

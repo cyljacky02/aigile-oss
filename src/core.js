@@ -131,7 +131,8 @@ export function serverTiming(now = () => performance.now()) {
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
 export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.js）；LIVE=0 時沒有
-  const restoreWrites = bindRestoreWrites(db), turns = createWriteTurns();
+  const restoreWrites = bindRestoreWrites(db), turns = createWriteTurns({ db });
+  if (live) { const push = live.toPeople; live = { ...live, toPeople: (...a) => turns.after(() => push(...a)) }; }
   db = restoreWrites.db;
   // 新舊權限並行比對：預設關閉，ACCESS_SHADOW=1 才開。只記錄差異，任何失敗都不影響請求
   const shadowProbe = globalThis[Symbol.for('aigile.accessShadow')];
@@ -2035,7 +2036,7 @@ ${ending}`;
   const defaultCross = () => false;
   let crossOv = { add: new Set(), remove: new Set(), frozen: null }, crossAt = 0;
   async function loadCrossRoles(force = false) {
-    if (!force && Date.now() - crossAt < 10_000) return crossOv;
+    if (!force && Date.now() - crossAt < (globalThis.process.env.LAB_NOCACHE ? -1 : 10_000)) return crossOv;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'cross_roles'").catch(() => null);
     let v = {};
     try { v = JSON.parse(r?.value || '{}'); } catch {}
@@ -2055,7 +2056,7 @@ ${ending}`;
   // 唯讀成員：app_settings 的 read_only＝{ 專案id: [人類id] }；他名下的 AI 在該專案跟著唯讀（AI 權限不超過主人）
   let roMap = {}, roAt = 0;
   async function loadReadOnly(force = false) {
-    if (!force && Date.now() - roAt < 10_000) return roMap;
+    if (!force && Date.now() - roAt < (globalThis.process.env.LAB_NOCACHE ? -1 : 10_000)) return roMap;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'read_only'").catch(() => null);
     try { roMap = JSON.parse(r?.value || '{}') || {}; } catch { roMap = {}; }
     roAt = Date.now();
@@ -2089,7 +2090,7 @@ ${ending}`;
   // 專案 leader（每個專案可多位、只能人類），存在 app_settings 的 project_leaders（{ 專案id: [成員id] }）
   let leadersMap = {}, leadersAt = 0;
   async function loadLeaders(force = false) {
-    if (!force && Date.now() - leadersAt < 10_000) return leadersMap;
+    if (!force && Date.now() - leadersAt < (globalThis.process.env.LAB_NOCACHE ? -1 : 10_000)) return leadersMap;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'project_leaders'").catch(() => null);
     try { leadersMap = JSON.parse(r?.value || '{}') || {}; } catch { leadersMap = {}; }
     leadersAt = Date.now();
@@ -2100,7 +2101,7 @@ ${ending}`;
   const ROLE_CHOICES = ['PO', 'PG', 'UX', 'QA', 'BA', 'SM', 'Sponsor', 'BU'];
   let projRoles = {}, projRolesAt = 0;
   async function loadProjectRoles(force = false) {
-    if (!force && Date.now() - projRolesAt < 10_000) return projRoles;
+    if (!force && Date.now() - projRolesAt < (globalThis.process.env.LAB_NOCACHE ? -1 : 10_000)) return projRoles;
     let r = await db.get("SELECT value FROM app_settings WHERE key = 'project_roles'").catch(() => null);
     if (!r) {
       // 第一次上線：把現有人類的角色帶到他所在的每個專案
@@ -5849,7 +5850,7 @@ ${ending}`;
     // 開頁計時：每支 API 回 Server-Timing（瀏覽器 F12 的 Timing 看得到，前端計時表也讀它）。只放階段名稱與毫秒，不放個資或 Token
     const timing = serverTiming();
     try {
-      return await api.fetch(req, { url, base, timing });
+      return await turns.retrying(() => api.fetch(turns.transactional ? req.clone() : req, { url, base, timing }));
     } catch (e) {
       if (e.code === 'CLAIMS_REACTIVATION_REQUIRED') e = new ApiError(503, e.code, '次工作區寫入需重新啟用');
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');
