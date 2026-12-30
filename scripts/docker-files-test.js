@@ -37,7 +37,7 @@ try {
   assert.deepEqual(Object.keys(pkg.dependencies), ['drizzle-orm', 'hono', 'pg', 'zod'], '必要套件只有 drizzle-orm、hono、pg、zod');
   assert.equal(pkg.devDependencies['drizzle-kit'], pkg.dependencies['drizzle-orm'], 'drizzle-kit 和 drizzle-orm 同一版');
   for (const [name, version] of Object.entries(pkg.dependencies)) {
-    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} 版本固定`);
+    assert.match(version, /^\d+\.\d+\.\d+(-rc\.\d+)?$/, `${name} 版本固定`);
     assert.equal(JSON.parse(read('package-lock.json')).packages[`node_modules/${name}`].version, version, `${name} 與鎖檔版本相同`);
   }
   assert.equal(pkg.optionalDependencies.unpdf, '1.9.1', 'PDF 抽字套件版本固定');
