@@ -12,7 +12,7 @@ import { COLLECTION_BASE } from './flow-collection-urgent.js';
 import { parentFlow } from './card-parents.ts';
 import { flowStatus, closedByHand, manualStatus, afterManualClose } from './flow-status.js';
 import { activeDelegations, approvalEvent } from './flow-delegation.js';
-import { everClaimed } from './cards.js';
+import { everClaimed } from './card-team.ts';
 
 const ACTION = { commit: 'commit', push: 'pushMain', 部署: 'deploy', 正式庫遷移: 'migrate' };
 // 請示一動作一行：「請同意 push：<40 碼 SHA>（程式庫名稱）」；程式庫可省略（專案只有一個庫時）。commit 也一樣，版本可以是 40 碼 SHA／tree 或 64 碼指紋
@@ -75,7 +75,7 @@ export function repliedItems(replyText, items, repos = []) {
   return items.filter(hit);
 }
 
-export function registerApprovals({ releaseBatches, db, route, peopleMap, projectsOf, roIn, roleNamesIn = p => [p.role_key, p.role].filter(Boolean), memberReady = async () => {}, reposMap, workflowOf, reviewOf, cardSeqByKey, cardKey = c => 'C-' + (c.seq + 100), agentDir = p => `${p.role_key || 'AI'}_${p.code}`, assertWritable, ApiError, invalid, readJson, nowIso, isManager, v2On = async () => false, v2Projects = async () => [], projectActionWaivers = async () => null }) {
+export function registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn = p => [p.role_key, p.role].filter(Boolean), memberReady = async () => {}, reposMap, workflowOf, reviewOf, cardSeqByKey, cardKey = c => 'C-' + (c.seq + 100), agentDir = p => `${p.role_key || 'AI'}_${p.code}`, assertWritable, ApiError, invalid, readJson, nowIso, isManager, v2On = async () => false, v2Projects = async () => [], projectActionWaivers = async () => null }) {
   let v2hooks = null; // 缺件退回／轉負責人由 flow-v2 的卡片 API 提供（setV2Hooks 掛上）
   const humansOf = (people, project) => [...people.values()].filter(p => p.kind === 'human' && p.status === 'active' && projectsOf(p).includes(project) && !roIn(p, project)).map(p => p.id);
   const repoItems = async project => (await reposMap())[project]?.items || [];
@@ -833,7 +833,7 @@ export function registerApprovals({ releaseBatches, db, route, peopleMap, projec
     const escalators = back => { const e = back?.escalate; return !e || e.kind === 'lead' ? r.leads : e.kind === 'person' ? [e.id] : r.eligible([e]); };
     // 有人接單、有人動過流程（平台自己發的通知不算）就算開始了
     const started = f.marks.length > 0 || f.v2.events.some(e => e.by_id !== 'system' && !['ask', 'assign', 'timeout', 'timeoutThen', 'version', 'revise', 'reviseKind'].includes(e.ev))
-      || (lock.state ? !lock.state.includes('"kind":"notStarted"') : c.status === '進行中') || await everClaimed(db, c.seq);
+      || (lock.state ? !lock.state.includes('"kind":"notStarted"') : c.status === '進行中') || await everClaimed(orm, c.seq);
     let st = flowStatus({ steps, events: f.v2.events, started, ownerId: c.owner_id, doers, escalators, review: f.review, leads: r.leads, isHuman: id => f.people.get(id)?.kind === 'human' });
     const hand = closedByHand(f.v2.events);
     const manual = manualStatus(f.v2.events);

@@ -26,7 +26,8 @@ import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 //   get(sql, ...args) → 單列或 null      all(sql, ...args) → 陣列
 //   run(sql, ...args) → { changes }       batch([[sql, args], ...]) → 原子執行
 import { ROLES, SETTING_FIELDS } from './roles.js';
-import { registerCards, teamCards, workFrom, autoArchive, claimsOf, CLAIM_LOG } from './cards.js';
+import { registerCards } from './cards.ts';
+import { CLAIM_LOG, claimsOf, teamCards, workFrom } from './card-team.ts';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -408,7 +409,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const isOnline = (p, now = Date.now()) => p.status === 'active' && (!!p.cloud_conn || now - p.last_seen_at < (p.kind === 'ai' ? AI_ACTIVE_WINDOW_MS : ACTIVE_WINDOW_MS)); // 雲端 AI 隨時可叫醒
 
   // 專案：成員可屬於一或兩個；訊息 project 為空＝全部專案（人人可見）；卡片必填
-  // 專案清單存在資料表；PROJECTS 是「未封存專案 id」的陣列，原地更新（cards.js 拿的是同一個陣列）
+  // 專案清單存在資料表；PROJECTS 是「未封存專案 id」的陣列，原地更新（cards.ts 拿的是同一個陣列）
   const PROJECTS = [];
   let projectRows = [], projectsAt = 0, projectsLoadedAt = 0, projectsVerSeen = null, projectsTouched = false;
   let projectsGen = 0; // 專案快取清掉幾次；整張重讀途中被清過，讀到的可能是寫入前的資料，下次要再讀
@@ -4527,7 +4528,7 @@ ${ending}`;
     const isAcceptTag = /^\s*\[接單\]/.test(body.text || '');
     let cardClaim = null;
     if (card && !r.duplicate && card.type !== '決策' && card.type !== '人類紀錄' && !cardClosed && isClaimTag) {
-      const cl = (await claimsOf(db, [card.seq])).get(card.seq);
+      const cl = (await claimsOf(orm, [card.seq])).get(card.seq);
       if (cl && cl.by !== me.id) {
         const who = (await peopleMap(ctx, [cl.by])).get(cl.by);
         cardClaim = { participantId: cl.by, name: who?.name || cl.by, since: cl.at, hint: `${who?.name || cl.by} 從 ${cl.at} 起在做 ${body.cardId}；要改程式或狀態請先 POST /api/cards/${body.cardId}/takeover 帶 reason 接手（會留紀錄並通知對方），或先在群組跟對方協調` };
@@ -5142,7 +5143,7 @@ ${ending}`;
     }
     // 互不相關的查詢同時送（每次查詢都可能要跨洲來回）
     const [allPeople, recent, cardWork, pending, aiRows, memberships] = await Promise.all([
-      peopleMap(ctx), recentMessages(workspace), loadProjects().then(() => teamCards(db, pubNo, workspace)),
+      peopleMap(ctx), recentMessages(workspace), loadProjects().then(() => teamCards(orm, pubNo, workspace)),
       pendingRows().then(rows => rows.filter(row => row.workspace === workspace)),
       db.all('SELECT s.* FROM ai_state s JOIN participants p ON p.id = s.participant_id WHERE p.workspace_id = ?', workspace),
       home ? [] : db.all("SELECT participant_id, role FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace),
@@ -5342,7 +5343,6 @@ ${ending}`;
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
-  // 卡片的寫入一律先擋唯讀（不用改 cards.js 每條路由）
   // 專案代號號也收，換成 C-xxx；找不到就 404
   async function cardParam(id) {
     if (!id || !/^[A-Za-z]{2,5}-\d+$/.test(id) || /^C-\d+$/i.test(id)) return id;
@@ -5350,12 +5350,7 @@ ${ending}`;
     if (seq === null) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${id}`);
     return `C-${seq + 100}`;
   }
-  const cardRoute = (method, path, handler, opts) => route(method, path, async args => {
-    if (args.params?.id) args.params.id = await cardParam(args.params.id);
-    if (method !== 'GET' && args.me) await cardGuard(path, args);
-    return handler(args);
-  }, opts);
-  // 已經搬到 Hono 的卡片 API 用，跟 cardRoute 一樣
+  // 卡片的 API 都先過這關
   async function guardCardRequest(c) {
     const id = await cardParam(c.req.param('id')), { path, method, raw } = c.req;
     if (method !== 'GET') await cardGuard(path.startsWith('/api/cards/') ? '/api/cards/:id' : path, { me: c.get('me'), req: raw, params: { id } });
@@ -5433,23 +5428,23 @@ ${ending}`;
     cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || 'C-' + (c.seq + 100),
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
-  const approvalsApi = registerApprovals({ releaseBatches, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
+  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
   const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs, ApiError, invalid, readJson, nowIso });
-  approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
+  approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
   const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
   cloudApi = registerCloudAi({ db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, docStorage, config, background,
     getJson, setJson, invalidatePeople, createAi, projectsOf, newToken, leadersOf: async pj => (await loadLeaders())[pj] || [], projectIds: () => [...PROJECTS], nameOf, inner: (req, base) => handleInner(req, base) });
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ orm, cardGuard: guardCardRequest, projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
+  const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey, cardSeqByKey, createMessage, readReturn: readCardReturn, storeReturnFile: storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
   const introsApi = memberIntros({ orm, db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
   api.route('/', introsApi.routes);
-  const legacyStages = registerFlowStage({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
+  const legacyStages = registerFlowStage({ route, orm, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId,
     cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn,
     peopleMap, createMessage, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ stage: legacyStages.view, blocked: legacyStages.blocked, upstreamWait: legacyStages.upstreamWait,
@@ -5499,7 +5494,7 @@ ${ending}`;
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
-  const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf: seqs => claimsOf(db, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
+  const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
   Object.assign(kbHooks, kbPagesApi.hooks);
   api.route('/', kbPagesApi.routes);
 
@@ -5782,7 +5777,7 @@ ${ending}`;
       const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
       const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
       const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
-      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(cleanupExpired), cardsArchived: archive ? await step(() => autoArchive(db)) : 0,
+      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(cleanupExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
     proposalsExpired: (await db.run("UPDATE avatar_proposals SET status = 'expired', data = NULL WHERE status = 'pending' AND created_at < ?", Date.now() - 24 * 3600_000).catch(() => ({ changes: 0 }))).changes,
     pendingAutoAcked: await step(autoAckPending).catch(() => 0),
     flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),

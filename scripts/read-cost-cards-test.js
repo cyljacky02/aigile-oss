@@ -102,7 +102,7 @@ try {
   const pick = re => { const q = qs.find(x => re.test(flat(x.sql))); assert.ok(q, '有送出這條查詢：' + re); return q; };
   const expectPlan = async (re, idx) => { const q = pick(re); const p = await planOfSeen(q); assert.match(p, idx, flat(q.sql).slice(0, 80) + ' 的查詢計畫：' + p); };
   await expectPlan(/inner join lateral .*"messages".*not ilike/, /(idx_card_msgs_card|card_msgs_pkey)[\s\S]*Index Cond: \(card_seq = cards\.seq\)/);
-  await expectPlan(/FROM card_log WHERE via IN \('認領', '交接'\) AND card_seq (IN|= ANY)/, /idx_card_log_claims/);
+  await expectPlan(/from "card_log" where .*"via" in .*"card_seq" = ANY/, /idx_card_log_claims/);
   await expectPlan(/^select .* from "cards" where .*"card_log"."text" like/, /idx_card_log_merged/);
   await expectPlan(/from "card_attachments" inner join "docs"/, /idx_card_attachments_card/);
   const sameName = await planOf("SELECT id, name FROM docs WHERE project = '預設專案' AND deleted_at IS NULL AND name = 'x' AND id != 'y' AND folder_id IS NULL");
@@ -151,7 +151,7 @@ try {
   const t0 = Date.now();
   for (let i = 0; i < 8; i++) { await call(i % 2 ? R1 : R2, liu.token, '/api/cards?status=open&limit=5'); await sleep(90); }
   recording = false;
-  const scans = seen.filter(x => /FROM cards WHERE status = '已完成' AND verified_by IS NOT NULL/.test(flat(x.sql))).length;
+  const scans = seen.filter(x => /from "cards" where .*"verified_by" is not null/.test(flat(x.sql))).length;
   // 上限照實際花的時間算（全套同時跑時請求會變慢）：共用時間＝每 300 毫秒最多 1 次；各自算的話兩份程式會各掃一次、約兩倍
   const most = Math.floor((Date.now() - t0) / 300) + 1;
   assert.ok(scans >= 1 && scans <= most, `花了 ${Date.now() - t0} 毫秒、間隔 300 毫秒，全站最多掃 ${most} 次（掃了 ${scans} 次）`);

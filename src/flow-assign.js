@@ -4,7 +4,7 @@
 import { afterSteps, clean, turnText } from './flow-guide.js';
 import { choicesOf, descendants, isDecision, isV2, pathState, resetsOf } from './flow-v2.js';
 import { ownersOf } from './workflow.js';
-import { claimsOf } from './cards.js';
+import { claimsOf } from './card-team.ts';
 import { withSkillInstallation } from './flow-skills.js';
 
 const DAY = 24 * 3600_000, STANDBY_MS = 20 * 60_000, SHOW = 8;
@@ -13,7 +13,7 @@ const parse = v => { try { return JSON.parse(v) || {}; } catch { return {}; } };
 const text = (v, max) => (typeof v === 'string' ? v.trim() : '').slice(0, max);
 const rolesOf = s => ownersOf(s).filter(o => o.kind === 'role').map(o => o.id);
 
-export function registerFlowAssign({ route, db, approvals, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowAssign({ route, orm, db, approvals, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) {
   // 能做這一步的人：在專案、不是唯讀、AI 的 Token 沒過期
   // 雲端 AI 看模型設定有沒有壞，其他 AI 看 Token
   const ready = p => p.status === 'active' && (p.kind !== 'ai' || (p.cloud_conn ? !p.cloud_err : !p.token_expires_at || p.token_expires_at > Date.now()));
@@ -75,7 +75,7 @@ export function registerFlowAssign({ route, db, approvals, cardSeqByKey, cardKey
   }
   // 平台要挑人時先挑認領人、再挑卡片負責人（在名單上＝叫得醒、不是唯讀，符合預設挑人資格）；都不是＝null，照在線、最閒挑
   async function mineOf(c, list) {
-    const cl = (await claimsOf(db, [c.seq])).get(c.seq)?.by;
+    const cl = (await claimsOf(orm, [c.seq])).get(c.seq)?.by;
     for (const [id, why] of [[cl, '認領人'], [c.owner_id, '卡片負責人']]) { const p = id && list.find(x => x.participantId === id && pickableNow(x)); if (p) return { p, why }; }
     return null;
   }

@@ -7,7 +7,8 @@ import { ModelError, classifyHost } from './cloud-ai.js';
 import { autoState, resetsOf } from './flow-v2.js';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
 import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
-import { CARD_TYPES, NOTE } from './cards.js';
+import { CARD_TYPES } from './card-fields.ts';
+import { NOTE } from './card-view.ts';
 import { outsideTransaction } from './request-transaction.js';
 
 const MIN = 60_000, RETRY_MS = 10 * MIN, TIMEOUT_MS = 10_000, OFFLINE_MS = 3 * MIN, MAX_CONNS = 20, MAX_SCRIPTS = 20, BATCH = 10, CLAIM_EXTRA_MS = 2 * MIN;

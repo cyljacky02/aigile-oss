@@ -2,7 +2,7 @@
 // 多對一：next.join 時掛進那條流程還沒結案的卡（沒有才開）；那張記 stageJoin，結案、退回都通知掛進來的卡負責人。
 // 上游改版：來源卡的人按「上游改版」（內容有改／只改文字），下一段做到一半的擋住，由人選繼續／重做／退回。
 // 人寫的字（標題、交的東西、退回原因）只當資料：存表、記卡片紀錄、放進通知，不組成給 AI 照做的指令。
-import { everClaimed } from './cards.js';
+import { everClaimed } from './card-team.ts';
 import { descendants, hasV2, isDecision } from './flow-v2.js';
 import { SYSTEM_ACTIONS } from './workflow.js';
 
@@ -11,7 +11,7 @@ const doable = s => !isDecision(s) && !s.auto && !SYSTEM_ACTIONS.has(s.action); 
 const parse = v => { try { return JSON.parse(v) || {}; } catch { return {}; } };
 const text = (v, max) => (typeof v === 'string' ? v.trim() : '').slice(0, max);
 
-export function registerFlowStage({ route, db, approvals, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, peopleMap, createMessage, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowStage({ route, orm, db, approvals, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, peopleMap, createMessage, ApiError, invalid, readJson, nowIso }) {
   const ev = (seq, kind, value, by, at, reason = null) => db.run('INSERT INTO card_step_events (card_seq, step_id, condition_id, ev, round, value, reason, by_id, at) VALUES (?,?,?,?,?,?,?,?,?)', seq, STAGE, null, kind, null, JSON.stringify(value), reason, by, at);
   const log = (seq, by, at, line) => db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', seq, at, by, '系統', line);
   // 一張卡可以同時是別人的下一階段（{from}）又開了自己的下一階段（{to}），兩種分開查
@@ -51,7 +51,7 @@ export function registerFlowStage({ route, db, approvals, cardSeqByKey, cardKey,
     }
     if (v.to) {
       const d = await card(v.to);
-      if (d) out.to = { cardId: cardKey(d), title: d.title, status: d.status, claimed: await everClaimed(db, d.seq), ...(v.joined ? { joined: true, flowName: (await flowOf(d.seq))?.name || '' } : {}) };
+      if (d) out.to = { cardId: cardKey(d), title: d.title, status: d.status, claimed: await everClaimed(orm, d.seq), ...(v.joined ? { joined: true, flowName: (await flowOf(d.seq))?.name || '' } : {}) };
       if (d && v.joined) lines.push(`已掛進 ${cardKey(d)}，等它結案（現在：${d.status}）。`);
     }
     const mine = revisionOf(await stageEvents(c.seq));
