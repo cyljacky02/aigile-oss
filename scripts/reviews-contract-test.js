@@ -115,6 +115,7 @@ try {
   const otherOne = { [helper.id]: helper, [sibling.id]: sibling, [amy.id]: amy, [admin.id]: admin }[other.participantId];
   assert.equal((await ok(...reply({ version: sha('b') }, otherOne))).state, 'waiting');
   await ok(lead, '/api/reviews/mine');
+  assert.ok(JSON.stringify(await ok(lead, '/api/response-items')).includes(third.messageId), '收件匣也列得到');
   assert.equal((await ok(...reply({ version: sha('b'), approveCommit: true, comment: 'Nice' }, lead))).approvedCommit, true);
   assert.equal((await ok(amy, at)).review.state, 'passed');
   await ok(...set({ need: 1 }));
@@ -183,7 +184,8 @@ try {
   const step = (id, action, dependsOn, more = {}) => ({ id, name: id, action, assignee: { kind: 'role', id: 'PG' }, completion: 'manual', dependsOn, skipWhen: 'never', approval, ...more });
   const flow = await call(lead, `/api/projects/${A}/workflow`, 'PUT', { mode: 'configured', baseRevision: 0, repositories: [], flows: [{ id: 'main', name: 'Main', emergency: false, isDefault: true, cardTypes: [],
     steps: [step('dev', 'develop', [], { review: { who: 'human', roles: [], members: [], need: 1, needHuman: false, differ: 'any', skipWhen: 'never' } }), step('ux', 'ux', ['dev'])] }] });
-  if (flow.status === 200) {
+  assert.equal(flow.status, 200, JSON.stringify(flow.body));
+  {
     const flowAt = `/api/cards/${await newCard(bot, { ownerId: bot.id })}`;
     await ok(lead, settings);
     await ok(amy, flowAt);
@@ -191,6 +193,24 @@ try {
     await ok(...ask({ reviewerId: amy.id }, bot, flowAt));
     await ok(...reply({ result: 'changes', comment: 'No' }, amy, flowAt));
     await ok(amy, flowAt);
+
+    // 可傳內容改看流程裡的程式庫：沒列到的照合併後的結果，不是審查頁的原始設定
+    await ok(...set({ diffUpload: true }));
+    let baseRevision = flow.body.revision;
+    const repos = async (...listed) => { const saved = await ok(lead, `/api/projects/${A}/workflow`, 'PUT', { mode: 'configured', baseRevision, flows: flow.body.flows, repositories: listed.map(([url, allowContent]) => ({ url, canPushBranch: false, diffSource: 'local', visibility: 'lines', allowContent })) }); baseRevision = saved.revision; };
+    const contentAt = `/api/cards/${await newCard(bot, { ownerId: bot.id })}`;
+    let version = 3;
+    for (const listed of [[[`${api}.git`, false]], [[`${api}.git`, true]], [[web, false], [`${api}.git`, true]], [[web, true], [`${api}.git`, false]]]) {
+      await repos(...listed);
+      await ok(lead, settings);
+      const sent = await ok(...ask({ version: sha(String(++version)), local: true, origins: [web], reviewerId: amy.id }, bot, contentAt));
+      await call(bot, `${contentAt}/review-changes/${sent.messageId}`, 'POST', snapshot(sha(String(version))));
+      await ok(amy, `${contentAt}/review-changes/${sent.messageId}`);
+      const taken = await ok(...ask({ version: sha(String(++version)), reviewerId: amy.id }, bot, contentAt));
+      await ok(amy, `${contentAt}/review-changes/${taken.messageId}`);
+      await call(bot, `${contentAt}/change-upload`, 'POST', { version: sha('c'), origins: [web] });
+      await call(bot, `${contentAt}/review-diff?declared=review-diff`, 'POST', bytes('x'));
+    }
   }
 
   for (const [table, columns] of [['card_reviews', 'ev, version, actor_id, reviewer_id, reviewer_kind, tool, model, comment, diff_file, is_code, message_id'], ['card_log', 'card_seq, by_id, via, text'], ['ai_models', 'ai_id, model, via'],
