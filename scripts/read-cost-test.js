@@ -53,11 +53,13 @@ try {
   assert.equal(fullReads, 0, '補在線狀態不用整張重讀');
 
   // ⑤ 個人待處理通知：照索引順序讀，讀到 LIMIT 就停，不整批排序
-  const plan = await explain(raw, "SELECT n.* FROM notifications n WHERE n.recipient_id = 'x' AND n.status = 'pending' ORDER BY n.created_at DESC, n.rowid DESC LIMIT 50");
+  const sent = [];
+  const N = createApp({ db: { ...raw, query: (config, values = []) => { sent.push([config.text, values]); return raw.query(config, values); } }, storage: dbStorage(raw), docText: '', config: { openJoin: '1' } });
+  assert.equal((await call(N, chen.token, '/api/notifications?order=desc')).status, 200);
+  const [text, values] = sent.find(([text]) => /^select .* from "notifications" .* order by .* limit/.test(text));
+  const plan = await explain(raw, { text }, ...values);
   assert.match(plan, /Index Scan Backward using idx_notif_recipient/, '用個人通知索引：' + plan);
   assert.doesNotMatch(plan, /(?<!Incremental )Sort {2}\(/, '不整批排序：' + plan);
-  const src = fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8');
-  assert.ok(src.includes("'n.created_at DESC, n.rowid DESC'"), '程式用 rowid 當第二排序鍵');
   const seenPlan = await explain(raw, 'SELECT id FROM participants WHERE last_seen_at > ?', Date.now());
   assert.match(seenPlan, /idx_participants_seen/, '在線狀態用 participants(last_seen_at) 索引：' + seenPlan);
 
@@ -113,6 +115,7 @@ try {
   const js = fs.readFileSync(new URL('../web/src/shared/live/logic.ts', import.meta.url), 'utf8');
   assert.match(js, /TEAM_POLL_MS = 300_000/, '網頁團隊狀態 5 分鐘輪詢一次');
   assert.match(js, /params\.now - params\.lastTeamPoll > TEAM_POLL_MS/, '輪詢判斷使用團隊狀態間隔');
+  const src = fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8');
   assert.match(src, /TEAM_CACHE_MS_DEFAULT = 180_000/, '伺服器快取 180 秒');
   console.log('read-cost-test：全部通過');
 } catch (e) {

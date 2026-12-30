@@ -87,3 +87,19 @@ export interface ApiEnv {
 /** 查詢參數，重複的取第一個。不用 Hono 的 c.req.query()：壞掉的 % 編碼（例如 %FF）結果跟其他 API 不同 */
 export const queryOf = (c: Context): Record<string, string> =>
   Object.fromEntries([...new URL(c.req.url).searchParams].reverse());
+
+/** 不認得的查詢參數回 400：打錯字被默默忽略的話，會拿到不對的資料 */
+export function onlyParams(url: URL, allowed: string[], endpoint: string) {
+  const unknown = [...new Set(url.searchParams.keys())].filter(
+    (name) => !allowed.includes(name),
+  );
+  if (!unknown.length) return;
+  // 兩句分開寫：英文字典照整句比對
+  throw new ApiError(
+    400,
+    "UNKNOWN_PARAM",
+    unknown.includes("cursor") && allowed.includes("after")
+      ? `${endpoint} 不認得參數 ${unknown.join("、")}；這個端點只收 ${allowed.join("、")}（游標請用 after）`
+      : `${endpoint} 不認得參數 ${unknown.join("、")}；這個端點只收 ${allowed.join("、")}`,
+  );
+}
