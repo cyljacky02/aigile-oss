@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
 import { dbStorage } from '../src/storage-db.js';
-import { defaultColumns } from '../src/project-board.js';
+import { defaultColumns } from '../src/project-board.ts';
 import { openTestDb, TEST_PG_URL } from './test-db.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-governance-'));
@@ -28,29 +28,27 @@ async function call(actor, url, method = 'GET', body, status = 200) {
   return out;
 }
 
-async function competeWithBoardWrite(projectId, prepare, send, matches) {
+/** 另一條連線先改了看板還沒提交；等請求真的被它擋住，再提交，看請求怎麼收尾 */
+async function competeWithBoardWrite(projectId, prepare, send) {
   const { default: pg } = await import('pg');
   const { assertTestPgUrl, testSchemaFor } = await import('../src/db-pg.js');
   const writer = new pg.Client({ connectionString: assertTestPgUrl(TEST_PG_URL) });
-  const runBatch = db.batch;
-  const waiting = Promise.withResolvers();
-  let competing;
+  let competing, finished = false;
   await writer.connect();
   try {
     await writer.query(`SET search_path TO ${testSchemaFor(temp)}`);
     await writer.query('BEGIN');
     await writer.query('UPDATE projects SET board_revision = board_revision WHERE id = $1', [projectId]);
     await prepare(writer);
-    db.batch = function (statements) {
-      if (matches(statements)) waiting.resolve();
-      return runBatch.call(this, statements);
-    };
-    competing = send();
-    await Promise.race([waiting.promise, competing.then(() => { throw new Error('請求在抵達看板寫入前就結束'); })]);
+    competing = send().finally(() => { finished = true; });
+    const blocked = 'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))';
+    while (!(await writer.query(blocked)).rowCount) {
+      assert.ok(!finished, '請求沒有等另一條連線就結束');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
     await writer.query('COMMIT');
     return await competing;
   } finally {
-    db.batch = runBatch;
     await writer.end();
     await competing?.catch(() => {});
   }
@@ -154,16 +152,14 @@ try {
     const { seq } = await db.get('SELECT seq FROM cards WHERE project = ? AND request_id = ?', project, 'work-card');
     const blockedDelete = await competeWithBoardWrite(project,
       writer => writer.query('UPDATE cards SET status_id = $1 WHERE seq = $2', [candidate.id, seq]),
-      () => call(owner, boardPath + '/' + candidate.id, 'DELETE', {}, 409),
-      statements => statements.some(([sql]) => sql.startsWith('DELETE FROM project_statuses')));
-    assert.equal(blockedDelete.error.code, 'CONFLICT');
+      () => call(owner, boardPath + '/' + candidate.id, 'DELETE', {}, 409));
+    assert.equal(blockedDelete.error.code, 'STATUS_NOT_EMPTY', '看到剛搬進來的卡');
     assert.equal((await call(owner, cardPath)).statusId, candidate.id);
     await call(owner, cardPath + '/board-status', 'PUT', { statusId: defaultTodo.id });
     const blockedMove = await competeWithBoardWrite(project,
       writer => writer.query('DELETE FROM project_statuses WHERE project = $1 AND id = $2', [project, candidate.id]),
-      () => call(owner, cardPath + '/board-status', 'PUT', { statusId: candidate.id }, 409),
-      statements => statements.some(([sql]) => sql.startsWith('UPDATE cards SET status_id =')));
-    assert.equal(blockedMove.error.code, 'CONFLICT');
+      () => call(owner, cardPath + '/board-status', 'PUT', { statusId: candidate.id }, 400));
+    assert.equal(blockedMove.error.code, 'INVALID_REQUEST', '看到欄位已經不在');
     assert.equal((await call(owner, cardPath)).statusId, defaultTodo.id);
   }
 
