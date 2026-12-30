@@ -195,7 +195,7 @@ export function registerWorkspaceProjects({ event, route, db, ApiError, invalid,
     const name = readProjectName(body.name), visibility = readVisibility(body.visibility ?? 'review');
     const spec = { visibility, ...(body.code ? { code: readCode(body.code, null) } : {}),
       ...(body.slug == null ? {} : { slug: String(body.slug).trim() }),
-      ...(body.statuses === undefined ? {} : { statuses: readColumns(body.statuses, invalid) }) };
+      ...(body.statuses === undefined ? {} : { statuses: readColumns(body.statuses) }) };
     const id = randId('pcr'), serialized = JSON.stringify(spec), member = activeMember(workspace, me.id);
     try {
       await db.batch([

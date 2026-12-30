@@ -33,7 +33,7 @@ import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
 import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
 import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
-import { defaultColumns, insertColumns, readColumns, registerProjectBoard } from './project-board.js';
+import { defaultColumns, insertColumns, projectBoard as openProjectBoard, readColumns } from './project-board.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
 import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
@@ -3033,7 +3033,7 @@ ${ending}`;
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
     const visibility = readVisibility(body.visibility ?? 'review');
-    const columns = body.statuses === undefined ? defaultColumns : readColumns(body.statuses, invalid);
+    const columns = body.statuses === undefined ? defaultColumns : readColumns(body.statuses);
     await loadProjects(true);
     if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceOf(me) && r.name === name)) throw new ApiError(409, 'NAME_TAKEN', '已有同名的專案');
     let code = body.code ? readCode(body.code, null) : null;
@@ -5302,7 +5302,8 @@ ${ending}`;
     },
     directoryEnabled: !!config.directory, directoryVerify: (...args) => directoryAccess.verify(...args),
     captcha: { on: TURNSTILE, after: TS_AFTER, verify: verifyTurnstile } });
-  const projectBoard = registerProjectBoard({ route, db, ApiError, invalid, readJson, nowIso, projectAccess, canManageProject });
+  const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
+  api.route('/', projectBoard.routes);
   async function notifyProjectRequests(ctx, me) {
     if (!live) return;
     const workspace = workspaceOf(me), viewers = await liveViewers(await peopleMap(ctx), workspace);

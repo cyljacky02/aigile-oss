@@ -15,7 +15,7 @@ import {
   VISIBILITIES,
   type BoardColumn,
 } from "./db/schema.ts";
-import { readColumns } from "./project-board.js";
+import { readColumns } from "./project-board.ts";
 
 export type Visibility = (typeof VISIBILITIES)[number];
 export function readVisibility(value: unknown): Visibility {
@@ -61,7 +61,7 @@ function readSpec(body: unknown) {
   return {
     name,
     visibility: readVisibility(input.visibility),
-    statuses: readColumns(input.statuses, invalid) satisfies BoardColumn[],
+    statuses: readColumns(input.statuses),
   };
 }
 
