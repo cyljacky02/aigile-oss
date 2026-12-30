@@ -31,6 +31,9 @@ export function useShellRoute(projects: MyProjects, meId: string) {
     goTo: (next: Route) => go(next),
     /** 第一層頁面：「我的 AI」在專案裡打開就留在那個專案 */
     goTop: (page: Page) => {
+      // 專案清單還沒載入，認不出網址裡的專案：直接沿用網址，不要跳到全部專案
+      const inPath = !projects.all.length && /^\/p\/[^/]+/.exec(location.pathname);
+      if (page === 'myai' && inPath) return void navigate(`${inPath[0]}/my-ai`);
       const inProject = projects.mine.includes(route.view);
       go({ view: page === 'myai' && inProject ? route.view : 'hub', page });
     },

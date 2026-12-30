@@ -52,8 +52,8 @@ try {
   const frozen = await site('frozen');
   await client.query(fs.readFileSync(new URL('./fixtures/postgres-v2.1.1.sql', import.meta.url), 'utf8'));
 
-  // 直接裝 2.1.1，和從第一個支援 PostgreSQL 的版本一路升上來（欄位順序不同）
-  for (const [name, ...tags] of [['installed', 'v2.1.1'], ['grown', 'v1.0.6', 'v2.1.1']]) {
+  // 直接裝 2.1.1，和從這個儲存庫最早的版本升上來（欄位順序不同）
+  for (const [name, ...tags] of [['installed', 'v2.1.1'], ['grown', 'v2.0.15', 'v2.1.1']]) {
     const schema = await site(name, ...tags);
     if (name === 'installed') assert.deepEqual(await structure(schema), await structure(frozen), 'fixtures/postgres-v2.1.1.sql 跟真的 2.1.1 不同');
     for (const sql of seed(await describePg(rows), new Map())) await client.query(sql);
@@ -65,7 +65,7 @@ try {
     console.log(`✓ ${tags.join(' → ')} → 這版`);
   }
 
-  for (const tag of ['v2.1.0', 'v1.0.6']) {
+  for (const tag of ['v2.1.0', 'v2.0.15']) {
     const schema = await site('older', tag), before = await catalog(client, schema);
     await assert.rejects(open(openPgDb, schema), /2\.1\.1/);
     assert.deepEqual(await catalog(client, schema), before, `拒絕 ${tag} 的站時不能動到它`);
