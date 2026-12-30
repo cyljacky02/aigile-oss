@@ -118,6 +118,13 @@ try {
   await ok(admin, shared, 'POST', { files: pack([{ path: 'x.txt', text: 'shared' }]) });
   await fails(409, 'NAME_CLASH', ...use('use', 'pack', {}, lead, libB));
 
+  // 複製成專案技能：同名、還在等核准的上傳照樣等核准
+  await ok(admin, shared, 'POST', { files: [md('twin')] });
+  await ok(...use('use', 'twin', { roles: ['BU'] }, lead, libB));
+  await ok(...up(amy, [md('twin'), script('echo twin')], { aiIds: [other.id] }, libB));
+  assert.equal((await ok(...use('copy', 'twin', {}, lead, libB))).version, 2);
+  assert.deepEqual((await ok(lead, libB)).items.filter(item => item.name === 'twin').map(item => item.status), ['published', 'pending']);
+
   // AI 看到的、允許腳本
   await fails(403, 'FORBIDDEN', lead, '/api/me/skills');
   const seen = async who => (await ok(who, '/api/me/skills')).items;
