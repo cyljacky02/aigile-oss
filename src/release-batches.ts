@@ -113,8 +113,9 @@ const batchChanged = () =>
 /** 請求裡的一個物件；不是物件就當成什麼都沒填，由欄位檢查回報 */
 const fieldsOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value ? { ...value } : {};
+/** 只有一項的陣列也會過，這是搬過來之前就有的行為 */
 const isSha = (value: unknown): value is string =>
-  typeof value === "string" && SHA.test(value);
+  SHA.test(String(value || ""));
 const isOneOf = (options: string[], value: unknown): value is string =>
   typeof value === "string" && options.includes(value);
 function listOf(value: unknown, max: number, message: string, min = 0) {

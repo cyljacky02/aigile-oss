@@ -108,6 +108,14 @@ try {
   const ask = async (text, n) => { const sent = await ok(bot, '/api/messages', 'POST', { project: A, text: `[需確認] 推主分支\n${text}\n請同意 push：${sha('b')}（Web）\n請同意 push：${sha('c')}（Api）`, replyFrom: [lead.id], requestId: `ask-${n}` }); return (await ok(lead, `/api/messages/${sent.messageId}`)).approvals; };
   for (const [n, text] of [`批次：${batch.id} v5`, `批次：${batch.id} v4`, `批次：${batch.id}`, '批次：bat_nope v1', `批次：${batch.id} v5\n批次：${batch.id} v5`].entries()) await ask(text, n);
 
+  // 現況：SHA 放在只有一項的陣列裡也收
+  const listed = await ok(lead, batches, 'POST', { ...good, repositories: [{ repo: 'Web', sha: [sha('b')] }] });
+  assert.deepEqual(listed.repositories, [{ repo: web, sha: [sha('b')] }]);
+  await ok(lead, `${batches}/${listed.id}`, 'PATCH', { baseVersion: 1, status: 'cancelled' });
+  await fails(409, 'REVIEW_SHA_MISMATCH', ...skip(amy, { fromSha: [sha('a')] }));
+  await ok(...skip(amy, { toSha: [sha('f')] }));
+  await ok(amy, `/api/cards/${one}`);
+
   // 結束
   assert.equal((await ok(...patch({ baseVersion: 5, status: 'released' }))).version, 6);
   await fails(409, 'BATCH_CLOSED', ...patch({ baseVersion: 6, status: 'open' }));
@@ -117,7 +125,7 @@ try {
   await ok(amy, `/api/cards/${one}`);
   assert.deepEqual((await ok(amy, at)).versions.map(v => v.version), [6, 5, 4, 3, 2, 1]);
   assert.deepEqual((await db.all('SELECT kind, text FROM card_exceptions e JOIN card_log l ON l.card_seq = e.card_seq AND l.at = e.at AND l.by_id = e.by_id ORDER BY e.seq')).map(row => row.text),
-    ['解除緊急切換：Fine', '緊急切換：Down', '解除緊急切換：Over', '不用重審：Rebased', '不用重審：Rebased']);
+    ['解除緊急切換：Fine', '緊急切換：Down', '解除緊急切換：Over', '不用重審：Rebased', '不用重審：Rebased', '不用重審：Rebased']);
   console.log('release-batches-contract-test：全部通過');
 } catch (error) {
   console.error('release-batches-contract-test 失敗：', error);
