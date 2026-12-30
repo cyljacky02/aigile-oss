@@ -19,7 +19,7 @@ import { registerFlowV2Cards } from './flow-v2-cards.js';
 import { registerFlowDelegation } from './flow-delegation.js';
 import { registerFlowStage } from './flow-stage.js';
 import { clearFlowAiHistory, registerFlowAi } from './flow-ai.js';
-import { registerReleaseBatches } from './release-batches.js';
+import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 // Aigile-Switch 核心：API 處理（Web 標準 Request → Response），由 server.js 接上 HTTP。
 //
 // db 介面（皆回傳 Promise）：
@@ -5411,10 +5411,11 @@ ${ending}`;
   const workflow = registerWorkflow({ extRefs: (p, ctx) => flowExt.refs(ctx, p), route, db, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roleDefsMap, reposMap, nameOf, readJson, invalid, ApiError, roIn, roleNamesIn, memberReady, createMessage, nowIso, cardKey: c => cardKey(c) });
   const projectApprovalRules = registerProjectApprovalRules({ route, db, projectFor: id => db.get('SELECT id, name FROM projects WHERE id = ? AND archived = 0', id), isManager: kbManager, projectsOf, assertWritable, flowV2On: workflow.v2On, readJson, peopleMap, createMessage, nowIso, randId, invalid, ApiError });
   // 每人同意紀錄、每卡流程進度
-  const releaseBatches = registerReleaseBatches({ db, route, peopleMap, projectsOf, reposMap,
+  const releaseBatches = openReleaseBatches({ orm, peopleMap, projectsOf, reposMap,
     workflowOf: projects => workflow.forProjects(projects), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx),
     cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || 'C-' + (c.seq + 100),
-    assertWritable, ApiError, invalid, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
+    assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
+  api.route('/', releaseBatches.routes);
   const approvalsApi = registerApprovals({ releaseBatches, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
   const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
