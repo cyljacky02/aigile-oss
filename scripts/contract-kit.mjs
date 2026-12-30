@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
 import { dbStorage } from '../src/storage-db.js';
+import { memStorage } from '../src/storage-memory.js';
 import { adminSession } from './test-admin.js';
 import { appCaller } from './test-call.js';
 import { openTestDb } from './test-db.js';
@@ -17,7 +18,7 @@ export async function contractKit(name, config = {}) {
   const db = await openTestDb(path.join(dir, 'switch.db'));
   const pushed = [], log = [];
   const live = { toPeople: (ids, type, data, workspace) => pushed.push({ ids: [...ids], type, data, ...(workspace ? { workspace } : {}) }), connectedIds: () => new Set(), dropPerson() {}, size: () => 0 };
-  const app = createApp({ db, live, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0', ...config } });
+  const app = createApp({ db, live, storage: dbStorage(db), docStorage: memStorage(), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0', ...config } });
   const send = appCaller(app);
   // person.headers：這個人每次請求多帶的標頭
   const sendAs = person => (person?.headers ? appCaller((req, base) => { for (const [key, value] of Object.entries(person.headers)) req.headers.set(key, value); return app(req, base); }) : send);
