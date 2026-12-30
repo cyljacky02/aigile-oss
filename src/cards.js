@@ -5,8 +5,8 @@
 // 決策卡片（第二階段）：只有指定決策者（人類）能決定；要求補充會把球丟回提案人，補充後自動回到決策者。AI 建議在後續階段。
 import { createCardOrder, topOfColumnsFirst } from './card-order.js';
 import { isBrief, slimCard, slimCardList } from './slim.js';
-import { createCardParents } from './card-parents.js';
-import { createCardReleases, versionTitle } from './card-releases.js';
+import { cardParents } from './card-parents.ts';
+import { cardReleases, versionTitle } from './card-releases.ts';
 import { typoWarnings } from './post-format.js';
 import { cardLinks, waitingHint } from './card-links.ts';
 import { cardSuggestions } from './card-suggestions.ts';
@@ -134,7 +134,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     return p ? { participantId: p.id, name: p.status === 'deleted' ? p.name + '（已刪除）' : p.name, memberType: p.kind, ...(p.status === 'deleted' ? { deleted: true } : {}) } : null;
   };
   const mark = (people, by, at) => (by ? { by: by === 'system' ? { participantId: 'system', name: '系統', memberType: 'system' } : ref(people, by), at } : null);
-  const parents = createCardParents({ db, nowIso, ApiError, invalid, load, pub, projectsOf, assertWritable, invalidatePeople, personRef: ref });
+  const parents = cardParents({ orm, db, readJson, guard: cardGuard, nowIso, projectsOf, assertWritable, invalidatePeople, syncFlow, workflowOf, tools: { keyOf: pub, personRef: ref, load } });
 
   const view = (c, people) => ({
     cardId: pub(c), key: pub(c), legacyId: cardNo(c.seq), type: c.type, project: c.project, title: c.title, reason: c.reason, status: c.status, // key＝專案代號號；cardId 也是
@@ -175,7 +175,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   };
 
   const cardOrder = createCardOrder({ db, nowIso });
-  const releases = createCardReleases({ db, nowIso, ApiError, invalid, load, pub, projectsOf, assertWritable, requireEdit });
+  const releases = cardReleases({ orm, readJson, guard: cardGuard, nowIso, projectsOf, assertWritable, descendants: parents.descendants, tools: { keyOf: pub, load, requireEdit } });
 
   // 指派（負責人、等誰）只能選同專案成員；跨專案擋下並說明
   function sameProject(people, id, project, label) {
@@ -584,11 +584,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   }
 
   route('GET', '/api/cards/:id', async args => (isBrief(args.url) ? slimCard(await getCard(args)) : getCard(args)));
-  route('GET', '/api/cards/:id/release-options', async ({ me, params }) => releases.options(me, await load(params.id, me)));
-  route('PUT', '/api/cards/:id/release', async ({ me, params, req }) =>
-    releases.update(me, await load(params.id, me), await readJson(req)));
-  route('POST', '/api/cards/:id/release-group', async ({ me, params, req }) =>
-    releases.scheduleGroup(me, await load(params.id, me), (await readJson(req)).version, parents.lock));
   route('PUT', '/api/cards/:id/board-status', async ({ me, params, req }) => {
     const card = await load(params.id, me);
     if (!projectsOf(me).includes(card.project)) throw notFound();
@@ -612,18 +607,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     if (CLOSED_ST.includes(columnOf(card))) throw new ApiError(409, 'CARD_CLOSED', '已完成、已封存的卡照時間排，不能手動調整順序。');
     if (anchor?.status === '已封存') throw new ApiError(409, 'CONFLICT', '旁邊那張卡剛被封存，請再排一次。');
     return { cardId: pub(card), project: card.project, ...await cardOrder.place(card, anchor, !!before) };
-  });
-  route('POST', '/api/cards/:id/parent-prompt', async ({ ctx, me, params }) => {
-    const c = await load(params.id, me);
-    if (!projectsOf(me).includes(c.project)) throw notFound();
-    await assertWritable(me, c.project);
-    const wf = await workflowOf(c, ctx, me);
-    if (wf?.flowV2?.state?.pickParent) {
-      await db.run("INSERT INTO card_step_events (card_seq, step_id, ev, by_id, at) VALUES (?, '__flow__', 'parentPicked', ?, ?)", c.seq, me.id, nowIso());
-      await syncFlow(c.seq, ctx, null, me);
-    }
-    await parents.resolvePrompt(c);
-    return { cardId: pub(c), pickParent: false };
   });
   async function getCard({ ctx, me, params }) {
     // 同一次詳情讀取共用流程設定，避免流程與審查各自重複查詢。
@@ -778,23 +761,20 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
         : `用「${tpl.name}」建立`)
       : `建立卡片（類型：${type}）`;
     const flowLock = await createFlowLock(project, type, body.flowId, me, uid, at);
-    const family = parents.createParts(parent, at, me, uid);
     await db.batch([
-      ...family.before,
       cardState.insert({
         uid, type, title, reason: reasonVal, owner_id: owner, status, next: text(body, 'next') ?? '', blocker: text(body, 'blocker') ?? '',
         wait_for_id: waitFor, criteria: criteriaVal, created_by: me.id, request_id: requestId, created_at: at, updated_at: at,
         ...dec, project, parent_seq: parent?.seq ?? null,
-      }, { when: [family.where, family.args] }),
+      }),
       [ASSIGN_PROJ_NO_SQL, [uid]],
       ...(flowLock ? [flowLock.statement] : []),
       ...[createLogText, ...(type === '決策' ? [`等 ${people.get(dec.decider_id)?.name} 決定`] : [])]
         .map(t => ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq,?,?,?,? FROM cards WHERE uid = ?', [at, me.id, me.kind === 'human' ? '網頁' : 'API', t, uid]]),
       ...messageIds.map(m => ['INSERT INTO card_msgs (card_seq, message_id) SELECT seq,? FROM cards WHERE uid = ? ON CONFLICT DO NOTHING', [m, uid]]),
-      ...family.after,
     ]);
     const c = await db.get('SELECT * FROM cards WHERE uid = ?', uid);
-    if (!c) throw new ApiError(409, 'CARD_PARENT_CONFLICT', '母卡已變動，請重新選擇');
+    if (parent) await parents.added(me, parent, c, at);
     if (tpl) await cardTemplates.bumpUsed(project, tpl.id);
     // 建卡時指定了別人（負責人、等誰、決策者）就通知對方，和交接一樣會叫醒 AI
     const who = [owner && `負責人 ${people.get(owner)?.name}`, waitFor && (type === '決策' ? `等 ${people.get(waitFor)?.name} 決定` : `等 ${people.get(waitFor)?.name}`)].filter(Boolean).join('；');
@@ -849,28 +829,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
         if (Number(version) !== c.version) throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
         await changeStatus(ctx, me, c, to, reason);
         results.push({ id, ok: true });
-      } catch (e) {
-        results.push({ id, ok: false, error: e.code || 'ERROR', message: e.message });
-      }
-    }
-    return { results };
-  });
-
-  route('POST', '/api/cards/batch-parent', async ({ ctx, me, req }) => {
-    const body = await readJson(req);
-    if (!Array.isArray(body.cards) || !body.cards.length || body.cards.length > 50) throw invalid('每次請選 1 到 50 張卡');
-    const results = [];
-    for (const entry of body.cards) {
-      const { id, version } = entry || {};
-      try {
-        if (typeof id !== 'string' || (version !== undefined && !Number.isInteger(version))) throw invalid('請帶卡號和有效的版本');
-        const c = await load(id, me);
-        const family = await parents.move(me, c, body.parent, version);
-        if (family.parent) {
-          await syncFlow(c.seq, ctx, null, me);
-          await parents.resolvePrompt(c);
-        }
-        results.push({ id, ok: true, ...family });
       } catch (e) {
         results.push({ id, ok: false, error: e.code || 'ERROR', message: e.message });
       }
@@ -1320,5 +1278,5 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { routes: [suggestions.routes, links.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { routes: [suggestions.routes, links.routes, parents.routes, releases.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

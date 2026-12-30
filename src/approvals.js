@@ -9,7 +9,7 @@ import { DB_CHILD_SQL } from './card-db.js';
 import { flowSkillCatalog, resolveFlowSkills, skillUse, skillUseWrites, withSkillInstallation } from './flow-skills.js';
 import { JUDGE_ONLINE_MS } from './flow-judge.js';
 import { COLLECTION_BASE } from './flow-collection-urgent.js';
-import { parentFlow } from './card-parents.js';
+import { parentFlow } from './card-parents.ts';
 import { flowStatus, closedByHand, manualStatus, afterManualClose } from './flow-status.js';
 import { activeDelegations, approvalEvent } from './flow-delegation.js';
 import { everClaimed } from './cards.js';
