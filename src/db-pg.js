@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migratePg } from './migrations.js';
+import { onlyReads } from './guarded-writes.js';
 import { transactionOn } from './request-transaction.js';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
@@ -93,21 +94,22 @@ export function numbered(sql) {
   return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\?/g, part => (part === '?' ? '$' + ++n : part));
 }
 const texts = new Map(); // SQL 幾乎都是固定文字，換好的留著
+// 資料表沒有小數欄位（都是毫秒、次數），BIGINT 不收小數
+const whole = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v);
 function toQuery(sql, args) {
+  if (typeof sql !== 'string') return { ...sql, values: args.map(whole) }; // Drizzle：參數已經編好號
   let text = texts.get(sql);
   if (!text) {
     if (texts.size > 5000) texts.clear();
     texts.set(sql, text = numbered(sql));
   }
-  // 資料表沒有小數欄位（都是毫秒、次數），BIGINT 不收小數
-  return { text, values: args.map(v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v)) };
+  return { text, values: args.map(whole) };
 }
 const clean = rows => { for (const r of rows) if ('rowid' in r) delete r.rowid; return rows; }; // SELECT * 不帶出內部流水號
 
 export function pgAdapter(pool) {
-  const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.(sql); // 只有測試會裝檢查器
+  const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.((sql.text ?? sql).replaceAll('"', '')); // 只有測試會裝檢查器
   const send = (client, sql, args) => client.query(toQuery(sql, args));
-  const READ = /^\s*(?:SELECT|WITH)\b(?![\s\S]*\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b)/i;
   /** 一條連線一次只能做一件事，照順序排 */
   const next = (t, work) => { const result = t.queue.then(work); t.queue = result.catch(() => {}); return result; };
   /** 交易裡有一句失敗，之後的全部會被 Postgres 拒絕；包一層，讓程式可以接住錯誤（例如重複的 request_id）再繼續 */
@@ -120,14 +122,14 @@ export function pgAdapter(pool) {
     check(sql);
     const t = transactionOn(pool);
     if (!t) return send(pool, sql, args);
-    return next(t, () => (READ.test(sql) ? send(t.client, sql, args) : guarded(t.client, () => send(t.client, sql, args))));
+    return next(t, () => (onlyReads(sql) ? send(t.client, sql, args) : guarded(t.client, () => send(t.client, sql, args))));
   }
-  async function steps(client, stmts, { restoreLock, rows }) {
+  async function steps(client, stmts, { restoreLock, rows, raw }) {
     if (restoreLock) await client.query(`SELECT pg_advisory_xact_lock${restoreLock === 'shared' ? '_shared' : ''}(764138, hashtext(current_schema()))`);
     const results = [];
     for (const [sql, args] of stmts) {
       const result = await send(client, sql, args);
-      results.push(rows ? clean(result.rows) : result.rowCount);
+      results.push(raw ? result : rows ? clean(result.rows) : result.rowCount);
     }
     return results;
   }
@@ -136,17 +138,19 @@ export function pgAdapter(pool) {
     async get(sql, ...args) { return clean((await one(sql, args)).rows)[0] ?? null; },
     async all(sql, ...args) { return clean((await one(sql, args)).rows); },
     async run(sql, ...args) { return { changes: (await one(sql, args)).rowCount ?? 0 }; },
-    /** 全部成功或全部不算。rows：回傳每句 RETURNING 的資料列，不回改了幾列 */
-    async batch(stmts, { restoreLock, rows = false } = {}) {
+    /** Drizzle 用（src/db/client.ts）：config 是 pg 的查詢設定，回傳 pg 原本的結果 */
+    query: (config, values = []) => one(config, values),
+    /** 全部成功或全部不算。rows：回傳每句 RETURNING 的資料列，不回改了幾列；raw：回傳 pg 原本的結果 */
+    async batch(stmts, { restoreLock, rows = false, raw = false } = {}) {
       for (const [sql] of stmts) check(sql);
       const t = transactionOn(pool);
-      if (t) return next(t, () => guarded(t.client, () => steps(t.client, stmts, { restoreLock, rows })));
+      if (t) return next(t, () => guarded(t.client, () => steps(t.client, stmts, { restoreLock, rows, raw })));
       const c = await pool.connect();
       const dropped = () => {}; // 連線中斷時查詢自己會丟錯；借出來的連線沒有人聽 error 的話，整個程式會結束
       c.on('error', dropped);
       try {
         await c.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-        const results = await steps(c, stmts, { restoreLock, rows });
+        const results = await steps(c, stmts, { restoreLock, rows, raw });
         await c.query('COMMIT');
         return results;
       } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }

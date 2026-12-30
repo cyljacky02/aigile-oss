@@ -1,5 +1,16 @@
 # Fork maintenance decisions
 
+## 2026-12-30 — Hono, TypeScript and Drizzle are the target stack
+
+The owner set Hono, TypeScript and Drizzle ORM as the definitive backend stack. This is not a trial: whether to use Drizzle is not evaluated again.
+
+- **Start on the 1.0 release candidate** (1.0.0-rc.6), pinned to an exact version. A final 1.0 is not a condition. The owner accepts breaking changes between candidates and the work to follow them.
+- **`src/db/schema.ts` is the only schema that people edit.** `src/schema.sql` is generated from it.
+- **Everything moves**, one feature per PR, after 3.0. New modules use the stack from the start.
+- **Our own runner executes migrations**, because Drizzle's failed when several servers started at once. Drizzle's `transaction` is not available to modules: a request already is one.
+
+This replaces "No Drizzle and no big TypeScript conversion" in the entry below. 3.0 (#81) ships without Drizzle.
+
 ## 2026-12-30 — PostgreSQL as the only store and coordinator
 
 The owner approved [the target backend](../backend-target.md):

@@ -23,8 +23,8 @@ Today the server coordinates in its own memory: a write queue, a server lock, an
 | Scheduled work | Every server runs it | Whoever gets a database lock runs it |
 | Backup | JSON export and import, plus `pg_dump` | `pg_dump` only |
 | Migrations | 51 files since 1.0 | One 2.1.1 baseline, then new files |
-| Queries | Native SQL, generated types | The same, plus `CHECK` constraints on status columns. No Drizzle |
-| Language | JavaScript and TypeScript | TypeScript for new and changed modules. No big conversion |
+| Queries | SQL text, generated types | Drizzle ORM. `src/db/schema.ts` is the only schema; `schema.sql` is generated |
+| Language | JavaScript and TypeScript | TypeScript everywhere, moved one feature at a time |
 
 ## Evidence
 
@@ -50,7 +50,6 @@ Apple M4, PostgreSQL 18.7 in Docker, 20 people at once.
 - **A shared lock for requests that only append.** See above: readers lose messages.
 - **Serializable isolation with retries.** About 2,000 retries in 5 seconds, and 33 messages per second at 5 ms. It also cannot see data cached in memory. [Others report the same](https://www.nirvanatech.com/blog/investigating-serialization-anomalies-in-postgresql).
 - **Transactions without a lock.** They still lost 157 to 160 of 192 changes.
-- **Drizzle rewrite.** The [earlier evaluation](https://github.com/cyljacky02/aigile-oss/blob/research/greenfield-data-layer/docs/research/greenfield-data-layer.md) estimated 27 hours of agent time over three years against 11, about 1,300 more lines, and found no past bug it would have prevented. It does catch misspelled status values while typing. `CHECK` constraints stop those on write, but not in a query condition.
 - **Redis, a message broker or a job system.** Nothing measured needs one.
 
 ### Outside evidence
@@ -78,7 +77,7 @@ The request transactions replace the write queue with a file about twice its siz
 
 1. **3.0, PostgreSQL only.** Merge the existing branch, remove what is listed in the decisions, replace the write queue with request transactions, start from the 2.1.1 baseline. Still one server.
 2. **3.1, disposable servers.** `access_grants` as the only source, documents in PostgreSQL, events between servers, one scheduler. Then two servers are supported and a container needs no volume.
-3. **Continuous.** Split `core.js` by feature when a feature changes.
+3. **Target stack.** Move every feature to TypeScript, Hono and Drizzle, one per PR, and split `core.js` on the way ([#62](https://github.com/cyljacky02/aigile-oss/issues/62)).
 
 Upgrades still stop the old server first: old code must not run on a newer schema.
 

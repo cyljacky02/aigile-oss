@@ -34,7 +34,8 @@ try {
   assert.ok(stages[1].indexOf('COPY package.json package-lock.json') < stages[1].indexOf('npm ci'), '先複製 package*.json 再安裝');
   const pkg = JSON.parse(read('package.json'));
   // 執行一定要的套件要少而且有理由（CONTRIBUTING「相依套件」），版本固定；要加就連這裡一起改。npm start 會自動安裝（runtime-deps-test 驗）
-  assert.deepEqual(Object.keys(pkg.dependencies), ['hono', 'pg', 'zod'], '必要套件只有 hono、pg、zod');
+  assert.deepEqual(Object.keys(pkg.dependencies), ['drizzle-orm', 'hono', 'pg', 'zod'], '必要套件只有 drizzle-orm、hono、pg、zod');
+  assert.equal(pkg.devDependencies['drizzle-kit'], pkg.dependencies['drizzle-orm'], 'drizzle-kit 和 drizzle-orm 同一版');
   for (const [name, version] of Object.entries(pkg.dependencies)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, `${name} 版本固定`);
     assert.equal(JSON.parse(read('package-lock.json')).packages[`node_modules/${name}`].version, version, `${name} 與鎖檔版本相同`);

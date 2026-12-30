@@ -1,6 +1,7 @@
 // TypeScript 後端模組共用的型別與錯誤。模組寫法照 audit-log.ts，規則見 CONTRIBUTING.md「後端程式」
 import type { Context } from "hono";
-import type { Tables } from "./db-tables.ts";
+import type { Table as DrizzleTable, View } from "drizzle-orm";
+import type * as schema from "./db/schema.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -21,9 +22,19 @@ export class ApiError extends Error {
 export const invalid = (message: string) =>
   new ApiError(400, "INVALID_REQUEST", message);
 
+type Tables = {
+  [
+    Name in keyof typeof schema as (typeof schema)[Name] extends
+      DrizzleTable | View
+      ? Name
+      : never
+  ]: (typeof schema)[Name] extends { $inferSelect: infer Columns }
+    ? Columns
+    : never;
+};
 /**
- * 一張表的一列，或只有 SELECT 的那幾欄：Row<"cards", "seq" | "title">。
- * 只保證欄位名稱和型別跟 schema.sql 一致，不檢查 SQL 真的選了這些欄位。
+ * 還在用 SQL 文字的模組：一張表的一列，或只有 SELECT 的那幾欄：Row<"cards", "seq" | "title">。
+ * 只保證欄位名稱和型別跟 db/schema.ts 一致，不檢查 SQL 真的選了這些欄位。用 Drizzle 的查詢不需要它。
  */
 export type Row<
   Table extends keyof Tables,
