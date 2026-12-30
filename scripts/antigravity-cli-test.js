@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { mcpDispatch } from '../src/mcp.js';
 import { scriptHashes } from './script-hashes.mjs';
@@ -33,7 +33,7 @@ import { testToken } from './test-token.js';
 const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const root = f => fileURLToPath(new URL('../' + f, import.meta.url));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-agy-'));
-const db = openNodeDb(path.join(dataDir, 'switch.db'));
+const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const app = createApp({ db, storage: dbStorage(db), docText: '', scriptHashes: scriptHashes(), config: { openJoin: '1', rateLimitPerMin: '10000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
@@ -297,7 +297,7 @@ try {
       ...process.env, ...ENV,
       AIGILE_BASE: `http://127.0.0.1:${mockServer.address().port}`,
       AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
       BELL_FILE: path.join(WKD2, 'bell.json'), PID_FILE: path.join(WKD2, 'watcher.pid'),
       WAKE_MAX_PER_HOUR: '5', WAKE_MAX_PER_DAY: '5',
       WAKE_FOREGROUND: 'off',
@@ -347,7 +347,7 @@ try {
     env: {
       ...process.env, ...ENV,
       AIGILE_BASE: hybBase, AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
       BELL_FILE: path.join(HYBD, 'bell.json'), PID_FILE: path.join(HYBD, 'watcher.pid'),
       WAKE_MAX_PER_HOUR: '5', WAKE_MAX_PER_DAY: '5',
       WAKE_CMD: `"${process.execPath}" "${wakeScript}" --agent ${agent} --mode keep`,
@@ -451,7 +451,7 @@ try {
     env: {
       ...process.env, ...ENV,
       AIGILE_BASE: ccBase, AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.5',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.5',
       BELL_FILE: path.join(CCA1, 'bell.json'), PID_FILE: path.join(CCA1, 'watcher.pid'),
       WAKE_CMD: 'echo WAKE',
     },

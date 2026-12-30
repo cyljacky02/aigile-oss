@@ -5,11 +5,11 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-foreground-approval-'));
-const db = openNodeDb(path.join(dir, 'switch.db'));
+const db = await openTestDb(path.join(dir, 'switch.db'));
 const rules = fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8');
 const apiRef = fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8');
 const app = createApp({ db, storage: dbStorage(db), docText: rules, config: { openJoin: '1', rateLimitPerMin: '10000' } });
@@ -51,6 +51,6 @@ try {
 
   console.log('foreground-approval-test：全部通過');
 } finally {
-  db.close();
+  await db.close();
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -2,7 +2,7 @@
 // 修正前：按下去整頁直接重畫，該列沒有淡出（畫面跳到最上面，要重找下一張）
 // 需要本機有 Chrome 或 Edge（用無頭模式＋DevTools 協定，不裝套件）；找不到就略過
 // 用法：node scripts/inbox-verify-test.js
-import { removeBrowserFixture, stopBrowsers } from './test-process.js';
+import { removeFixture, stopBrowsers } from './test-process.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -155,5 +155,5 @@ try {
   process.exitCode = 1;
 } finally {
   await stopBrowsers(ws, kids);
-  await removeBrowserFixture(dir);
+  await removeFixture(dir);
 }

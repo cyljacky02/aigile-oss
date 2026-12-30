@@ -33,7 +33,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}`;
 const procs = [];
 function startWatcher(cwd, ai, tok, extra) {
-  const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai, SUPABASE_URL: '', SUPABASE_KEY: '', HEARTBEAT_MIN: '0.01', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
+  const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai, HEARTBEAT_MIN: '0.01', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
   let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
   const w = { p, log: () => out, stop: async () => { p.kill(); await new Promise(r => p.exitCode !== null ? r() : p.on('exit', r)); } };
   procs.push(w); return w;

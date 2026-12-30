@@ -6,7 +6,6 @@
 // E. 審查紀錄記當時的工具與模型：送審記作者的、通過／要改記審查者的；之後換模型不影響；審查者中途換成同一個模型 → 回覆被擋
 // F. 回覆沒帶 model 就用最近一次回報的；MCP 的 aigile_review_request、aigile_review 都收 model
 // G. 作者送審時模型不明、之後才回報（跟審查者同一個模型）：這一輪照送審那一刻算（不明＝當作不一樣），不會錯擋
-// H. 升級路徑：已套過原本的 007_card_reviews.sql、有舊資料 → 套 009_review_models.sql：多 model 欄與 ai_models；舊送審列的 tool（當時記的是審查者的）清成不明；欄位跟 schema.sql 一樣
 // 測試資料全部由程式產生，不連正式庫。用法：node scripts/review-model-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,8 +14,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
-import { DatabaseSync } from 'node:sqlite';
+import { memStorage } from '../src/storage-memory.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rvmodel-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
@@ -175,26 +173,8 @@ try {
   r = await rv(K7, cx.token, { model: GPT });
   assert.deepEqual([r.status, r.body.state], [200, 'passed'], 'G 這一輪照送審那一刻算（作者不明＝當作不一樣），不會錯擋：' + JSON.stringify(r.body));
 
-  // ---------- H 升級路徑：有舊資料的資料庫 ----------
-  const mig = name => fs.readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
-  const old = new DatabaseSync(':memory:');
-  old.exec(mig('007_card_reviews.sql'));
-  const ins = old.prepare('INSERT INTO card_reviews (id, card_seq, project, ev, version, actor_id, reviewer_id, reviewer_kind, tool, comment, message_id, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
-  ins.run('rv1', 1, 'x', 'request', SHA1, 'p_author', 'p_rev', 'ai', 'codex', '舊的送審', 'msg_1', '2026-11-20T00:00:00.000Z'); // 舊版：送審列的 tool 是審查者的
-  ins.run('rv2', 1, 'x', 'pass', SHA1, 'p_rev', 'p_rev', 'ai', 'codex', '', 'msg_1', '2026-11-20T01:00:00.000Z');
-  old.exec(mig('009_review_models.sql'));
-  const rows = old.prepare('SELECT id, tool, model FROM card_reviews ORDER BY id').all().map(x => `${x.id}:${x.tool}:${x.model}`);
-  assert.deepEqual(rows, ['rv1:null:null', 'rv2:codex:null'], 'H 舊資料升級：多 model 欄；送審列的 tool 清成不明、通過列照舊');
-  old.prepare('INSERT INTO ai_models (ai_id, model, via, at) VALUES (?,?,?,?)').run('p_rev', GPT, 'review', '2026-11-23T00:00:00.000Z');
-  old.prepare('INSERT INTO card_reviews (id, card_seq, project, ev, version, actor_id, tool, model, at) VALUES (?,?,?,?,?,?,?,?,?)').run('rv3', 1, 'x', 'pass', SHA1, 'p_rev', 'codex', GPT, '2026-11-23T00:00:00.000Z');
-  const fresh = new DatabaseSync(':memory:');
-  fresh.exec(fs.readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8'));
-  const colsOf = (d, t) => d.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).join(',');
-  for (const t of ['card_reviews', 'ai_models']) assert.equal(colsOf(old, t), colsOf(fresh, t), 'H 升級後的欄位跟 schema.sql 一樣：' + t);
-  old.close(); fresh.close();
-
-  console.log('review-model-test：全部通過（三段設定與舊設定轉換、AI 回報模型、團隊狀態工具・模型、不同模型／不同家／不明當作不一樣、審查紀錄記當時的工具與模型、中途換模型重新檢查、MCP、作者送審後才回報模型不會錯擋、有舊資料的升級路徑）');
+  console.log('review-model-test：全部通過（三段設定與舊設定轉換、AI 回報模型、團隊狀態工具・模型、不同模型／不同家／不明當作不一樣、審查紀錄記當時的工具與模型、中途換模型重新檢查、MCP、作者送審後才回報模型不會錯擋）');
 } finally {
-  db.close();
+  await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 }

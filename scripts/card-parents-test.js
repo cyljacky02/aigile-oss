@@ -1,25 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { startKit, until, findBrowser } from './browser-kit.js';
 
-// In-flight legacy joins retain nesting, skip excluded joins, and cannot create a cycle.
-const legacy = new DatabaseSync(':memory:');
-try {
-  legacy.exec(`
-    CREATE TABLE cards (seq INTEGER PRIMARY KEY, project TEXT, status TEXT, type TEXT, version INTEGER);
-    CREATE TABLE card_step_events (seq INTEGER PRIMARY KEY, card_seq INTEGER, step_id TEXT, ev TEXT, value TEXT, round INTEGER);
-    INSERT INTO cards VALUES (1,'p','待處理','工作',0),(2,'p','待處理','工作',0),(3,'p','待處理','工作',0),
-      (4,'p','待處理','工作',0),(5,'p','待處理','工作',0),(6,'p','待處理','工作',0),(7,'p','待處理','工作',0);
-    INSERT INTO card_step_events VALUES
-      (1,1,'_stage','stageJoin','{"from":2}',0),(2,2,'_stage','stageJoin','{"from":3}',0),
-      (3,4,'_stage','stageJoin','{"from":5}',0),(4,5,'_stage','stageJoin','{"from":4}',0),
-      (5,7,'_stage','stageJoin','{"from":6}',0),(6,7,'_stage','collectionUrgentOut','{}',5);
-  `);
-  legacy.exec(fs.readFileSync(new URL('../migrations/030_card_parents.sql', import.meta.url), 'utf8'));
-  assert.deepEqual(legacy.prepare('SELECT parent_seq FROM cards ORDER BY seq').all().map(c => c.parent_seq), [null, 1, 2, null, null, null, null]);
-} finally { legacy.close(); }
 const kit = await startKit('parent-cards');
 try {
   const ok = r => { assert.ok(r.status < 300, 'HTTP ' + r.status + ' ' + JSON.stringify(r.body)); return r.body; };

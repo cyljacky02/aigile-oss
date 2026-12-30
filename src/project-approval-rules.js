@@ -67,7 +67,7 @@ export function registerProjectApprovalRules({ route, db, projectFor, isManager,
     const actions = config.rules.filter(rule => canUseCard(rule.id) && rule.method === 'notify');
     const prefix = historyKey(project);
     const found = await Promise.all(actions.map(async ({ id }) => {
-      const audit = await db.get('SELECT value FROM app_settings WHERE key >= ? AND key < ? AND value LIKE ? ORDER BY key DESC LIMIT 1',
+      const audit = await db.get('SELECT value FROM app_settings WHERE key >= ? AND key < ? AND value ILIKE ? ORDER BY key DESC LIMIT 1',
         prefix, prefix.slice(0, -1) + ';', `%"id":"${id}","method":"notify"%`);
       const record = audit && JSON.parse(audit.value);
       if (!record?.by || !record.at || !record.changed?.some(rule => rule.id === id && rule.method === 'notify')) return null;

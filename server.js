@@ -1,22 +1,29 @@
-// 本機啟動：node server.js（零相依，Node 22.13+）
+// 本機啟動：node server.js（Node 22.13+）
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './src/core.js';
+import './src/ts-loader.js';
 import { nodeModelFetch } from './src/cloud-fetch-node.js'; // 雲端 AI：連線那一層擋雲端 metadata 位址
-import { openNodeDb } from './src/db-node.js';
-import { activateWorkspaceWrites, claimActivationRequested, workspaceSelectionRequested } from './src/workspace-activation.js';
+import { holdServerLock } from './src/server-lock.js';
+import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.js';
 import { bindWorkspaceWrites } from './src/workspace-write-node.js';
 import { PAGE_HEADERS } from './src/security-headers.js';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.js';
 import { createStaticCache, staticResponse, bufferEntry } from './src/static-files.js';
 import { dbStorage } from './src/storage-db.js';
-import { dirStorage } from './src/storage-dir.js'; // 本機的專案文件區（不需要 R2）
+import { dirStorage } from './src/storage-dir.js'; // 專案文件區
 import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
-import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Supabase）
+import { createLiveHub } from './src/live.js'; // 內建即時通道
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
+
+// 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
+const [{ createApp }, { connectPg, describeUrl, openPgDb, pgTarget }] = await Promise.all([import('./src/core.js'), import('./src/db-pg.js')]).catch(e => {
+  if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+  console.error(`缺少執行需要的套件，請先執行 npm ci --omit=dev，或改用 npm start（會自動安裝）。\n${e.message}`);
+  process.exit(1);
+});
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 let PORT, HOST;
@@ -37,38 +44,35 @@ if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
 }
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
-// 資料庫：沒設 DATABASE_URL＝SQLite（DATA_DIR/switch.db，照舊）；設了 postgres://…＝Postgres（要先 npm install）
-// 測試：AIGILE_TEST_PG_URL（只准本機）＋測試模式＝每個 DATA_DIR 用自己的 schema，SQLite 與 Postgres 跑同一套測試
+// 資料庫：DATABASE_URL=postgres://…。測試用 AIGILE_TEST_PG_URL（只准本機），每個 DATA_DIR 用自己的 schema
 const legacyProjects = process.env.AIGILE_TEST_PROJECTS === '1'; // 測試才先建兩個專案
 const flowNet = ['cloud', 'strict'].includes(process.env.FLOW_NET) ? process.env.FLOW_NET : 'lan';
 const flowTestOrigin = legacyProjects ? process.env.FLOW_EXT_TEST_ORIGIN : '';
-const usePg = !!(process.env.DATABASE_URL || process.env.AIGILE_TEST_PG_URL);
 const claimRequested = claimActivationRequested(process.env);
 const workspaceSelection = workspaceSelectionRequested(process.env);
-if (usePg && claimRequested) {
-  console.error('PROJECT_CLAIM_WRITES: drain-unprovable-engine');
-  process.exit(1);
-}
 let db;
 let claimActivation = null, withinWorkspaceWrite;
 try {
-  if (usePg) {
-    const { openPgDb, pgTarget, describeUrl } = await import('./src/db-pg.js');
-    const pg = pgTarget(process.env, DATA_DIR);
-    db = await openPgDb(pg.url, { legacyProjects, schema: pg.schema });
-    if (!pg.test) console.log(`資料庫：Postgres（${describeUrl(pg.url)}${pg.schema ? '，schema ' + pg.schema : ''}）`);
-  } else {
-    db = openNodeDb(path.join(DATA_DIR, 'switch.db'), { legacyProjects, exclusive: claimRequested });
-    if (claimRequested) {
-      claimActivation = await activateWorkspaceWrites(db);
-      const bound = bindWorkspaceWrites(db, claimActivation);
-      db = bound.db;
-      withinWorkspaceWrite = bound.withinWrite;
-    }
+  const target = pgTarget(process.env, DATA_DIR), name = `${describeUrl(target.url)}${target.schema ? '，schema ' + target.schema : ''}`;
+  const refuse = error => { console.error(`\n${error.message}（${name}）。請先關掉它再啟動。\n`); process.exit(1); };
+  const lock = await holdServerLock({
+    connect: () => connectPg(target.url), schema: target.schema, exclusive: claimRequested,
+    onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
+    onRefused: refuse,
+  }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
+  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。即時通知和權限變更不會馬上傳到另一個，請只留一個。');
+  const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
+  if (claimRequested) {
+    pgDb.exclusive = true;
+    await lock.whenHeld(async () => { const record = await activateWorkspaceWrites(pgDb); return () => { claimActivation = record; }; });
+    const bound = bindWorkspaceWrites(pgDb, () => claimActivation);
+    db = bound.db;
+    withinWorkspaceWrite = bound.withinWrite;
   }
+  if (!target.test) console.log(`資料庫：Postgres（${name}）`);
 } catch (e) {
-  // 資料庫升級失敗（或資料庫比程式新）：印出原因就停，不帶著壞資料啟動
-  console.error(e.name === 'MigrationError' || usePg ? `\n${e.message}\n` : e);
+  // 連不上、升級失敗、資料庫比程式新：印出原因就停，不帶著壞資料啟動
+  console.error(`\n${e.message || e.code || e}\n`);
   process.exit(1);
 }
 // 內建即時通道：LIVE=0 關掉（網頁與 watcher 會退回輪詢）
@@ -78,7 +82,7 @@ const directory = await createLdapsDirectory(process.env);
 const handle = createApp({
   db,
   workspaceDeployment: legacyProjects && !process.env.DATABASE_URL && !claimRequested && !workspaceSelection ? null : {
-    selection: workspaceSelection, claimActivation, withinWorkspaceWrite,
+    selection: workspaceSelection, get claimActivation() { return claimActivation; }, withinWorkspaceWrite,
   },
   live,
   storage: dbStorage(db),
@@ -95,7 +99,7 @@ const handle = createApp({
     directory,
     roomCode: process.env.ROOM_CODE,
     accessShadow: process.env.ACCESS_SHADOW, // 1＝新舊權限並行比對，只記錄差異
-    openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關（跟 Workers 一樣）
+    openJoin: process.env.OPEN_JOIN, // 沒設＝開放自己註冊；設 0 才關
     defaultAdmin: process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : '1', // 新站自動建預設管理員（測試模式不建，照舊第一位註冊＝管理員）
     adminPassword: process.env.ADMIN_PASSWORD,
     joinLimitPerHour: process.env.JOIN_LIMIT_PER_HOUR, // 每個 IP 每小時最多自己註冊幾個帳號（預設 20）
@@ -127,9 +131,6 @@ const handle = createApp({
     peopleCheckMs: process.env.PEOPLE_CHECK_MS, // 測試用：成員在線狀態多久重讀一次（預設 30 秒）
     scheduleHeavyMs: process.env.SCHEDULE_HEAVY_MS,
     archivedCountMs: process.env.ARCHIVED_COUNT_MS,
-    supabaseUrl: process.env.SUPABASE_URL,
-    supabaseKey: process.env.SUPABASE_KEY,
-    supabaseTopic: process.env.SUPABASE_TOPIC,
     updateCheck: process.env.UPDATE_CHECK ?? (process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : undefined), // 管理頁查新版本；設 0 關掉（測試模式不連 GitHub）
     feedbackRepo: process.env.FEEDBACK_REPO,
   },
@@ -159,7 +160,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const loadStatic = createStaticCache(); // gzip＋ETag／304＋Cache-Control
 const sendStatic = (res, r) => { res.writeHead(r.status, r.headers); res.end(r.body || undefined); };
 
-// 長快取（跟正式站一樣）：網頁裡的 tour.js、style.css、early.js、i18n.js 網址帶內容版本（靜態檔快取算好的 ETag，檔案改了就變）；
+// 長快取：網頁裡的 tour.js、style.css、early.js、i18n.js 網址帶內容版本（靜態檔快取算好的 ETag，檔案改了就變）；
 // ?v= 等於目前版本的請求快取一年，沒帶或舊版本的照舊每次問（沒變回 304）
 const ASSET_FILES = ['/tour.js', '/style.css', '/early.js', '/i18n/i18n.js'];
 const assetVersions = () => Object.fromEntries(ASSET_FILES.map(f => { try { return [f, loadStatic(path.join(PUBLIC_DIR, f)).etag.replace(/[^\w-]/g, '').slice(0, 20)]; } catch { return [f, '']; } }));
@@ -176,7 +177,7 @@ function serveStatic(req, res, pathname, origin, v = null) {
   }
   const ext = path.extname(file).toLowerCase();
   const base = { ext, reqHeaders: req.headers, method: req.method, extraHeaders: PAGE_HEADERS };
-  if (ext === '.html') { // 跟正式環境一樣：換上群組名與連結預覽
+  if (ext === '.html') { // 換上群組名與連結預覽
     return handle.pageHtml(fs.readFileSync(file, 'utf8'), origin, assetVersions()).then(html => sendStatic(res, staticResponse({ ...base, contentType: MIME['.html'], entry: bufferEntry(Buffer.from(html)) })));
   }
   sendStatic(res, staticResponse({ ...base, ...(isHashedAsset(rel) || (v && ASSET_FILES.includes(rel) && v === assetVersions()[rel]) ? { extraHeaders: { ...PAGE_HEADERS, ...LONG_CACHE } } : {}), contentType: MIME[ext] || 'application/octet-stream', entry: loadStatic(file) }));

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openTestDb, TEST_PG_URL } from './test-db.js';
+import { explain, openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { testToken } from './test-token.js';
 const databases = [];
@@ -66,21 +66,19 @@ try {
   assert.match(wDev, /^dv_/);
   const wAi = (await call(wang.token, '/api/my-ais', 'POST', { projects: ['預設專案'], roleKey: 'PG', role: 'PG', name: '小明PG', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' })).body;
   await call(boss.token, '/api/messages', 'POST', { requestId: 'm1', project: '預設專案', text: '[回覆] 通知兩位', recipientIds: [W, wAi.participantId] });
-  const pend = async ids => (await db.get(`SELECT COUNT(*) AS n FROM notifications WHERE status = 'pending' AND recipient_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))).n;
+  const pend = async ids => (await db.get(`SELECT COUNT(*) AS n FROM notifications WHERE status = 'pending' AND recipient_id = ANY(?)`, ids)).n;
   assert.ok(await pend([W, wAi.participantId]) >= 2, '離開前有待處理通知');
   assert.equal((await call(wDev, '/api/leave', 'POST', {})).status, 200);
   assert.equal(await pend([W, wAi.participantId]), 0, 'B11：離開後本人與他的 AI 沒有待處理通知');
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM devices WHERE participant_id = ? AND revoked_at IS NULL', W)).n, 0, 'B11：離開後裝置都撤銷');
 
   // ---- B11：建卡中途失敗不留下半張卡 ----
-  if (TEST_PG_URL) { // Postgres 的觸發器要先有函式
-    await db.run("CREATE FUNCTION c343_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'c343 測試：寫紀錄失敗'; END $$ LANGUAGE plpgsql");
-    await db.run('CREATE TRIGGER c343_fail BEFORE INSERT ON card_log FOR EACH ROW EXECUTE FUNCTION c343_fail()');
-  } else await db.run("CREATE TRIGGER c343_fail BEFORE INSERT ON card_log BEGIN SELECT RAISE(ABORT, 'c343 測試：寫紀錄失敗'); END");
+  await db.run("CREATE FUNCTION c343_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'c343 測試：寫紀錄失敗'; END $$ LANGUAGE plpgsql");
+  await db.run('CREATE TRIGGER c343_fail BEFORE INSERT ON card_log FOR EACH ROW EXECUTE FUNCTION c343_fail()');
   const origErr = console.error; console.error = () => {};
   const bad = await call(boss.token, '/api/cards', 'POST', { requestId: 't1_bad', title: '會失敗的卡', project: '預設專案' });
   console.error = origErr;
-  await db.run(TEST_PG_URL ? 'DROP TRIGGER c343_fail ON card_log' : 'DROP TRIGGER c343_fail');
+  await db.run('DROP TRIGGER c343_fail ON card_log');
   assert.ok(bad.status >= 500, '寫紀錄失敗 → 建卡失敗');
   assert.equal((await db.get("SELECT COUNT(*) AS n FROM cards WHERE request_id = 't1_bad'")).n, 0, 'B11：中途失敗不留下沒有編號的卡');
   const ok = (await call(boss.token, '/api/cards', 'POST', { requestId: 't1_ok', title: '正常的卡', project: '預設專案' })).body;
@@ -106,10 +104,9 @@ try {
   assert.equal((await call(boss.token, '/api/messages', 'POST', { requestId: 'small', project: '預設專案', text: '[回覆] 一般訊息' })).status, 201, 'S6：一般大小照常');
 
   // ---- R2：已確認通知清單走索引（不把整個人的已確認通知讀出來排序）----
-  if (!TEST_PG_URL) { // 查詢計畫是 SQLite 的（Postgres 模式不比）
-    const plan = (await db.all("EXPLAIN QUERY PLAN SELECT n.* FROM notifications n WHERE n.recipient_id = ? AND n.status = 'acked' ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?", L, 51)).map(r => r.detail).join(' | ');
-    assert.ok(/USING INDEX idx_notif_recipient/.test(plan) && !/TEMP B-TREE/.test(plan), `R2：走 idx_notif_recipient、不另外排序：${plan}`);
-  }
+  const plan = await explain(db, "SELECT n.* FROM notifications n WHERE n.recipient_id = ? AND n.status = 'acked' ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?", L, 51);
+  assert.match(plan, /Index Scan Backward using idx_notif_recipient[\s\S]*Index Cond: .*recipient_id.*status/, `R2：走 idx_notif_recipient：${plan}`);
+  assert.doesNotMatch(plan, /(?<!Incremental )Sort {2}\(/, `R2：照索引順序讀、到 LIMIT 就停，不整批排序：${plan}`);
   const conf = await call(boss.token, '/api/notifications?status=confirmed&limit=5');
   assert.equal(conf.status, 200, 'R2：confirmed 清單照常可用');
 

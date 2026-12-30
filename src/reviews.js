@@ -7,6 +7,7 @@ export const DIFF_DECLARATION = '這是本專案自己的程式差異，不含�
 import { toolDef } from './agent-tools.js';
 import { fetchReviewChanges, testGitHubRepo, localSnapshot } from './review-manifest.js';
 import { markDbFromFiles } from './card-db.js';
+import { outsideTransaction } from './request-transaction.js';
 const DIFF_MAX = 2 * 1048576;
 const CARDS = ['off', 'code', 'all'], WHO = ['any', 'ai', 'human', 'roles', 'members'], PASS = ['separate', 'combined'], DIFFER = ['any', 'model', 'vendor'];
 // 舊設定 diffTool（要／不要不同家）：true → 不同家、false → 不限
@@ -165,7 +166,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
   // 每隻 AI 現在的工具（接入檢查回報的）與最近一次回報的模型
   // only：只要這幾隻（顯示一張卡的審查紀錄時）；不帶＝全部（挑審查者、團隊狀態）
   async function aiInfo(only = null) {
-    const where = only ? ' WHERE ai_id IN (SELECT value FROM json_each(?))' : '', args = only ? [JSON.stringify([...only])] : [];
+    const where = only ? ' WHERE ai_id = ANY(?)' : '', args = only ? [[...only]] : [];
     const [tools, rows] = only && !only.size ? [[], []] : await Promise.all([db.all('SELECT ai_id, tool FROM skill_syncs' + where, ...args).catch(() => []), db.all('SELECT ai_id, model, via, at FROM ai_models' + where, ...args).catch(() => [])]);
     return { tools: new Map(tools.map(r => [r.ai_id, r.tool !== 'other' && toolDef(r.tool) ? r.tool : null])), models: new Map(rows.map(r => [r.ai_id, r.model])), reported: new Map(rows.map(r => [r.ai_id, r])) };
   }
@@ -256,7 +257,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
     if (!p) return id ? { participantId: id, name: '?', kind: 'ai' } : null;
     return { participantId: p.id, name: p.name, kind: kindOf(p), ...(p.kind === 'ai' ? ev ? { tool: ev.tool || null, model: ev.model || null } : { tool: maps.tools.get(p.id) || null, model: maps.models.get(p.id) || null } : {}) };
   };
-  const byLoad = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'ai' ? -1 : 1) || a.load - b.load || a.name.localeCompare(b.name, 'zh-Hant'); // 指定語系：伺服器預設語系不同（CI、Workers 是 en），中文排序才不會跟著變
+  const byLoad = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'ai' ? -1 : 1) || a.load - b.load || a.name.localeCompare(b.name, 'zh-Hant'); // 指定語系：伺服器預設語系不同（例如 CI 是 en），中文排序才不會跟著變
   async function eligibleList(pj, cfg, people, authors, maps, load) {
     await loadRoles();
     return [...people.values()].filter(p => !whyNot(p, { pj, cfg, authors, ...maps }))
@@ -351,7 +352,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
       let rows = [], rowBytes = 2;
       function flush() {
         if (!rows.length) return;
-        stmts.push(["INSERT INTO review_change_parts (card_seq,round_id,file_index,part,lines,expires_at) SELECT ?,?,CAST(json_extract(value,'$.fileIndex') AS INTEGER),CAST(json_extract(value,'$.part') AS INTEGER),json_extract(value,'$.lines'),? FROM json_each(?)",
+        stmts.push(["INSERT INTO review_change_parts (card_seq,round_id,file_index,part,lines,expires_at) SELECT ?,?,CAST((value::json ->> 'fileIndex') AS BIGINT),CAST((value::json ->> 'part') AS BIGINT),(value::json ->> 'lines'),? FROM json_array_elements(?::json) AS j(value)",
           [c.seq,mid,expires,JSON.stringify(rows)]]);
         rows = [];
         rowBytes = 2;
@@ -472,7 +473,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
     const typed = typeof body.readKey === 'string' ? body.readKey.trim() : '';
     if (typed && (typed.length > 255 || !/^[!-~]+$/.test(typed))) throw invalid('讀取金鑰格式不對（不能有空白或中文，最多 255 字）');
     const token = typed || await repoKeyOf(params.id, body.url).catch(error => { throw invalid(error.message); });
-    const info = await testGitHubRepo(body.url, body.branch, gitFetch, token).catch(error => { throw invalid(error.message); });
+    const info = await outsideTransaction(() => testGitHubRepo(body.url, body.branch, gitFetch, token)).catch(error => { throw invalid(error.message); });
     return info;
   });
 
@@ -564,7 +565,8 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
           if (!fallback) throw new Error('這個專案沒有開「送審可以上傳 diff」，這輪沒有附上差異');
         } else {
           if (cfg.localFallback && configuredOrigins(config,body.origins)) fallback = !(await contentAllowed(c.project, [selected.url], cfg)) ? 'summary' : 'content';
-          fetched = await fetchChanges(selected, version, { allowContent: await contentAllowed(c.project, [selected.url], cfg), token: await repoKeyOf(c.project, selected.url), fetchImpl: gitFetch }); // 有讀取金鑰就帶
+          const access = { allowContent: await contentAllowed(c.project, [selected.url], cfg), token: await repoKeyOf(c.project, selected.url), fetchImpl: gitFetch }; // 有讀取金鑰就帶
+          fetched = await outsideTransaction(() => fetchChanges(selected, version, access));
           fallback = null;
         }
       } catch (error) {
@@ -586,7 +588,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
         [randId('rv'), c.seq, c.project, 'request', version, me.id, id, kindOf(p), myTool, myModel, requestComment, diffDocId, isCode ? 1 : 0, mid, at]]);
     }
     stmts.push(['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [c.seq, at, me.id, REVIEW_LOG, `${me.name} ${round.req ? '重新送審' : '送審'} ${short(version)}，審查者 ${names.join('、')}：${note}`.slice(0, 1000)]]);
-    stmts.push(['INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', [c.seq, mid]]);
+    stmts.push(['INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', [c.seq, mid]]);
     const mark = await markDbFromFiles(db, c, key, fetched?.manifest.files || [], me.id, at);
     await db.batch([...stmts, ...mark.stmts]);
     for (const seq of [c.seq, ...mark.seqs]) await syncFlow(seq, ctx);
@@ -662,7 +664,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
       if (reqMsg) { text = `[回覆] 同意 commit（針對第 ${reqMsg.seq} 則），請附完整 40 碼 SHA。審查通過${comment ? '：' + comment : ''}`; replyTo = reqMsg.id; }
     }
     const msg = await createMessage(ctx, me, { project: c.project, text: text.slice(0, 4000), ...(replyTo ? { replyToMessageId: replyTo } : {}), recipientIds: author ? [author.id] : [], ...(author?.kind === 'ai' && !replyTo ? { replyFrom: [author.id] } : {}), requestId: `reviewed:${c.seq}:${me.id}:${at}` });
-    await db.run('INSERT OR IGNORE INTO card_msgs (card_seq, message_id) VALUES (?,?)', c.seq, msg.message.messageId);
+    await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, msg.message.messageId);
     return { cardId: key, result: body.result, state: after, messageId: msg.message.messageId, ...(combined && replyTo ? { approvedCommit: true } : {}) };
   });
 

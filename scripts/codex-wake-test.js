@@ -70,7 +70,7 @@ try {
   child = spawn(process.execPath, [watcher], { cwd: tmp, env: { ...env,
     NODE_OPTIONS: '--import=' + pathToFileURL(preload).href,
     AIGILE_BASE: `http://127.0.0.1:${server.address().port}`, AIGILE_TOKEN: 'test-token',
-    AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test', SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '',
+    AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test', WATCH_ONLY: '',
     HEARTBEAT_MIN: '0.02', BELL_FILE: path.join(dir, 'bell.json'), PID_FILE: path.join(dir, 'watcher.pid'), WAKE_MAX_PER_HOUR: '5', WAKE_MAX_PER_DAY: '5',
     WAKE_CMD: `"${process.execPath}" "${wake}" --agent ${agent} --mode keep`,
   } });

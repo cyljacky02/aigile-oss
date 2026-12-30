@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-card-cursor-'));
-const db = openNodeDb(path.join(dataDir, 'switch.db'));
+const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000' } });
 const BASE = 'http://localhost';
 const call = async (token, p, method = 'GET', body) => {
@@ -73,6 +73,6 @@ try {
 
   console.log('card-cursor-workflow-test: all checks passed');
 } finally {
-  db.close();
+  await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 }

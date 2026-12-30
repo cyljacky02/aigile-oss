@@ -42,12 +42,12 @@ test('secondary workspace accounts save cross-project changes and recover shared
   await expect(page.getByText('請重試', { exact: true })).toBeVisible();
   await expect(cross).toHaveAttribute('aria-checked', 'true');
   await save.click();
-  await expect(save).toHaveCount(0);
+  await expect(page.getByText('已儲存', { exact: true })).toBeVisible(); // 伺服器回應了才重新整理
   await page.reload();
   await expect(cross).toHaveAttribute('aria-checked', 'true');
   await cross.click();
   await save.click();
-  await expect(save).toHaveCount(0);
+  await expect(page.getByText('已儲存', { exact: true })).toBeVisible(); // 伺服器回應了才重新整理
   await page.reload();
   await expect(cross).toHaveAttribute('aria-checked', 'false');
   const reset = page

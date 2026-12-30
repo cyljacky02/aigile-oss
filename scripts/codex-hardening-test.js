@@ -96,7 +96,7 @@ const procs = [];
 const fixtures = [];
 function spawnWatcher({ cwd, agentDir, agentId, tokenFile, extraEnv = {} }) {
   const wakeCmd = `"${process.execPath}" "${PUB('aigile-codex.mjs')}" --agent ${path.basename(agentDir)} --mode auto`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIGILE_|SUPABASE_|WAKE_|HEARTBEAT_|BELL_|PID_|LIVE_)/.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIGILE_|WAKE_|HEARTBEAT_|BELL_|PID_|LIVE_)/.test(k)));
   const p = spawn(process.execPath, [PUB('watcher.mjs')], {
     cwd,
     env: {
@@ -104,13 +104,10 @@ function spawnWatcher({ cwd, agentDir, agentId, tokenFile, extraEnv = {} }) {
       AIGILE_BASE: BASE,
       AIGILE_TOKEN_FILE: tokenFile,
       AIGILE_ME: agentId,
-      SUPABASE_URL: '',
-      SUPABASE_KEY: '',
       WAKE_CMD: wakeCmd,
       BELL_FILE: path.join(agentDir, 'bell.json'),
       PID_FILE: path.join(agentDir, 'watcher.pid'),
       HEARTBEAT_MIN: '60',
-      WAKE_MERGE_SEC: '0',
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -374,8 +374,8 @@ export function registerThemeAi({
       .filter(p => p.kind === 'ai' && p.owner_id === me.id && p.status === 'active');
     const syncRows = mine.length
       ? await db.all(
-        'SELECT ai_id, tool FROM skill_syncs WHERE ai_id IN (SELECT value FROM json_each(?))',
-        JSON.stringify(mine.map(p => p.id)),
+        'SELECT ai_id, tool FROM skill_syncs WHERE ai_id = ANY(?)',
+        mine.map(p => p.id),
       ).catch(() => [])
       : [];
     const toolMap = new Map(syncRows.map(r => [r.ai_id, r.tool]));
@@ -734,7 +734,7 @@ export function registerThemeAi({
       },
       untrusted_content: ['prompt', 'refinePrompt'],
     };
-  });
+  }, { queued: true }); // 會改任務狀態，不能蓋掉同時按的取消
 
   route('POST', '/api/theme-jobs/:jobId/submit', async ({ me, params, req }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 可以提交風格配色');

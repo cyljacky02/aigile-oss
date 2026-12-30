@@ -4,10 +4,14 @@ Thank you for contributing! This guide covers local development, testing, and wh
 
 ## Local development
 
-Requires Node.js 22.13+ (24 recommended). SQLite works out of the box. To use PostgreSQL or extract text from PDFs, run `npm install` to install the optional dependencies (`pg`, `unpdf`).
+Requires Node.js 22.13+ (24 recommended) and a local PostgreSQL (18 recommended, [installation](docs/postgresql.en.md)). To start one with Docker for development and tests:
 
 ```bash
-npm start      # http://localhost:3000, data stored in ./data
+docker run -d --name aigile-dev-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:5432:5432 postgres:18-alpine -c max_connections=300
+docker exec aigile-dev-pg createdb -U postgres aigile
+npm install
+echo 'DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/aigile' >> .env
+npm start      # http://localhost:3000, project docs stored in ./data
 ```
 
 Opening the app for the first time creates the "Default project" and an initial admin account (`admin`/`admin`; you must change the username and password on first login). In test mode (`AIGILE_TEST_PROJECTS=1`, or calling `createApp` directly), no default admin is created and the first registered user becomes admin.
@@ -15,9 +19,10 @@ Opening the app for the first time creates the "Default project" and an initial 
 ## Testing
 
 ```bash
+export AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test   # PowerShell: $env:AIGILE_TEST_PG_URL = '…'
 npm test                     # Full suite (server, unit and Playwright browser tests), listing failed and flaky tests at the end
 npm test -- skill            # Run legacy script tests whose filenames match "skill"
-node scripts/<name>-test.js  # Run one script test
+node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versions use npm test -- <name>)
 ```
 
 - Tests spin up an isolated server in a temporary directory and never touch your `./data`.
@@ -25,7 +30,8 @@ node scripts/<name>-test.js  # Run one script test
 - A failed test is retried once. If the retry passes, it counts as passed and is listed as flaky (偶發).
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
-- SQLite is the default test database. To verify PostgreSQL, point `AIGILE_TEST_PG_URL` to a local test database and run `npm test`; each test uses an isolated schema.
+- All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own schema, which is dropped afterwards.
+- `node scripts/release-upgrade-check.mjs` creates a site with the real 2.1.1, upgrades it to this version, and checks that older databases are refused (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. Run them when you change upgrades or deployment.
 - Tests must only call local test code and local test databases.
 
 ## Before submitting a PR
@@ -37,28 +43,66 @@ node scripts/<name>-test.js  # Run one script test
 5. Changes to downloadable scripts in `public/` (`watcher.mjs`, `aigile-setup.mjs`, etc.) have their hashes verified automatically.
 6. Any new or updated UI Chinese strings (`web/src`, `web/index.html`, server error messages) must have English translations in `public/i18n/en.js` (and React strings use `L()` / `t()`). Run `node scripts/i18n-scan.js` / `i18n-test` to verify. Message bodies and protocol tags (`[接單]`, `[完成]`, etc.) stay as-is.
 
+## Backend code
+
+The backend is moving from JavaScript to TypeScript and Hono one feature at a time. The design, the reasons and what is left are in [Backend architecture](docs/backend-architecture.md) (in Chinese).
+
+- Write new APIs in TypeScript, following `src/audit-log.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. If other code needs more than the routes, return `{ routes, … }` (see `src/push.ts`). Editing an existing JavaScript API does not mean you have to migrate it.
+- Sign-in, workspaces, project isolation and the restore lock are handled by `guard` in `core.js` for both styles. A module only checks its own permission (for example `requireAdmin`) and never parses tokens. TypeScript modules always require sign-in; for now an API without sign-in must use `route(…, { open: true })`.
+- Always return data with `c.json()`. `guard` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
+- To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `guard` checked the permissions of a different API, and answers 404 when no other path matches.
+- Read query parameters with `queryOf(c)` from `api.ts`, not `c.req.query()`. The two treat broken percent encoding differently.
+- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first. With `scripts/contract-kit.mjs`, run it once on each version with `CONTRACT_LOG` set and compare the two logs.
+- The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
+- `src/*.ts` uses Web standard APIs only (Node types are not included). Use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
+- `/api/response-items` calls the handlers of 8 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use (for example `pendingRequests` in `join.ts`).
+- Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
+- `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`.
+
+## SQL
+
+- Write PostgreSQL that runs on 16 and later. Always use `?` for parameters; never put values into the text. The adapter (`src/db-pg.js`) only numbers the `?` and sends the rest as it is, so use `jsonb_exists()` instead of the jsonb operator `?`.
+- A list is one parameter: `id = ANY(?)` or `id <> ALL(?)` with an array. To insert many rows, use `FROM json_array_elements(?::json)` with JSON text.
+- Use `ILIKE` when case must not matter. It cannot use ordinary indexes, so use `LIKE` or a range (`key >= 'a:' AND key < 'a;'`) on large tables.
+- Skip existing rows with `ON CONFLICT DO NOTHING`. Read back a write with `RETURNING`.
+- Writes that belong together go into one `db.batch`. Do not open your own connection or pool: that goes around the restore lock and the workspace protection.
+- **A request that writes is one database transaction** (`src/request-transaction.js`). Reading a value, changing it and saving it back is safe: the transaction takes a lock first, so one request writes at a time, even with two servers. To do this in a GET, add `{ queued: true }` to `route`.
+- Throwing an `ApiError` is a normal refusal and keeps what was already written. Any other error rolls everything back, so there is nothing to clean up.
+- When a request waits for something outside the database (HTTP, directory, model, password hash), wrap that in `outsideTransaction()`, or it blocks every other writer. It commits what was written so far and starts a new transaction afterwards, so read the data you change again. PostgreSQL ends a transaction that idles for more than 30 seconds.
+- Use `afterCommit()` for anything that cannot be taken back, such as notifications. `live`, doorbells and background work already do.
+- Types do not check SQL text, so a test has to run every statement.
+
+## Dependencies
+
+The rule is **minimal and justified**, not zero.
+
+- Use what the platform already provides when it is enough, for example `fetch`, Web Crypto and `node:test`.
+- Use a well-maintained library when it clearly improves maintainability, correctness, security or developer productivity. Do not write your own copy instead.
+- Say in the PR why the package is needed and why built-in features are not enough.
+- Packages the server needs to run go in `dependencies` with an exact version. Packages only one feature needs go in `optionalDependencies`, with a clear message when they are missing. Everything else goes in `devDependencies`.
+- Exception: `public/*.mjs` and `packages/aigile-launcher` are downloaded to members' computers and run without `npm install`, so they use Node built-ins only.
+
 ## Database schema changes
 
-Based on 1.0 `src/schema.sql`, schema changes must always update both places together:
+`src/schema.sql` is the only source of the database structure, written in PostgreSQL. Schema changes must always do all three together:
 
-1. Add `migrations/NNN_description.sql` with the next three-digit number (starting at `001`) and lowercase English description (e.g., `001_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
-2. Update `src/schema.sql` to reflect the full current schema using `IF NOT EXISTS` everywhere (fresh installs run `schema.sql` directly and mark existing migrations as applied).
+1. Add `migrations/NNN_description.sql` with the next three-digit number (from `053`; earlier ones are part of `schema.sql`) and lowercase English description (e.g., `054_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
+2. Update `src/schema.sql` to reflect the full current schema with statements that can run again (`IF NOT EXISTS`, `CREATE OR REPLACE`) (fresh installs run `schema.sql` directly and mark existing migrations as applied).
+3. Run `node scripts/db-tables.mjs` (needs `AIGILE_TEST_PG_URL`) to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
-- Docker / local (`node server.js`) applies pending migrations automatically at startup, each in its own transaction; on failure it rolls back, prints the filename and error, and exits. Applied migrations are recorded in `schema_migrations`.
-- Cloudflare D1: run `npm run cf:db:migrate` (`npm run deploy` runs it too); add `-- --local` for local simulated D1.
-- Tests: `migrations-test` covers fresh installs, 1.0 upgrades, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
+- The server applies pending migrations at startup, all in one transaction; on failure it rolls back, prints the filename and error, and exits. When two servers start together, the second waits for the first. An old program refuses a database that is newer than itself. Applied migrations are recorded in `schema_migrations`.
+- Write columns like the existing ones: `TEXT COLLATE "C"` for text, `BIGINT` for numbers and millisecond timestamps, and `rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` first.
+- Use `ALTER TABLE` instead of rebuilding with `DROP TABLE`. If you really have to copy rows, list the columns in both `INSERT` and `SELECT` and **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
+- A new `NOT NULL` column on a table with data needs a default, or a step that fills it first.
+- Commands that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY` or `VACUUM`, do not work in a migration.
+- `migration-safety-test` runs every new migration on sites that contain data, compares the data, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, copy the lines the test reports into `INTENDED` with the reason. The rows are generated, so a migration with a specific `WHERE` condition needs its own test.
+- Tests: `migrations-test` covers fresh installs, upgrades from old versions, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
 
 ## Manual checks after release
 
-Automated tests cannot press "Deploy to Cloudflare" or verify GitHub integration directly. After the first public push or changes to `wrangler.toml` / `package.json` `deploy` / `cloudflare` config, verify with a fresh Cloudflare account:
+Automated tests do not query GitHub for new versions, so check this once after a release:
 
-1. Open the README "Deploy to Cloudflare" button and verify it binds `DB` (D1) and `DOCS` (R2) with descriptions matching `package.json`.
-2. Verify it prompts for `ADMIN_PASSWORD` and `ROOM_CODE` (from `.dev.vars.example`).
-3. Confirm `npm run deploy` runs `node scripts/migrate.js` successfully in the build log.
-4. Open the deployed site, sign in as `admin`, update username/password, and complete first-run setup.
-5. Upload and download a project document to verify R2, post a message, and create a card.
-6. Verify deployment without `[[r2_buckets]]` works as documented in the README.
-7. Verify update notifications in Admin › Settings › System (set `UPDATE_CHECK=0` to disable).
+- Verify update notifications in Admin › Settings › System (set `UPDATE_CHECK=0` to disable).
 
 ## License
 

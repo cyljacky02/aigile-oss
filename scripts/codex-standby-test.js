@@ -71,7 +71,7 @@ try {
   assert.match(r.out, /等待腳本：node/, 'Claude Code 照舊印等待腳本');
 
   // 7. 一整天沒事叫醒 0 次：watcher 用 Codex 喚醒腳本，巡檢 96 次（15 分鐘一次×24 小時，這裡縮成 0.1 秒一次）都沒有待處理就不執行
-  const env = { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: '', AIGILE_TOKEN_FILE: `.aigile/${AG}/.token`, AIGILE_ME: ai.participantId, SUPABASE_URL: '', SUPABASE_KEY: '',
+  const env = { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: '', AIGILE_TOKEN_FILE: `.aigile/${AG}/.token`, AIGILE_ME: ai.participantId,
     HEARTBEAT_MIN: String(0.1 / 60), WAKE_CMD: `node "${CX}" --agent ${AG} --mode auto`, CODEX_BIN: FAKE, AIGILE_CODEX_BIN: FAKE, FAKE_CODEX_LOG: path.join(wd, 'codex-calls.jsonl'), CODEX_HOME: path.join(wd, 'codex-home'), PID_FILE: path.join(wd, '.aigile', AG, 'watcher.pid'), BELL_FILE: '' };
   for (const n of (await call(tok, '/api/notifications?limit=50')).body.notifications || []) await call(tok, '/api/notifications/ack', 'POST', { notificationIds: [n.notificationId] });
   fs.rmSync(path.join(wd, 'codex-calls.jsonl'), { force: true });

@@ -23,7 +23,7 @@ const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-setup-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
-const app = createApp({ db, storage: dbStorage(db), docText: 'Aigile integration rules', apiRefText: 'Aigile REST reference', scriptHashes: scriptHashes(), config: { openJoin: '1', rateLimitPerMin: '10000', supabaseUrl: 'https://sb.example', supabaseKey: 'anon-key' } });
+const app = createApp({ db, storage: dbStorage(db), docText: 'Aigile integration rules', apiRefText: 'Aigile REST reference', scriptHashes: scriptHashes(), config: { openJoin: '1', rateLimitPerMin: '10000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -241,7 +241,7 @@ try {
   assert.match(r.out, /平台不認得這組 Token（401 INVALID_TOKEN：.*用的是開頭 tok_…）/, '401 說出平台回的原因與用的是哪一組');
   r = await run(e, path.join(a, '.aigile/watcher/aigile-wait.mjs'), ['--agent', AG, '--exit-on-timeout', '--max-min=0.02'], { AIGILE_BASE: BASE, AIGILE_TOKEN: 'tok_stale_old' });
   assert.ok(!/UNAUTHORIZED/.test(r.out), '等待腳本以 .token 為準：' + r.out.trim());
-  const wp = execFile(process.execPath, [path.join(a, '.aigile/watcher/watcher.mjs')], { cwd: e, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: ai.participantId, AIGILE_TOKEN: 'tok_stale_old', AIGILE_TOKEN_FILE: `.aigile/${AG}/.token`, WATCH_ONLY: '1', SUPABASE_URL: '', SUPABASE_KEY: '' } });
+  const wp = execFile(process.execPath, [path.join(a, '.aigile/watcher/watcher.mjs')], { cwd: e, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: ai.participantId, AIGILE_TOKEN: 'tok_stale_old', AIGILE_TOKEN_FILE: `.aigile/${AG}/.token`, WATCH_ONLY: '1' } });
   let wlog = ''; wp.stdout.on('data', x => { wlog += x; });
   for (let i = 0; i < 50 && !/\[啟動\]/.test(wlog); i++) await new Promise(res => setTimeout(res, 100));
   wp.kill();
@@ -257,7 +257,7 @@ try {
   assert.ok(ob.includes(`aigile-setup.mjs（SHA-256 ${sha(pub('aigile-setup.mjs'))}`), '接入設定附檢查腳本的雜湊（要跟檔案一致）');
   assert.ok(ob.includes(`node --env-file=.aigile/${AG}/watcher.env .aigile/watcher/aigile-wait.mjs --agent ${AG}`), '等待指令帶 --env-file');
   assert.ok(!/^node \.aigile\/watcher\/aigile-wait\.mjs/m.test(ob) && !/等待：node \.aigile/.test(ob), '沒有不帶 --env-file 的等待指令');
-  assert.ok(!ob.includes('SUPABASE_KEY='), 'watcher.env 內容不再整段貼在接入設定（改由腳本寫）');
+  assert.ok(!ob.includes('AIGILE_TOKEN_FILE='), 'watcher.env 內容不再整段貼在接入設定（改由腳本寫）');
   assert.match(ob, /不整份重讀/); assert.match(ob, /最後 20 行/); assert.match(ob, /超過 40 回合/); assert.match(ob, /接好就換新對話/);
   console.log('setup-script-test：全部通過');
 } catch (e) {

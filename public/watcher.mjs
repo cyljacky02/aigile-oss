@@ -1,21 +1,17 @@
 #!/usr/bin/env node
-// Aigile-Switch watcher：零 Token 待機，被指定時才喚醒 AI。零依賴，需要 Node 22+（內建 WebSocket、fetch 串流）。
-// 即時：平台有內建即時通道（本機／Docker 版的 /api/live）就用它；沒有才用 Supabase Realtime；都沒有就只做保底巡檢。
+// Aigile-Switch watcher：零 Token 待機，被指定時才喚醒 AI。零依賴，需要 Node 22+。
+// 即時：連平台的即時通道（/api/live）；站上用 LIVE=0 關掉時只做保底巡檢。
 //
 // 運作：
-//   1. 連平台內建即時通道（/api/live）或 Supabase Realtime 待機，收到「門鈴」（只含 AI 的 ID、時間與簽章，不含內文）。
-//   2. 門鈴要有平台用「自己的 Token」簽的章才算數（不符就略過、不打平台）；
-//      命中自己之後，仍一律先用自己的 Token 查未讀通知數，有待處理才執行喚醒指令。
+//   1. 用自己的 Token 連平台的即時通道待機，收到「門鈴」（不含內文）。
+//   2. 收到之後先查未讀通知數，有待處理才執行喚醒指令。
 //   3. 每 15 分鐘做一次保底巡檢（同一個未讀數呼叫，也是待命心跳，標頭 X-Aigile-Source: watcher）。
 //   4. 連線失敗會記錄原因並以有界退避＋抖動重試；期間仍會保底巡檢，休眠喚醒或 Token 輪替時自動恢復，不會靜默失效。
 //
 // 設定（環境變數，金鑰與 Token 不要進 git、不要貼群組）：
-//   AIGILE_BASE        平台網址，例如 https://<你的 Worker 名稱>.<你的帳號>.workers.dev
+//   AIGILE_BASE        平台網址，例如 https://team.example.com
 //   AIGILE_TOKEN       這個 AI 自己的 Token（或用 AIGILE_TOKEN_FILE 指向存 Token 的檔案）
 //   AIGILE_ME          這個 AI 的 participantId（GET /api/me 可查）
-//   SUPABASE_URL       例如 https://xxxx.supabase.co
-//   SUPABASE_KEY       Supabase 的 anon key
-//   SUPABASE_TOPIC     頻道名稱，要與平台設定相同（預設 aigile-switch）
 //   WAKE_CMD           喚醒指令（依你的 AI 而定，例如 claude -p "請收訊息並處理"、node .aigile/watcher/aigile-codex.mjs …）；只記錄模式可不設
 //   WATCH_ONLY=1       只記錄模式：連線、查未讀數、送待命心跳、寫日誌，不執行喚醒指令；有 BELL_FILE 時仍寫門鈴（等待腳本會醒）
 //   HEARTBEAT_MIN      巡檢／心跳間隔，預設 15 分鐘
@@ -28,14 +24,13 @@
 //                      到上限就先不叫醒，時段過了自動補叫，並私訊所屬人類一次；次數記在門鈴檔，重開 watcher 不歸零
 //                      PO 預設較高：echo 每小時 30、每天 150；Codex 前景同一般角色；其他每小時 6、每天 30（啟動時查 GET /api/me 的角色）。
 //                      上限通知由平台私訊所屬人類（一天一次），不貼專案群組
-//   WAKE_MERGE_SEC     收到門鈴後等幾秒再查（預設 25，0＝不等）：期間新到的通知合併成一次叫醒
 //   WAKE_TIMEOUT_MIN   單次喚醒最多跑幾分鐘，預設 10（0＝不限）；超過就把喚醒指令連同它開的程序停掉，並私訊所屬人類
-// 代理：fetch 可設 NODE_USE_ENV_PROXY=1 搭配 HTTPS_PROXY；WebSocket 若被代理擋住會記錄原因並退回巡檢模式。
+// 代理：fetch 可設 NODE_USE_ENV_PROXY=1 搭配 HTTPS_PROXY。
 import { spawn, execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 const projectRules = import('./aigile-project-rules.mjs').then(m => m.syncProjectApprovalRules, () => null);
-import { createHash, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const env = process.env;
@@ -45,9 +40,6 @@ let TOKEN = '';
 try { if (env.AIGILE_TOKEN_FILE) TOKEN = readFileSync(env.AIGILE_TOKEN_FILE, 'utf8').trim(); } catch {}
 TOKEN = TOKEN || env.AIGILE_TOKEN || '';
 const ME = env.AIGILE_ME || '';
-const SB_URL = (env.SUPABASE_URL || '').replace(/\/+$/, '');
-const SB_KEY = env.SUPABASE_KEY || '';
-const TOPIC = env.SUPABASE_TOPIC || 'aigile-switch';
 const WAKE_CMD = env.WAKE_CMD || '';
 const WATCH_ONLY = env.WATCH_ONLY === '1';
 const HEARTBEAT_MS = (Number(env.HEARTBEAT_MIN) || 15) * 60_000;
@@ -62,7 +54,6 @@ let MAX_HOUR = num(env.WAKE_MAX_PER_HOUR, WAKE_DEFAULTS[WAKE_KIND][0]), MAX_DAY 
 let roleDefaultsLoaded = env.WAKE_MAX_PER_HOUR !== undefined && env.WAKE_MAX_PER_DAY !== undefined;
 // 角色預設（環境變數有設就以環境變數為準）。PO 一輪常被多人找，原本每小時 12 次很快就被暫停
 const ROLE_MAX = { PO: { bell: [30, 150], codex: [30, 180], run: [6, 30] } };
-const MERGE_MS = num(env.WAKE_MERGE_SEC, 25) * 1000;
 const TIMEOUT_MS = num(env.WAKE_TIMEOUT_MIN, 10) * 60_000;
 const LIVE_WATCHDOG_MS = num(env.LIVE_WATCHDOG_MS, 75_000);
 const LIVE_RETRY_BASE_MS = Math.max(250, num(env.LIVE_RETRY_BASE_MS, 5_000));
@@ -948,13 +939,6 @@ async function check(why) {
 }
 
 // 門鈴先等 MERGE_MS 再查，期間再來的門鈴併進同一次（幾十秒內 3 則回覆只叫醒一次）
-let mergeTimer = null, mergedBells = 0;
-function merged(why) {
-  if (MERGE_MS <= 0) return check(why);
-  mergedBells++;
-  if (mergeTimer) return;
-  mergeTimer = setTimeout(() => { mergeTimer = null; const n = mergedBells; mergedBells = 0; check(n > 1 ? `${why}×${n}` : why); }, MERGE_MS);
-}
 
 // ---------- 叫醒上限 ----------
 function capped() {
@@ -1471,39 +1455,14 @@ async function wake(pending, why, fresh, isFollowup = false) {
   });
 }
 
-// ---------- 門鈴簽章 ----------
-// 頻道是公開的，任何拿到 anon key 的人都能送門鈴。平台用「我的 Token」對 doorbell|我的ID|at|n 簽 HMAC；
-// 沒簽章、簽章不符、同一個 n 第二次出現（重播）都略過，不打平台。略過的保底巡檢照樣會補到
-const seenBells = new Set();
-function bellOk(p) {
-  const sig = p?.sigs?.[ME];
-  if (typeof sig !== 'string' || typeof p.at !== 'string' || typeof p.n !== 'string') return false;
-  // 平台只存 Token 的雜湊（h: 開頭），用它簽；還沒升級的平台用 Token 原文簽。兩種都認
-  const mac = key => createHmac('sha256', key).update(`doorbell|${ME}|${p.at}|${p.n}`).digest('hex').slice(0, 32);
-  const same = want => sig.length === want.length && timingSafeEqual(Buffer.from(sig), Buffer.from(want));
-  if (!same(mac('h:' + createHash('sha256').update(TOKEN).digest('hex'))) && !same(mac(TOKEN))) return false;
-  if (seenBells.has(p.n)) return false;
-  seenBells.add(p.n);
-  if (seenBells.size > 500) seenBells.delete(seenBells.values().next().value);
-  return true;
-}
-let badBells = 0, badBellLogAt = 0;
-function badBell() { // 被灌假門鈴時日誌不洗版：最多每 10 分鐘記一行
-  badBells++;
-  if (Date.now() - badBellLogAt < 10 * 60_000) return;
-  badBellLogAt = Date.now();
-  log(`收到 ${badBells} 個簽章不符的門鈴，已略過（平台還沒更新、Token 剛換過、或有人假造門鈴）；保底巡檢照常`);
-  badBells = 0;
-}
-
 const backoffDelay = attempt => {
   const raw = Math.min(60_000, LIVE_RETRY_BASE_MS * (2 ** Math.min(attempt, 4)));
   const jitter = raw * (0.8 + Math.random() * 0.4);
   return Math.round(jitter);
 };
 
-// ---------- 平台內建即時通道（本機／Docker 版：GET /api/live，Server-Sent Events，用自己的 Token）----------
-// 有就優先用：平台推「門鈴」幾秒內醒；斷線採有界退避＋抖動重連，期間照舊保底巡檢。平台沒有（Cloudflare 版回 404）才改連 Supabase
+// ---------- 平台內建即時通道（GET /api/live，Server-Sent Events，用自己的 Token）----------
+// 有就優先用：平台推「門鈴」幾秒內醒；斷線採有界退避＋抖動重連，期間照舊保底巡檢。站上關掉即時通道（LIVE=0）時回 404，只做巡檢
 let liveCtl = null, liveRetry = null, liveUp = false, liveAttempts = 0, liveWorkspacePolling = false;
 async function connectLive() {
   clearTimeout(liveRetry);
@@ -1523,9 +1482,8 @@ async function connectLive() {
   clearTimeout(connectTimer);
   if (liveCtl !== ctl) return;
   if (r.status === 404) {
-    setTransportState({ mode: SB_URL && SB_KEY ? 'supabase' : 'polling', status: SB_URL && SB_KEY ? 'degraded' : 'polling', lastError: null });
-    log('平台沒有內建即時通道，改連 Supabase');
-    return connect();
+    setTransportState({ mode: 'polling', status: 'polling', lastError: null });
+    return log(`平台沒有開即時通道，只做每 ${HEARTBEAT_MS / 60000} 分鐘巡檢`);
   }
   if (r.status === 401) {
     if (await reloadToken()) return connectLive();
@@ -1602,95 +1560,6 @@ function liveFail(reason) {
   liveRetry = setTimeout(connectLive, delayMs);
 }
 
-// ---------- Supabase Realtime（Phoenix 協定）----------
-let ws = null, hb = null, retry = null, refN = 0, wsAttempts = 0, joinTimer = null, missedHb = 0, pendingJoinRef = null, pendingHbRef = null;
-function connect() {
-  if (!SB_URL || !SB_KEY) {
-    setTransportState({ mode: 'polling', status: 'polling', lastError: null });
-    return log(`平台沒有內建即時通道、也沒設 SUPABASE_URL／SUPABASE_KEY，只做每 ${HEARTBEAT_MS / 60000} 分鐘巡檢`);
-  }
-  const url = `${SB_URL.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(SB_KEY)}&vsn=1.0.0`;
-  try { ws = new WebSocket(url); } catch (e) { return fail(`建立連線失敗：${e.message}`); }
-  const curWs = ws;
-  curWs.onopen = () => {
-    if (ws !== curWs) return;
-    log('已連上即時通道，加入頻道', TOPIC);
-    const ref = String(++refN);
-    pendingJoinRef = ref;
-    missedHb = 0;
-    clearTimeout(joinTimer);
-    joinTimer = setTimeout(() => {
-      if (ws === curWs && pendingJoinRef === ref) {
-        log('加入頻道逾時（15 秒無 phx_reply），關閉重連');
-        curWs.close();
-      }
-    }, 15_000);
-    curWs.send(JSON.stringify({ topic: `realtime:${TOPIC}`, event: 'phx_join', ref, join_ref: ref,
-      payload: { config: { broadcast: { self: false, ack: false }, presence: { key: '' }, private: false } } }));
-    clearInterval(hb);
-    hb = setInterval(() => {
-      if (ws !== curWs || curWs.readyState !== 1) return;
-      if (pendingHbRef) {
-        missedHb++;
-        if (missedHb >= 2) {
-          log('Supabase 心跳連續 2 次無回應（半開連線），關閉重連');
-          return curWs.close();
-        }
-      }
-      pendingHbRef = String(++refN);
-      curWs.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: pendingHbRef }));
-    }, 25_000);
-    check('連線後巡檢');
-  };
-  curWs.onmessage = ev => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.event === 'phx_reply') {
-      if (m.ref === pendingHbRef) { pendingHbRef = null; missedHb = 0; return; }
-      if (m.ref === pendingJoinRef) {
-        clearTimeout(joinTimer);
-        pendingJoinRef = null;
-        if (m.payload?.status === 'ok') {
-          wsAttempts = 0;
-          setTransportState({ mode: 'supabase', status: 'connected', lastEventAt: new Date().toISOString(), lastError: null });
-        } else {
-          const detail = JSON.stringify(m.payload?.response || {}).slice(0, 200);
-          log('加入頻道被拒：', detail);
-          setTransportState({ mode: 'supabase', status: 'degraded', lastError: `phx_join rejected: ${detail}` });
-          curWs.close();
-        }
-        return;
-      }
-      if (m.payload?.status === 'error') {
-        log('加入頻道被拒：', JSON.stringify(m.payload.response).slice(0, 200));
-        curWs.close();
-        return;
-      }
-    }
-    if (m.event === 'broadcast' && m.payload?.event === 'doorbell') {
-      const p = m.payload.payload;
-      if (!Array.isArray(p?.ids) || !p.ids.includes(ME)) return;
-      if (bellOk(p)) {
-        runtime.transport.lastEventAt = new Date().toISOString();
-        log('收到門鈴，命中自己');
-        merged('門鈴');
-      } else badBell();
-    }
-  };
-  curWs.onerror = e => log('即時通道錯誤：', e.message || e.type);
-  curWs.onclose = ev => {
-    if (ws !== curWs) return;
-    fail(`即時通道關閉（code ${ev.code} ${ev.reason || ''}）`);
-  };
-}
-function fail(reason) {
-  clearInterval(hb); clearTimeout(joinTimer); ws = null; pendingJoinRef = null; pendingHbRef = null;
-  const delayMs = backoffDelay(wsAttempts++);
-  setTransportState({ mode: 'supabase', status: 'degraded', lastError: reason });
-  log(`${reason}；${Math.round(delayMs / 1000)} 秒後重連，期間每 ${HEARTBEAT_MS / 60000} 分鐘保底巡檢`);
-  clearTimeout(retry);
-  retry = setTimeout(connect, delayMs);
-}
-
 // Per-agent singleton lock around PID_FILE MUST execute BEFORE loading/recovering bell.json or delivery-journal.json
 // so a rejected duplicate watcher never mutates an active watcher's in-flight journal or bell state.
 if (PID_FILE) {
@@ -1736,11 +1605,9 @@ if (PID_FILE) {
 loadBellState();
 recoverDeliveryJournal();
 const bye = () => {
-  clearInterval(hb); clearTimeout(retry); clearTimeout(liveRetry); clearTimeout(joinTimer);
-  clearTimeout(mergeTimer); clearTimeout(capTimer); clearTimeout(uiTimer); clearTimeout(retryTimer); clearTimeout(scanContinueTimer);
+  clearTimeout(liveRetry); clearTimeout(capTimer); clearTimeout(uiTimer); clearTimeout(retryTimer); clearTimeout(scanContinueTimer);
   if (reopenTimer) clearInterval(reopenTimer);
   for (const t of unackedTimers.values()) clearTimeout(t);
-  ws?.close();
   liveCtl?.abort();
   if (PID_FILE) { try { if (readFileSync(PID_FILE, 'utf8').trim() === String(process.pid)) unlinkSync(PID_FILE); } catch {} }
   if (SID_FILE) { try { if (readFileSync(SID_FILE, 'utf8').trim() === SID) unlinkSync(SID_FILE); } catch {} }
@@ -1836,8 +1703,7 @@ async function checkFilesAndReload(why) {
     if (PID_FILE) { try { writeFileSync(PID_FILE, String(next.pid)); } catch {} }
     next.unref();
     log(`[${why}] 偵測到更新，已換新重開（新程序 ${next.pid}），舊程序結束`);
-    clearInterval(hb); clearTimeout(retry); clearTimeout(liveRetry); clearTimeout(mergeTimer); clearTimeout(capTimer); clearTimeout(uiTimer);
-    ws?.close();
+    clearTimeout(liveRetry); clearTimeout(capTimer); clearTimeout(uiTimer);
     liveCtl?.abort();
     setTimeout(() => process.exit(0), 200);
   }
@@ -1856,12 +1722,11 @@ setInterval(() => {
   if (gap > 90_000) {
     log(`偵測到電腦休眠恢復（停了約 ${Math.round(gap / 60_000)} 分鐘），重連即時通道並補查通知`);
     if (runtime.transport.mode === 'sse' && !liveWorkspacePolling) connectLive();
-    else if (runtime.transport.mode === 'supabase') { try { ws?.close(); } catch {} connect(); }
     check('休眠恢復');
   }
 }, 10_000).unref();
 
-connectLive(); // 先試平台內建即時通道，沒有才連 Supabase
+connectLive();
 setInterval(() => { checkFilesAndReload('心跳檢查'); check('保底巡檢'); }, HEARTBEAT_MS);
 setInterval(() => { if (RELOAD_FILE && existsSync(RELOAD_FILE)) checkFilesAndReload('換新通知'); }, 2000).unref();
 if (BELL_FILE) setInterval(() => { writeBell(); checkFilesAndReload('本機心跳'); }, 5 * 60_000); // 本機心跳，不連平台

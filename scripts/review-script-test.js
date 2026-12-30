@@ -16,8 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
+import { removeFixture, stopChild } from './test-process.js';
 import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-r2.js';
+import { memStorage } from '../src/storage-memory.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-review-script-'));
 const home = path.join(dataDir, 'home');
@@ -249,8 +250,8 @@ try {
   assert.ok(ch.files.find(f => f.name === 'a.txt')?.lines?.includes('+TWO'), 'MCP 附上的內容審查者看得到');
   console.log('review-script-test：全部通過（任何主機的 remote、已提交範圍差異、兩版一次送、專案開關、沒附提醒、MCP 共用同一段）');
 } finally {
-  bridge?.kill();
+  await stopChild(bridge);
   server.close();
   await db.close?.();
-  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
+  await removeFixture(dataDir);
 }

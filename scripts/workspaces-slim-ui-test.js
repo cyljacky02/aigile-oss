@@ -103,7 +103,7 @@ try {
 
   // 稽核與儲存頁：平台預設 + 這個工作區同卡對照，無問號
   await js("document.querySelector('[data-adm=\"audit\"]').click()");
-  await until(() => js("!!document.querySelector('[data-retention-pair]')"), 5000, 'retention pair');
+  await until(() => js("!!document.querySelector('[data-retention-pair]') && !document.querySelector('.adm-ttl').innerText.includes('載入中')"), 15000, 'retention pair');
   const ttlText = await js("document.querySelector('.adm-ttl').innerText");
   assert.match(ttlText, /平台預設/);
   assert.match(ttlText, /這個工作區/);

@@ -29,8 +29,7 @@ function ghError(status, token, what) {
   return 'Git 主機讀取失敗（HTTP ' + status + '）';
 }
 
-// Cloudflare Workers 的 fetch 不收 redirect:'error'（只收 follow／manual），正式站會直接報錯。
-// 改用 manual：拿到 3xx（或瀏覽器式的 opaqueredirect）就停，不跟隨，所以讀取金鑰只會送到 api.github.com
+// 不跟隨轉址。用 manual：拿到 3xx（或瀏覽器式的 opaqueredirect）就停，所以讀取金鑰只會送到 api.github.com
 const MANUAL = 'manual';
 function noRedirect(response) {
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) throw new Error('Git 主機要求轉址（HTTP ' + (response.status || '3xx') + '），為了不把讀取金鑰送到別處，已停止讀取');

@@ -8,6 +8,7 @@ import { autoState, resetsOf } from './flow-v2.js';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
 import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
 import { CARD_TYPES, NOTE } from './cards.js';
+import { outsideTransaction } from './request-transaction.js';
 
 const MIN = 60_000, RETRY_MS = 10 * MIN, TIMEOUT_MS = 10_000, OFFLINE_MS = 3 * MIN, MAX_CONNS = 20, MAX_SCRIPTS = 20, BATCH = 10, CLAIM_EXTRA_MS = 2 * MIN;
 const PROJECT_EVENTS = {
@@ -63,10 +64,10 @@ const sameTo = (a, b) => !!a && !!b && a.kind === b.kind && (a.id || '') === (b.
 const parse = (v, d = {}) => { try { return JSON.parse(v) ?? d; } catch { return d; } };
 const settingKey = p => 'flowExt:' + p, scriptKey = id => 'launcherScripts:' + id, statKey = p => 'flowExtStat:' + p;
 const day = (t = Date.now()) => new Date(t + 8 * 3600_000).toISOString().slice(0, 10); // 「今天幾則」照台灣時間
-// 對外網址的規則，兩版共用，用設定切：
-// cloud（平台版）：公開的 https、http 網域；不能直接打 IP（Cloudflare Workers 的 fetch 只能連網域，設得起來也永遠失敗）、不能打內網
-// lan（開源版預設）：http、內網、IP 都可以，因為站台跟要打的系統常在同一個網路
-// strict（開源版，管理員在啟動設定 FLOW_NET=strict 關掉）：只能公開的 https，IP 可以；不能 http、不能打內網
+// 對外網址的規則，管理員在啟動設定用 FLOW_NET 切：
+// cloud：公開的 https、http 網域；不能直接打 IP、不能打內網
+// lan（預設）：http、內網、IP 都可以，因為站台跟要打的系統常在同一個網路
+// strict：只能公開的 https，IP 可以；不能 http、不能打內網
 // 雲端 metadata、帳密寫在網址裡，三種都擋
 export const FLOW_NETS = { cloud: { http: true, ip: false, lan: false }, strict: { http: false, ip: true, lan: false }, lan: { http: true, ip: true, lan: true } };
 export function checkFlowUrl(raw, net = 'cloud') {
@@ -84,7 +85,7 @@ export function checkFlowUrl(raw, net = 'cloud') {
 }
 export const hasExt = flow => !!flow?.steps?.some(s => s.hooks?.length || s.auto);
 
-export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, guard, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt, decrypt, sign, extFetch, net = 'cloud', testOrigin = '', background, createMessage, peopleMap, projectsOf, isManager, isAdmin, roIn, roleNamesIn, cardKey, requireLauncher, sha256, randId, newToken, knownProject, ready, ApiError, invalid, readJson, nowIso }) {
   const deliveries = deliveryStore(db);
   const human = me => { if (me?.kind !== 'human') throw new ApiError(403, 'HUMAN_ONLY', '連線、腳本、開關只有專案負責人能在網頁設，AI 不能動；需要新的連線就發 [需確認] 請專案負責人加'); };
   const extOf = async pj => ({ on: false, sendTitle: false, failTo: null, conns: [], ...(await getJson(settingKey(pj)) || {}) });
@@ -143,9 +144,10 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const snapshot = deliveryRequest({ method, url: `${new URL(chk.url).protocol}//${chk.host}/••••`, headers: h, payload, mask });
     const out = o => ({ ...o, ms: Date.now() - t0, targetHash, ...snapshot });
     try {
-      if (!test && guard) await guard(chk.url);
-      const r = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
-      const response = await captureDeliveryResponse(r, mask);
+      const [r, response] = await outsideTransaction(async () => {
+        const got = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
+        return [got, await captureDeliveryResponse(got, mask)];
+      });
       const result = r.status >= 200 && r.status < 300 ? { ok: true, status: r.status } : { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? '對方要轉到別的網址，不跟' : r.status === 401 || r.status === 403 ? `對方拒收（${r.status}）：金鑰不對` : r.status === 404 ? '網址找不到（404）' : `對方回 ${r.status}`, stop: r.status >= 300 && r.status < 500 && ![408, 425, 429].includes(r.status) };
       return out({ ...result, response });
     } catch (e) {
@@ -191,23 +193,14 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
   // 每條連線最近一次結果、今天幾則（清單上的狀態）；另存一個設定，不跟改連線互相蓋掉
   async function stat(pj, connId, ok, err) {
     try {
-      const d = day(), now = Date.now(), n = ok ? 1 : 0, error = ok ? '' : text(err, 200), key = '$.' + JSON.stringify(connId);
-      const entry = JSON.stringify({ [connId]: { at: now, ok, err: error, day: d, n } });
-      if (db.kind === 'postgres') {
-        await db.run(`INSERT INTO app_settings (key, value) VALUES (?, ?)
-          ON CONFLICT(key) DO UPDATE SET value = jsonb_set(app_settings.value::jsonb, ARRAY[?]::text[],
-            (EXCLUDED.value::jsonb -> CAST(? AS text)) || jsonb_build_object('n',
-              ?::bigint + CASE WHEN app_settings.value::jsonb -> CAST(? AS text) ->> 'day' = ?
-                THEN COALESCE((app_settings.value::jsonb -> CAST(? AS text) ->> 'n')::bigint, 0) ELSE 0 END))::text`,
-          statKey(pj), entry, connId, connId, n, connId, d, connId);
-        return;
-      }
-      await db.run(`INSERT INTO app_settings (key,value) VALUES (?,?)
-        ON CONFLICT(key) DO UPDATE SET value=json_set(app_settings.value, ?, json_object(
-          'at', ?, 'ok', json(?), 'err', ?, 'day', ?, 'n', ? + CASE WHEN json_extract(app_settings.value, ?)=?
-            THEN coalesce(json_extract(app_settings.value, ?),0) ELSE 0 END))`,
-      statKey(pj), entry,
-      key, now, JSON.stringify(ok), error, d, n, key + '.day', d, key + '.n');
+      const d = day(), n = ok ? 1 : 0;
+      const entry = JSON.stringify({ [connId]: { at: Date.now(), ok, err: ok ? '' : text(err, 200), day: d, n } });
+      await db.run(`INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = jsonb_set(app_settings.value::jsonb, ARRAY[?]::text[],
+          (EXCLUDED.value::jsonb -> CAST(? AS text)) || jsonb_build_object('n',
+            ?::bigint + CASE WHEN app_settings.value::jsonb -> CAST(? AS text) ->> 'day' = ?
+              THEN COALESCE((app_settings.value::jsonb -> CAST(? AS text) ->> 'n')::bigint, 0) ELSE 0 END))::text`,
+      statKey(pj), entry, connId, connId, n, connId, d, connId);
     } catch (e) { console.error('flow ext stat failed:', e.message); }
   }
 
@@ -575,7 +568,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const args = [pj, historyCutoff()];
     let where = 'project=? AND created_at>=?';
     if (conn) { where += ' AND conn_id=?'; args.push(conn); }
-    if (!full) { where += ' AND conn_id IN (SELECT value FROM json_each(?))'; args.push(JSON.stringify(visible)); }
+    if (!full) { where += ' AND conn_id = ANY(?)'; args.push(visible); }
     if (before) { where += ' AND (created_at,id)<(?,?)'; args.push(Number(before[1]), before[2]); }
     const rows = await db.all(`SELECT id, conn_id, conn_name, kind, event, state, card_key, tries, replayable, updated_at, created_at
       FROM flow_deliveries WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 21`, ...args);
@@ -604,7 +597,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     await deliveries.queue({ id, project: pj, conn_id: c.id, conn_name: c.name, kind: 'replay', event: r.event,
       card_seq: r.card_seq, card_key: r.card_key, max_tries: 1, created_at: Date.now(),
       input: { payload: saved.body, targetHash: r.target_hash, method: saved.method } });
-    background(sendDelivery(id));
+    background(() => sendDelivery(id));
     return { id, state: 'queued' };
   });
 
@@ -668,11 +661,11 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
       for (const [s, r, why] of autoRows) {
         if (!done.includes(r)) continue;
         await ev(c, s.id, 'autoRun', { run: r.id });
-        if (why) { await ev(c, s.id, 'autoFail', { run: r.id, final: true, note: why, kind: 'direct' }); await log(c, `流程「${s.name}」自動步驟沒有跑：${why}`); background(askPeople(c, s, why).then(() => recalc(c))); }
+        if (why) { await ev(c, s.id, 'autoFail', { run: r.id, final: true, note: why, kind: 'direct' }); await log(c, `流程「${s.name}」自動步驟沒有跑：${why}`); background(() => askPeople(c, s, why).then(() => recalc(c))); }
         Object.assign(steps.find(y => y.stepId === s.id).auto, { state: why ? 'failed' : 'running', run: r.id, tries: 1, ...(why ? { result: why, failKind: 'direct' } : {}) });
       }
       const go = done.filter(r => r.state === 'queued' && r.kind !== 'script');
-      if (go.length) background((async () => { for (const r of go) await send(r.id); })());
+      if (go.length) background(async () => { for (const r of go) await send(r.id); });
     }
     let lead = null;
     for (const s of steps) {
@@ -727,21 +720,13 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     if (recent.length !== 3 || recent.some(row => row.state !== 'failed')) return;
     const k = settingKey(pj);
     // 改目前設定裡這一條，避免以舊設定蓋掉管理員剛儲存的其他連線。
-    const changed = db.kind === 'postgres'
-      ? await db.run(`UPDATE app_settings a SET value = jsonb_set(a.value::jsonb,
+    const changed = await db.run(`UPDATE app_settings a SET value = jsonb_set(a.value::jsonb,
           ARRAY['conns', (j.i - 1)::text], j.conn || jsonb_build_object('enabled', false, 'offAuto', true, 'offAt', ?::text))::text
           FROM LATERAL jsonb_array_elements((SELECT value::jsonb FROM app_settings WHERE key = ?) -> 'conns')
             WITH ORDINALITY AS j(conn, i)
           WHERE a.key = ? AND a.value::jsonb -> 'conns' -> ((j.i - 1)::int) = j.conn
             AND j.conn ->> 'id' = ? AND j.conn ->> 'autoPause' IN ('true','1')
-            AND COALESCE(j.conn ->> 'enabled', 'true') IN ('true','1')`, nowIso(), k, k, conn.id)
-      : await db.run(`UPDATE app_settings SET value=(
-      SELECT json_set(app_settings.value, j.fullkey || '.enabled', json('false'), j.fullkey || '.offAuto', json('true'), j.fullkey || '.offAt', ?)
-      FROM json_each(app_settings.value, '$.conns') j WHERE json_extract(j.value, '$.id')=?
-        AND json_extract(j.value, '$.autoPause')=1 AND coalesce(json_extract(j.value, '$.enabled'),1)=1)
-      WHERE key=? AND EXISTS (SELECT 1 FROM json_each(app_settings.value, '$.conns') j
-        WHERE json_extract(j.value, '$.id')=? AND json_extract(j.value, '$.autoPause')=1
-          AND coalesce(json_extract(j.value, '$.enabled'),1)=1)`, nowIso(), conn.id, k, conn.id);
+            AND COALESCE(j.conn ->> 'enabled', 'true') IN ('true','1')`, nowIso(), k, k, conn.id);
     if (changed.changes) await db.run('INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)',
       pj, nowIso(), 'system', `連線「${conn.name}」連續 3 筆失敗，已自動暫停`);
   }
@@ -878,7 +863,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
       if (r.dedupe.startsWith('h:') && to && !sameTo(to, parse(r.ref)) && !(to.kind === 'conn' && !k.x.on)) {
         const now = Date.now(), n = { id: randId('run'), project: c.project, card_seq: c.seq, step_id: s.id, kind: 'notify', ev: 'notifyFail', ref: JSON.stringify(to), dedupe: `f:${c.seq}:${s.id}:notify:${r.id}`, state: 'queued', max_tries: 3, next_at: now, created_at: now, updated_at: now };
         const added = await db.run(`INSERT INTO flow_runs (${Object.keys(n).join(', ')}) VALUES (${Object.keys(n).map(() => '?').join(',')}) ON CONFLICT (dedupe) DO NOTHING`, ...Object.values(n));
-        if (added.changes) background(send(n.id));
+        if (added.changes) background(() => send(n.id));
       }
       return true;
     }
@@ -1015,8 +1000,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
   // ---- 排程：重送、撿回送到一半的、逾時 ----
   async function tick(now = Date.now()) {
     const rows = await db.all(`SELECT * FROM flow_runs WHERE state IN ${OPEN} AND next_at <= ? ORDER BY next_at LIMIT ${BATCH}`, now);
-    // 免費 Worker 的 D1 查詢與 fetch 額度共享單次調用。卡片背景有既有流量，
-    // 新投遞佇列每輪最多四筆，避免同一輪盡量把上限用滿。
+    // 投遞一筆一筆送，每筆可能等到逾時：每輪最多四筆，不拖住同一輪的其他排程工作。
     const outbound = await deliveries.due(now, Math.max(1, Math.min(4, BATCH - rows.length)));
     await deliveries.expire(now);
     if (!rows.length && !outbound.length) return 0;

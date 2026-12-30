@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { testToken } from './test-token.js';
 import { createApp } from '../src/core.js';
-import { openNodeDb } from '../src/db-node.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 
-const db = openNodeDb(':memory:');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-member-intro-'));
+const db = await openTestDb(path.join(dir, 'switch.db'));
 const [a,b] = (await db.all('SELECT id FROM projects ORDER BY created_at,id')).map(r=>r.id);
 const app = createApp({db, storage:dbStorage(db),docText:'',config:{openJoin:'1',rateLimitPerMin:'100000'}});
 async function call(user,path,method='GET',data) {
@@ -20,7 +24,7 @@ async function join(name,projects) {
 }
 try {
   const admin = await join('TestAdmin',[a]), author = await join('TestProfile',[a,b]), lead = await join('TestLead',[a]), outsider = await join('TestVisitor',[]);
-  await db.run("INSERT OR REPLACE INTO app_settings(key,value) VALUES ('project_leaders',?)",JSON.stringify({[a]:[lead.id]}));
+  await db.run("INSERT INTO app_settings(key,value) VALUES ('project_leaders',?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",JSON.stringify({[a]:[lead.id]}));
   const path = '/api/participants/'+author.id+'/intro';
   const edit = (user,edits) => call(user,path,'PATCH',{edits});
   const fields = [{field:'skills',value:'shared'},{field:'responsibility',project:b,value:'private-project'}];
@@ -95,4 +99,4 @@ try {
   assert.equal((await call(author,path)).body.fields.find(r => r.field==='skills').value,'new');
   assert.ok((await call(author,choice,'POST',{resolution:'reject'})).status >= 400);
   console.log('Member intro access, notification, summary and suggestion checks passed');
-} finally { db.close(); }
+} finally { await db.close(); fs.rmSync(dir, { recursive: true, force: true }); }

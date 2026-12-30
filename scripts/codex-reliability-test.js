@@ -1,6 +1,6 @@
 // Regression & acceptance test suite for Issue #179 (Codex CLI reliability & UX hardening).
 // Covers T01-T13 using REAL platform HTTP/MCP server + real watcher.mjs + real aigile-codex.mjs +
-// real aigile-codex-ui.mjs + real loopback WebSocket Codex App Server fixtures & Supabase WS mock.
+// real aigile-codex-ui.mjs + real loopback WebSocket Codex App Server fixtures.
 // Usage: node scripts/codex-reliability-test.js
 import './test-home.mjs';
 import assert from 'node:assert/strict';
@@ -94,7 +94,7 @@ const procs = [];
 const fixtures = [];
 function spawnWatcher({ cwd, agentDir, agentId, tokenFile, extraEnv = {} }) {
   const wakeCmd = `"${process.execPath}" "${PUB('aigile-codex.mjs')}" --agent ${path.basename(agentDir)} --mode auto`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIGILE_|SUPABASE_|WAKE_|HEARTBEAT_|BELL_|PID_)/.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIGILE_|WAKE_|HEARTBEAT_|BELL_|PID_)/.test(k)));
   const p = spawn(process.execPath, [PUB('watcher.mjs')], {
     cwd,
     env: {
@@ -102,13 +102,10 @@ function spawnWatcher({ cwd, agentDir, agentId, tokenFile, extraEnv = {} }) {
       AIGILE_BASE: BASE,
       AIGILE_TOKEN_FILE: tokenFile,
       AIGILE_ME: agentId,
-      SUPABASE_URL: '',
-      SUPABASE_KEY: '',
       WAKE_CMD: wakeCmd,
       BELL_FILE: path.join(agentDir, 'bell.json'),
       PID_FILE: path.join(agentDir, 'watcher.pid'),
       HEARTBEAT_MIN: '60',
-      WAKE_MERGE_SEC: '0',
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -241,55 +238,6 @@ try {
     await wA.stop(); await wB.stop();
     await fixA.close(); await fixB.close();
     console.log('✓ T02/T03/T04/T09: dual-agent isolation, simultaneous dispatch, busy queue, closed/reopen passed');
-  }
-
-  // --- T05: Supabase phx_join rejection triggers reconnect ---
-  {
-    let wsConns = 0;
-    const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-    const encodeText = s => {
-      const b = Buffer.from(s, 'utf8');
-      return Buffer.concat([Buffer.from([0x81, b.length]), b]);
-    };
-    const sbServer = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
-    sbServer.on('upgrade', (req, sock) => {
-      sock.on('error', () => {});
-      wsConns++;
-      const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
-      sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-      let replied = false;
-      sock.on('data', () => {
-        if (replied) { try { sock.end(); } catch {} return; }
-        replied = true;
-        // Reject first join, accept second join!
-        const status = wsConns === 1 ? 'error' : 'ok';
-        const ref = String(wsConns);
-        sock.write(encodeText(JSON.stringify({ event: 'phx_reply', ref, payload: { status, response: status === 'error' ? { reason: 'unauthorized' } : {} } })));
-      });
-    });
-    await new Promise(resolve => sbServer.listen(0, '127.0.0.1', resolve));
-    const sbUrl = `http://127.0.0.1:${sbServer.address().port}`;
-    const noLiveSrv = http.createServer((req, res) => {
-      if (req.url === '/api/live') { res.writeHead(404); return res.end('{}'); }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      if (req.url === '/api/me') return res.end(JSON.stringify({ participantId: 'p_sb', memberType: 'ai' }));
-      res.end(JSON.stringify({ pending: 0, wake: 0 }));
-    });
-    await new Promise(resolve => noLiveSrv.listen(0, '127.0.0.1', resolve));
-    const nlBase = `http://127.0.0.1:${noLiveSrv.address().port}`;
-    const cwd = fs.mkdtempSync(path.join(tmp, 'sb-join-'));
-    const dir = path.join(cwd, '.aigile', 'PG_SB');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, '.token'), 'sb_tok_1234567890');
-    const w = spawnWatcher({
-      cwd, agentDir: dir, agentId: 'p_sb', tokenFile: path.join(dir, '.token'),
-      extraEnv: { AIGILE_BASE: nlBase, SUPABASE_URL: sbUrl, SUPABASE_KEY: 'anon-key', LIVE_RETRY_BASE_MS: '300' },
-    });
-    await until(() => wsConns >= 2 && /加入頻道被拒/.test(w.log()), 8000, 'T05 Supabase join rejection reconnects');
-    await w.stop();
-    sbServer.close();
-    noLiveSrv.close();
-    console.log('✓ T05: Supabase phx_join error triggers reconnect');
   }
 
   // --- T06: Bridge failure circuit breaker (0 wake quota consumed) & ambiguous turn/start (no duplicate resend) ---

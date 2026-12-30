@@ -119,14 +119,13 @@ export function createCardReleases({ db, nowIso, ApiError, invalid, load, pub, p
     const guard = `EXISTS (SELECT 1 FROM cards WHERE seq = ? AND version = ?)
       AND EXISTS (SELECT 1 FROM cards WHERE seq = ? AND is_release = 1 AND status <> '已取消')
       AND (SELECT COUNT(*) FROM eligible) = ?
-      AND NOT EXISTS (SELECT 1 FROM eligible WHERE (CAST(seq AS TEXT) || ':' || CAST(version AS TEXT)) NOT IN
-        (SELECT value FROM json_each(?)))`;
-    const guardArgs = [row.seq, row.version, target.seq, cards.length, JSON.stringify(cards.map(c => `${c.seq}:${c.version}`))];
+      AND NOT EXISTS (SELECT 1 FROM eligible WHERE (CAST(seq AS TEXT) || ':' || CAST(version AS TEXT)) <> ALL(?))`;
+    const guardArgs = [row.seq, row.version, target.seq, cards.length, cards.map(c => `${c.seq}:${c.version}`)];
     const changes = await db.batch([
       parentLock(row.project, at),
       lock(row.project, at),
-      ['UPDATE cards SET version = version WHERE seq IN (SELECT value FROM json_each(?))',
-        [JSON.stringify([row.seq, target.seq, ...cards.map(c => c.seq)])]],
+      ['UPDATE cards SET version = version WHERE seq = ANY(?)',
+        [[row.seq, target.seq, ...cards.map(c => c.seq)]]],
       [`${family} INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT seq, ?, ?, ?, ? FROM eligible WHERE ${guard}`,
         [...familyArgs, at, me.id, me.kind === 'human' ? '網頁' : 'API', `上線版本改為 ${pub(target)}`, ...guardArgs]],
       [`${family} UPDATE cards SET release_card_seq = ?, updated_at = ?, version = version + 1

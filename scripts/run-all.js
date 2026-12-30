@@ -8,7 +8,7 @@ import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.j
 //   npm test -- c341 s4      只跑檔名含這些字的
 //   npm test -- --no-retry   沒過不自動重跑（預設沒過會重跑一次，重跑過了算通過，另外列為「偶發」）
 // 環境變數 TEST_TIMEOUT_SEC：單一測試最多跑幾秒，預設 300；逾時算失敗
-// 環境變數 AIGILE_TEST_PG_URL：改在 Postgres 跑同一套（要先 npm install；只准本機或 CI 的 postgres 服務），
+// 環境變數 AIGILE_TEST_PG_URL（必填）：測試用的 Postgres，只准本機或 CI 的 postgres 服務，
 //   例：AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test npm test
 //   每次 runner 使用自己的 schema 前綴，跑完只清這次建立的 schema
 import fs from 'node:fs';
@@ -17,14 +17,18 @@ import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都�
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
+import { connectPg, testSchemaPrefix } from '../src/db-pg.js';
+import { TEST_PG_URL } from './test-db.js';
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-run-')); // 這次全套專用的暫存資料夾：測試的暫存檔都放這裡，跑完找殘留程序只認這個資料夾（不會停到別人同時在跑的測試）
-const PG_URL = process.env.AIGILE_TEST_PG_URL;
 const BYPASS_REPORT = path.join(RUN_TMP, 'card-state-bypass.txt');
 process.env.AIGILE_CARD_STATE_REPORT = BYPASS_REPORT;
 const HOME_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-home-')); // 接入檢查會寫 ~/.aigile/，測試用暫存的家目錄
 const CODEX_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-codexhome-')); // Codex 版會改 ~/.codex/config.toml，測試用暫存的
 const GEMINI_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-geminihome-')); // Antigravity CLI 的 ~/.gemini 也隔離
 const COPILOT_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-copilothome-')); // Copilot CLI 版會改 ~/.copilot/mcp-config.json，也隔離
+
+// Node 22.13–22.17 要加這個參數，測試才能直接 import src/ 的 .ts（伺服器自己有 src/ts-loader.js）
+if (!process.features.typescript) process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS} --experimental-strip-types`;
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const filters = process.argv.slice(2).filter(a => !a.startsWith('-'));
@@ -58,19 +62,14 @@ const run = f => new Promise(resolve => {
   p.on('close', code => { root.end = Date.now(); clearTimeout(timer); resolve({ f, ok: code === 0 && !timedOut, code, timedOut, sec: ((Date.now() - started) / 1000).toFixed(1), out }); });
 });
 
-// Postgres 模式：子 runner 或其他平行測試各有自己的命名空間。
+// 子 runner 或其他平行測試各有自己的命名空間
 async function dropTestSchemas() {
-  const { assertTestPgUrl, testSchemaPrefix } = await import('../src/db-pg.js');
-  const { default: pg } = await import('pg');
-  const c = new pg.Client({ connectionString: assertTestPgUrl(PG_URL) });
-  await c.connect();
+  const c = await connectPg(TEST_PG_URL);
   try {
     const { rows } = await c.query('SELECT nspname FROM pg_namespace WHERE nspname ~ $1', [`^${testSchemaPrefix(RUN_TMP)}[0-9a-f]{20}$`]);
     for (const r of rows) await c.query(`DROP SCHEMA "${r.nspname}" CASCADE`);
   } finally { await c.end(); }
 }
-if (PG_URL) console.log('資料庫：Postgres（AIGILE_TEST_PG_URL）\n');
-
 const SLOW_FIRST = ['codex-hardening-test.js', 'user-text-i18n-ui-test.js', 'user-text-exact-i18n-ui-test.js', 'launcher-stop-ui-test.js', 'wait-no-exit-test.js', 'directory-admission-test.js', 'codex-reliability-test.js', 'flow-v2-test.js', 'launcher-machine-test.js']; // 2026-12-24 本機與 CI 最慢的幾支
 const failed = [], flaky = [], skippedBrowser = [];
 const t0 = Date.now();
@@ -103,7 +102,7 @@ const bypass = fs.existsSync(BYPASS_REPORT) ? [...new Set(fs.readFileSync(BYPASS
 for (const line of bypass) console.log(`  ✗ ${line}`);
 const left = await sweepLeftovers(t0);
 console.log(`\n${files.length - failed.length}/${files.length} 通過，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒${skippedBrowser.length ? `；略過 ${skippedBrowser.length} 支畫面測試（找不到 Chrome／Edge）` : ''}${failed.length ? `；沒過：${failed.join('、')}` : ''}${flaky.length ? `；偶發（重跑才過）：${flaky.join('、')}` : ''}${left}`);
-if (PG_URL) await dropTestSchemas();
+await dropTestSchemas();
 if (flaky.length && process.env.AIGILE_FLAKY_REPORT) fs.writeFileSync(process.env.AIGILE_FLAKY_REPORT, flaky.join('\n')); // 給 test-all.js 在最後列出
 process.exitCode = failed.length || bypass.length ? 1 : 0;
 

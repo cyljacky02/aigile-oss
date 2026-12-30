@@ -5,14 +5,14 @@
 // 4. 自己提、自己決定（沒人可通知）但有附檔 → 照樣發一則（只留紀錄），檔案才看得到；沒附檔照舊不發
 // 5. 暫緩帶 fileIds
 // 6. 交接帶 fileIds：[交接] 那則掛 2 個檔；人類紀錄卡交接帶 fileIds → 400，卡片不動
-// 本機暫存資料庫（設 AIGILE_TEST_PG_URL 時是本機 Postgres），不連任何站。用法：node scripts/paste-attach-test.js
+// 本機暫存資料庫，不連任何站。用法：node scripts/paste-attach-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
-import { openTestDb, TEST_PG_URL } from './test-db.js';
+import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
@@ -142,7 +142,7 @@ try {
   assert.equal(r.status, 400, '6 人類紀錄交接不發訊息，不能附檔：' + JSON.stringify(r.body));
   assert.equal((await req(lin.token, `/api/cards/${note.cardId}`)).body.owner?.participantId, LIN, '6 卡片不動');
 
-  console.log(`paste-attach-test：全部通過（${TEST_PG_URL ? 'Postgres' : 'SQLite'}）`);
+  console.log('paste-attach-test：全部通過');
 } catch (e) {
   console.error('paste-attach-test 失敗：', e.stack || e.message);
   process.exitCode = 1;

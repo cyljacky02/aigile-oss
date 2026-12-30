@@ -84,7 +84,7 @@ export function registerFlowDelegation({ db, route, requireHuman, readJson, peop
   async function history(me, id = null) {
     const events = await db.all(`SELECT e.value, e.at, c.project, c.proj_no, c.title
       FROM card_step_events e JOIN cards c ON c.seq = e.card_seq
-      WHERE e.ev IN ('approve', 'confirm', 'choose') AND e.value LIKE ? ESCAPE '!' ORDER BY e.seq DESC`,
+      WHERE e.ev IN ('approve', 'confirm', 'choose') AND e.value ILIKE ? ESCAPE '!' ORDER BY e.seq DESC`,
     `%"onBehalf":"${escapeLike(me.id)}"%`);
     return events.flatMap(event => {
       try {

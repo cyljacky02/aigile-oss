@@ -65,7 +65,6 @@ try {
     `WAKE_CMD=node ${wakeScript.replace(/\\/g, '/')}`,
     `PID_FILE=${pidFile.replace(/\\/g, '/')}`,
     `HEARTBEAT_MIN=${hb}`,
-    'WAKE_MERGE_SEC=0',
   ].join('\n') + '\n');
   writeEnv(0.03);
 

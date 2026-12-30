@@ -42,8 +42,8 @@ try {
   assert.equal((await st(two, a23)).tokenExpiringSoon, false, '設定成 2 小時 → 23 小時不提醒');
   assert.equal((await call(app, boss.token, '/api/team-status')).body.tokenWarnHours, 24, '回傳目前門檻（網頁說明用）');
 
-  // 兩種部署都接得到設定；規格寫明門檻
-  for (const f of ['../server.js', '../worker.js']) assert.match(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), /tokenWarnHours: (process\.)?env\.TOKEN_WARN_HOURS/, f + ' 接 TOKEN_WARN_HOURS');
+  // server.js 接得到設定；規格寫明門檻
+  assert.match(fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8'), /tokenWarnHours: process\.env\.TOKEN_WARN_HOURS/, 'server.js 接 TOKEN_WARN_HOURS');
   assert.match((fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8')), /到期前 24 小時[^\n]{0,20}Token 快到期/, '規格寫明 24 小時');
   console.log('token-warn-test：全部通過');
 } catch (e) {

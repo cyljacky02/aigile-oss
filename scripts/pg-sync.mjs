@@ -1,44 +1,22 @@
-// 測試用：在子程序跑一句 SQL（Postgres），讓 browser-kit 的 get／sql 在 Postgres 模式也能同步呼叫。
-// 只給 scripts/browser-kit.js 用：stdin 收 JSON { dir, op: 'get'|'all'|'run', sql, args }，stdout 印結果的 JSON。
-// 連線只用 AIGILE_TEST_PG_URL（assertTestPgUrl 檢查只准本機），schema 由 startServer 先建好，這裡只連單一 Client 免每次重跑 migratePg 與開 Pool。
-import pg from 'pg';
-import { assertTestPgUrl, testSchemaFor } from '../src/db-pg.js';
-import { queryToPg } from '../src/sql-pg.js';
+// 測試的同步查詢（browser-kit.js 的 get／sql／openStageDb）：這支在 worker 執行緒連資料庫，主執行緒用 Atomics.wait 停著等結果。
+// 一次只留一條連線：換到別的暫存資料夾就關掉重連。連線規則（只准本機、schema 由資料夾決定）見 test-db.js
+import { workerData } from 'node:worker_threads';
+import { peekTestDb } from './test-db.js';
 
-const types = {
-  getTypeParser(oid, format) {
-    if (oid === 20 || oid === 1700) return v => (v === null ? null : Number(v));
-    if (oid === 16) return v => (v === 't' ? 1 : 0);
-    const base = pg.types.getTypeParser(oid, format);
-    if (oid === 17) return v => { const b = base(v); return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); };
-    return base;
-  },
-};
-
-let input = '';
-for await (const chunk of process.stdin) input += chunk;
-const { dir, op, sql, args } = JSON.parse(input);
-const schema = testSchemaFor(dir);
-const c = new pg.Client({
-  connectionString: assertTestPgUrl(process.env.AIGILE_TEST_PG_URL || ''),
-  types,
-  options: `-c search_path="${schema}"`,
+const { done, port } = workerData;
+let opened = '', db = null;
+port.on('message', async ({ file, op, sql, args }) => {
+  let reply;
+  try {
+    if (opened !== file) {
+      opened = '';
+      await db?.close();
+      db = await peekTestDb(file);
+      opened = file;
+    }
+    reply = { value: await db[op](sql, ...args) };
+  } catch (e) { reply = { error: e.message }; }
+  port.postMessage(reply);
+  Atomics.store(done, 0, 1);
+  Atomics.notify(done, 0);
 });
-await c.connect();
-try {
-  const t = queryToPg(sql);
-  const values = args.map((v, i) => {
-    if (t.arrays.includes(i)) return typeof v === 'string' ? JSON.parse(v) : v;
-    if (typeof v === 'number' && !Number.isInteger(v) && Number.isFinite(v)) return Math.round(v);
-    return v === undefined ? null : v;
-  });
-  const r = await c.query(t.text, values);
-  let out;
-  if (op === 'get' || op === 'all') {
-    for (const row of r.rows) delete row.rowid;
-    out = op === 'all' ? r.rows : r.rows[0] ?? null;
-  } else {
-    out = { changes: r.rowCount ?? 0 };
-  }
-  process.stdout.write(JSON.stringify(out));
-} finally { await c.end(); }

@@ -1,4 +1,4 @@
-// 網頁與 API 的安全標頭（server.js、worker.js、core.js 共用；Workers 的靜態檔另見 public/_headers）
+// 網頁與 API 的安全標頭（server.js、core.js 共用）
 // CSP：只執行本站與兩個固定來源的腳本（cdnjs 的 QR Code、Cloudflare Turnstile）；不能被別的網站用 iframe 嵌入、不能改 <base>
 // style-src 要 'unsafe-inline'：版面有用 style 屬性（顏色、頭像圖）；腳本沒有 inline，所以 script-src 不開
 export const CSP = [
