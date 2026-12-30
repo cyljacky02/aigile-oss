@@ -265,7 +265,7 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 | `DATA_DIR` | `./data` | 專案文件和自動產生的主密鑰放這裡 |
 | `DATABASE_URL` | 必填 | PostgreSQL 的連線字串 `postgres://使用者:密碼@主機:5432/資料庫`。Docker 用內附的資料庫時自動帶入。見「資料庫」 |
 | `DATABASE_SCHEMA` | 空 | 把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
-| `PG_POOL_MAX` | `10` | 最多同時開幾條連線 |
+| `PG_POOL_MAX` | `20` | 最多同時開幾條連線 |
 | `FLOW_NET` | `lan` | 自動流程的連線範圍。`lan` 允許內網，`cloud` 只允許公網網域，`strict` 只允許公網 HTTPS。 |
 | `ADMIN_PASSWORD` | `admin` | 預設管理員（帳號 admin）的初始密碼；只在新站第一次啟動時用，第一次登入一定要改。公開部署請先設 |
 | `ROOM_CODE` | 空 | 群組密碼初始值：設定後，每個人自己註冊都要輸入（公開部署建議設）。管理頁改過就以管理頁為準 |

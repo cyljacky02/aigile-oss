@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS participants (
   updated_at TEXT COLLATE "C" NOT NULL,
   last_seen_at BIGINT NOT NULL DEFAULT 0,
   standby_at BIGINT NOT NULL DEFAULT 0,  -- watcher 最近一次待命心跳
-  wake_day TEXT COLLATE "C" NOT NULL DEFAULT '',       -- 叫醒次數算到哪一天（台灣日期 YYYY-MM-DD；migrations/002）
+  wake_day TEXT COLLATE "C" NOT NULL DEFAULT '',       -- 叫醒次數算到哪一天（台灣日期 YYYY-MM-DD）
   wake_count BIGINT NOT NULL DEFAULT 0,   -- wake_day 那天叫醒幾次
   wake_at BIGINT NOT NULL DEFAULT 0,      -- 最近一次叫醒（0＝從沒回報過）
   projects TEXT COLLATE "C" NOT NULL DEFAULT ''  -- 所屬專案（逗號分隔，至少一個）
@@ -643,7 +643,7 @@ CREATE TABLE IF NOT EXISTS kb_pages (
   deleted_by TEXT COLLATE "C"
 );
 CREATE INDEX IF NOT EXISTS idx_kb_pages ON kb_pages (project, status, deleted_at);
--- 審查者（migrations/007_card_reviews.sql）
+-- 審查者
 CREATE TABLE IF NOT EXISTS review_change_parts (
   rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
   card_seq BIGINT NOT NULL,
@@ -679,7 +679,7 @@ CREATE TABLE IF NOT EXISTS card_reviews (
   is_code BIGINT,                     -- 送審時：1＝程式卡、0＝作者改成不是程式卡
   message_id TEXT COLLATE "C",                     -- 這一輪的送審訊息（送審、通過、要改都記；一輪＝一則送審訊息）
   at TEXT COLLATE "C" NOT NULL,
-  model TEXT COLLATE "C"                           -- 做這件事的 AI 當時回報的模型（migrations/009_review_models.sql；人或沒回報＝NULL）
+  model TEXT COLLATE "C"                           -- 做這件事的 AI 當時回報的模型（人或沒回報＝NULL）
 );
 CREATE INDEX IF NOT EXISTS idx_card_reviews_card ON card_reviews (card_seq, at);
 CREATE INDEX IF NOT EXISTS idx_card_reviews_reviewer ON card_reviews (reviewer_id, ev);
@@ -715,7 +715,7 @@ CREATE INDEX IF NOT EXISTS idx_card_attachments_card ON card_attachments(card_se
 CREATE INDEX IF NOT EXISTS idx_card_msgs_card ON card_msgs (card_seq);
 CREATE INDEX IF NOT EXISTS idx_card_log_claims ON card_log (card_seq, at, by_id, via) WHERE via IN ('認領', '交接');
 CREATE INDEX IF NOT EXISTS idx_card_log_merged ON card_log (text) WHERE text LIKE '已整理到 %';
--- 卡片關聯（migrations/015_card_links.sql）：blocked_by＝from 要等 to 做完；related 存成 from_seq < to_seq
+-- 卡片關聯：blocked_by＝from 要等 to 做完；related 存成 from_seq < to_seq
 CREATE TABLE IF NOT EXISTS card_links (
   rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
   from_seq BIGINT NOT NULL REFERENCES cards(seq),
@@ -942,7 +942,7 @@ CREATE TABLE IF NOT EXISTS card_steps (
   status TEXT COLLATE "C" NOT NULL,
   revision BIGINT NOT NULL,
   reason TEXT COLLATE "C",
-  sha TEXT COLLATE "C",                            -- 「回報 SHA」標完成時帶的 40 碼 SHA（migrations/023）
+  sha TEXT COLLATE "C",                            -- 「回報 SHA」標完成時帶的 40 碼 SHA
   by_id TEXT COLLATE "C" NOT NULL,
   at TEXT COLLATE "C" NOT NULL,
   PRIMARY KEY (card_seq, flow_id, step_id)

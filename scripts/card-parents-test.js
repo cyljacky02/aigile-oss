@@ -1,26 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { startKit, until, findBrowser } from './browser-kit.js';
-import { emptySchema } from './test-db.js';
 
-// In-flight legacy joins retain nesting, skip excluded joins, and cannot create a cycle.
-const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-legacy-parents-')), { pool, rows } = await emptySchema(legacyDir);
-try {
-  await pool.query(`
-    CREATE TABLE cards (seq BIGINT PRIMARY KEY, project TEXT, status TEXT, type TEXT, version BIGINT);
-    CREATE TABLE card_step_events (seq BIGINT PRIMARY KEY, card_seq BIGINT, step_id TEXT, ev TEXT, value TEXT, round BIGINT);
-    INSERT INTO cards VALUES (1,'p','待處理','工作',0),(2,'p','待處理','工作',0),(3,'p','待處理','工作',0),
-      (4,'p','待處理','工作',0),(5,'p','待處理','工作',0),(6,'p','待處理','工作',0),(7,'p','待處理','工作',0);
-    INSERT INTO card_step_events VALUES
-      (1,1,'_stage','stageJoin','{"from":2}',0),(2,2,'_stage','stageJoin','{"from":3}',0),
-      (3,4,'_stage','stageJoin','{"from":5}',0),(4,5,'_stage','stageJoin','{"from":4}',0),
-      (5,7,'_stage','stageJoin','{"from":6}',0),(6,7,'_stage','collectionUrgentOut','{}',5);
-  `);
-  await pool.query(fs.readFileSync(new URL('../migrations/030_card_parents.sql', import.meta.url), 'utf8'));
-  assert.deepEqual((await rows('SELECT parent_seq FROM cards ORDER BY seq')).map(c => c.parent_seq), [null, 1, 2, null, null, null, null]);
-} finally { await pool.end(); fs.rmSync(legacyDir, { recursive: true, force: true }); }
 const kit = await startKit('parent-cards');
 try {
   const ok = r => { assert.ok(r.status < 300, 'HTTP ' + r.status + ' ' + JSON.stringify(r.body)); return r.body; };

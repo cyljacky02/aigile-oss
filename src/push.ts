@@ -15,7 +15,7 @@ import {
   sendPush,
   validKeys,
 } from "./web-push.js";
-import { whileWaiting } from "./write-turns.js";
+import { outsideTransaction } from "./request-transaction.js";
 
 const MAX_PER_PERSON = 10;
 const CARD_RE = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/;
@@ -134,7 +134,7 @@ export function push({
     payload: PushContent,
     keys: VapidKeys,
   ) {
-    const status = await whileWaiting(() =>
+    const status = await outsideTransaction(() =>
       sendPush(sub, payload, keys, config.pushFetch || fetch),
     );
     if (status === 404 || status === 410)

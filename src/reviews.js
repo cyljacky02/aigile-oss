@@ -7,7 +7,7 @@ export const DIFF_DECLARATION = '這是本專案自己的程式差異，不含�
 import { toolDef } from './agent-tools.js';
 import { fetchReviewChanges, testGitHubRepo, localSnapshot } from './review-manifest.js';
 import { markDbFromFiles } from './card-db.js';
-import { whileWaiting } from './write-turns.js';
+import { outsideTransaction } from './request-transaction.js';
 const DIFF_MAX = 2 * 1048576;
 const CARDS = ['off', 'code', 'all'], WHO = ['any', 'ai', 'human', 'roles', 'members'], PASS = ['separate', 'combined'], DIFFER = ['any', 'model', 'vendor'];
 // 舊設定 diffTool（要／不要不同家）：true → 不同家、false → 不限
@@ -473,7 +473,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
     const typed = typeof body.readKey === 'string' ? body.readKey.trim() : '';
     if (typed && (typed.length > 255 || !/^[!-~]+$/.test(typed))) throw invalid('讀取金鑰格式不對（不能有空白或中文，最多 255 字）');
     const token = typed || await repoKeyOf(params.id, body.url).catch(error => { throw invalid(error.message); });
-    const info = await whileWaiting(() => testGitHubRepo(body.url, body.branch, gitFetch, token)).catch(error => { throw invalid(error.message); });
+    const info = await outsideTransaction(() => testGitHubRepo(body.url, body.branch, gitFetch, token)).catch(error => { throw invalid(error.message); });
     return info;
   });
 
@@ -566,7 +566,7 @@ export function registerReviews({ route, db, ApiError, invalid, readJson, readBo
         } else {
           if (cfg.localFallback && configuredOrigins(config,body.origins)) fallback = !(await contentAllowed(c.project, [selected.url], cfg)) ? 'summary' : 'content';
           const access = { allowContent: await contentAllowed(c.project, [selected.url], cfg), token: await repoKeyOf(c.project, selected.url), fetchImpl: gitFetch }; // 有讀取金鑰就帶
-          fetched = await whileWaiting(() => fetchChanges(selected, version, access));
+          fetched = await outsideTransaction(() => fetchChanges(selected, version, access));
           fallback = null;
         }
       } catch (error) {

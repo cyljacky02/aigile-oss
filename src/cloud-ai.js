@@ -5,7 +5,7 @@
 // - 被叫醒時建一輪（cloud_runs），一步＝一次模型呼叫＋執行它要的工具；狀態存資料表，重開服務後排程會接著跑
 // - 工具與一般 AI 相同（走 MCP 工具、用它自己的 Token 打平台 API），只是少了寫程式相關的
 import { MCP_TOOLS, mcpDispatch } from './mcp.js';
-import { whileWaiting } from './write-turns.js';
+import { outsideTransaction } from './request-transaction.js';
 
 export const KINDS = ['gemini', 'openai', 'anthropic', 'ollama', 'custom'];
 export const OFFICIAL_URL = {
@@ -143,7 +143,7 @@ export function createModelClient(fetchImpl = (...a) => fetch(...a)) {
     if (!chk.ok) throw new ModelError('blocked', 0, chk.error);
     let r, text;
     try {
-      await whileWaiting(async () => {
+      await outsideTransaction(async () => {
         r = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(ms) });
         text = await r.text().catch(() => '');
       });

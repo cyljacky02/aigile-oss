@@ -1,4 +1,4 @@
-import { whileWaiting } from './write-turns.js';
+import { outsideTransaction } from './request-transaction.js';
 
 const MAX_AGE = 15 * 60_000;
 const CHECK_MS = 60_000;
@@ -22,7 +22,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     await checkHttp(req);
     const login = typeof body.username === 'string' ? body.username.trim() : '', password = body.password;
     if (!login || login.length > 256 || typeof password !== 'string' || !password || password.length > 1024) return null;
-    try { return await whileWaiting(() => directory.verify({ login, password })); }
+    try { return await outsideTransaction(() => directory.verify({ login, password })); }
     catch { throw unavailable(); }
   }
   async function inviteRecipient(value, req) {
@@ -30,7 +30,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const login = typeof value === 'string' ? value.trim() : '';
     if (!login || login.length > 256) throw invalid('請提供公司登入名稱');
     let identity;
-    try { identity = await whileWaiting(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
+    try { identity = await outsideTransaction(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return { scope: directory.scope, id: identity.id };
   }
@@ -129,7 +129,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const login = (url.searchParams.get('login') || '').trim();
     if (!login || login.length > 256) throw invalid('請提供公司登入名稱');
     let identity;
-    try { identity = await whileWaiting(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
+    try { identity = await outsideTransaction(() => directory.lookupByLogin(login)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return { id: identity.id, displayName: identity.displayName };
   });
@@ -143,7 +143,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
     const participant = await db.get("SELECT id FROM participants WHERE id = ? AND status = 'active' AND kind = 'human'", params.id);
     if (!participant) throw new ApiError(404, 'NOT_FOUND', '找不到成員');
     let identity;
-    try { identity = await whileWaiting(() => directory.lookupById(directoryId)); } catch { throw unavailable(); }
+    try { identity = await outsideTransaction(() => directory.lookupById(directoryId)); } catch { throw unavailable(); }
     if (!identity?.enabled) throw new ApiError(404, 'NOT_FOUND', '找不到啟用的公司身分');
     return link(me, participant, identity);
   });
@@ -180,7 +180,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
       now, row.scope, row.directory_id, row.checked_at);
     if (!changes) return null;
     let result;
-    try { result = await whileWaiting(() => directory.lookupById(row.directory_id)); } catch { return 'failed'; }
+    try { result = await outsideTransaction(() => directory.lookupById(row.directory_id)); } catch { return 'failed'; }
     if (result?.enabled) {
       await db.run('UPDATE directory_identities SET confirmed_at = ?, disabled_at = NULL WHERE scope = ? AND directory_id = ?', now, row.scope, row.directory_id);
       return 'enabled';

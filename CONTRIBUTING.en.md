@@ -66,8 +66,10 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - Use `ILIKE` when case must not matter. It cannot use ordinary indexes, so use `LIKE` or a range (`key >= 'a:' AND key < 'a;'`) on large tables.
 - Skip existing rows with `ON CONFLICT DO NOTHING`. Read back a write with `RETURNING`.
 - Writes that belong together go into one `db.batch`. Do not open your own connection or pool: that goes around the restore lock and the workspace protection.
-- Reading a setting, changing it and saving it back is safe, because requests that write take turns inside the server (`src/write-turns.js`). If a GET does this, add `{ queued: true }` to its `route`.
-- When a request that writes waits for something outside the database (HTTP, directory, model, password hash), wrap the wait in `whileWaiting()`. Otherwise it blocks every write on the site. Read the data you are going to change again afterwards.
+- **A request that writes is one database transaction** (`src/request-transaction.js`). Reading a value, changing it and saving it back is safe: the transaction takes a lock first, so one request writes at a time, even with two servers. To do this in a GET, add `{ queued: true }` to `route`.
+- Throwing an `ApiError` is a normal refusal and keeps what was already written. Any other error rolls everything back, so there is nothing to clean up.
+- When a request waits for something outside the database (HTTP, directory, model, password hash), wrap that in `outsideTransaction()`, or it blocks every other writer. It commits what was written so far and starts a new transaction afterwards, so read the data you change again. PostgreSQL ends a transaction that idles for more than 30 seconds.
+- Use `afterCommit()` for anything that cannot be taken back, such as notifications. `live`, doorbells and background work already do.
 - Types do not check SQL text, so a test has to run every statement.
 
 ## Dependencies

@@ -270,7 +270,7 @@ A platform administrator can link an admitted member to a company identity in th
 | `DATA_DIR` | `./data` | Where project docs and the generated master key are stored |
 | `DATABASE_URL` | required | PostgreSQL connection string `postgres://user:password@host:5432/database`. Set for you when Docker uses the included database. See "Database" |
 | `DATABASE_SCHEMA` | empty | With Postgres, put the tables in this schema (created if missing); empty = the database default (public) |
-| `PG_POOL_MAX` | `10` | With Postgres, the maximum number of open connections |
+| `PG_POOL_MAX` | `20` | With Postgres, the maximum number of open connections |
 | `ADMIN_PASSWORD` | `admin` | Initial password of the default admin (username `admin`); used only on a new site's first start and must be changed on first login. Set it for public deployments |
 | `ROOM_CODE` | empty | Initial group password: everyone signing up must enter it (recommended for public deployments). The admin page overrides it once changed |
 | `ACCESS_SHADOW` | off | `1` compares the old and new permission rules side by side. It only records differences and never changes access. Platform administrators read the results at `GET /api/platform/access-shadow` |

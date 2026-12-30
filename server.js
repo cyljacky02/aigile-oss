@@ -60,7 +60,7 @@ try {
     onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
     onRefused: refuse,
   }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
-  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
+  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。即時通知和權限變更不會馬上傳到另一個，請只留一個。');
   const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
   if (claimRequested) {
     pgDb.exclusive = true;

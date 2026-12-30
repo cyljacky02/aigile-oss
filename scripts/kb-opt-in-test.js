@@ -2,7 +2,6 @@
 // 修正前：專案文件區每份上傳的文件都自動抽字、被搜到；leader 上傳的自動排整理卡
 // 修正後：只有放進知識庫（上傳帶 kb=1，或 POST /kb/docs 加入）的文件才抽字、整理、被搜；一般專案文件只存原檔，
 //         aigile_doc_read 回原檔網址；只有 leader／管理員能放進或移出；移出刪段落、引用的知識頁標「來源已移出知識庫」；
-//         舊資料升級（migrations/006_kb_opt_in.sql）：有知識頁引用或排在整理卡的留在知識庫，其他刪段落
 // 測試資料全部由程式產生，不連正式庫。用法：node scripts/kb-opt-in-test.js
 import fs from 'node:fs';
 import os from 'node:os';
@@ -122,23 +121,6 @@ try {
   await req(liu.token, `${KB}/docs`, 'POST', { action: 'add', docIds: [hb] });
   await flush();
   assert.deepEqual(await hits('特別休假'), ['員工手冊.md'], '管理員再加入：重新抽字、搜得到');
-
-  // ---------- 6) 舊資料升級：有知識頁引用或在整理卡的留，其他刪段落 ----------
-  const mk = async (name, text) => { const x = await up(lead.token, name, text, true); return x.body.doc.docId; };
-  const [cited, queued, plain] = [await mk('被引用.md', '# a\n甲乙'), await mk('排整理.md', '# b\n丙丁'), await mk('沒整理.md', '# c\n戊己')];
-  await flush();
-  await db.run("UPDATE docs SET kb_org = NULL, kb_card = NULL WHERE id IN (?, ?)", cited, plain);
-  await db.run("UPDATE docs SET kb_org = 'todo' WHERE id = ?", queued);
-  await tool(kbAi.token, 'aigile_kb_write', { project: '預設專案', kind: 'topic', title: '舊頁', body: 'x', sources: [cited] });
-  await db.run("UPDATE docs SET kb_org = NULL, kb_card = NULL WHERE id IN (?, ?)", cited, plain);
-  await db.run('UPDATE docs SET in_kb = 0'); // 升級前：還沒有 in_kb，全部是 0
-  const sql = fs.readFileSync(new URL('../migrations/006_kb_opt_in.sql', import.meta.url), 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('--') && !/^ALTER TABLE/.test(l));
-  for (const s of sql) await db.run(s);
-  const st = async x => db.get('SELECT in_kb, kb_status, kb_chunks FROM docs WHERE id = ?', x);
-  assert.deepEqual([(await st(cited)).in_kb, (await st(queued)).in_kb, (await st(plain)).in_kb], [1, 1, 0], '有知識頁引用、在整理卡的留；其他移出');
-  assert.deepEqual([(await st(plain)).kb_status, (await st(plain)).kb_chunks, (await db.get('SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id = ?', plain)).n], [null, 0, 0], '移出的刪段落、清狀態');
-  assert.ok((await db.get('SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id = ?', cited)).n > 0, '留下的段落不動');
-  assert.deepEqual([await hits('甲乙'), await hits('戊己')], [['被引用.md'], []], '升級後：留下的搜得到、移出的搜不到');
 
   console.log('kb-opt-in-test：全部通過');
 } catch (e) {

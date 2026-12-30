@@ -41,7 +41,7 @@ async function queueApprovals(workspace, operations, beforeCommit) {
   const { assertTestPgUrl, testSchemaFor } = await import('../src/db-pg.js');
   const locker = new pg.Client({ connectionString: assertTestPgUrl(TEST_PG_URL) });
   const runBatch = db.batch;
-  const bothWriting = Promise.withResolvers();
+  const writing = Promise.withResolvers();
   let concurrent, reached = 0;
   await locker.connect();
   try {
@@ -49,12 +49,12 @@ async function queueApprovals(workspace, operations, beforeCommit) {
     await locker.query('BEGIN');
     await locker.query('SELECT id FROM workspaces WHERE id = $1 FOR UPDATE', [workspace]);
     db.batch = function (statements, options) {
-      if (statements.some(([, args]) => args.includes('project.creation_approve')) && ++reached === operations.length) bothWriting.resolve();
+      if (statements.some(([, args]) => args.includes('project.creation_approve')) && ++reached === 1) writing.resolve(); // 一次一個在寫：第二個要等第一個提交
       return runBatch.call(this, statements, options);
     };
     const requests = operations.map(operation => operation());
     concurrent = Promise.all(requests);
-    await Promise.race([bothWriting.promise,
+    await Promise.race([writing.promise,
       ...requests.map(result => result.then(() => { throw new Error('核准請求在取得工作區列鎖前就完成'); }))]);
     await beforeCommit?.(locker);
     await locker.query('COMMIT');

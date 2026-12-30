@@ -57,7 +57,7 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
-import { createWriteTurns, whileWaiting } from './write-turns.js';
+import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
@@ -131,7 +131,9 @@ export function serverTiming(now = () => performance.now()) {
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
 export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.js）；LIVE=0 時沒有
-  const restoreWrites = bindRestoreWrites(db), turns = createWriteTurns();
+  const restoreWrites = bindRestoreWrites(db), transactions = requestTransactions(db, { expected: error => error instanceof ApiError });
+  const hub = live;
+  if (live) live = { ...live, toPeople: (...args) => afterCommit(() => hub.toPeople(...args)), dropPerson: (...args) => afterCommit(() => hub.dropPerson(...args)) }; // 提交之後才推
   db = restoreWrites.db;
   // 新舊權限並行比對：預設關閉，ACCESS_SHADOW=1 才開。只記錄差異，任何失敗都不影響請求
   const shadowProbe = globalThis[Symbol.for('aigile.accessShadow')];
@@ -173,7 +175,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     try {
       const form = new URLSearchParams({ secret: TS_SECRET, response: String(token).slice(0, 2048) });
       const ip = clientIp(req); if (ip) form.set('remoteip', ip);
-      ok = await whileWaiting(async () => (await (await fetch(TS_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) })).json()).success === true);
+      ok = await outsideTransaction(async () => (await (await fetch(TS_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) })).json()).success === true);
     } catch (e) {
       console.error('turnstile verify failed:', e.message); // 不印 token 與 secret
       throw new ApiError(503, 'CAPTCHA_UNAVAILABLE', '人機驗證服務暫時連不上，請稍後再試', { captchaRequired: true });
@@ -218,11 +220,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const START_SHA256 = scriptHashes['aigile-start.mjs'] || ''; // 一行啟動
   const bellPending = new Set(); // 門鈴送出中的清單，不擋回應
   const bgPending = new Set(); // 其他背景工作（知識庫抽字），不擋回應
-  const background = work => { const q = turns.apart('背景工作', work).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
+  const background = work => { const q = transactions.background(work).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
   let cloudApi = null;
   let pushApi = null;
   let forceStopApi = null;
-  function ringDoorbell(ids, at, info = {}) {
+  const ringDoorbell = (...args) => afterCommit(() => ringNow(...args));
+  function ringNow(ids, at, info = {}) {
     const recipients = [...new Set(ids)];
     if (!recipients.length) return;
     const eligible = info.forceStop || !forceStopApi ? Promise.resolve(recipients)
@@ -241,7 +244,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (!pushApi || !ids.length) return;
     const row = project ? projectRows.find(r => r.id === project) : null;
     const projectPath = project ? `/p/${encodeURIComponent(row?.slug || project)}` : '/cross';
-    background(() => whileWaiting(() => pushApi.notify(ids, pushContent({ ...message, projectName: row?.name || '', projectPath }))));
+    background(() => outsideTransaction(() => pushApi.notify(ids, pushContent({ ...message, projectName: row?.name || '', projectPath }))));
   }
   // 內建即時通道：只推給「連著、而且看得到」的人，只帶 ID；內容照舊由 API 依專案隔離給
   async function liveViewers(people, workspace) {
@@ -321,12 +324,29 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 保險：最多 10 分鐘還是整張重讀一次。原本每 30 秒整張讀，一天 4,775 次、13 萬列
   const PEOPLE_CHECK_MS = Number(config.peopleCheckMs) || 30_000, PEOPLE_MAX_MS = 10 * 60_000; // 測試可調短
   let peopleCache = { at: 0, map: null }, peopleDirty = false;
+  // 交易提交之前，別的請求讀到的還是舊資料。正在改某一種資料時，只有改的人可以更新記憶體裡的那份，提交或回復之後再清一次。
+  const changing = { people: null, team: null, pending: null, projects: null, access: null };
+  function mark(kind) {
+    const mine = currentTransaction();
+    if (!mine || changing[kind] === mine) return;
+    changing[kind] = mine;
+    afterSettled(() => { if (changing[kind] === mine) changing[kind] = null; forget[kind](); });
+  }
+  const changedByOther = kind => !!changing[kind] && changing[kind] !== currentTransaction();
+  const forget = {
+    people: () => { absentIds.clear(); peopleGen++; peopleCache = { at: 0, map: null }; forget.team(); },
+    team: () => { teamCache = { at: 0, data: null }; },
+    pending: () => { pendCache = { at: 0, rows: null }; },
+    projects: () => { projectsGen++; projectsAt = 0; projectsVerSeen = null; },
+    access: () => { crossAt = roAt = leadersAt = projRolesAt = 0; },
+  };
   const absentIds = new Map(); // 整張重讀後確定不在的 id → 什麼時候；10 分鐘內不再為它重讀成員表（例如已刪除的舊作者）
   // peopleGen：成員快取清掉幾次。讀成員表或算團隊狀態要一段時間，期間有寫入清了快取，
   // 讀到的可能是寫入前的資料：照樣回給這個請求，但不存回快取（不然舊資料會在快取裡留到下次清除，團隊狀態最多 3 分鐘）
   let peopleGen = 0;
-  const invalidatePeople = () => { absentIds.clear(); peopleGen++; peopleCache = { at: 0, map: null }; teamCache = { at: 0, data: null }; peopleDirty = true; };
-  const invalidateTeam = () => { teamCache = { at: 0, data: null }; }; // 卡片變動只影響團隊狀態，不用讓每份程式重讀成員表
+  const invalidatePeople = () => { mark('people'); mark('access'); forget.people(); peopleDirty = true; };
+  const forgetPending = () => { mark('pending'); forget.pending(); };
+  const invalidateTeam = () => { mark('team'); forget.team(); }; // 卡片變動只影響團隊狀態，不用讓每份程式重讀成員表
   const peopleVer = async () => (await db.get("SELECT value FROM app_settings WHERE key = 'people_ver'").catch(() => null))?.value || '';
   async function bumpPeopleVer() { peopleDirty = false; await db.run("INSERT INTO app_settings (key, value) VALUES ('people_ver', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now()) + Math.random().toString(36).slice(2, 6)).catch(() => {}); }
   // 成員表標出雲端 AI（☁️／🏠 標籤、隨時可叫醒）；表還沒建就當沒有
@@ -339,7 +359,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const [ver, rows] = await Promise.all([peopleVer(), db.all('SELECT * FROM participants ORDER BY rowid')]);
     await markCloud(rows); // 雲端 AI // 依加入順序
     const map = new Map(rows.map(p => [p.id, p]));
-    if (gen === peopleGen && peopleCache === before) peopleCache = { at: now, loadedAt: now, seenAt: now, ver, map };
+    if (gen === peopleGen && peopleCache === before && !changedByOther('people')) peopleCache = { at: now, loadedAt: now, seenAt: now, ver, map };
     ctx.people = map;
     ctx.peopleGen = gen;
     ctx.peopleFresh = true;
@@ -402,7 +422,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const PROJECTS_CHECK_MS = Number(config.projectsCheckMs) || 60_000; // 測試可調短
   async function loadProjects(force = false) {
     const now = Date.now();
-    if (force === true) projectsTouched = true; // 這個請求會改專案：請求結束時換新版本記號
+    if (force === true) { mark('projects'); projectsTouched = true; } // 這個請求會改專案：請求結束時換新版本記號
+    else if (projectRows.length && changedByOther('projects')) return; // 別人改到一半：先用現有的，他提交後會重讀
     const gen = projectsGen;
     let ver = null;
     if (force !== true && projectsAt && projectRows.length) {
@@ -462,7 +483,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
   // 卡號（MAIN-12 或舊的 C-xxx）→ seq；找不到回 null
   const seqOfCardId = async id => { const m = /^C-(\d+)$/i.exec(String(id || '').trim()); return m ? Number(m[1]) - 100 : cardSeqByKey(id); };
-  const invalidateProjects = () => { projectsGen++; projectsAt = 0; projectsTouched = true; }; // 下一次載入時整張重讀；請求結束時換新版本記號
+  const invalidateProjects = () => { mark('projects'); projectsGen++; projectsAt = 0; projectsTouched = true; }; // 下一次載入時整張重讀；請求結束時換新版本記號
   // 成員所屬專案：欄位是空字串＝沒有任何專案（只看得到「全部專案」）；沒有欄位值（舊資料）＝所有專案
   // isViewer 只標在發出請求（或連著即時通道）的人身上。請求者（me）是上層管理員時，projectsOf(me) 是他能存取的全部專案；成員表裡的人物件沒有這個標記，
   // 所以名單、@ 提及、指派、通知仍只看實際加入的專案。要「我加入的」用 projectsOf.joined(me)
@@ -1045,9 +1066,9 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     ringDoorbell([...recipientIds].filter(rid => people.get(rid)?.kind === 'ai' && needsWake(ask ? ask.includes(rid) : null, reasons.get(rid) || [], text)), createdAt, { messageId: id, authorId: me.id, workspace }); // B
     pushAsked({ ids: [...recipientIds].filter(rid => ask?.includes(rid) && people.get(rid)?.kind === 'human'), messageId: id, text, requestId, authorName: me.name, project });
     if (live) await liveMessage(everyone, { id, project, created_at: createdAt, workspace_id: workspace }, [...recipientIds]).catch(e => console.error('live push failed:', e.message));
-    if (inferState(text) === 'waiting') teamCache = { at: 0, data: null }; // 新的 [需確認] 馬上出現在收件匣與「要你處理」（不等 60 秒快取）
+    if (inferState(text) === 'waiting') invalidateTeam(); // 新的 [需確認] 馬上出現在收件匣與「要你處理」（不等 60 秒快取）
     if (replyTo && me.kind === 'human') {
-      teamCache = { at: 0, data: null }; // 人類回覆 [需確認] 後，收件匣立即更新
+      invalidateTeam(); // 人類回覆 [需確認] 後，收件匣立即更新
       // 人類回覆某則訊息＝處理了它：把他在那則訊息上的待處理通知標為已讀（AI 照規則自己 ACK，不替 AI 自動 ACK）
       await db.run("UPDATE notifications SET status = 'acked', acked_at = COALESCE(acked_at, ?) WHERE recipient_id = ? AND message_id = ? AND status = 'pending'", createdAt, me.id, replyTo.id);
     }
@@ -1138,11 +1159,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
     if (after) {
       const s = decodeCursor(after);
+      // 先問最新到哪再查：反過來的話，兩句中間發的訊息會被游標跳過，之後再也收不到
+      const latest = pf || scope ? (await db.get('SELECT COALESCE(MAX(seq), 0) AS s FROM messages')).s : s;
       rows = await db.all(`SELECT * FROM messages WHERE seq > ?${pfSql} ORDER BY seq LIMIT ?`, s, ...pfArgs, limit + 1);
       hasMore = rows.length > limit;
       if (hasMore) rows = rows.slice(0, limit);
       // 過濾後沒有更多符合的訊息時，游標直接推到目前最新，不用每次重掃不相關的訊息
-      nextCursor = encodeCursor(hasMore || !(pf || scope) ? (rows.length ? rows[rows.length - 1].seq : s) : (await db.get('SELECT COALESCE(MAX(seq), 0) AS s FROM messages')).s);
+      nextCursor = encodeCursor(Math.max(rows.at(-1)?.seq ?? s, hasMore ? 0 : latest));
     } else {
       const maxSeq = (await db.get('SELECT COALESCE(MAX(seq), 0) AS s FROM messages')).s;
       const upper = before ? decodeCursor(before) : maxSeq + 1;
@@ -1293,7 +1316,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (target <= had) return state.messagesCursor || null;
     const next = encodeCursor(target), saved = JSON.stringify({ ...state, messagesCursor: next });
     await writeState(me.id, saved, nowIso());
-    teamCache = { at: 0, data: null };
+    invalidateTeam();
     return next;
   }
 
@@ -2018,11 +2041,11 @@ ${ending}`;
   const defaultCross = () => false;
   let crossOv = { add: new Set(), remove: new Set(), frozen: null }, crossAt = 0;
   async function loadCrossRoles(force = false) {
-    if (!force && Date.now() - crossAt < 10_000) return crossOv;
+    if (!force && (Date.now() - crossAt < 10_000 || (crossAt && changedByOther('access')))) return crossOv;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'cross_roles'").catch(() => null);
     let v = {};
     try { v = JSON.parse(r?.value || '{}'); } catch {}
-    if (!v.frozen) await turns.run('跨專案角色初始化', async () => {
+    if (!v.frozen) await transactions.run(async () => {
       const saved = await db.get("SELECT value FROM app_settings WHERE key = 'cross_roles'").catch(() => null);
       try { v = JSON.parse(saved?.value || '{}'); } catch {}
       if (v.frozen) return;
@@ -2038,7 +2061,7 @@ ${ending}`;
   // 唯讀成員：app_settings 的 read_only＝{ 專案id: [人類id] }；他名下的 AI 在該專案跟著唯讀（AI 權限不超過主人）
   let roMap = {}, roAt = 0;
   async function loadReadOnly(force = false) {
-    if (!force && Date.now() - roAt < 10_000) return roMap;
+    if (!force && (Date.now() - roAt < 10_000 || (roAt && changedByOther('access')))) return roMap;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'read_only'").catch(() => null);
     try { roMap = JSON.parse(r?.value || '{}') || {}; } catch { roMap = {}; }
     roAt = Date.now();
@@ -2072,7 +2095,7 @@ ${ending}`;
   // 專案 leader（每個專案可多位、只能人類），存在 app_settings 的 project_leaders（{ 專案id: [成員id] }）
   let leadersMap = {}, leadersAt = 0;
   async function loadLeaders(force = false) {
-    if (!force && Date.now() - leadersAt < 10_000) return leadersMap;
+    if (!force && (Date.now() - leadersAt < 10_000 || (leadersAt && changedByOther('access')))) return leadersMap;
     const r = await db.get("SELECT value FROM app_settings WHERE key = 'project_leaders'").catch(() => null);
     try { leadersMap = JSON.parse(r?.value || '{}') || {}; } catch { leadersMap = {}; }
     leadersAt = Date.now();
@@ -2083,7 +2106,7 @@ ${ending}`;
   const ROLE_CHOICES = ['PO', 'PG', 'UX', 'QA', 'BA', 'SM', 'Sponsor', 'BU'];
   let projRoles = {}, projRolesAt = 0;
   async function loadProjectRoles(force = false) {
-    if (!force && Date.now() - projRolesAt < 10_000) return projRoles;
+    if (!force && (Date.now() - projRolesAt < 10_000 || (projRolesAt && changedByOther('access')))) return projRoles;
     let r = await db.get("SELECT value FROM app_settings WHERE key = 'project_roles'").catch(() => null);
     if (!r) {
       // 第一次上線：把現有人類的角色帶到他所在的每個專案
@@ -2176,7 +2199,7 @@ ${ending}`;
       todo: !!(await db.get("SELECT 1 AS x FROM notifications n JOIN messages q ON q.id = n.message_id WHERE n.recipient_id = ? AND q.reply_from ILIKE ? AND EXISTS (SELECT 1 FROM messages m WHERE m.reply_to = q.id AND m.author_id = ?) LIMIT 1", me.id, `%"${me.id}"%`, me.id)),
     };
     const done = Object.values(steps).every(Boolean);
-    if (done) await turns.run('新手上路完成', async () => { const now = await rawPrefs(me); await setJson('prefs:' + me.id, { ...now, onboard: { ...now.onboard, doneAt: nowIso() } }); }); // 記下來，之後不用再查
+    if (done) await transactions.run(async () => { const now = await rawPrefs(me); await setJson('prefs:' + me.id, { ...now, onboard: { ...now.onboard, doneAt: nowIso() } }); }); // 記下來，之後不用再查
     return { show: !done, collapsed: o.collapsed ?? true, steps };
   }
   async function getJson(key) {
@@ -3934,7 +3957,7 @@ ${ending}`;
     if (cur && cur.state === json) return { state, updatedAt: cur.updated_at, unchanged: true, ...warn }; // 沒變就不寫資料庫
     const at = nowIso();
     await writeState(me.id, json, at);
-    teamCache = { at: 0, data: null }; // 團隊狀態快取一起失效
+    invalidateTeam(); // 團隊狀態快取一起失效
     return { state, updatedAt: at, unchanged: false, ...warn };
   };
   route('PUT', '/api/me/state', saveState(false));
@@ -4186,7 +4209,7 @@ ${ending}`;
       clearPending, ...signOut,
     ]);
     invalidatePeople();
-    pendCache = { at: 0, rows: null };
+    forgetPending();
     ctx.people = null;
     for (const worker of workers) live?.dropPerson(worker.id, workspace);
     await notifyProjectRequests(ctx, me);
@@ -4386,7 +4409,7 @@ ${ending}`;
   // 退回後：次數存在資料庫（app_settings 的 sq:<成員>，每次搜尋讀 1 列、寫 1 列），雲端好幾份程式共用同一個計數；人類與 AI 都算
   // 網頁一次 Enter 走 /api/search（卡片＋訊息算 1 次）；直接呼叫 /api/search/messages 或 /api/cards?q= 各算 1 次
   const SEARCH_PER_MIN = 10;
-  const searchQuota = me => turns.run('搜尋次數', async () => {
+  const searchQuota = me => transactions.run(async () => {
     const now = Date.now(), key = 'sq:' + me.id;
     let r = await getJson(key).catch(() => null);
     if (!r || now - r.start >= 60_000) r = { start: now, n: 0 };
@@ -4511,7 +4534,7 @@ ${ending}`;
           if (upd.changes) {
             await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', card.seq, at, me.id, 'API', `${me.name} 發了 [接單]，自動認領為負責人`);
             card.owner_id = me.id;
-            teamCache = { at: 0, data: null };
+            invalidateTeam();
           }
         }
       }
@@ -4523,7 +4546,7 @@ ${ending}`;
       const { update, log } = cardState.transition(card, '進行中', { by: me.id, via: me.kind === 'human' ? '網頁' : 'API', text: `${me.name} 發了 ${/\[進度\]/.test(body.text) ? '[進度]' : '[接單]'}：狀態 ${card.status} → 進行中` },
         { at, where: ["seq = ? AND status IN ('待整理', '待處理')", [card.seq]] });
       await db.batch([update, log]);
-      teamCache = { at: 0, data: null };
+      invalidateTeam();
       cardStarted = true;
     }
     if (card && !r.duplicate && isClaimTag) await approvalsApi.syncFlow(card.seq, ctx); // 流程的卡，接單後狀態由流程算
@@ -5085,7 +5108,7 @@ ${ending}`;
       n.msg_at = m?.at ?? null;
       n.workspace = n.reasons === '["profileIntro"]' ? 'default' : m?.workspace ?? null;
     }
-    pendCache = { at: Date.now(), rows };
+    if (!changedByOther('pending')) pendCache = { at: Date.now(), rows };
     return rows;
   }
 
@@ -5211,7 +5234,7 @@ ${ending}`;
     // 只屬部分專案的人看團隊狀態時，目前工作／張數／待處理則數要依他的專案重算，原始資料留在這裡（不回傳）
     const priv = { cards: cardWork.open, stateMsgs, pendRows };
     // 算的期間快取被清過（有寫入），或這個請求拿的成員資料比最近一次清除舊：這份只回給這次，不存
-    if (home && teamCache === before && ctx.people && ctx.peopleGen === peopleGen) teamCache = { at: Date.now(), data, priv };
+    if (home && teamCache === before && !changedByOther('team') && !changedByOther('people') && ctx.people && ctx.peopleGen === peopleGen) teamCache = { at: Date.now(), data, priv };
     return { data, priv, people };
   }
 
@@ -5306,7 +5329,7 @@ ${ending}`;
     },
   });
   api.route('/', recovery.routes);
-  const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: work => turns.apart('公司目錄檢查', work), ApiError, invalid, readJson, requireHuman,
+  const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: transactions.background, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
   api.route('/', projectTemplates({ db, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
@@ -5669,7 +5692,7 @@ ${ending}`;
     if (inferState(m.text) !== 'waiting') throw invalid('這則不是 [需確認] 訊息');
     await assertWritable(me, m.project); // 唯讀的人不能把別人的 [需確認] 標成已處理
     const resolved = await db.run('INSERT INTO decision_resolutions (message_id, resolved_by, resolved_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', m.id, me.id, nowIso());
-    teamCache = { at: 0, data: null };
+    invalidateTeam();
     if (live && resolved.changes) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items')));
     const r = await db.get('SELECT * FROM decision_resolutions WHERE message_id = ?', m.id);
     return { messageId: m.id, resolvedBy: r.resolved_by, resolvedAt: r.resolved_at };
@@ -5691,7 +5714,7 @@ ${ending}`;
         AND message_id NOT IN (SELECT m.id FROM messages m JOIN projects p ON p.id = m.project WHERE p.workspace_id <> 'default'))
       OR (created_at < ? AND recipient_id IN (SELECT id FROM participants WHERE kind = 'human'))
       OR (created_at < ? AND reasons = '["all"]' AND recipient_id IN (SELECT id FROM participants WHERE kind = 'ai')))`, nowIso(), new Date(Date.now() - AUTO_ACK_DAYS * 86400_000).toISOString(), new Date(Date.now() - AUTO_ACK_AI_BROADCAST_DAYS * 86400_000).toISOString());
-    if (r.changes) { pendCache = { at: 0, rows: null }; teamCache = { at: 0, data: null }; }
+    if (r.changes) { forgetPending(); invalidateTeam(); }
     return r.changes;
   }
   handle.autoAckPending = autoAckPending;
@@ -5734,7 +5757,7 @@ ${ending}`;
     return restoreWrites.run(generation, async () => {
       const includeSecondary = await secondaryWritesReady();
       const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
-      const step = work => turns.run('排程', work); // 每一項各排一次，中間讓別人寫入
+      const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
       const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
       return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(cleanupExpired), cardsArchived: archive ? await step(() => autoArchive(db)) : 0,
     proposalsExpired: (await db.run("UPDATE avatar_proposals SET status = 'expired', data = NULL WHERE status = 'pending' AND created_at < ?", Date.now() - 24 * 3600_000).catch(() => ({ changes: 0 }))).changes,
@@ -5857,8 +5880,8 @@ ${ending}`;
     const { open = false, queued = method !== 'GET' } = jsRoutes.get(routeKey) ?? {};
     const work = () => admit(c, next, { pattern, routeKey, params, open });
     if (!queued) return work();
-    if (!open && turns.busy()) await assertKnownToken(req); // 沒有登入的請求不能排進來占位子
-    return turns.run(routeKey, work);
+    if (!open && transactions.busy()) await assertKnownToken(req); // 沒有登入的請求不能排進來占位子
+    return transactions.run(work);
   }
   async function admit(c, next, { pattern, routeKey, params, open }) {
     const { url, timing } = c.env, req = c.req.raw, method = req.method;
@@ -5867,7 +5890,7 @@ ${ending}`;
     await loadProjects();
     timing.mark('proj');
     if (!tokensHashed) await hashOldTokens();
-    if (DEFAULT_ADMIN && adminReady !== true) await whileWaiting(() => adminReady ??= ensureDefaultAdmin().then(() => { adminReady = true; }).catch(error => {
+    if (DEFAULT_ADMIN && adminReady !== true) await outsideTransaction(() => adminReady ??= ensureDefaultAdmin().then(() => { adminReady = true; }).catch(error => {
       adminReady = undefined;
       console.error('預設管理員初始化失敗', error);
       throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');

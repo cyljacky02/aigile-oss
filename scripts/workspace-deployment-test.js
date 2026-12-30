@@ -59,7 +59,8 @@ try {
   const fenced = await call(app, token, '/api/workspace/settings', 'PUT', { createProjects: 'members' }, ws);
   assert.deepEqual([fenced.status, fenced.body.error.code], [503, 'CLAIMS_REACTIVATION_REQUIRED']);
   assert.equal((await db.get('SELECT create_projects FROM workspaces WHERE id = ?', ws)).create_projects, 'admins');
-  assert.equal((await call(app, token, '/api/workspaces')).body.canCreate, false);
+  // 刪除啟用記錄的那一句也跟著請求一起回復
+  assert.equal((await call(app, token, '/api/workspaces')).body.canCreate, true);
   db.batch = batch;
   assert.notEqual(await activateWorkspaceWrites(db), record);
   console.log('workspace-deployment-test: drift, activation and workspace write fence passed');

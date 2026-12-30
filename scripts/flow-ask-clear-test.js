@@ -66,19 +66,6 @@ try {
   await api(po, '/api/cards/' + d + '/steps/build/assign', 'POST', { to: to.id, reason: '換人' });
   assert.equal((await pending(from, d)).length, 0, '改派後，原本那位的通知收掉');
   assert.equal((await pending(to, d)).length, 1, '接手的人有通知');
-
-  // 5) 一次性清理（migrations/046）：先把流程通知全部改回未處理，模擬舊的殘留，跑完只剩還在等的
-  kit.sql("UPDATE notifications SET status = 'pending', acked_at = NULL WHERE message_id IN (SELECT id FROM messages WHERE request_id LIKE 'flow%')");
-  assert.equal((await pending(ux, b)).length, 1, '殘留已模擬');
-  assert.equal((await pending(qa, c)).length, 1, '結案卡的殘留已模擬');
-  const { readFileSync } = await import('node:fs');
-  const migration = readFileSync(new URL('../migrations/046_clear_stale_flow_asks.sql', import.meta.url), 'utf8');
-  for (const part of migration.replace(/^--.*$/gm, '').split(';').map(x => x.trim()).filter(Boolean)) kit.sql(part);
-  assert.equal((await pending(ux, a)).length, 0, '步驟已完成的殘留清掉');
-  assert.equal((await pending(ux, b)).length, 0, '別人代做完的殘留清掉');
-  assert.equal((await pending(qa, c)).length, 0, '已結案卡的殘留清掉');
-  assert.equal((await pending(qa, a)).length, 1, '還在等的不動');
-  assert.equal((await pending(to, d)).length, 1, '還在做的不動');
   console.log('flow-ask-clear: passed');
 } finally {
   await kit.stop();

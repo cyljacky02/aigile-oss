@@ -4,7 +4,6 @@
 // 3. 讀訊息：file＝第一個（舊版照讀）、files＝全部、照上傳順序；單檔不帶 files（跟 file 一樣）
 // 4. 擋：超過 4 個、重複、空陣列、別人的檔、已掛在別則的檔、過期／刪除的檔；同一 requestId 重送回同一則
 // 5. MCP aigile_read 回傳全部檔案；AI 自己也能一次發多張
-// 6. 資料庫升級 003_files_message.sql：舊站重開會補套、有索引 idx_files_message
 // 本機暫存資料庫，不連任何站。用法：node scripts/multi-file-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
@@ -135,19 +134,7 @@ try {
   assert.equal(r.status, 201, 'AI 也能一次發多張：' + JSON.stringify(r.body).slice(0, 300));
   assert.equal(r.body.files.length, 2);
 
-  // ---------- 6 資料庫升級 003 ----------
-  assert.ok(await hasIndex(db), '6 全新站有 idx_files_message');
-  await db.run('DROP INDEX idx_files_message');
-  await db.run("DELETE FROM schema_migrations WHERE name = '003_files_message.sql'");
-  assert.ok(!(await hasIndex(db)), '6 模擬舊站：沒有索引');
-  await db.close();
-  const logs = [], log = console.log;
-  console.log = (...a) => logs.push(a.join(' '));
-  try { db = await openTestDb(dbFile); } finally { console.log = log; }
-  assert.ok(logs.some(l => l.includes('003_files_message.sql')), '6 舊站重開會補套 003：' + logs.join(' / '));
-  assert.ok(await hasIndex(db), '6 補套後有索引');
-  assert.ok(await db.get("SELECT 1 AS x FROM schema_migrations WHERE name = '003_files_message.sql'"), '6 記成已套');
-  assert.equal((await db.get('SELECT COUNT(*) AS n FROM files WHERE message_id = ?', m.messageId)).n, 3, '6 升級後資料照舊');
+  assert.ok(await hasIndex(db), '有 idx_files_message');
   console.log('multi-file-test：全部通過');
 } finally {
   try { await db.close?.(); } catch {}

@@ -34,7 +34,7 @@ const cardNo = seq => `C-${seq + CARD_NO_BASE}`;
 // 認領與結構化交接：記在 card_log（via＝認領／交接），不加資料表欄位。
 // 每張卡最新的一筆「認領」或「交接」：最新是認領＝那個人正在做；最新是交接＝交出去了，等接手的人 [接單] 再認領
 export const CLAIM_LOG = '認領', HANDOVER_LOG = '交接';
-export const CLAIM_VIA_SQL = `via IN ('${CLAIM_LOG}', '${HANDOVER_LOG}')`; // 跟 migrations/021 的 idx_card_log_claims 條件相同
+export const CLAIM_VIA_SQL = `via IN ('${CLAIM_LOG}', '${HANDOVER_LOG}')`; // 跟 schema.sql 的 idx_card_log_claims 條件相同
 export const HANDOVER_FIELDS = ['progress', 'changes', 'nextStep', 'caution']; // 做到哪、改了什麼、下一步、注意
 export async function claimsOf(db, seqs) {
   const m = new Map();

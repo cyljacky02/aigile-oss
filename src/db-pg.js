@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migratePg } from './migrations.js';
+import { transactionOn } from './request-transaction.js';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
 const SCHEMA_FILE = new URL('./schema.sql', import.meta.url);
@@ -47,7 +48,7 @@ export async function connectPg(url) {
 const checkSchemaName = schema => { if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(schema)) throw new Error(`DATABASE_SCHEMA 只能用英文字母、數字、底線：${schema}`); };
 function createPool(url, { max, schema }) {
   if (schema) checkSchemaName(schema);
-  const pool = new pg.Pool({ connectionString: url, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 30_000, max: max ?? (Number(process.env.PG_POOL_MAX) || 10), types, ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
+  const pool = new pg.Pool({ connectionString: url, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 30_000, max: max ?? (Number(process.env.PG_POOL_MAX) || 20), types, ...(schema ? { options: `-c search_path="${schema}"` } : {}) });
   pool.on('error', e => console.error(`Postgres 連線中斷（${describeUrl(url)}）：${e.message}`)); // 閒置連線斷掉不讓整個程式掛掉
   return pool;
 }
@@ -104,35 +105,57 @@ function toQuery(sql, args) {
 const clean = rows => { for (const r of rows) if ('rowid' in r) delete r.rowid; return rows; }; // SELECT * 不帶出內部流水號
 
 export function pgAdapter(pool) {
-  const q = (client, sql, args) => client.query(toQuery(sql, args));
   const check = sql => globalThis[Symbol.for('aigile.sqlCheck')]?.(sql); // 只有測試會裝檢查器
+  const send = (client, sql, args) => client.query(toQuery(sql, args));
+  const READ = /^\s*(?:SELECT|WITH)\b(?![\s\S]*\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b)/i;
+  /** 一條連線一次只能做一件事，照順序排 */
+  const next = (t, work) => { const result = t.queue.then(work); t.queue = result.catch(() => {}); return result; };
+  /** 交易裡有一句失敗，之後的全部會被 Postgres 拒絕；包一層，讓程式可以接住錯誤（例如重複的 request_id）再繼續 */
+  async function guarded(client, work) {
+    await client.query('SAVEPOINT step');
+    try { const result = await work(); await client.query('RELEASE SAVEPOINT step'); return result; }
+    catch (error) { await client.query('ROLLBACK TO SAVEPOINT step').catch(() => {}); throw error; }
+  }
+  function one(sql, args) {
+    check(sql);
+    const t = transactionOn(pool);
+    if (!t) return send(pool, sql, args);
+    return next(t, () => (READ.test(sql) ? send(t.client, sql, args) : guarded(t.client, () => send(t.client, sql, args))));
+  }
+  async function steps(client, stmts, { restoreLock, rows }) {
+    if (restoreLock) await client.query(`SELECT pg_advisory_xact_lock${restoreLock === 'shared' ? '_shared' : ''}(764138, hashtext(current_schema()))`);
+    const results = [];
+    for (const [sql, args] of stmts) {
+      const result = await send(client, sql, args);
+      results.push(rows ? clean(result.rows) : result.rowCount);
+    }
+    return results;
+  }
   return {
-    async get(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows)[0] ?? null; },
-    async all(sql, ...args) { check(sql); return clean((await q(pool, sql, args)).rows); },
-    async run(sql, ...args) { check(sql); return { changes: (await q(pool, sql, args)).rowCount ?? 0 }; },
-    async batch(stmts, { restoreLock, rows = false } = {}) { // rows：回傳每句 RETURNING 的資料列，不回改了幾列
+    pool,
+    async get(sql, ...args) { return clean((await one(sql, args)).rows)[0] ?? null; },
+    async all(sql, ...args) { return clean((await one(sql, args)).rows); },
+    async run(sql, ...args) { return { changes: (await one(sql, args)).rowCount ?? 0 }; },
+    /** 全部成功或全部不算。rows：回傳每句 RETURNING 的資料列，不回改了幾列 */
+    async batch(stmts, { restoreLock, rows = false } = {}) {
       for (const [sql] of stmts) check(sql);
+      const t = transactionOn(pool);
+      if (t) return next(t, () => guarded(t.client, () => steps(t.client, stmts, { restoreLock, rows })));
       const c = await pool.connect();
       const dropped = () => {}; // 連線中斷時查詢自己會丟錯；借出來的連線沒有人聽 error 的話，整個程式會結束
       c.on('error', dropped);
       try {
-        await c.query(restoreLock ? 'BEGIN ISOLATION LEVEL READ COMMITTED' : 'BEGIN');
-        if (restoreLock === 'shared') await c.query('SELECT pg_advisory_xact_lock_shared(764138, hashtext(current_schema()))');
-        if (restoreLock === 'exclusive') await c.query('SELECT pg_advisory_xact_lock(764138, hashtext(current_schema()))');
-        const results = [];
-        for (const [sql, args] of stmts) {
-          const result = await q(c, sql, args);
-          results.push(rows ? clean(result.rows) : result.rowCount);
-        }
+        await c.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+        const results = await steps(c, stmts, { restoreLock, rows });
         await c.query('COMMIT');
         return results;
       } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
       finally { c.off('error', dropped); c.release(); }
     },
-    // 自動編號（IDENTITY）接到目前最大號之後：備份匯入、搬家這種明寫流水號的寫入完要呼叫
+    // 自動編號（IDENTITY）接到目前最大號之後：備份匯入這種明寫流水號的寫入完要呼叫
     async syncIds() {
-      const cols = (await pool.query("SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND is_identity = 'YES' AND identity_generation = 'BY DEFAULT'")).rows;
-      for (const { t, c } of cols) await pool.query(`SELECT setval(pg_get_serial_sequence(quote_ident(current_schema()) || '.' || quote_ident($1), $2), COALESCE((SELECT MAX("${c}") FROM "${t}"), 0) + 1, false)`, [t, c]);
+      const cols = (await one("SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND is_identity = 'YES' AND identity_generation = 'BY DEFAULT'", [])).rows;
+      for (const { t, c } of cols) await one(`SELECT setval(pg_get_serial_sequence(quote_ident(current_schema()) || '.' || quote_ident(?), ?), COALESCE((SELECT MAX("${c}") FROM "${t}"), 0) + 1, false)`, [t, c]);
     },
     close() { return pool.end(); },
   };

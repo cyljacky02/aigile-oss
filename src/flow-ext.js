@@ -8,7 +8,7 @@ import { autoState, resetsOf } from './flow-v2.js';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
 import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
 import { CARD_TYPES, NOTE } from './cards.js';
-import { whileWaiting } from './write-turns.js';
+import { outsideTransaction } from './request-transaction.js';
 
 const MIN = 60_000, RETRY_MS = 10 * MIN, TIMEOUT_MS = 10_000, OFFLINE_MS = 3 * MIN, MAX_CONNS = 20, MAX_SCRIPTS = 20, BATCH = 10, CLAIM_EXTRA_MS = 2 * MIN;
 const PROJECT_EVENTS = {
@@ -144,7 +144,7 @@ export function registerFlowExt({ route, db, v2after, getJson, setJson, encrypt,
     const snapshot = deliveryRequest({ method, url: `${new URL(chk.url).protocol}//${chk.host}/••••`, headers: h, payload, mask });
     const out = o => ({ ...o, ms: Date.now() - t0, targetHash, ...snapshot });
     try {
-      const [r, response] = await whileWaiting(async () => {
+      const [r, response] = await outsideTransaction(async () => {
         const got = await (test ? fetch : extFetch)(chk.url, { method, redirect: 'manual', signal: AbortSignal.timeout(conn.timeoutMs || TIMEOUT_MS), headers: h, body });
         return [got, await captureDeliveryResponse(got, mask)];
       });
