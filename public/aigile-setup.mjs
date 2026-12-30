@@ -341,7 +341,7 @@ let old = null; try { old = parse(fs.readFileSync(envPath, 'utf8')); } catch {}
 const std = parse(cfg.env);
 if (bundled) {
   // The site supplies connection data. Commands and local paths belong to this release.
-  for (const key of [...std.keys()]) if (!['SUPABASE_URL', 'SUPABASE_KEY', 'SUPABASE_TOPIC'].includes(key)) std.delete(key);
+  std.clear();
   std.set('AIGILE_BASE', BASE);
   std.set('AIGILE_ME', me.participantId);
   std.set('AIGILE_TOKEN_FILE', '.aigile/' + AGENT + '/.token');

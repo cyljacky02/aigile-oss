@@ -1,12 +1,10 @@
-// 驗收測試：叫醒合併、上限依角色、上限通知不貼群組（另：Token 檔換過 watcher 自己改用新的）
-// 修正前：幾十秒內 3 則回覆各叫醒一次；PO 一小時被叫醒超過 12 次就暫停；上限通知由 AI 帳號貼專案群組（第 3 次實驗貼了 4 則）；
+// 驗收測試：上限依角色、上限通知不貼群組（另：Token 檔換過 watcher 自己改用新的）
+// 修正前：PO 一小時被叫醒超過 12 次就暫停；上限通知由 AI 帳號貼專案群組（第 3 次實驗貼了 4 則）；
 //         人類重發 Token 後 watcher 一直拿舊 Token 巡檢（401），要重開才好
 // 修正後：
-//   A 門鈴先等 WAKE_MERGE_SEC（預設 25 秒）再查，期間的門鈴併成一次叫醒
 //   B PO 預設上限較高（echo 每小時 30、每天 150；其他 6／30），環境變數有設以環境變數為準
 //   C 到上限由平台私訊所屬人類（平台通知），一天一次，不貼專案群組
-//   D 測試：連續 3 則門鈴只叫醒 1 次；到上限不產生群組訊息
-// 用法：node scripts/wake-merge-test.js
+// 用法：node scripts/wake-cap-test.js
 import { stopChild, stopServer } from './test-process.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +12,6 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
@@ -39,28 +36,9 @@ const server = http.createServer(async (req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}`;
 
-// 假的 Supabase Realtime：只做 WebSocket 握手與送文字框（watcher 送來的 join、心跳不用回）
-const sockets = new Set();
-const rt = http.createServer((_, res) => { res.writeHead(404); res.end(); });
-rt.on('upgrade', (req, sock) => {
-  const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-  sockets.add(sock); sock.on('close', () => sockets.delete(sock)); sock.on('error', () => {}); sock.on('data', () => {});
-});
-await new Promise(r => rt.listen(0, '127.0.0.1', r));
-const SB = `http://127.0.0.1:${rt.address().port}`;
-const frame = s => { const b = Buffer.from(s); const h = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([h, b]); };
-let bellN = 0;
-function doorbell(ai) { // 跟平台一樣用 AI 的 Token 簽章
-  const at = new Date().toISOString(), n = 'bell_' + (++bellN);
-  const sig = createHmac('sha256', ai.tok).update(`doorbell|${ai.id}|${at}|${n}`).digest('hex').slice(0, 32);
-  const msg = JSON.stringify({ topic: 'realtime:aigile-switch', event: 'broadcast', payload: { event: 'doorbell', payload: { ids: [ai.id], at, n, sigs: { [ai.id]: sig } } } });
-  for (const s of sockets) s.write(frame(msg));
-}
-
 const procs = [];
 function startWatcher(cwd, ai, extra) {
-  const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: ai.tok, AIGILE_ME: ai.id, SUPABASE_URL: '', SUPABASE_KEY: '', HEARTBEAT_MIN: '30', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
+  const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: ai.tok, AIGILE_ME: ai.id, HEARTBEAT_MIN: '30', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
   let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
   const w = { p, log: () => out, stop: async () => { p.kill(); await new Promise(r => p.exitCode !== null ? r() : p.on('exit', r)); } };
   procs.push(w); return w;
@@ -75,20 +53,7 @@ try {
   let k = 0;
   const notify = ai => call(liu.token, '/api/messages', 'POST', { project: '預設專案', requestId: `n-${++k}`, recipientIds: [ai.id], replyFrom: [ai.id], text: `[需確認] 第 ${k} 題\n選項：\nA. 好\nB. 不好` });
 
-  // A／D：30 秒內 3 則門鈴只叫醒 1 次（合併等 2 秒）
-  const a = await mk('合併助手'), wa = fs.mkdtempSync(path.join(dataDir, 'a-'));
-  let w = startWatcher(wa, a, { WAKE_CMD: cmd, WAKE_MERGE_SEC: '2', WAKE_MAX_PER_HOUR: '100', WAKE_MAX_PER_DAY: '100', SUPABASE_URL: SB, SUPABASE_KEY: 'k' });
-  await until(() => /已連上即時通道/.test(w.log()) && /連線後巡檢/.test(w.log()), 8000, '連上假頻道', w);
-  for (let i = 0; i < 3; i++) { await notify(a); doorbell(a); await sleep(300); }
-  await until(() => wakesIn(wa) >= 1, 8000, '合併後叫醒', w);
-  await sleep(3000);
-  assert.equal(wakesIn(wa), 1, '3 則門鈴只叫醒 1 次：\n' + w.log().slice(-800));
-  assert.match(w.log(), /\[門鈴×3\]/, '日誌寫合併了幾個門鈴');
-  // 預設等 25 秒（可設定）；0＝不等
-  const src = fs.readFileSync(WATCHER, 'utf8');
-  assert.match(src, /num\(env\.WAKE_MERGE_SEC, 25\)/);
-  await w.stop();
-
+  let w;
   // B：PO 預設上限較高；環境變數有設照環境變數
   const po = await mk('產品助手', 'PO'), wp = fs.mkdtempSync(path.join(dataDir, 'p-'));
   w = startWatcher(wp, po, { WAKE_CMD: 'echo WAKE' });
@@ -104,7 +69,7 @@ try {
   assert.ok(!/角色 PG：/.test(w.log()), 'PG 照原本預設');
   await w.stop();
 
-  // C／D：到上限由平台私訊所屬人類，不貼群組；一天一次
+  // C：到上限由平台私訊所屬人類，不貼群組；一天一次
   const c = await mk('上限助手'), wc = fs.mkdtempSync(path.join(dataDir, 'c-'));
   w = startWatcher(wc, c, { WAKE_CMD: cmd, WAKE_MAX_PER_HOUR: '1', HEARTBEAT_MIN: '0.01' });
   await notify(c); await sleep(1500); await notify(c);
@@ -137,14 +102,13 @@ try {
   await until(() => wakesIn(wt) >= 1, 8000, '換 Token 後照常叫醒', w);
   await w.stop();
 
-  console.log('wake-merge-test：全部通過');
+  console.log('wake-cap-test：全部通過');
 } catch (e) {
-  console.error('wake-merge-test 失敗：', e.message);
+  console.error('wake-cap-test 失敗：', e.message);
   process.exitCode = 1;
 } finally {
   await Promise.all(procs.map(w => stopChild(w.p)));
-  for (const s of sockets) s.destroy();
-  await Promise.all([stopServer(server), stopServer(rt)]);
+  await stopServer(server);
   await sleep(300);
   await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

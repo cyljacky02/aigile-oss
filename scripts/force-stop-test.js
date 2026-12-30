@@ -19,7 +19,7 @@ try {
   const home = path.join(dir, 'aihome'), agent = path.join(home, '.aigile', 'PG_T'), tokenFile = path.join(agent, '.token');
   fs.mkdirSync(agent, { recursive: true });
   fs.writeFileSync(tokenFile, ai.token);
-  const env = { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: id, AIGILE_TOKEN_FILE: tokenFile, AIGILE_TOKEN: '', SUPABASE_URL: '', SUPABASE_KEY: '', WAKE_CMD: 'echo WAKE', HEARTBEAT_MIN: '0.03',
+  const env = { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: id, AIGILE_TOKEN_FILE: tokenFile, AIGILE_TOKEN: '', WAKE_CMD: 'echo WAKE', HEARTBEAT_MIN: '0.03',
     BELL_FILE: path.join(agent, 'bell.json'), PID_FILE: path.join(agent, 'watcher.pid') };
   const run = (args, cwd = process.cwd()) => {
     const p = spawn(process.execPath, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] });

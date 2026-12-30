@@ -34,9 +34,6 @@ services:
       - AIGILE_BOARD_LIMIT
       - LIVE
       - LIVE_MAX_CONNECTIONS
-      - SUPABASE_URL
-      - SUPABASE_KEY
-      - SUPABASE_TOPIC
       - UPDATE_CHECK
       - FEEDBACK_REPO
       # 公司目錄登入（選用，見 README「公司目錄登入」）。AD_TLS_CA_PATH 是容器內的路徑，CA 檔要另外掛進容器

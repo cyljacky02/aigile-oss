@@ -92,7 +92,7 @@ node .aigile/watcher/aigile-doctor.mjs --agent PG_XXXX --probe-live
 node .aigile/watcher/aigile-doctor.mjs --offline
 ```
 
-> 分享 `--json` 報告給維護者前，請再快速人工確認沒有您不想公開的本機資料夾名稱。報告絕不包含 Token、App Server key、Supabase key 或訊息／程式碼內容。
+> 分享 `--json` 報告給維護者前，請再快速人工確認沒有您不想公開的本機資料夾名稱。報告絕不包含 Token、App Server key 或訊息／程式碼內容。
 
 ### 常見故障對應表
 

@@ -99,7 +99,7 @@ let want = {};
 const server = http.createServer((req, res) => {
   const body = req.url === '/api/mcp' ? { jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'aigile_me' }] } }
     : req.url === '/api/me' ? { memberType: 'ai', name: 'T', participantId: 'p_t', projects: [] }
-    : req.url === '/api/me/watcher-env' ? { agent: 'PG_TEST', env: 'SUPABASE_URL=\n', ...want } : {};
+    : req.url === '/api/me/watcher-env' ? { agent: 'PG_TEST', env: '', ...want } : {};
   res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body));
 }).listen(0, '127.0.0.1');
 await once(server, 'listening');

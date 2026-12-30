@@ -17,7 +17,7 @@ const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const rules = fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8');
 const apiRef = fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8');
 const spec = rules + '\n' + apiRef;
-const app = createApp({ db, storage: dbStorage(db), docText: rules, apiRefText: apiRef, config: { openJoin: '1', rateLimitPerMin: '10000', supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', supabaseKey: 'k'.repeat(208) } });
+const app = createApp({ db, storage: dbStorage(db), docText: rules, apiRefText: apiRef, config: { openJoin: '1', rateLimitPerMin: '10000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };

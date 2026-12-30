@@ -15,7 +15,7 @@ import { dbStorage } from './src/storage-db.js';
 import { dirStorage } from './src/storage-dir.js'; // 專案文件區
 import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
-import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Supabase）
+import { createLiveHub } from './src/live.js'; // 內建即時通道
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
 
 // 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
@@ -131,9 +131,6 @@ const handle = createApp({
     peopleCheckMs: process.env.PEOPLE_CHECK_MS, // 測試用：成員在線狀態多久重讀一次（預設 30 秒）
     scheduleHeavyMs: process.env.SCHEDULE_HEAVY_MS,
     archivedCountMs: process.env.ARCHIVED_COUNT_MS,
-    supabaseUrl: process.env.SUPABASE_URL,
-    supabaseKey: process.env.SUPABASE_KEY,
-    supabaseTopic: process.env.SUPABASE_TOPIC,
     updateCheck: process.env.UPDATE_CHECK ?? (process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : undefined), // 管理頁查新版本；設 0 關掉（測試模式不連 GitHub）
     feedbackRepo: process.env.FEEDBACK_REPO,
   },

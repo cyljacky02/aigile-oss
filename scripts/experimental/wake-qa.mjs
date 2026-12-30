@@ -91,8 +91,8 @@ ${JSON.stringify(lines, null, 1)}`;
 if (DRY) { console.log('--- 乾跑：以下是會交給背景 LLM 的內容（不呼叫 LLM、不發文、不 ACK）---\n' + prompt); record({ dryRun: true, notifications: notifs.length }); (() => { throw new Exit(0); })(); }
 
 const work = mkdtempSync(join(tmpdir(), 'wake-qa-'));
-const childEnv = { ...env }; // 子行程拿不到平台 Token 與 Supabase 金鑰
-for (const k of ['AIGILE_TOKEN', 'AIGILE_TOKEN_FILE', 'SUPABASE_KEY', 'SUPABASE_URL', 'SUPABASE_TOPIC']) delete childEnv[k];
+const childEnv = { ...env }; // 子行程拿不到平台 Token
+for (const k of ['AIGILE_TOKEN', 'AIGILE_TOKEN_FILE']) delete childEnv[k];
 const t0 = Date.now();
 const r = spawnSync(LLM_CMD, { input: prompt, encoding: 'utf8', shell: true, cwd: work, env: childEnv, timeout: 180_000, maxBuffer: 5 * 1024 * 1024 });
 rmSync(work, { recursive: true, force: true });

@@ -29,7 +29,7 @@ await once(server, 'listening');
 const watcher = spawn(process.execPath, [fileURLToPath(new URL('../public/watcher.mjs', import.meta.url))], {
   cwd:dir, env:{...process.env,AIGILE_BASE:'http://127.0.0.1:'+server.address().port,
     AIGILE_TOKEN_FILE:file('.token'),AIGILE_ME:'p_fixture',WATCH_ONLY:'1',BELL_FILE:file('bell.json'),
-    HEARTBEAT_MIN:'0.005',SUPABASE_URL:'',SUPABASE_KEY:'',PID_FILE:''}, stdio:'ignore',
+    HEARTBEAT_MIN:'0.005',PID_FILE:''}, stdio:'ignore',
 });
 const done = once(watcher,'exit');
 async function until(predicate) {

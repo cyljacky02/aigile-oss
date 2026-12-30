@@ -116,7 +116,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // 真的 watcher（只記錄模式＋門鈴檔）＋等待腳本：有人 @ 就醒
     noWatcher();
     watcher = spawn(process.execPath, [WATCHER], { cwd: work, stdio: 'pipe', env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: ai.participantId, AIGILE_TOKEN_FILE: path.join(dir, '.token'),
-      WATCH_ONLY: '1', BELL_FILE: path.join(dir, 'bell.json'), PID_FILE: path.join(dir, 'watcher.pid'), HEARTBEAT_MIN: '0.03', SUPABASE_URL: '', SUPABASE_KEY: '' } });
+      WATCH_ONLY: '1', BELL_FILE: path.join(dir, 'bell.json'), PID_FILE: path.join(dir, 'watcher.pid'), HEARTBEAT_MIN: '0.03' } });
     let wlog = ''; watcher.stdout.on('data', d => { wlog += d; }); watcher.stderr.on('data', d => { wlog += d; });
     for (let i = 0; i < 150 && !wlog.includes('[啟動] 沒有待處理'); i++) await sleep(100);
     assert.ok(wlog.includes('[啟動] 沒有待處理'), 'watcher 完成啟動巡檢：' + wlog.slice(-800));

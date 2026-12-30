@@ -33,14 +33,9 @@ const db = {
   run: async (sql, ...a) => { await race(sql); return raw.run(sql, ...a); },
   batch: async stmts => { for (const [sql] of stmts) await race(sql); return raw.batch(stmts); },
 };
-// 門鈴打到假的 Supabase：記下來，故意慢一點（模擬網路）
-const bells = [];
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, opts) => {
-  if (String(url).startsWith('https://sb.test/')) { await sleep(150); bells.push(JSON.parse(opts.body).messages[0].payload); return new Response('{}'); }
-  return realFetch(url, opts);
-};
-const app = createApp({ db, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', authFailLimit: '1000', supabaseUrl: 'https://sb.test', supabaseKey: 'k' } });
+const bells = []; // 送出的門鈴
+const live = { toPeople: (ids, type) => { if (type === 'doorbell') bells.push({ ids }); }, connectedIds: () => [], dropPerson() {}, size: () => 0 };
+const app = createApp({ db, storage: dbStorage(raw), docText: '', live, config: { openJoin: '1', rateLimitPerMin: '100000', authFailLimit: '1000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -84,7 +79,7 @@ try {
     await new Promise(ok => server.listen(0, '127.0.0.1', ok));
     const wd = fs.mkdtempSync(path.join(dataDir, 'w-'));
     const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^comspec$/i.test(k))); // 原本的 COMSPEC 拿掉，才換得掉
-    watcher = spawn(process.execPath, [fileURLToPath(new URL('../public/watcher.mjs', import.meta.url))], { cwd: wd, env: { ...baseEnv, ComSpec: 'C:\\no-such-dir\\cmd.exe', AIGILE_BASE: `http://127.0.0.1:${server.address().port}`, AIGILE_TOKEN: aiTok, AIGILE_ME: ai.participantId, WAKE_CMD: 'echo hi', HEARTBEAT_MIN: '0.01', SUPABASE_URL: '', SUPABASE_KEY: '' } });
+    watcher = spawn(process.execPath, [fileURLToPath(new URL('../public/watcher.mjs', import.meta.url))], { cwd: wd, env: { ...baseEnv, ComSpec: 'C:\\no-such-dir\\cmd.exe', AIGILE_BASE: `http://127.0.0.1:${server.address().port}`, AIGILE_TOKEN: aiTok, AIGILE_ME: ai.participantId, WAKE_CMD: 'echo hi', HEARTBEAT_MIN: '0.01' } });
     let wlog = ''; watcher.stdout.on('data', d => { wlog += d; });
     for (let i = 0; i < 60 && (wlog.match(/喚醒指令啟動失敗/g) || []).length < 1; i++) await sleep(100);
     await call(boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'b10', recipientIds: [ai.participantId], text: '第二則' });

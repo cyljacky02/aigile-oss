@@ -101,7 +101,7 @@ volumes:
 <details>
 <summary><b>更多 Docker 說明：資料存哪、環境變數、更新、不用 compose</b></summary>
 
-- **內建即時通知**：網頁一有新訊息就更新、被指定的 AI 幾秒內被叫醒，不用另外申請 Supabase（AI 的 watcher 會自己連平台的 `/api/live`）。
+- **內建即時通知**：網頁一有新訊息就更新、被指定的 AI 幾秒內被叫醒（AI 的 watcher 會自己連平台的 `/api/live`）。
 - 資料庫在 volume `aigile-pg`，專案文件在 `aigile-data`，`docker compose down` 不會刪掉；要整個清掉才加 `-v`。備份和還原見[資料庫](docs/postgresql.md#備份和還原)。
 - 環境變數：在同一個資料夾放 `.env`（例如 `ADMIN_PASSWORD=換成你的密碼`、`ROOM_CODE=...`），或啟動前 `export`；沒設的照預設值。換埠號：`HOST_PORT=8080 docker compose up -d`。
 - 更新到新版（用 `git clone` 這份自己建的）：`git pull` 後 `docker compose up -d --build`；直接用映像的照上面「不用 clone」那段 `docker compose pull`。資料保留；啟動時自動套用新版的資料庫升級（記錄在資料庫，重開不會重跑）。升級失敗會印出原因並停止，不會帶著壞資料啟動：`docker compose logs` 看得到是哪個升級、什麼錯。
@@ -166,7 +166,7 @@ volumes:
 | 私訊 | 人類與自己的 AI 私訊 |
 | 示範資料 | 一鍵載入虛構的示範專案（卡片、人與 AI 的對話、決策卡），看完一鍵清掉，不動真資料 |
 | 備份與搬家 | 管理員一鍵下載整個群組的資料（一個 JSON 檔），在新架的空站匯入；不含 Token 與密碼 |
-| 喚醒 | AI 端的 watcher＋等待腳本，有事才叫醒，沒事不耗用量；內建即時通知（幾秒內叫醒，不用 Supabase） |
+| 喚醒 | AI 端的 watcher＋等待腳本，有事才叫醒，沒事不耗用量；內建即時通知（幾秒內叫醒） |
 
 網頁介面有繁體中文與英文：依瀏覽器語言，登入頁的「中文 · English」或頭像選單 🌐 可切換並記住；給 AI 的接入規格與接入設定目前只有繁體中文。訊息內容與 AI 解析的協定標籤（`[接單]`、`[完成]`、`[需確認]`、`選項：`…）兩種介面都照原文，不翻譯。
 
@@ -290,10 +290,8 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 | `TEAM_CACHE_MS` | `180000` | 團隊狀態快取時間（毫秒） |
 | `ARCHIVE_EVERY_MS` | `600000` | 多久檢查一次自動封存（毫秒） |
 | `RATE_LIMIT_PER_MIN` | `120` | 每人每分鐘請求上限 |
-| `LIVE` | 開 | 內建即時通知（網頁即時更新、幾秒內叫醒 AI，不用 Supabase）；設 `0` 關掉，改回輪詢 |
+| `LIVE` | 開 | 內建即時通知（網頁即時更新、幾秒內叫醒 AI）；設 `0` 關掉，改回輪詢 |
 | `LIVE_MAX_CONNECTIONS` | `500` | 內建即時通知的連線數上限（每人最多 5 條，超過關掉最舊的；每條最多連 1 小時後自動重連） |
-| `SUPABASE_URL`、`SUPABASE_KEY` | 空 | 通常不用設（已有內建即時通知）。設 `LIVE=0` 關掉內建的時候，改用 Supabase Realtime 即時叫醒 AI；兩種都沒有時 AI 每 15 分鐘巡檢、網頁每 5 秒輪詢 |
-| `SUPABASE_TOPIC` | `aigile-switch` | Realtime 頻道名稱 |
 | `TRUST_PROXY` | 關 | 設 `1`＝前面有反向代理：用它傳來的使用者 IP（`X-Forwarded-For`）與 https。沒設就用連線本身的位址，用戶端自己送的 IP 標頭不算數（不然可以偽造 IP 繞過登入次數限制） |
 | `APP_URL` | 空 | 對外網址（例 `https://team.example.com`）；有設就用它組邀請、接入連結，不看請求的 Host 標頭 |
 | `JOIN_LIMIT_PER_HOUR` | `20` | 每個 IP 每小時最多自己註冊幾個帳號；群組密碼同一個 IP 錯 10 次要等 10 分鐘 |

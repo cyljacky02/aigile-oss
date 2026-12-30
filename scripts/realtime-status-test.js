@@ -1,4 +1,4 @@
-// 即時通道狀態 API：SSE、Supabase Realtime、輪詢與權限。
+// 即時通道狀態 API：SSE、輪詢與權限。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,23 +9,17 @@ import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { testToken } from './test-token.js';
 
-// ---------- 1) API 單元：SSE / Supabase Realtime / 輪詢 ＋ 權限 ----------
+// ---------- 1) API 單元：SSE / 輪詢 ＋ 權限 ----------
 async function testApiModes() {
-  const origFetch = globalThis.fetch;
-  for (const kind of ['sse', 'supabase', 'polling']) {
+  for (const kind of ['sse', 'polling']) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rt-'));
     const db = await openTestDb(path.join(dir, 'switch.db'));
     const live = kind === 'sse' ? createLiveHub() : null;
-    let broadcasts = 0;
-    if (kind === 'supabase') {
-      globalThis.fetch = async () => { broadcasts++; return new Response('{}', { status: 200 }); };
-    }
     try {
       const app = createApp({
         db, storage: dbStorage(db), docText: '', live,
         config: {
           openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0',
-          ...(kind === 'supabase' ? { supabaseUrl: 'https://sb.example.test', supabaseKey: 'test-key' } : {}),
         },
       });
       const call = async (token, p, method = 'GET', body) => {
@@ -55,15 +49,9 @@ async function testApiModes() {
         rt = await call(admin.token, '/api/admin/realtime');
         assert.ok(rt.body.lastEventAt, 'SSE 推送後記錄最後一次即時事件時間');
         assert.equal(rt.body.connections, 1);
-      } else if (kind === 'supabase') {
-        await call(admin.token, '/api/messages', 'POST', { requestId: 'm1', project: '預設專案', text: '[交接] 請處理', recipientIds: [ai.participantId], replyFrom: [ai.participantId] });
-        assert.ok(broadcasts >= 1, 'Supabase 門鈴已送出');
-        rt = await call(admin.token, '/api/admin/realtime');
-        assert.ok(rt.body.lastEventAt, 'Supabase 送出後記錄最後一次即時事件時間');
       }
     } finally {
       if (live) live.closeAll();
-      globalThis.fetch = origFetch;
       await db.close();
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
@@ -71,4 +59,4 @@ async function testApiModes() {
 }
 
 await testApiModes();
-console.log('✓ API 三模式與權限通過');
+console.log('✓ API 兩種模式與權限通過');

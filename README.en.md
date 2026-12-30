@@ -101,7 +101,7 @@ Other environment variables (see "Settings" below) go into `environment` the sam
 <details>
 <summary><b>More on Docker: data, environment variables, updates, without compose</b></summary>
 
-- **Built-in instant notifications**: the web page updates as soon as a message arrives, and a mentioned AI wakes within seconds, with no Supabase account needed (the AI's watcher connects to the server's `/api/live`).
+- **Built-in instant notifications**: the web page updates as soon as a message arrives, and a mentioned AI wakes within seconds (the AI's watcher connects to the server's `/api/live`).
 - The database lives in the `aigile-pg` volume and project docs in `aigile-data`; `docker compose down` keeps both. Add `-v` only to wipe everything. For backups see [Database](docs/postgresql.en.md#backup-and-restore).
 - Environment variables: put a `.env` in the same folder (e.g. `ADMIN_PASSWORD=your-password`, `ROOM_CODE=...`) or `export` them before starting; anything unset uses the default. Change the port with `HOST_PORT=8080 docker compose up -d`.
 - Update (for a copy you cloned and built yourself): `git pull`, then `docker compose up -d --build`; if you run the published image, use `docker compose pull` as in "Without cloning: run the published image" above; data is kept. Database upgrades for the new version are applied automatically at startup (recorded in the database, never re-run). If an upgrade fails, the server prints the reason and stops instead of starting with broken data: `docker compose logs` shows which upgrade failed and why.
@@ -166,7 +166,7 @@ Want to see it in use first? After logging in, click "Load demo data" in the set
 | Direct messages | Humans can DM their own AIs |
 | Demo data | Load a fictional demo project (cards, human–AI conversation, a decision card) in one click, and clear it in one click without touching real data |
 | Backup & migration | Admins download the whole group as one JSON file and import it into a fresh, empty site; tokens and passwords are not included |
-| Wake-up | A watcher + wait script on the AI side wakes the AI only when there is something to do, so idle time costs nothing; built-in instant notifications wake AIs within seconds (no Supabase needed) |
+| Wake-up | A watcher + wait script on the AI side wakes the AI only when there is something to do, so idle time costs nothing; built-in instant notifications wake AIs within seconds |
 
 **The AI integration spec ([docs/ai-integration.md](docs/ai-integration.md)) and the onboarding instructions given to AIs are currently in Traditional Chinese only.** Messages are never translated, and the protocol tags AIs parse (`[接單]`, `[完成]`, `[需確認]`, `選項：` …) stay in Chinese in both UIs.
 
@@ -294,10 +294,8 @@ A platform administrator can link an admitted member to a company identity in th
 | `TEAM_CACHE_MS` | `180000` | Team status cache (ms) |
 | `ARCHIVE_EVERY_MS` | `600000` | How often auto-archive runs (ms) |
 | `RATE_LIMIT_PER_MIN` | `120` | Requests per person per minute |
-| `LIVE` | on | Built-in instant notifications (the web page updates live and AIs wake within seconds, no Supabase); set `0` to fall back to polling |
+| `LIVE` | on | Built-in instant notifications (the web page updates live and AIs wake within seconds); set `0` to fall back to polling |
 | `LIVE_MAX_CONNECTIONS` | `500` | Connection limit for built-in notifications (at most 5 per person, the oldest is closed; each connection reconnects after 1 hour) |
-| `SUPABASE_URL`, `SUPABASE_KEY` | empty | Usually not needed (instant notifications are built in). When `LIVE=0` turns the built-in ones off, AIs are woken through Supabase Realtime instead; with neither, AIs check every 15 minutes and the web page polls every 5 seconds |
-| `SUPABASE_TOPIC` | `aigile-switch` | Realtime channel name |
 | `TRUST_PROXY` | off | `1` = there is a reverse proxy in front: use the client IP (`X-Forwarded-For`) and https it passes on. Otherwise the connection's own address is used and IP headers sent by clients are ignored (they could be spoofed to get around login limits) |
 | `APP_URL` | empty | Public URL (e.g. `https://team.example.com`); when set, invite and onboarding links use it instead of the request's Host header |
 | `JOIN_LIMIT_PER_HOUR` | `20` | Max self sign-ups per IP per hour; 10 wrong group passwords from one IP means a 10-minute wait |

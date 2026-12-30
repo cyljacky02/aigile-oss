@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Aigile-Switch Doctor / Status（唯讀診斷工具）：不呼叫模型、不重發 Token、不結束程序、不修改設定。
-// 輸出本機可讀摘要或脫敏 JSON（--json），絕不印出 Token、App Server capability key、Supabase key、URL 秘密查詢參數或訊息／程式碼內文。
+// 輸出本機可讀摘要或脫敏 JSON（--json），絕不印出 Token、App Server capability key、URL 秘密查詢參數或訊息／程式碼內文。
 //
 // 用法：
 //   node .aigile/watcher/aigile-doctor.mjs [--agent <代號> | --all] [--dir <工作資料夾>] [--json] [--probe-live] [--offline] [--stall-after <秒>]
@@ -55,7 +55,7 @@ const redactSecrets = (input, extraSecrets = []) => {
   }
   s = s.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
   s = s.replace(/([?&](?:token|apikey|key|secret|setup|auth|password)=)[^&\s"'`]+/gi, '$1[REDACTED]');
-  s = s.replace(/\b(AIGILE_TOKEN(?:_[A-Za-z0-9_]+)?|SUPABASE_KEY|AIGILE_UI_AUTH)=([^\s"'`]+)/g, '$1=[REDACTED]');
+  s = s.replace(/\b(AIGILE_TOKEN(?:_[A-Za-z0-9_]+)?|AIGILE_UI_AUTH)=([^\s"'`]+)/g, '$1=[REDACTED]');
   return s;
 };
 const safeUrlOrigin = raw => {
@@ -267,7 +267,6 @@ async function inspectAgent(agent, allAgents, mcpInfo) {
   if (token) secrets.push(token);
   const envRaw = readText(path.join(dir, 'watcher.env'));
   const wenv = parseEnv(envRaw);
-  if (wenv.get('SUPABASE_KEY')) secrets.push(wenv.get('SUPABASE_KEY'));
   if (wenv.get('AIGILE_TOKEN')) secrets.push(wenv.get('AIGILE_TOKEN'));
 
   const base = (wenv.get('AIGILE_BASE') || process.env.AIGILE_BASE || '').replace(/\/+$/, '');
@@ -415,7 +414,6 @@ async function inspectAgent(agent, allAgents, mcpInfo) {
       || (server.isDefaultWorkspace === false ? 'polling'
         : server.liveProbe ? (server.liveProbe.ok ? 'connected' : 'degraded')
         : server.health?.live === true ? 'expected_sse'
-        : wenv.get('SUPABASE_URL') ? 'expected_supabase'
         : 'polling'));
 
   const capUntil = runtimeLocal?.quota?.capUntil || bell?.capUntil || null;
@@ -432,7 +430,7 @@ async function inspectAgent(agent, allAgents, mcpInfo) {
   }
   if (watcherStatus !== 'running') hints.push(`watcher 未執行：請在工作目錄重新貼上原本的一行啟動（有效 Token 不會重複簽到或輪替）。`);
   if (['degraded', 'disconnected', 'auth_failed'].includes(transportState)) hints.push(`即時通道目前處於 ${transportState} 狀態：請檢查網路、代理設定或 watcher.log。`);
-  if (['expected_sse', 'expected_supabase'].includes(transportState)) hints.push('尚未取得即時通道實際連線證據（缺少 runtime-state.json 且未執行 --probe-live）：請待 watcher 更新狀態或加上 --probe-live 實測。');
+  if (transportState === 'expected_sse') hints.push('尚未取得即時通道實際連線證據（缺少 runtime-state.json 且未執行 --probe-live）：請待 watcher 更新狀態或加上 --probe-live 實測。');
   if (session.status === 'closed') {
     hints.push(watcherStatus === 'running'
       ? 'Codex 前景視窗未開啟（Watcher 仍在線但無法派工）：通知已保留，請在工作目錄重貼一行啟動重新開啟受管理視窗（勿直接跑 raw codex resume，否則沒有 App Server 橋接）。'
@@ -526,9 +524,8 @@ async function inspectAgent(agent, allAgents, mcpInfo) {
       wakeKind: /aigile-codex\.mjs\b/.test(wakeCmd) ? 'codex' : isBellOnly ? 'bell_only' : wakeCmd ? 'custom' : 'none',
     },
     transport: {
-      mode: runtimeLocal?.transport?.mode || (server.isDefaultWorkspace === false ? 'polling' : server.health?.live ? 'sse' : wenv.get('SUPABASE_URL') ? 'supabase' : 'polling'),
+      mode: runtimeLocal?.transport?.mode || (server.isDefaultWorkspace === false ? 'polling' : server.health?.live ? 'sse' : 'polling'),
       status: transportState,
-      supabaseHost: safeUrlOrigin(wenv.get('SUPABASE_URL') || ''),
       lastEventAt: runtimeLocal?.transport?.lastEventAt || null,
       lastError: runtimeLocal?.transport?.lastError ? redactSecrets(runtimeLocal.transport.lastError, secrets) : null,
       liveProbe: server.liveProbe,

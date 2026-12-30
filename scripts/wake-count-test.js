@@ -87,7 +87,7 @@ try {
 
   // ---------- 5. watcher ----------
   const startWatcher = wake => {
-    const w = spawn(process.execPath, [path.join(ROOT, 'public', 'watcher.mjs')], { cwd: work, stdio: 'pipe', env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: 'p_old_ai', AIGILE_TOKEN: '', AIGILE_TOKEN_FILE: path.join(dir, '.token'), WAKE_CMD: wake, HEARTBEAT_MIN: '60', SUPABASE_URL: '', SUPABASE_KEY: '' } });
+    const w = spawn(process.execPath, [path.join(ROOT, 'public', 'watcher.mjs')], { cwd: work, stdio: 'pipe', env: { ...process.env, AIGILE_BASE: BASE, AIGILE_ME: 'p_old_ai', AIGILE_TOKEN: '', AIGILE_TOKEN_FILE: path.join(dir, '.token'), WAKE_CMD: wake, HEARTBEAT_MIN: '60' } });
     let log = ''; w.stdout.on('data', d => { log += d; }); w.stderr.on('data', d => { log += d; });
     kids.push(w);
     return { w, log: () => log };

@@ -1,4 +1,4 @@
 {
   "note": "Bundled scripts that differ from aigile-cli 1.4.9 on npm. Empty this list when a new version is published.",
-  "scripts": ["public/aigile-setup.mjs"]
+  "scripts": ["public/aigile-doctor.mjs", "public/aigile-setup.mjs", "public/watcher.mjs"]
 }

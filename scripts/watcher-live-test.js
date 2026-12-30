@@ -1,5 +1,5 @@
 // 驗收測試：watcher 連平台內建即時通道（真的 node server.js＋真的 watcher）
-// 1. 不設 Supabase：watcher 連上 /api/live，被 @ 幾秒內就叫醒（保底巡檢設成 60 分鐘，所以不是巡檢叫醒的）
+// 1. watcher 連上 /api/live，被 @ 幾秒內就叫醒（保底巡檢設成 60 分鐘，所以不是巡檢叫醒的）
 // 2. 平台重開（斷線）：watcher 自己重連，再被 @ 照樣幾秒內醒
 // 3. 平台關掉內建即時通道（LIVE=0）：watcher 寫「沒有內建即時通道」，退回巡檢
 // 用法：node scripts/watcher-live-test.js
@@ -38,9 +38,8 @@ try {
   const cmd = `"${process.execPath}" -e "require('fs').appendFileSync('wakes.txt','w\\n')"`; // 在 watcher 的工作資料夾寫
   const oneDir = path.join(wd, '.aigile', 'one'), twoDir = path.join(wd, '.aigile', 'two');
   fs.mkdirSync(oneDir, { recursive: true }); fs.mkdirSync(twoDir, { recursive: true });
-  const w = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai.participantId, SUPABASE_URL: '', SUPABASE_KEY: '', HEARTBEAT_MIN: '60', BELL_FILE: path.join(oneDir, 'bell.json'), PID_FILE: path.join(oneDir, 'watcher.pid'), WAKE_CMD: cmd, WAKE_MAX_PER_HOUR: '0', WAKE_MAX_PER_DAY: '0' }, wd);
+  const w = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai.participantId, HEARTBEAT_MIN: '60', BELL_FILE: path.join(oneDir, 'bell.json'), PID_FILE: path.join(oneDir, 'watcher.pid'), WAKE_CMD: cmd, WAKE_MAX_PER_HOUR: '0', WAKE_MAX_PER_DAY: '0' }, wd);
   await until(() => /已連上平台內建即時通道/.test(w.log()), 10000, 'watcher 連上內建即時通道：' + w.log());
-  assert.ok(!/Supabase/.test(w.log().split('已連上平台內建即時通道')[0]), '沒去連 Supabase');
   await sleep(500);
   const n0 = wakes();
   // 1. 被 @：幾秒內醒
@@ -64,7 +63,7 @@ try {
   // 同一個工作資料夾的兩隻 watcher：停止第一隻，第二隻程序與自己的 PID 不受影響。
   const ai2 = (await call(boss.token, '/api/my-ais', 'POST', { projects: ['預設專案'], roleKey: 'PG', role: 'PG', name: '王的另一隻PG', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' })).body;
   const db2 = await peekTestDb(path.join(dir, 'data', 'switch.db')); const tok2 = await testToken(db2, ai2.participantId); await db2.close();
-  const other = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok2, AIGILE_ME: ai2.participantId, SUPABASE_URL: '', SUPABASE_KEY: '', HEARTBEAT_MIN: '60', WATCH_ONLY: '1', BELL_FILE: path.join(twoDir, 'bell.json'), PID_FILE: path.join(twoDir, 'watcher.pid') }, wd);
+  const other = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok2, AIGILE_ME: ai2.participantId, HEARTBEAT_MIN: '60', WATCH_ONLY: '1', BELL_FILE: path.join(twoDir, 'bell.json'), PID_FILE: path.join(twoDir, 'watcher.pid') }, wd);
   await until(() => fs.existsSync(path.join(twoDir, 'watcher.pid')) && /已連上平台內建即時通道/.test(other.log()), 15000, '第二隻 watcher 啟動');
   assert.equal((await call(boss.token, `/api/my-ais/${ai.participantId}/force-stop`, 'POST', {})).status, 200);
   await until(() => w.p.exitCode !== null || w.p.signalCode !== null, 15000, '第一隻 watcher 停止');
@@ -78,8 +77,8 @@ try {
   srv = startServer({ LIVE: '0' });
   await until(async () => (await fetch(BASE + '/api/health').then(r => r.ok).catch(() => false)), 15000, '伺服器（LIVE=0）');
   assert.equal((await call(null, '/api/health')).body.live, false);
-  const w2 = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai.participantId, SUPABASE_URL: '', SUPABASE_KEY: '', HEARTBEAT_MIN: '60', WAKE_CMD: cmd }, wd);
-  await until(() => /平台沒有內建即時通道/.test(w2.log()) && /只做每 60 分鐘巡檢/.test(w2.log()), 10000, 'LIVE=0 退回巡檢：' + w2.log());
+  const w2 = run(WATCHER, { AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai.participantId, HEARTBEAT_MIN: '60', WAKE_CMD: cmd }, wd);
+  await until(() => /平台沒有開即時通道/.test(w2.log()) && /只做每 60 分鐘巡檢/.test(w2.log()), 10000, 'LIVE=0 退回巡檢：' + w2.log());
   console.log('watcher-live-test：全部通過');
 } catch (e) {
   console.error('watcher-live-test 失敗：', e.message);

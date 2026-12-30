@@ -297,7 +297,7 @@ try {
       ...process.env, ...ENV,
       AIGILE_BASE: `http://127.0.0.1:${mockServer.address().port}`,
       AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
       BELL_FILE: path.join(WKD2, 'bell.json'), PID_FILE: path.join(WKD2, 'watcher.pid'),
       WAKE_MAX_PER_HOUR: '5', WAKE_MAX_PER_DAY: '5',
       WAKE_FOREGROUND: 'off',
@@ -347,7 +347,7 @@ try {
     env: {
       ...process.env, ...ENV,
       AIGILE_BASE: hybBase, AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.02',
       BELL_FILE: path.join(HYBD, 'bell.json'), PID_FILE: path.join(HYBD, 'watcher.pid'),
       WAKE_MAX_PER_HOUR: '5', WAKE_MAX_PER_DAY: '5',
       WAKE_CMD: `"${process.execPath}" "${wakeScript}" --agent ${agent} --mode keep`,
@@ -451,7 +451,7 @@ try {
     env: {
       ...process.env, ...ENV,
       AIGILE_BASE: ccBase, AIGILE_TOKEN: 'test-token', AIGILE_TOKEN_FILE: '', AIGILE_ME: 'p_test',
-      SUPABASE_URL: '', SUPABASE_KEY: '', WATCH_ONLY: '', HEARTBEAT_MIN: '0.5',
+      WATCH_ONLY: '', HEARTBEAT_MIN: '0.5',
       BELL_FILE: path.join(CCA1, 'bell.json'), PID_FILE: path.join(CCA1, 'watcher.pid'),
       WAKE_CMD: 'echo WAKE',
     },

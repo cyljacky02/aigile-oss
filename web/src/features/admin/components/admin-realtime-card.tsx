@@ -5,8 +5,7 @@ import { useLiveStatus } from '../../../shared/live';
 import { POLL_BACKGROUND_MS, POLL_FOREGROUND_MS } from '../../../shared/live/logic';
 
 interface RealtimeStatus {
-  mode: 'sse' | 'supabase' | 'polling';
-  reason: 'supabase_unreachable' | 'no_supabase' | null;
+  mode: 'sse' | 'polling';
   lastEventAt: string | null;
 }
 
@@ -28,8 +27,7 @@ export function AdminRealtimeCard() {
     refetchInterval: 10_000,
   });
   const status = query.data;
-  const label =
-    status?.mode === 'sse' ? 'SSE' : status?.mode === 'supabase' ? 'Supabase Realtime' : L('輪詢', 'Polling');
+  const label = status?.mode === 'sse' ? 'SSE' : L('輪詢', 'Polling');
   const at =
     status?.mode === 'sse'
       ? ([status.lastEventAt, live.lastEventAt].filter(Boolean).sort().at(-1) ?? undefined)
@@ -72,19 +70,6 @@ export function AdminRealtimeCard() {
             <div className="adm-rt">
               <span className="muted">{L('目前通道', 'Current channel')} </span>
               <b>{label}</b>
-              {status.reason && (
-                <p className="muted small">
-                  {status.reason === 'supabase_unreachable'
-                    ? L(
-                        'Supabase Realtime 連不上，暫時改用輪詢',
-                        'Supabase Realtime is unreachable; using polling for now',
-                      )
-                    : L(
-                        '沒有設定 Supabase Realtime，改用輪詢',
-                        'Supabase Realtime is not configured; using polling',
-                      )}
-                </p>
-              )}
             </div>
           </div>
           {status.mode !== 'polling' && (

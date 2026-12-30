@@ -6126,8 +6126,6 @@ window.AIGILE_EN = {
     "{0} 小時前": "{0}h ago",
     "{0} 天前": "{0}d ago",
     "{0}（{1}）": "{0} ({1})",
-    "Supabase Realtime 連不上，暫時改用輪詢": "Supabase Realtime is unreachable; using polling for now",
-    "沒有設定 Supabase Realtime，改用輪詢": "Supabase Realtime is not configured; using polling",
     "{0} 秒（即時通道連線中，斷線改 {1} 秒）": "{0}s (connected; falls back to {1}s if disconnected)",
     "{0} 秒（即時通道重連中）": "{0}s (reconnecting)",
     "前景 {0} 秒／背景 {1} 秒": "{0}s foreground / {1}s background",

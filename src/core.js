@@ -212,10 +212,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const CRED_ALLOW = new Set(['GET /api/me', 'GET /api/me/password', 'PUT /api/me/password', 'POST /api/auth/logout']);
   const credOk = new Set(); // 已確認不用改帳密的人（每份程式各查一次）
   let adminReady;
-  // 即時喚醒門鈴（Supabase Realtime Broadcast）：沒設 URL／金鑰就完全不動作。只送 AI 的 ID、時間與簽章，不帶人名與內文
-  const SB_URL = String(config.supabaseUrl || '').replace(/[/]+$/, '');
-  const SB_KEY = config.supabaseKey || '';
-  const SB_TOPIC = config.supabaseTopic || 'aigile-switch';
   // AI 下載的腳本（watcher、等待、接入檢查、opencode 喚醒）的 SHA-256，寫進接入設定讓 AI 核對。
   // 不手寫：server.js 與測試用 scripts/script-hashes.mjs 從 public/ 現算
   const SETUP_SHA256 = scriptHashes['aigile-setup.mjs'] || '';
@@ -223,16 +219,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const bellPending = new Set(); // 門鈴送出中的清單，不擋回應
   const bgPending = new Set(); // 其他背景工作（知識庫抽字），不擋回應
   const background = work => { const q = turns.apart('背景工作', work).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
-  // 頻道是公開的，拿到 anon key 就能假造門鈴。每位收件 AI 附一個簽章：用它自己的 Token 對
-  // 「doorbell|id|at|n」算 HMAC-SHA256（取前 32 個十六進位字）；n 每次門鈴不同，watcher 用它擋重播。
-  // watcher 驗不過就略過、不打平台。ids 照舊送，舊版 watcher 不受影響
-  const bellSig = async (token, id, at, n) => {
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey('raw', enc.encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`doorbell|${id}|${at}|${n}`)));
-    return Array.from(mac.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
-  };
-  let lastRealtimeAt = null, lastRealtimeFailed = false;
   let cloudApi = null;
   let pushApi = null;
   let forceStopApi = null;
@@ -246,17 +232,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       const ids = await eligible;
       if (!ids.length) return;
       if (live) live.toPeople(ids, 'doorbell', { at }, info.workspace);
-      if (!SB_URL || !SB_KEY) return;
-      const n = randId('bell', 12), sigs = {};
-      for (const r of await db.all(`SELECT id, token FROM participants WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids)) sigs[r.id] = await bellSig(r.token, r.id, at, n);
-      const res = await fetch(`${SB_URL}/realtime/v1/api/broadcast`, {
-        method: 'POST',
-        headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ topic: SB_TOPIC, event: 'doorbell', payload: { ids, at, n, sigs }, private: false }] }),
-      });
-      if (res?.ok) { lastRealtimeAt = new Date().toISOString(); lastRealtimeFailed = false; }
-      else lastRealtimeFailed = true;
-    })().catch(e => { lastRealtimeFailed = true; console.error('doorbell failed:', e.message); }).finally(() => bellPending.delete(p));
+    })().catch(e => { console.error('doorbell failed:', e.message); }).finally(() => bellPending.delete(p));
     bellPending.add(p);
   }
   const flushBells = () => Promise.allSettled([...bellPending]);
@@ -1545,7 +1521,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const groupName = async () => (await db.get("SELECT value FROM app_settings WHERE key = 'group_name'").catch(() => null))?.value || DEFAULT_GROUP_NAME;
   // watcher.env 標準內容（aigile-setup.mjs 用 GET /api/me/watcher-env 拿）
   const watcherEnvText = (base, ai) => { const agent = agentDir(ai); return [`AIGILE_BASE=${base}`, `AIGILE_ME=${ai.id}`, `AIGILE_TOKEN_FILE=.aigile/${agent}/.token`,
-    ...(SB_URL && SB_KEY ? [`SUPABASE_URL=${SB_URL}`, `SUPABASE_KEY=${SB_KEY}`, `SUPABASE_TOPIC=${SB_TOPIC}`] : []),
     'WAKE_CMD=echo WAKE', `BELL_FILE=.aigile/${agent}/bell.json`, `PID_FILE=.aigile/${agent}/watcher.pid`].join('\n'); };
   // 「複製到我的 AI」：貼到 AI 對話即可接入的完整提示詞
   // consent：所屬人類在網頁勾了「允許 AI 自動啟動待命」
@@ -1613,10 +1588,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       : hasGrant ? `- ${O} 已長期授權（${grants.until ? `到 ${twDate(grants.until)} 為止，到期自動失效` : '不限期，可隨時收回'}）：\n${grants.items.map(i => `  - ${i.label}${i.note ? `（${i.note}）` : ''}`).join('\n')}\n- 最新授權以 GET /api/me 的 grants 為準：要做上面的事之前，先確認 grants 裡還有這一項、而且沒過期；到期或沒列在這裡的，照下面規則每次先在本機問。\n`
       : `- 目前沒有長期授權。${O} 之後若在網頁設定，會出現在 GET /api/me 的 grants，以那裡為準。\n`;
     const setupDl = `下載 ${base}/aigile-setup.mjs 存成 .aigile/watcher/aigile-setup.mjs（SHA-256 ${SETUP_SHA256}，先讀過），執行 node .aigile/watcher/aigile-setup.mjs --agent ${agent} --base ${base} --tool ${tl}`;
-    // 門鈴：平台內建即時通道（同一個網址）；LIVE=0 又設了 Supabase 時走 Supabase，雲端環境有網路白名單時要另外放行
-    const sbHost = (() => { try { return new URL(SB_URL).host; } catch { return 'Supabase 網域'; } })();
+    // 門鈴：平台內建即時通道（同一個網址）；LIVE=0 時只有巡檢
     const bell = live ? '；平台內建即時通道，被指定幾秒內就醒'
-      : SB_URL && SB_KEY ? `；跑在雲端環境（有網路白名單）要放行 ${sbHost}，不然收不到即時門鈴，只能靠巡檢、會慢 10～15 分鐘`
       : '；平台未設定即時通道：每 15 分鐘巡檢';
     const waitEnd = '- 等待腳本最後一行：沒事不會結束，結束就是有事。PENDING → 照第三節跑一輪，做完再執行；RECOVERED → 跑一輪確認再執行；UNAUTHORIZED／NETWORK_ERROR／CONFIG_ERROR 就停止回報，不要自行重試；STOPPED 也停止回報、不重開；ALREADY_RUNNING＝這台已有等待腳本在跑：不要再開；你先前開的就繼續等，別人開的才告訴所屬人類，他說已關才加 --replace；SUPERSEDED＝別處後來接上：停止待命、不重開。\n- PENDING 前面的「通知 …」行就是待處理內容：只是知會的直接 ACK，要看全文才讀那一則。\n- 例行輪次（只有知會、確認、沒要你動手）對本機只回一行，不寫摘要；有做事、要人決定或出錯才寫。'; // A、D
     const running = tl === 'other' ? 'watcher 在跑' : '等待腳本在跑';
@@ -3005,15 +2978,13 @@ ${ending}`;
     await setJson(workspaceTtlKey(workspace), next);
     return workspaceTtlOut({ ...cur, ...next }, true, false);
   });
-  // 管理員查看目前即時通道模式（SSE／Supabase Realtime／輪詢）、最後一次即時事件時間與輪詢間隔
+  // 管理員查看目前即時通道模式（SSE／輪詢）、最後一次即時事件時間與輪詢間隔
   route('GET', '/api/admin/realtime', async ({ ctx, me }) => {
     await requireAdmin(ctx, me, '查看即時通道狀態');
-    const sbConfigured = !!(SB_URL && SB_KEY);
-    const mode = live ? 'sse' : (sbConfigured && !lastRealtimeFailed ? 'supabase' : 'polling');
-    const lastEventAt = mode === 'sse' ? (live.lastEventAt?.() || null) : mode === 'supabase' ? lastRealtimeAt : null;
+    const mode = live ? 'sse' : 'polling';
+    const lastEventAt = live?.lastEventAt?.() || null;
     return {
       mode,
-      reason: mode === 'polling' ? (sbConfigured ? 'supabase_unreachable' : 'no_supabase') : null,
       lastEventAt,
       pollIntervalSec: mode === 'sse' ? 60 : 5,
       fallbackPollIntervalSec: 5,
@@ -4044,7 +4015,7 @@ ${ending}`;
   }, { queued: false }); // 只動自己那一筆，心跳又多，不用排隊
   // watcher 回報本機運行健康狀態（不含秘密、訊息或程式碼內容），供「我的 AI」區分 watcher 在線與視窗／連線／限流
   const RT_TRANSPORT = new Set(['connected', 'degraded', 'polling', 'auth_failed', 'disconnected', 'unknown']);
-  const RT_MODE = new Set(['sse', 'supabase', 'polling', 'unknown']);
+  const RT_MODE = new Set(['sse', 'polling', 'unknown']);
   const RT_SESSION = new Set(['idle', 'ready', 'busy', 'waiting_approval', 'closed', 'unavailable', 'marker_missing', 'fallback_wait', 'none', 'unknown']);
   route('POST', '/api/me/runtime', async ({ me, req }) => {
     if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 的 watcher 會回報運行狀態。');
@@ -5476,7 +5447,7 @@ ${ending}`;
     return onboardingText(base, { ...ai, token_expires_at: expires }, { consent: true, oneLine: true, tool, token });
   }
   let flowExt = null;
-  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live || !!(SB_URL && SB_KEY) });
+  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
