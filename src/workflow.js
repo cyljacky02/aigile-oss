@@ -2,7 +2,7 @@ import { CARD_TYPES } from './cards.js';
 import { ROLES } from './roles.js';
 import { validateV2Step, validateV2Flow, flowHealth, copyToV2, settingKey, hasV2 } from './flow-v2.js';
 import { compileText, readLines } from './flow-judge.js';
-import { parentFlow } from './card-parents.js';
+import { parentFlow } from './card-parents.ts';
 import { FLOW_TEMPLATE_IDS, buildSet, buildTemplate, copyFlows, templateName } from './flow-templates.js';
 import { flowSkillCatalog, resolveFlowSkills } from './flow-skills.js';
 import flowText from './flow-text.js';

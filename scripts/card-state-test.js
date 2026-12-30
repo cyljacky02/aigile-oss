@@ -112,7 +112,6 @@ test('moveColumn、insert 的條件與衝突', async () => {
   await t.run(insert({ seq: 1, uid: 'u', status: '進行中' }));
   await t.run(moveColumn(7, 'now', ['seq = ?', [1]]));
   assert.deepEqual([(await t.card(1)).status, (await t.card(1)).status_id], ['進行中', 7]);
-  assert.equal(await t.run(insert({ seq: 2, status: '待處理' }, { when: [' WHERE 1 = ?', [0]] })), 0);
   assert.equal(await t.run(insert({ seq: 3, uid: 'u', status: '待處理' }, { tail: ' ON CONFLICT DO NOTHING' })), 0);
 });
 

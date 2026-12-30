@@ -51,11 +51,9 @@ export function moveColumn(statusId, at, [where, args], { keepOrder = false } = 
 }
 
 // 新增卡片（含初始狀態）。row＝{ 欄位: 值 }；沒給順序（新卡、舊備份）就用更新時間
-//   when  [接在 SELECT 後面的條件, 參數]：條件成立才新增
 //   tail  接在最後面，例如 ON CONFLICT
-export function insert(row, { when = null, tail = '' } = {}) {
+export function insert(row, { tail = '' } = {}) {
   row = { ...row, board_order: row.board_order ?? orderAt(row.updated_at) };
   const columns = Object.keys(row), marks = columns.map(() => '?').join(',');
-  const values = when ? `SELECT ${marks}${when[0]}` : `VALUES (${marks})`;
-  return [own(`INSERT INTO cards (${columns.join(', ')}) ${values}${tail}`), [...columns.map(k => row[k]), ...(when ? when[1] : [])]];
+  return [own(`INSERT INTO cards (${columns.join(', ')}) VALUES (${marks})${tail}`), columns.map(k => row[k])];
 }
