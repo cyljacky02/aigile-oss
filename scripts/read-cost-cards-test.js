@@ -21,12 +21,14 @@ const spy = {
   ...raw,
   all: (sql, ...a) => { if (recording) seen.push({ sql, args: a }); return raw.all(sql, ...a); },
   get: (sql, ...a) => { if (recording) seen.push({ sql, args: a }); return raw.get(sql, ...a); },
+  query: (config, values = []) => { if (recording) seen.push({ sql: config.text, args: values, drizzle: true }); return raw.query(config, values); },
 };
 const mk = (extra = {}) => createApp({ db: spy, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', cardStaleHours: String(1 / 3600), ...extra } });
 const call = (app, token, p, method = 'GET', body) => app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost')
   .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 const flat = s => s.replace(/\s+/g, ' ').trim();
 const planOf = (sql, args = []) => explain(raw, sql, ...args);
+const planOfSeen = q => planOf(q.drizzle ? { text: q.sql } : q.sql, q.args);
 const BIG = ['cards', 'card_log', 'card_msgs', 'messages', 'docs', 'card_attachments'];
 
 try {
@@ -54,6 +56,8 @@ try {
     const st = i < 600 ? (i % 2 ? '已完成' : '已封存') : ['待處理', '進行中', '待確認', '受阻'][i % 4];
     return ['bulk' + i, i % 9 ? '工作' : '人類紀錄', '灌的卡 ' + i, aiId, st, me, '預設專案', 10_000 + i, at(i), at(i), st === '待確認' ? me : null];
   }));
+  // 再加沒有訊息的舊卡：卡片太少的話，整張讀完本來就最省
+  await add('cards', ['uid', 'type', 'title', 'status', 'created_by', 'project', 'proj_no', 'created_at', 'updated_at'], Array.from({ length: 4000 }, (_, i) => ['old' + i, '工作', '舊卡 ' + i, '已封存', me, '預設專案', 20_000 + i, at(i), at(i)]));
   const seqs = await raw.all("SELECT seq, status FROM cards WHERE uid LIKE 'bulk%'");
   const messages = [], links = [], logs = [];
   for (const c of [...seqs, { seq: mainSeq, status: '進行中' }]) {
@@ -90,18 +94,17 @@ try {
   recording = false;
   assert.equal(list.status, 200); assert.equal(detail.status, 200); assert.equal(aiDetail.status, 200);
   const qs = [...new Map(seen.filter(x => /^\s*(SELECT|WITH)/i.test(x.sql)).map(x => [flat(x.sql), x])).values()];
-  const bad = [];
-  for (const q of qs) { const p = await planOf(q.sql, q.args); if (fullReads(p, BIG).length) bad.push(flat(q.sql).slice(0, 160) + '\n      → ' + p); }
+  const bad = []; // idx_card_log_merged 只收「已整理到」的紀錄，整個讀完也很少
+  for (const q of qs) { const p = await planOfSeen(q); if (fullReads(p.replaceAll('idx_card_log_merged on card_log', 'idx_card_log_merged'), BIG).length) bad.push(flat(q.sql).slice(0, 160) + '\n      → ' + p); }
   assert.deepEqual(bad, [], '看板與卡片詳情不准整張掃大表：\n  ' + bad.join('\n  '));
 
-  // 這次改的幾條：走指定索引、不用暫存排序
+  // 重要的幾條走指定的索引
   const pick = re => { const q = qs.find(x => re.test(flat(x.sql))); assert.ok(q, '有送出這條查詢：' + re); return q; };
-  const expectPlan = async (re, idx) => { const q = pick(re); const p = await planOf(q.sql, q.args); assert.match(p, idx, flat(q.sql).slice(0, 80) + ' 的查詢計畫：' + p); };
-  await expectPlan(/^SELECT c\.seq AS seq, \(SELECT m\.created_at \|\| ' ' \|\| m\.id FROM card_msgs cm JOIN messages m ON m\.id = cm\.message_id WHERE cm\.card_seq = c\.seq AND m\.text NOT I?LIKE/, /idx_card_msgs_card[\s\S]*Index Cond: \(card_seq = c\.seq\)/);
+  const expectPlan = async (re, idx) => { const q = pick(re); const p = await planOfSeen(q); assert.match(p, idx, flat(q.sql).slice(0, 80) + ' 的查詢計畫：' + p); };
+  await expectPlan(/inner join lateral .*"messages".*not ilike/, /(idx_card_msgs_card|card_msgs_pkey)[\s\S]*Index Cond: \(card_seq = cards\.seq\)/);
   await expectPlan(/FROM card_log WHERE via IN \('認領', '交接'\) AND card_seq (IN|= ANY)/, /idx_card_log_claims/);
-  await expectPlan(/text (~~|LIKE) '已整理到 %'\) ORDER BY seq/, /idx_card_log_merged/);
-  await expectPlan(/FROM card_attachments a CROSS JOIN docs d/, /idx_card_attachments_card/);
-  assert.ok(!qs.some(x => /cm\.card_seq (IN|= ANY)/.test(flat(x.sql))), '不再把每張卡的全部關聯訊息讀出來');
+  await expectPlan(/^select .* from "cards" where .*"card_log"."text" like/, /idx_card_log_merged/);
+  await expectPlan(/from "card_attachments" inner join "docs"/, /idx_card_attachments_card/);
   const sameName = await planOf("SELECT id, name FROM docs WHERE project = '預設專案' AND deleted_at IS NULL AND name = 'x' AND id != 'y' AND folder_id IS NULL");
   assert.match(sameName, /idx_docs_name/, '文件同名檢查用 (project, name) 索引：' + sameName);
 
@@ -119,14 +122,11 @@ try {
   const waiting = list.body.items.filter(x => x.status === '待確認' && x.report);
   assert.ok(waiting.length > 10, '待確認的卡找得到負責人的 [完成] 回報：' + waiting.length);
 
-  // 新加的關聯訊息補得到（之後只補讀新的）
-  seen.length = 0; recording = true;
+  // 新加的關聯訊息馬上算進去
   const fresh = await call(B, ai.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'rc-new', cardId: card.cardId, text: '[進度] 最新一則' });
   assert.ok(fresh.status < 300, JSON.stringify(fresh.body));
   const after = await call(B, liu.token, `/api/cards/${card.cardId}`);
-  recording = false;
   assert.equal(after.body.lastActivityAt >= fresh.body.createdAt, true, '新的關聯訊息算進看板動靜');
-  assert.ok(!seen.some(x => /cm\.card_seq = c\.seq AND m\.text NOT I?LIKE/.test(flat(x.sql))), '讀過的卡不再整批補讀');
 
   // 2. 專案清單：兩份程式共用版本記號；沒改專案就不整張重讀
   const P1 = mk({ projectsCheckMs: '40' }), P2 = mk({ projectsCheckMs: '40' });

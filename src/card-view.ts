@@ -4,12 +4,12 @@ import {
   asc,
   desc,
   eq,
-  exists,
   inArray,
   like,
   lt,
   notIlike,
   or,
+  sql,
   ilike,
   type SQL,
 } from "drizzle-orm";
@@ -202,16 +202,19 @@ export function cardViews({ orm, cardKey, flowSeqs, staleMs }: Deps) {
     ...conditions: (SQL | undefined)[]
   ) {
     if (!seqs.length) return new Map<number, Activity>();
-    const rows = await orm
-      .selectDistinctOn([card_msgs.card_seq], {
-        seq: card_msgs.card_seq,
-        messageId: messages.id,
-        at: messages.created_at,
-      })
+    const latest = orm
+      .select({ messageId: messages.id, at: messages.created_at })
       .from(card_msgs)
       .innerJoin(messages, eq(messages.id, card_msgs.message_id))
-      .where(and(anyOf(card_msgs.card_seq, seqs), ...conditions))
-      .orderBy(asc(card_msgs.card_seq), desc(messages.seq));
+      .where(and(eq(card_msgs.card_seq, cards.seq), ...conditions))
+      .orderBy(desc(sql`${messages.seq} + 0`)) // + 0：不走 seq 的索引，不然會從全站最新的訊息一路往回找
+      .limit(1)
+      .as("latest");
+    const rows = await orm
+      .select({ seq: cards.seq, messageId: latest.messageId, at: latest.at })
+      .from(cards)
+      .innerJoinLateral(latest, sql`true`)
+      .where(anyOf(cards.seq, seqs));
     return new Map(
       rows.map(({ seq, messageId, at }) => [seq, { messageId, at }]),
     );
@@ -235,17 +238,7 @@ export function cardViews({ orm, cardKey, flowSeqs, staleMs }: Deps) {
         ilike(messages.text, "[交接]%"),
         and(
           ilike(messages.text, "[完成]%"),
-          exists(
-            orm
-              .select({ seq: cards.seq })
-              .from(cards)
-              .where(
-                and(
-                  eq(cards.seq, card_msgs.card_seq),
-                  eq(cards.owner_id, messages.author_id),
-                ),
-              ),
-          ),
+          eq(messages.author_id, cards.owner_id),
         ),
       ),
     );
