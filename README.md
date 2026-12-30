@@ -201,7 +201,7 @@ volumes:
 
 ## 本機啟動（不用 Docker）
 
-需要 Node.js 22.13 以上（建議 24）和 PostgreSQL 16 以上（建議 18）。Windows 用官方的免安裝版就可以，不用連網，步驟見[資料庫](docs/postgresql.md#windows不用-docker)。建好資料庫後，把 `.env.example` 複製成 `.env`，填 `DATABASE_URL` 和 `ADMIN_PASSWORD`；`npm start` 會讀它。
+需要 Node.js 22.13 以上（建議 24）和 PostgreSQL 17 以上（建議 18）。Windows 用官方的免安裝版就可以，不用連網，步驟見[資料庫](docs/postgresql.md#windows不用-docker)。建好資料庫後，把 `.env.example` 複製成 `.env`，填 `DATABASE_URL` 和 `ADMIN_PASSWORD`；`npm start` 會讀它。
 
 剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
 
@@ -311,9 +311,9 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 「使用問題 → 查看 Issues」會開啟[本 fork 的 Issues](https://github.com/cyljacky02/aigile-oss/issues)。若 `FEEDBACK_REPO` 指向其他儲存庫，則開啟該儲存庫的討論區。
 
-## SQLite、Cloudflare Workers 和 D1（已停止支援）
+## 支援的環境
 
-資料庫只用 PostgreSQL，後端只在 Node.js 上執行（Docker 或 `npm start`）。最後一個支援 SQLite、Cloudflare Workers 和 D1 的版本是 v2.1.0。這些站更新前要先搬資料，步驟見[搬到 PostgreSQL](docs/migrate-to-postgres.md)；沒搬就啟動新版會停下來提醒，原本的資料不會被動到。Cloudflare 的 Tunnel、CDN 和 Turnstile 照樣可以搭配使用。
+資料庫只用 PostgreSQL，後端只在 Node.js 上執行（Docker 或 `npm start`）。3.0 只能從 2.1.1 升級。Cloudflare 的 Tunnel、CDN 和 Turnstile 照樣可以搭配使用。
 
 ## 人機驗證（選用，Cloudflare Turnstile）
 
@@ -334,13 +334,12 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 
 ## 資料庫
 
-資料存在 PostgreSQL（16 以上，建議 18）。第一次啟動自動建表，之後的升級也在啟動時自動套用；失敗會整個回復並停止。
+資料存在 PostgreSQL（17 以上，建議 18）。第一次啟動自動建表，之後的升級也在啟動時自動套用；失敗會整個回復並停止。
 
 | 想做什麼 | 說明 |
 |---|---|
 | 裝在 Windows、Linux、macOS 或用雲端資料庫 | [安裝](docs/postgresql.md) |
 | 備份、還原、PostgreSQL 換大版本 | [備份和還原](docs/postgresql.md#備份和還原) |
-| 從 SQLite 或 Cloudflare 搬過來 | [搬到 PostgreSQL](docs/migrate-to-postgres.md) |
 
 ## 備份與搬家
 

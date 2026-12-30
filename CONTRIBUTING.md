@@ -31,7 +31,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 需要兩個專案的測試會設 `AIGILE_TEST_PROJECTS=1`，讓伺服器先建「預設專案」「第二專案」兩個固定代號的專案。
 - 檔名結尾是 `-ui-test.js` 的是畫面測試，會用無頭的 Chrome 或 Edge；本機找不到瀏覽器時測試會印出略過原因，並在結尾明確印出「略過 N 支畫面測試」。
 - 測試都在真的 PostgreSQL 上跑。`AIGILE_TEST_PG_URL` 只准指到本機，每支測試用自己的 schema，跑完刪掉。
-- `node scripts/release-upgrade-check.mjs`：用每個發佈過的版本建站，再升級或搬到現在這版（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。改到升級、搬家或部署時跑。
+- `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。改到升級或部署時跑。
 - 測試只呼叫測試環境的程式與資料庫。
 
 ## 送 PR 前
@@ -61,7 +61,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 ## SQL
 
-- 直接寫 PostgreSQL，要能在 16 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/db-pg.js`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
+- 直接寫 PostgreSQL，要能在 17 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/db-pg.js`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
 - 一串值用一個參數：`id = ANY(?)`、`id <> ALL(?)`，直接傳陣列。一次插入很多列用 `FROM json_array_elements(?::json)`，傳 JSON 文字。
 - 不分大小寫比對用 `ILIKE`。它用不到一般索引，資料多的表用 `LIKE` 或範圍條件（`key >= 'a:' AND key < 'a;'`）。
 - 已經有就不寫：`ON CONFLICT DO NOTHING`。寫入要拿回資料用 `RETURNING`。
@@ -84,7 +84,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 `src/schema.sql` 是資料庫結構的唯一來源，直接寫 PostgreSQL。改資料表一定要三件一起做：
 
-1. 在 `migrations/` 新增 `NNN_說明.sql`：三位數編號接著最後一個（001 起）、英文小寫說明，例 `001_add_nickname.sql`。已經發佈的升級檔只增不改；要修就再加一個。
+1. 在 `migrations/` 新增 `NNN_說明.sql`：三位數編號接著最後一個（053 起，更早的已經併進 `schema.sql`）、英文小寫說明，例 `054_add_nickname.sql`。已經發佈的升級檔只增不改；要修就再加一個。
 2. 把 `src/schema.sql` 改成最新的完整結構（全新的站直接用它建表，現有升級會標成已套、不重跑），每一句都要能重複執行（`IF NOT EXISTS`、`CREATE OR REPLACE`）。
 3. 執行 `node scripts/db-tables.mjs`（要設 `AIGILE_TEST_PG_URL`），重新產生 TypeScript 用的 `src/db-tables.ts`。忘了的話 `npm run server:check` 和 CI 會失敗。
 
@@ -93,7 +93,6 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 用 `ALTER TABLE` 改，不要 `DROP TABLE` 重建。真的要搬資料時，`INSERT` 和 `SELECT` 都列出欄位，**不要用 `SELECT *`**：從舊版升級的站有 13 張表的欄位順序跟 `schema.sql` 不同，資料會放錯欄。
 - 有資料的表加 `NOT NULL` 欄位要給預設值，或先補資料再加限制。
 - 升級檔裡不能用 `CREATE INDEX CONCURRENTLY`、`VACUUM` 這類不能放在交易裡的指令。
-- `scripts/legacy-sqlite/` 是 2.1.0 以前的 SQLite 站搬家用的，內容固定不再改。
 - `migration-safety-test` 會在有資料的站上跑每個新的升級檔，比對資料，再確認結構跟全新安裝一樣。升級檔本來就要刪改資料時，把測試回報的那幾行抄進 `INTENDED` 並寫原因。測試資料是產生的，升級檔有特定的 `WHERE` 條件時，另外寫測試驗證。
 - 測試：`migrations-test` 會檢查全新站、從舊版升級、重複啟動不重跑、失敗回復；`schema-test` 檢查 `schema.sql` 有包含升級檔加的每個欄位與索引。新增升級檔時在 `migrations-test` 或另一支測試裡驗一次「舊資料升級後還在、程式讀得到新欄位」。
 

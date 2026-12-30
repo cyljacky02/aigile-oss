@@ -2,17 +2,15 @@
 // 1. 登入碼與 AI Token 只存雜湊：資料庫沒有原文、拿雜湊本身登入不算數；原文只在建立／重發／產生當下給一次
 // 2. 舊資料（原文）照樣能用：驗證時順手轉成雜湊；啟動後第一個請求把全部舊的轉掉
 // 3. 停用成員：裝置、登入碼、帳號密碼、他的 AI 全部不能用；名單標已停用；恢復後帳號密碼能登入，AI 要重發
-// 4. 管理員是明確標記：可以交給別人；不再看誰最早加入；1.0 之前的 SQLite 站搬家時（legacy-sqlite/migrations/001）把原本的管理員標起來
+// 4. 管理員是明確標記：可以交給別人；不再看誰最早加入
 // 用法：node scripts/member-admin-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { LEGACY_MIGRATIONS, migrateSqlite } from './legacy-sqlite/upgrade.mjs';
 import { hashOf } from './test-token.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-member-'));
@@ -146,28 +144,6 @@ try {
   assert.deepEqual(await adminRoles(M), [1, 'admin'], '另一位管理員的權限保持原狀');
   console.log('✓ 管理員是明確標記、可以交給別人');
 
-  // 舊資料庫升級：001 把原本的管理員（最早加入的人類）標起來
-  {
-    // v1.0.0 已含 001 的唯一新增欄位。從發布版移除它，重建 001 之前的舊庫。
-    const released = fs.readFileSync(new URL('./fixtures/schema-v1.0.0.sql', import.meta.url), 'utf8');
-    const OLD = released.replace(/^  is_admin INTEGER[^\n]*\n/m, '');
-    assert.notEqual(OLD, released);
-    assert.ok(!OLD.includes('is_admin'), '測試從沒有管理員標記的舊庫升級');
-    const odb = new DatabaseSync(path.join(dataDir, 'old.db'));
-    try {
-      odb.exec(OLD);
-      const ins = odb.prepare("INSERT INTO participants (id, kind, name, code, token, created_at, updated_at) VALUES (?, 'human', ?, ?, ?, ?, ?)");
-      ins.run('p_late', '後來的人', 'AAA2', 'tok-late', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z');
-      ins.run('p_first', '最早的人', 'AAA1', 'tok-first', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
-      const applied = migrateSqlite(odb);
-      assert.equal(applied[0], '001_admin_flag.sql');
-      assert.deepEqual(applied, fs.readdirSync(LEGACY_MIGRATIONS).sort());
-      assert.deepEqual(odb.prepare('SELECT id FROM participants WHERE is_admin = 1').all().map(x => x.id), ['p_first'], '升級後原本的管理員有標記');
-    } finally {
-      odb.close();
-    }
-  }
-  console.log('✓ 舊資料庫升級標出管理員');
   console.log('member-admin-test：全部通過');
 } catch (e) {
   console.error('member-admin-test 失敗：', e.stack || e.message);

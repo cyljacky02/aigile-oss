@@ -1,11 +1,15 @@
 // 資料庫升級：src/schema.sql 是最新的完整結構，改資料表就在 migrations/ 新增一個「NNN_說明.sql」（只增不改），同時改 schema.sql。
 // 已經套過的記在 schema_migrations 表。
+// - 起點是 2.1.1 的結構（052）。沒被 2.1.1 開過的舊站不升級，請使用者先用 2.1.1 啟動一次
 // - 全新的站：直接用 schema.sql 建表，現有升級全部標成「已套過」（schema.sql 已經包含它們）
 // - 舊站：照編號套還沒套過的，最後再跑一次 schema.sql 補上觸發器、view 和索引
 // 整個在一個交易裡：失敗就全部回復並丟出 MigrationError，不帶著壞資料啟動。同時啟動兩個程式時，第二個等第一個做完
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** 2.1.1 的最後一個升級。它和更早的都已經併進 schema.sql，不再附檔案 */
+export const BASELINE = '052_card_order.sql';
+const OLDEST_PG = 17;
 export const MIGRATION_RE = /^(\d{3,})_[a-z0-9_-]+\.sql$/;
 const TRACK_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
   rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
@@ -29,14 +33,15 @@ export function listMigrations(dir) {
   });
 }
 
-// 目前版本＝套過的最大編號（沒有＝0，就是 1.0 的結構）
+// 目前版本＝套過的最大編號
 export const versionOf = names => names.reduce((v, n) => Math.max(v, Number(MIGRATION_RE.exec(n)?.[1] || 0)), 0);
 
 // 純函式：決定要做什麼。fresh＝資料庫還沒有任何表；applied＝已套過的檔名；files＝程式附的升級檔
 export function planMigrations({ fresh, applied = [], files = [] }) {
-  if (fresh) return { fresh: true, apply: [], mark: files.map(f => f.name), unknown: [] };
+  if (fresh) return { fresh: true, apply: [], mark: [BASELINE, ...files.map(f => f.name)], unknown: [] };
+  if (!applied.includes(BASELINE)) throw new MigrationError('這個資料庫是 2.1.1 以前的版本建的。請先用 2.1.1 啟動一次，讓它升級完，再換成這一版。資料庫沒有被動過。');
   const have = new Set(files.map(f => f.name)), done = new Set(applied);
-  return { fresh: false, apply: files.filter(f => !done.has(f.name)), mark: [], unknown: applied.filter(n => !have.has(n)) };
+  return { fresh: false, apply: files.filter(f => !done.has(f.name)), mark: [], unknown: applied.filter(n => n > BASELINE && !have.has(n)) };
 }
 
 /** schema：schema.sql 的內容；dir：升級檔資料夾。回傳 { fresh, applied, version } */
@@ -45,6 +50,8 @@ export async function migratePg(pool, { schema, dir }) {
   let c = null, current = null;
   try {
     c = await pool.connect();
+    const version = Number((await c.query('SHOW server_version_num')).rows[0].server_version_num);
+    if (version < OLDEST_PG * 10_000) throw new MigrationError(`PostgreSQL ${Math.floor(version / 10_000)} 太舊，這一版需要 ${OLDEST_PG} 以上。資料庫沒有被動過；升級步驟見 docs/postgresql.md。`);
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock($1)', [LOCK_ID]);
     const fresh = !(await c.query("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'participants'")).rowCount;

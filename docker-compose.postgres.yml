@@ -1,6 +1,6 @@
 # 給 2.1.0 以前就用這個檔案連 Postgres 一起起來的站：資料是 PostgreSQL 17 的格式，照原本的指令繼續用 17。
 #   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
-# 新的站不用這個檔案。升到 18 的步驟見 docs/migrate-to-postgres.md
+# 新的站不用這個檔案。升到 18 的步驟見 docs/postgresql.md
 # For sites that already used this file: keeps their data on PostgreSQL 17. New sites do not need it.
 services:
   postgres:

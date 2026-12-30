@@ -2,7 +2,7 @@
 # 帳號 admin、密碼看 ADMIN_PASSWORD（沒設＝admin），第一次登入要先改帳號和密碼
 # 設定：在這個資料夾放 .env（例：ADMIN_PASSWORD=換成你的密碼），或啟動前 export；沒設的變數就用預設值
 # 用自己的 Postgres：.env 設 DATABASE_URL，再 docker compose -f docker-compose.yml -f docker-compose.external.yml up -d
-# 原本用 docker-compose.postgres.yml（PostgreSQL 17）的站：照原本的指令就好，要升到 18 見 docs/migrate-to-postgres.md
+# 原本用 docker-compose.postgres.yml（PostgreSQL 17）的站：照原本的指令就好，要升到 18 見 docs/postgresql.md
 services:
   aigile:
     build: .

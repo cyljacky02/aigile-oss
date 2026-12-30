@@ -1,13 +1,13 @@
-// 用真的 Docker 走一遍每一種安裝和升級（CI 的 docker 工作；本機也能跑）。照 docs/postgresql.md、docs/migrate-to-postgres.md 的指令。
+// 用真的 Docker 走一遍每一種安裝和升級（CI 的 docker 工作；本機也能跑）。照 docs/postgresql.md 的指令。
 //   node scripts/ci/docker.mjs            全部
-//   node scripts/ci/docker.mjs sqlite     只跑名稱含這些字的；--no-build：用現成的 aigile-switch:local 映像
+//   node scripts/ci/docker.mjs external     只跑名稱含這些字的；--no-build：用現成的 aigile-switch:local 映像
 // 用自己的 compose 專案名稱和埠，不碰其他容器和 volume。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url)), port = process.env.HOST_PORT || '3917', base = `http://127.0.0.1:${port}`;
-const PROJECT = 'aigile-ci', RELEASED = 'ghcr.io/cyljacky02/aigile-oss-alansid:2.1.0';
+const PROJECT = 'aigile-ci', RELEASED = 'ghcr.io/cyljacky02/aigile-oss-alansid:2.1.1';
 const PG17 = ['-f', 'docker-compose.yml', '-f', 'docker-compose.postgres.yml'], EXTERNAL = ['-f', 'docker-compose.yml', '-f', 'docker-compose.external.yml'];
 const env = { ...process.env, COMPOSE_PROJECT_NAME: PROJECT, HOST_PORT: port, POSTGRES_PASSWORD: 'p@ss/w:rd#1', ADMIN_PASSWORD: 'ci-check-pass' };
 delete env.DATABASE_URL;
@@ -91,26 +91,8 @@ const scenarios = {
     await healthy();
     await check(site);
   },
-  async 'sqlite site from 2.1.0'() {
-    run(['volume', 'create', `${PROJECT}_aigile-data`]);
-    released([]);
-    await healthy();
-    const site = await fill();
-    retire();
-    // 還沒搬家就啟動新版：停下來說明，不會變成一個空的新站
-    compose(['up', '-d'], { fails: true });
-    await until('說明要先搬家', async () => /sqlite-to-pg\.js/.test(compose(['logs', 'aigile']).all));
-    assert.equal(query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"), '0', '資料庫沒有被動過');
-    compose(['stop', 'aigile']);
-    const moved = compose(['run', '--rm', '-T', 'aigile', 'node', 'scripts/sqlite-to-pg.js', '--from', '/data/switch.db']);
-    assert.match(moved.out, /逐欄比對一致/);
-    assert.doesNotMatch(moved.out, /找不到或大小不同/, '文件都在');
-    compose(['up', '-d']);
-    await healthy();
-    await check(site);
-  },
-  async 'postgresql 17 site from 2.1.0'() {
-    const old = { extra: { POSTGRES_PASSWORD: 'aigile' } }; // 2.1.0 的預設密碼
+  async 'postgresql 17 site from 2.1.1'() {
+    const old = { extra: { POSTGRES_PASSWORD: 'aigile' } }; // 2.1.1 的預設密碼
     compose([...PG17, 'up', '-d', '--wait', 'postgres'], old);
     released(['--network', `${PROJECT}_default`, '-e', 'DATABASE_URL=postgres://aigile:aigile@postgres:5432/aigile']);
     await healthy();
@@ -138,8 +120,19 @@ const scenarios = {
     assert.match(query('SHOW server_version'), /^18\./);
     await check(site);
   },
-  async 'external database'() {
+  async 'too old postgresql'() {
     run(['run', '-d', '--name', 'aigile-ci-pg', '-e', 'POSTGRES_PASSWORD=own', '-e', 'POSTGRES_USER=team', '-e', 'POSTGRES_DB=shared', 'postgres:16-alpine']);
+    const external = { extra: { POSTGRES_PASSWORD: '', DATABASE_URL: 'postgres://team:own@aigile-ci-pg:5432/shared' } };
+    await until('外部資料庫', async () => run(['exec', 'aigile-ci-pg', 'pg_isready', '-h', '127.0.0.1', '-U', 'team'], { fails: true }).ok);
+    compose([...EXTERNAL, 'create'], external);
+    run(['network', 'connect', `${PROJECT}_default`, 'aigile-ci-pg']);
+    compose([...EXTERNAL, 'up', '-d'], external);
+    await until('說明 PostgreSQL 太舊', async () => /PostgreSQL 16 太舊/.test(compose([...EXTERNAL, 'logs', 'aigile'], external).all));
+    assert.equal(run(['exec', 'aigile-ci-pg', 'psql', '-U', 'team', '-d', 'shared', '-tAc', "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"]).out.trim(), '0', '資料庫沒有被動過');
+    compose([...EXTERNAL, 'down', '-v'], external);
+  },
+  async 'external database'() {
+    run(['run', '-d', '--name', 'aigile-ci-pg', '-e', 'POSTGRES_PASSWORD=own', '-e', 'POSTGRES_USER=team', '-e', 'POSTGRES_DB=shared', 'postgres:17-alpine']);
     const external = { extra: { POSTGRES_PASSWORD: '', DATABASE_URL: 'postgres://team:own@aigile-ci-pg:5432/shared', DATABASE_SCHEMA: 'aigile' } };
     await until('外部資料庫', async () => run(['exec', 'aigile-ci-pg', 'pg_isready', '-h', '127.0.0.1', '-U', 'team'], { fails: true }).ok);
     compose([...EXTERNAL, 'up', '-d'], external);

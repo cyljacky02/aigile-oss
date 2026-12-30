@@ -31,7 +31,7 @@ node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versio
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
 - All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own schema, which is dropped afterwards.
-- `node scripts/release-upgrade-check.mjs` creates a site with every released version and upgrades or imports it (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. Run them when you change upgrades, the import or deployment.
+- `node scripts/release-upgrade-check.mjs` creates a site with the real 2.1.1, upgrades it to this version, and checks that older databases are refused (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. Run them when you change upgrades or deployment.
 - Tests must only call local test code and local test databases.
 
 ## Before submitting a PR
@@ -84,7 +84,7 @@ The rule is **minimal and justified**, not zero.
 
 `src/schema.sql` is the only source of the database structure, written in PostgreSQL. Schema changes must always do all three together:
 
-1. Add `migrations/NNN_description.sql` with the next three-digit number (starting at `001`) and lowercase English description (e.g., `001_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
+1. Add `migrations/NNN_description.sql` with the next three-digit number (from `053`; earlier ones are part of `schema.sql`) and lowercase English description (e.g., `054_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
 2. Update `src/schema.sql` to reflect the full current schema with statements that can run again (`IF NOT EXISTS`, `CREATE OR REPLACE`) (fresh installs run `schema.sql` directly and mark existing migrations as applied).
 3. Run `node scripts/db-tables.mjs` (needs `AIGILE_TEST_PG_URL`) to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
 
@@ -93,7 +93,6 @@ The rule is **minimal and justified**, not zero.
 - Use `ALTER TABLE` instead of rebuilding with `DROP TABLE`. If you really have to copy rows, list the columns in both `INSERT` and `SELECT` and **never use `SELECT *`**: on sites upgraded from an older version, 13 tables have a different column order from `schema.sql`, so values would land in the wrong column.
 - A new `NOT NULL` column on a table with data needs a default, or a step that fills it first.
 - Commands that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY` or `VACUUM`, do not work in a migration.
-- `scripts/legacy-sqlite/` exists for moving SQLite sites up to 2.1.0. Its contents are frozen.
 - `migration-safety-test` runs every new migration on sites that contain data, compares the data, and checks that the structure matches a fresh install. If a migration is meant to delete or change existing rows, copy the lines the test reports into `INTENDED` with the reason. The rows are generated, so a migration with a specific `WHERE` condition needs its own test.
 - Tests: `migrations-test` covers fresh installs, upgrades from old versions, idempotent restarts, and rollback; `schema-test` ensures `schema.sql` matches every column and index added by migrations.
 

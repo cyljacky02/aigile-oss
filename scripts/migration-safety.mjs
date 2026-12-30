@@ -1,6 +1,4 @@
 // 檢查升級檔有沒有弄丟或弄亂資料：每張表先放幾列資料，升級前後比對（migration-safety-test 用）。
-// release-upgrade-check 也用 describe 和 seed 在舊版的 SQLite 站放資料
-export const RELEASED = '051_access_grants.sql'; // 2.1.0 的最後一個升級，legacy-sqlite/postgres-v2.1.0.sql 是當時的結構
 
 const text = value => `'${value.replaceAll("'", "''")}'`;
 const list = columns => columns.map(column => `"${column}"`).join(', ');
@@ -34,27 +32,6 @@ export async function describePg(rows) {
   return parentsFirst(all);
 }
 
-/** SQLite 的同一份資料 */
-export function describe(sqlite) {
-  const found = sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name").all();
-  const all = new Map(found.map(({ name, sql }) => {
-    const columns = sqlite.prepare('SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)').all(name);
-    const unique = new Set(sqlite.prepare('SELECT c.name FROM pragma_index_list(?) i, pragma_index_info(i.name) c WHERE i."unique" = 1').all(name).map(column => column.name));
-    const allowed = Object.fromEntries([...sql.matchAll(/CHECK\s*\(\s*(\w+)\s+IN\s*\(([^)]*)\)/gi)].map(([, column, values]) => [column, values.split(',').map(value => value.trim())]));
-    return [name, {
-      columns: columns.map(column => ({
-        ...column,
-        unique: unique.has(column.name) || column.pk > 0,
-        optional: column.dflt_value !== null || (!column.notnull && !column.pk),
-        values: allowed[column.name] ?? REAL[`${name}.${column.name}`]?.map(text),
-      })),
-      parents: new Map(sqlite.prepare('SELECT "from", "table", "to" FROM pragma_foreign_key_list(?)').all(name).map(key => [key.from, key])),
-    }];
-  }));
-  for (const { parents } of all.values()) for (const parent of parents.values()) parent.to ??= all.get(parent.table).columns.find(column => column.pk).name; // REFERENCES cards 沒寫欄位＝主鍵
-  return parentsFirst(all);
-}
-
 function parentsFirst(all) {
   const tables = new Map();
   const visit = name => {
@@ -69,7 +46,6 @@ function parentsFirst(all) {
 // 測試資料的值。文字用 JSON 字串，升級檔拿去當 JSON 讀也不會壞。升級檔用了新的型別就補在這裡
 const json = (name, row) => text(JSON.stringify(`${name}.${row}`)), number = (name, row, base) => String(base + row);
 const VALUES = {
-  TEXT: json, INTEGER: number, BIGINT: number, BLOB: (name, row) => `X'0${row}ff'`,
   text: json, bigint: number, bytea: (name, row) => `'\\x0${row}ff'`,
 };
 

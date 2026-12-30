@@ -1,7 +1,4 @@
--- Aigile-Switch 的完整資料庫結構（PostgreSQL 16 以上）。全新的站直接用它建立；舊站照編號套完 migrations/ 之後也會再跑一次，所以每一句都要能重複執行。
--- 改這裡就要在 migrations/ 加一個升級檔，並重新產生 src/db-tables.ts（見 CONTRIBUTING.md）。
--- 文字欄位用 "C" 排序：照位元組比較，跟資料庫的語系設定無關。rowid 是每張表自動給的流水號，查詢結果不會帶出來。
-
+-- 2.1.1 的資料庫結構，凍結不改：3.0 只從 2.1.1 升級，升級測試從這裡開始。release-upgrade-check 會跟真的 2.1.1 核對。
 -- 名稱比對不分大小寫
 CREATE COLLATION IF NOT EXISTS nocase (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 
@@ -209,12 +206,16 @@ CREATE TABLE IF NOT EXISTS cards (
   is_release BIGINT NOT NULL DEFAULT 0,
   release_card_seq BIGINT REFERENCES cards(seq) ON DELETE SET NULL,
   status_id BIGINT,
+  board_order BIGINT NOT NULL DEFAULT 0,  -- 欄內順序，大的在上面
+  board_moved_at TEXT COLLATE "C",         -- 最近一次手動排序（增量同步用）
   version BIGINT NOT NULL DEFAULT 1,
   created_at TEXT COLLATE "C" NOT NULL,
   updated_at TEXT COLLATE "C" NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cards_updated ON cards (updated_at);
 CREATE INDEX IF NOT EXISTS idx_cards_status ON cards (status);
+CREATE INDEX IF NOT EXISTS idx_cards_board_order ON cards (project, board_order);
+CREATE INDEX IF NOT EXISTS idx_cards_board_moved ON cards (board_moved_at);
 CREATE INDEX IF NOT EXISTS idx_cards_parent ON cards (parent_seq);
 CREATE INDEX IF NOT EXISTS idx_cards_release ON cards (release_card_seq);
 CREATE INDEX IF NOT EXISTS idx_cards_release_project ON cards (project, is_release);

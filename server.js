@@ -19,7 +19,7 @@ import { createLiveHub } from './src/live.js'; // 內建即時通道（不用 Su
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/server-args.js'; // 埠號與位址（-p／--port、--host、PORT、HOST）
 
 // 等 ts-loader.js 生效才載入（core.js 會用到 .ts）；沒裝套件時說清楚怎麼做
-const [{ createApp }, { assertNoSqliteLeftBehind, connectPg, describeUrl, openPgDb, pgTarget }] = await Promise.all([import('./src/core.js'), import('./src/db-pg.js')]).catch(e => {
+const [{ createApp }, { connectPg, describeUrl, openPgDb, pgTarget }] = await Promise.all([import('./src/core.js'), import('./src/db-pg.js')]).catch(e => {
   if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
   console.error(`缺少執行需要的套件，請先執行 npm ci --omit=dev，或改用 npm start（會自動安裝）。\n${e.message}`);
   process.exit(1);
@@ -61,7 +61,6 @@ try {
     onRefused: refuse,
   }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
   if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。同時改成員或設定時，後寫的可能蓋掉先寫的，請只留一個。');
-  await assertNoSqliteLeftBehind(target, path.join(DATA_DIR, 'switch.db'));
   const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
   if (claimRequested) {
     pgDb.exclusive = true;

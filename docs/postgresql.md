@@ -4,14 +4,14 @@
 
 Aigile 的資料存在 PostgreSQL。成員、訊息、卡片、設定、訊息附件都在資料庫裡；**專案文件**和自動產生的主密鑰在 `DATA_DIR/docs` 資料夾，備份時兩個都要帶。
 
-- 版本：16 以上，新安裝用 18。CI 在 16、17、18 上測試。
+- 版本：17 以上，新安裝用 18。CI 在 17 和 18 上測試。
+- 舊站要先用 2.1.1 啟動一次，再換成 3.0。更早的資料庫會被拒絕，不會被動到。
 - 需要 UTF-8 的資料庫和 ICU（官方映像、Windows 官方版本和常見的雲端服務都有）。
 - 連線只看 `DATABASE_URL`。資料庫在 Docker、Windows 服務或雲端，用法都一樣。
 - 第一次啟動自動建表，之後的升級也在啟動時自動套用。失敗會整個回復、印出原因並停止。
 - 一個資料庫只開一個 Aigile 伺服器。同時開兩個時，同一刻改成員或設定，後寫的可能蓋掉先寫的；後開的會提醒。
 - 資料庫放在同一台電腦或同一個機房。寫入是一個接一個做的，每次連線多 5 毫秒，20 個人同時發訊息時每則要等將近 2 秒。
 
-原本用 SQLite 或 Cloudflare 的站，看[搬到 PostgreSQL](migrate-to-postgres.md)。
 
 ## Docker（內附資料庫）
 
@@ -156,7 +156,8 @@ Windows 和 Linux：用舊版的 `pg_dump` 匯出，新版 `initdb` 到另一個
 | 要設 DATABASE_URL | `.env` 沒有設，或不是用 `npm start` 啟動 |
 | 連不上 Postgres | 資料庫沒開、主機或埠不對。伺服器不會改用別的資料庫 |
 | password authentication failed | 帳號或密碼不對。密碼有特殊字元時，網址裡要做 URL 編碼。Docker 的密碼只在第一次建立資料庫時生效，之後改 `.env` 不會改資料庫 |
-| 找到 SQLite 的資料，但 Postgres 是空的 | 還沒搬家，見[搬到 PostgreSQL](migrate-to-postgres.md) |
+| 請先用 2.1.1 啟動一次 | 資料庫是更早的版本建的。用 2.1.1 啟動，等它升級完，再換成這一版 |
+| PostgreSQL 16 太舊 | 照上面「PostgreSQL 換大版本」升級資料庫 |
 | 資料庫已經套過這版程式沒有的升級 | 用舊程式開了新的資料庫。換回新版程式，或還原升級前的備份 |
 | 另一個伺服器正在獨占這個資料庫 | 有別的 Aigile 用 `PROJECT_CLAIM_WRITES=1` 開著，見[次工作區](claim-activation.md) |
 | permission denied for schema public | 帳號不是資料庫的擁有者。用上面的 `CREATE DATABASE … OWNER aigile` |

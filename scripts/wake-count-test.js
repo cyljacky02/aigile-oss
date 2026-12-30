@@ -1,5 +1,5 @@
 // 叫醒次數：等待腳本、watcher 回報 POST /api/me/wake，團隊狀態顯示「今天叫醒 N 次」
-// 1. 1.0.x 的站搬家：用 1.0.0／1.0.2 的 SQLite 結構（只套到 001）建好資料，sqlite-to-pg.js 搬到 Postgres 時補上叫醒欄位，新版程式打開後資料保留、功能正常
+// 1. 準備一位人類和他的 AI，都還沒回報過
 // 2. API：從沒回報＝null、人類 403、沒登入 401、AI 每呼叫一次加一、換日（台灣時間）從 1 重算
 // 3. 等待腳本：PENDING、TIMEOUT 各算一次；UNAUTHORIZED、CONFIG_ERROR 不算；平台連不上照常結束
 // 4. watcher：WAKE_CMD 是 echo（只寫門鈴）不算；真的執行喚醒指令才算
@@ -10,70 +10,41 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { testSchemaFor } from '../src/db-pg.js';
-import { listMigrations } from '../src/migrations.js';
 import { startServer, sleep } from './browser-kit.js';
-import { LEGACY_MIGRATIONS, migrateSqlite } from './legacy-sqlite/upgrade.mjs';
 import { scriptHashes } from './script-hashes.mjs';
-import { migrate } from './sqlite-to-pg.js';
-import { peekTestDb, TEST_PG_URL } from './test-db.js';
+import { openTestDb } from './test-db.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-// 保留發布時的結構，讓舊站升級測試也能在沒有 Git 標籤的 checkout 執行。
-const OLD = fs.readFileSync(new URL('./fixtures/schema-v1.0.0.sql', import.meta.url), 'utf8');
-for (const tag of ['v1.0.0', 'v1.0.2']) {
-  const g = spawnSync('git', ['show', `${tag}:src/schema.sql`], { cwd: ROOT, encoding: 'utf8' });
-  if (g.status === 0) assert.equal(g.stdout.replace(/\r\n/g, '\n'), OLD.replace(/\r\n/g, '\n'), `舊結構跟 ${tag} 的 schema.sql 一樣`);
-  else console.log(`wake-count-test：沒有 ${tag}（略過原檔比對）`);
-}
-const OLD_MIGS = ['001_admin_flag.sql']; // 1.0.0～1.0.2 附的升級檔
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-wake-'));
 const hash = t => 'h:' + createHash('sha256').update(t).digest('hex');
 const tok = () => 'tt_' + randomBytes(24).toString('base64url');
 const kids = [];
 
 try {
-  // ---------- 1. 1.0.x 的 SQLite 站：跟 1.0.x 啟動時一樣，用舊結構建表、標記 001 已套 ----------
-  const oldMigDir = path.join(tmp, 'mig-1.0'); fs.mkdirSync(oldMigDir);
-  for (const n of OLD_MIGS) fs.copyFileSync(path.join(LEGACY_MIGRATIONS, n), path.join(oldMigDir, n));
-  const dataDir = path.join(tmp, 'data'), file = path.join(tmp, 'old', 'switch.db');
-  fs.mkdirSync(dataDir); fs.mkdirSync(path.dirname(file));
+  // ---------- 1. 準備 ----------
+  const dataDir = path.join(tmp, 'data');
+  fs.mkdirSync(dataDir);
   const HUMAN = tok(), AI = tok(), ts = new Date().toISOString(), exp = Date.now() + 7 * 86400_000;
-  {
-    const db = new DatabaseSync(file);
-    assert.deepEqual(migrateSqlite(db, { schema: OLD, dir: oldMigDir }), [], '1.0.x 全新站');
-    assert.ok(!db.prepare("SELECT 1 AS x FROM pragma_table_info('participants') WHERE name = 'wake_count'").get(), '1.0.x 沒有叫醒欄位');
-    db.exec("INSERT OR IGNORE INTO projects (id, name, archived, created_at) VALUES ('預設專案', '預設專案', 0, '2026-01-01T00:00:00.000Z')");
-    db.prepare(`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects, is_admin)
-      VALUES ('p_old_h', 'human', '林志明', 'PO', 'AAAA', ?, ?, ?, ?, 0, '預設專案', 1)`).run(hash(HUMAN), exp, ts, ts);
-    db.prepare(`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff, token, token_expires_at, created_at, updated_at, projects)
-      VALUES ('p_old_ai', 'ai', '林志明的程式開發', '程式開發', 'PG', 'BBBB', 'p_old_h', 'x', 'x', 'x', 'x', 'x', ?, ?, ?, ?, '預設專案')`).run(hash(AI), exp, ts, ts);
-    db.close();
-  }
-
-  // ---------- 2. 搬到 Postgres，用新版程式打開 ----------
-  const moved = [];
-  await migrate({ from: file, to: TEST_PG_URL, schema: testSchemaFor(dataDir), log: line => moved.push(line) });
-  assert.match(moved[0], new RegExp(`已升級到 2\\.1\\.0（${listMigrations(LEGACY_MIGRATIONS).length - 1} 個升級檔）`), '002 和之後的升級都套在複本上：' + moved[0]);
+  const db = await openTestDb(path.join(dataDir, 'switch.db'));
+  await db.run(`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects, is_admin)
+    VALUES ('p_old_h', 'human', '林志明', 'PO', 'AAAA', ?, ?, ?, ?, 0, '預設專案', 1)`, hash(HUMAN), exp, ts, ts);
+  await db.run(`INSERT INTO participants (id, kind, name, role, role_key, code, owner_id, duties, style, autonomy, must_confirm, handoff, token, token_expires_at, created_at, updated_at, projects)
+    VALUES ('p_old_ai', 'ai', '林志明的程式開發', '程式開發', 'PG', 'BBBB', 'p_old_h', 'x', 'x', 'x', 'x', 'x', ?, ?, ?, ?, '預設專案')`, hash(AI), exp, ts, ts);
   const BASE = await startServer(kids, dataDir, { TEAM_CACHE_MS: '0' });
-  const db = await peekTestDb(path.join(dataDir, 'switch.db'));
-  assert.deepEqual(await db.get("SELECT wake_day, wake_count, wake_at FROM participants WHERE id = 'p_old_ai'"), { wake_day: '', wake_count: 0, wake_at: 0 }, '搬過來有三欄');
-  assert.deepEqual((await db.all('SELECT name FROM schema_migrations ORDER BY name')).map(r => r.name), listMigrations(path.join(ROOT, 'migrations')).map(f => f.name));
   const call = async (t, p, method = 'GET', body) => { const r = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
   const me = await call(HUMAN, '/api/me');
-  assert.equal(me.status, 200, '舊資料庫的人類照樣登得進來');
+  assert.equal(me.status, 200, '人類登得進來');
   assert.equal(me.body.name || me.body.participant?.name, '林志明', '資料保留');
-  assert.equal((await call(AI, '/api/me')).status, 200, '舊資料庫的 AI Token 照樣能用');
+  assert.equal((await call(AI, '/api/me')).status, 200, 'AI Token 能用');
   const mine = async () => (await call(HUMAN, '/api/team-status')).body.members.find(m => m.participantId === 'p_old_ai');
   const human = async () => (await call(HUMAN, '/api/team-status')).body.members.find(m => m.participantId === 'p_old_h');
 
   // ---------- 3. API ----------
   let m = await mine();
-  assert.ok(m, '團隊狀態有舊 AI');
+  assert.ok(m, '團隊狀態有 AI');
   assert.equal(m.wakesToday, null, '從沒回報 → wakesToday null（畫面不顯示）');
   assert.equal(m.lastWakeAt, null);
   assert.equal((await human()).wakesToday, null, '人類不算');
@@ -101,7 +72,7 @@ try {
   r = await runWait(['--exit-on-timeout', '--max-min=0.02']);
   assert.deepEqual([r.last, r.code], ['TIMEOUT', 10]);
   assert.equal((await mine()).wakesToday, 3, 'TIMEOUT 算一次');
-  assert.equal((await call(HUMAN, '/api/messages', 'POST', { project: '預設專案', requestId: 'p1', text: '請看一下', recipientIds: ['p_old_ai'] })).status, 201, '升級後照樣能發文');
+  assert.equal((await call(HUMAN, '/api/messages', 'POST', { project: '預設專案', requestId: 'p1', text: '請看一下', recipientIds: ['p_old_ai'] })).status, 201, '能發文');
   r = await runWait();
   assert.deepEqual([r.last, r.code], ['PENDING 1', 0]);
   assert.equal((await mine()).wakesToday, 4, 'PENDING 算一次');

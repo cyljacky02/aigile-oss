@@ -4,14 +4,14 @@
 
 Aigile stores its data in PostgreSQL: members, messages, cards, settings and message attachments. **Project documents** and the generated master key live in the folder `DATA_DIR/docs`. Back up both.
 
-- Version: 16 or later, 18 for new installations. CI tests 16, 17 and 18.
+- Version: 17 or later, 18 for new installations. CI tests 17 and 18.
+- An existing site must have started 2.1.1 once before it moves to 3.0. Older databases are refused and not touched.
 - The database needs UTF-8 and ICU. The official images, the official Windows builds and the common cloud services have both.
 - `DATABASE_URL` is the only connection setting. It works the same for Docker, a Windows service and a cloud database.
 - The first start creates the tables, and later starts apply upgrades. A failed upgrade is rolled back completely, prints the reason and stops.
 - Run one Aigile server per database. With two, changes to members or settings made at the same moment can overwrite each other. The second server prints a warning.
 - Keep the database on the same machine or in the same data centre. Writes run one after another: with 5 ms added to every round trip, 20 people posting at once each wait almost 2 seconds.
 
-Sites that use SQLite or Cloudflare: see [Move to PostgreSQL](migrate-to-postgres.en.md).
 
 ## Docker (database included)
 
@@ -158,7 +158,8 @@ The server prints its messages in Chinese; the English text here describes them.
 | 要設 DATABASE_URL (`DATABASE_URL` is required) | It is missing from `.env`, or the server was not started with `npm start` |
 | 連不上 Postgres (cannot connect) | The database is not running, or the host or port is wrong. The server never falls back to another database |
 | password authentication failed | Wrong role or password. Special characters must be URL-encoded in the URL. With Docker the password only applies when the database is first created; changing `.env` later does not change it |
-| 找到 SQLite 的資料 (SQLite data found, PostgreSQL is empty) | The data has not been moved yet, see [Move to PostgreSQL](migrate-to-postgres.en.md) |
+| 請先用 2.1.1 啟動一次 (start 2.1.1 once first) | An earlier version created the database. Start 2.1.1, let it upgrade, then use this version |
+| PostgreSQL 16 太舊 (PostgreSQL 16 is too old) | Upgrade the database as described above |
 | 資料庫已經套過這版程式沒有的升級 (database is newer than the program) | An old program opened a newer database. Use the newer program again, or restore the backup from before the upgrade |
 | 另一個伺服器正在獨占這個資料庫 (another server holds the database) | Another Aigile runs with `PROJECT_CLAIM_WRITES=1`, see [claim-activation.md](claim-activation.md) (Chinese) |
 | permission denied for schema public | The role does not own the database. Use `CREATE DATABASE … OWNER aigile` as shown above |

@@ -97,7 +97,7 @@ jobs:
           name: playwright-${{ matrix.os }}-${{ strategy.job-index }}
           path: web/test-results
 
-  # Every release since 1.0.0 creates and fills its own database, then this version upgrades it (PostgreSQL) or imports it (SQLite).
+  # The real 2.1.1 creates and fills a database, then this version upgrades it. Older databases are refused untouched.
   upgrades:
     name: upgrades (PostgreSQL ${{ matrix.postgres }})
     strategy:
@@ -120,7 +120,7 @@ jobs:
       - run: npm run web:build
       - run: node scripts/release-upgrade-check.mjs
       - name: Database tests
-        run: node scripts/run-all.js migrat schema- sqlite concurrent- server-lock write- backup
+        run: node scripts/run-all.js migrat schema- database- concurrent- server-lock write- backup
 
   # package.json allows Node 22.13, which cannot run .ts files by itself (src/ts-loader.js fills in).
   oldest-node:
@@ -135,8 +135,8 @@ jobs:
         with:
           version: 18
       - run: npm ci --omit=dev
-      - name: Start the server, call the API and import a SQLite site
-        run: node scripts/run-all.js runtime-deps http-contract audit-log-test sqlite-to-pg
+      - name: Start the server and call the API
+        run: node scripts/run-all.js runtime-deps http-contract audit-log-test database-startup
 
   # The commands of docs/postgresql.md on a clean Windows: standalone binaries, a service, a role that is not a superuser.
   native-windows:
@@ -186,7 +186,7 @@ jobs:
             [.manifests[].platform | select(.os == "linux") | .architecture]
             | sort == ["amd64", "arm64"]'
 
-  # New installation, backup and restore, sites that come from SQLite or PostgreSQL 17, an own database, database restarts.
+  # New installation, backup and restore, sites on PostgreSQL 17, a too old PostgreSQL, an own database, database restarts.
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 25

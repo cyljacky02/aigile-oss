@@ -201,7 +201,7 @@ The knowledge base holds only the docs you put in it. People use "Docs › 📚 
 
 ## Run locally (without Docker)
 
-Requires Node.js 22.13+ (24 recommended) and PostgreSQL 16+ (18 recommended). On Windows the official zip is enough and works offline; see [Database](docs/postgresql.en.md#windows-without-docker). Once the database exists, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `ADMIN_PASSWORD`; `npm start` reads it.
+Requires Node.js 22.13+ (24 recommended) and PostgreSQL 17+ (18 recommended). On Windows the official zip is enough and works offline; see [Database](docs/postgresql.en.md#windows-without-docker). Once the database exists, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `ADMIN_PASSWORD`; `npm start` reads it.
 
 A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
 
@@ -315,9 +315,9 @@ In the Help index, choose **Report a bug** or **Request a feature**. Fill in the
 
 **Usage questions → Issues** opens [this fork's Issues](https://github.com/cyljacky02/aigile-oss/issues). If `FEEDBACK_REPO` points to another repository, the link opens its Discussions page.
 
-## SQLite, Cloudflare Workers and D1 (no longer supported)
+## Supported platforms
 
-The database is PostgreSQL only and the backend runs on Node.js only (Docker or `npm start`). v2.1.0 is the last version that supports SQLite, Cloudflare Workers and D1. Move the data of such a site before you update it; see [Move to PostgreSQL](docs/migrate-to-postgres.en.md). If you start the new version without moving, it stops with a reminder and leaves your data untouched. Cloudflare Tunnel, CDN and Turnstile still work with it.
+The database is PostgreSQL only and the backend runs on Node.js only (Docker or `npm start`). Version 3.0 upgrades only from 2.1.1. Cloudflare Tunnel, CDN and Turnstile still work with it.
 
 ## Human verification (optional, Cloudflare Turnstile)
 
@@ -338,13 +338,12 @@ Recommended for public deployments with open sign-up, to stop bots from mass sig
 
 ## Database
 
-Data is stored in PostgreSQL (16 or later, 18 recommended). The first start creates the tables, and later starts apply upgrades; a failed upgrade is rolled back and stops the server.
+Data is stored in PostgreSQL (17 or later, 18 recommended). The first start creates the tables, and later starts apply upgrades; a failed upgrade is rolled back and stops the server.
 
 | What you want | Where |
 |---|---|
 | Install on Windows, Linux or macOS, or use a cloud database | [Installation](docs/postgresql.en.md) |
 | Backup, restore, a new major version of PostgreSQL | [Backup and restore](docs/postgresql.en.md#backup-and-restore) |
-| Move from SQLite or Cloudflare | [Move to PostgreSQL](docs/migrate-to-postgres.en.md) |
 
 ## Backup & migration
 

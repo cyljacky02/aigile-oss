@@ -1,5 +1,5 @@
 # 照 docs/postgresql.md「Windows（不用 Docker）」的指令，在乾淨的 Windows 上從官方 zip 裝起來跑一遍（CI 用）。
-# 確認：資料和程式分開放、註冊成服務、伺服器用不是超級使用者的角色、服務重開後恢復、備份還原、SQLite 站搬得過來。
+# 確認：資料和程式分開放、註冊成服務、伺服器用不是超級使用者的角色、服務重開後恢復、備份還原。
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $work = Join-Path $env:RUNNER_TEMP 'native'; New-Item -ItemType Directory -Force $work | Out-Null

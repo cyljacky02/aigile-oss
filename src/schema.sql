@@ -1,4 +1,4 @@
--- Aigile-Switch 的完整資料庫結構（PostgreSQL 16 以上）。全新的站直接用它建立；舊站照編號套完 migrations/ 之後也會再跑一次，所以每一句都要能重複執行。
+-- Aigile-Switch 的完整資料庫結構（PostgreSQL 17 以上）。全新的站直接用它建立；舊站照編號套完 migrations/ 之後也會再跑一次，所以每一句都要能重複執行。
 -- 改這裡就要在 migrations/ 加一個升級檔，並重新產生 src/db-tables.ts（見 CONTRIBUTING.md）。
 -- 文字欄位用 "C" 排序：照位元組比較，跟資料庫的語系設定無關。rowid 是每張表自動給的流水號，查詢結果不會帶出來。
 

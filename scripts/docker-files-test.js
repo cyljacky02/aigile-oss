@@ -66,9 +66,8 @@ try {
     ...[...server.matchAll(/path\.join\(ROOT, '(docs\/[^']+)'\)/g)].map(m => m[1]),
     'scripts/ad-check.js', // README 教的 npm run ad:check
     'scripts/admin-rescue.js', // README 教的管理員救援
-    'scripts/sqlite-to-pg.js', 'scripts/d1-to-pg.js', 'scripts/legacy-sqlite/', // docs/migrate-to-postgres.md
   ]);
-  assert.ok(needed.size >= 7, '找得到伺服器要讀的檔：' + [...needed]);
+  assert.ok(needed.size >= 6, '找得到伺服器要讀的檔：' + [...needed]);
   for (const f of needed) {
     assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f + ' 存在');
     assert.ok(di.includes('!' + f), `.dockerignore 留下執行要用的 ${f}`);

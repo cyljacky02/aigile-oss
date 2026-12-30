@@ -22,8 +22,7 @@ try {
   const dropped = new Set(names(all, /DROP INDEX\s+(?:IF EXISTS\s+)?(\w+)/gi)); // 後來拿掉或改名的不算
   const droppedTables = new Set([...names(all, /DROP TABLE\s+(?:IF EXISTS\s+)?(\w+)/gi), ...names(all, /ALTER TABLE\s+(\w+)\s+RENAME TO/gi)]);
   const miss = [];
-  let seen = 0;
-  const need = (ok, what) => { seen++; if (!ok) miss.push(what); };
+  const need = (ok, what) => { if (!ok) miss.push(what); };
   for (const { name, sql } of files) {
     for (const [, table, changes] of sql.matchAll(/ALTER TABLE\s+(\w+)([^;]*)/gi)) {
       for (const column of names(changes, /ADD COLUMN\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) need(columns.has(`${table}.${column}`), `${name}: ${table}.${column}`);
@@ -32,7 +31,6 @@ try {
     for (const index of names(sql, /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)/gi)) need(indexes.has(index) || dropped.has(index), `${name}: 索引 ${index}`);
   }
   assert.deepEqual(miss, [], 'schema.sql 少了 migrations 加的欄位／索引：' + miss.join('、'));
-  assert.ok(seen > 100, `升級檔裡找得到要檢查的東西（${seen} 個）`);
   console.log('schema-test：全部通過');
 } catch (e) {
   console.error('schema-test 失敗：', e.message);

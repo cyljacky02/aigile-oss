@@ -36,20 +36,6 @@ export function pgTarget(env, dataDir) {
   throw new Error('要設 DATABASE_URL=postgres://使用者:密碼@主機:5432/資料庫。安裝方式見 README「資料庫」');
 }
 
-/** 資料夾裡還有 SQLite 的資料、Postgres 卻是空的：多半是升級後還沒搬家。停下來，不要默默開一個新站 */
-export async function assertNoSqliteLeftBehind({ url, schema = 'public' }, file) {
-  if (!fs.existsSync(file) || !fs.statSync(file).size) return;
-  const client = await connectPg(url);
-  try {
-    const table = `"${schema}".participants`;
-    const exists = (await client.query('SELECT to_regclass($1) AS t', [table])).rows[0].t;
-    if (exists && (await client.query(`SELECT 1 FROM ${table} LIMIT 1`)).rowCount) return;
-  } finally { await client.end(); }
-  throw new Error(`找到 SQLite 的資料（${file}），但 Postgres（${describeUrl(url)}）是空的。這個版本只用 Postgres，請先搬家：
-  node scripts/sqlite-to-pg.js --from "${file}"
-步驟見 docs/migrate-to-postgres.md。確定要開全新的站，就先把 switch.db 移到別的地方。`);
-}
-
 /** 一條不進連線池的專用連線 */
 export async function connectPg(url) {
   const client = new pg.Client({ connectionString: url, keepAlive: true, connectionTimeoutMillis: 10_000 });
