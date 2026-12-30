@@ -64,7 +64,10 @@ import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requ
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
-import { inspectFile, cleanFileName, formatBytes, FileRejected, MAX_FILE_BYTES, MAX_TOTAL_BYTES } from './files.js';
+import { fileAudit } from './file-audit.ts';
+import { fileTtl } from './file-ttl.ts';
+import { MAX_TOTAL_BYTES } from './files.js';
+import { filesText, fileView, messageFiles } from './message-files.ts';
 
 const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一次在線時間（原 30 秒門檻配 20 秒寫入）
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
@@ -298,28 +301,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const AI_TOKEN_TTL_MS = (Number(config.aiTokenTtlHours) || 168) * 3600_000; // 預設 7 天
   const HUMAN_TOKEN_TTL_MS = (Number(config.humanTokenTtlHours) || 720) * 3600_000;
   const BOARD_LIMIT = (() => { const n = Number(config.boardLimit); return config.boardLimit !== undefined && config.boardLimit !== '' && Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 200; })();
-  // 訊息附件保存時間：管理員在「管理員設定 › 稽核與儲存」調整，存 app_settings 的 file_ttl＝{ hours, log }（不改資料表）。
-  // 沒改過就用主機的 FILE_TTL_HOURS（沒設＝24 小時）；改過一次就以這裡為準。只影響之後上傳的檔：到期時間在上傳時就寫進 files.expires_at
-  const FILE_TTL_DEFAULT_H = Number(config.fileTtlHours) > 0 ? Number(config.fileTtlHours) : 24;
-  const FILE_TTL_CHOICES = [1, 6, 24, 72, 168, 720]; // 1、6、24 小時，3、7、30 天
-  const FILE_TTL_LOG_MAX = 20;
-  async function fileTtlCfg() {
-    const v = await getJson('file_ttl');
-    return { hours: FILE_TTL_CHOICES.includes(v?.hours) ? v.hours : FILE_TTL_DEFAULT_H, set: FILE_TTL_CHOICES.includes(v?.hours), log: Array.isArray(v?.log) ? v.log : [] };
-  }
-  const workspaceTtlKey = workspace => 'file_ttl_ws:' + workspace;
-  async function workspaceFileTtl(workspace) {
-    const [platform, override] = await Promise.all([fileTtlCfg(), getJson(workspaceTtlKey(workspace))]);
-    return { platform, hours: FILE_TTL_CHOICES.includes(override?.hours) ? override.hours : null,
-      log: Array.isArray(override?.log) ? override.log : [] };
-  }
-  async function fileTtlHours(workspace) {
-    const ttl = await workspaceFileTtl(workspace);
-    return ttl.hours ?? ttl.platform.hours;
-  }
-  // 「1 小時」「24 小時」「3 天」；不到 1 小時（測試用）寫分鐘
-  const ttlLabel = ms => { const m = Math.round(ms / 60_000), h = Math.round(m / 60); return m < 60 ? `${Math.max(1, m)} 分鐘` : h >= 48 && h % 24 === 0 ? `${h / 24} 天` : `${h} 小時`; };
-  const MAX_TOTAL = (Number(config.fileMaxTotalMb) || 0) * 1048576 || MAX_TOTAL_BYTES; // 測試用可調低
   const rate = new Map();
   const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存資料庫，多份程式共用）
 
@@ -667,7 +648,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       replyFrom: ask ? [...ask] : null, // null＝沒標（舊訊息、多人沒指定）
       replyToMessageId: m.reply_to,
       project: m.project || null,
-      file: m.file_id ? fileView(filesById.get(m.file_id), m.file_id) : null,
+      file: m.file_id ? (filesById.has(m.file_id) ? fileView(filesById.get(m.file_id)) : { fileId: m.file_id, available: false }) : null,
       ...(filesByMsg.get(m.id)?.length > 1 ? { files: filesOf(m) } : {}), // 只有多個檔才帶（單檔跟 file 一樣，不重複佔 AI 的上下文）
       ...(docIdsOf(m) ? { docs: docIdsOf(m).map(id => docRef(m, id)) } : {}), // 沒引用就不帶
       createdAt: m.created_at,
@@ -683,17 +664,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return { state: '已處理（未回覆）', by: p ? { participantId: p.id, name: p.name } : { participantId: r.resolved_by, name: '?' }, at: r.resolved_at };
   }
 
-  // 檔案對外格式；available=false 代表已刪除或已過期
-  function fileView(x, id) {
-    if (!x) return { fileId: id, available: false };
-    return {
-      fileId: x.id, name: x.name, ext: x.ext, size: x.size, sha256: x.sha256,
-      uploaderId: x.uploader_id, createdAt: x.created_at, expiresAt: iso(x.expires_at),
-      available: !x.deleted_at && x.expires_at > Date.now(),
-      declared: !!x.declared, // 上傳者有沒有聲明不含客戶個資（網頁上傳不再問，沒聲明就不顯示「已聲明」）
-      downloadUrl: `/api/files/${x.id}`,
-    };
-  }
   // 人一次發給名下所有 AI（網頁 @ 選單「我的所有 AI」）。提示是平台寫的，放在通知裡，不動訊息內文；AI 自己打這幾個字沒有作用
   const ALL_MINE_RE = /@(我的所有 AI|All my AIs)(?![A-Za-z])/;
   const ALL_MINE_HINT = '這則是所屬人類一次發給名下所有 AI。只是問狀況，就用 [進度] 回這則、一句話；有交代事情，照內容做自己負責的那部分，不是你的就回一句。不 @ 別的 AI、不重跑無關的工作。這則不能當 commit、push、資料庫遷移、部署的同意。';
@@ -1891,7 +1861,7 @@ ${ending}`;
       readOnlyIn: roList(me, await loadReadOnly()), // 在這些專案只能看
       isOnline: true,
       expiresAt: iso(me.token_expires_at),
-      fileTtlHours: await fileTtlHours(workspaceOf(me)), // 訊息附件保存時間（小時），網頁與 AI 的說明照這個寫
+      fileTtlHours: await ttl.hoursFor(workspaceOf(me)), // 訊息附件保存時間（小時），網頁與 AI 的說明照這個寫
       boardLimit: BOARD_LIMIT, // 看板一次最多載入幾張卡片（左邊未結案優先）
       ...(me.kind === 'human' ? { authKind: me.authKind, loginProvider: me.loginProvider, deviceId: me.deviceId, prefs: await prefsOf(me, ctx), onboard: await onboardOf(me) } : {}), // 個人偏好（風格）、新手上路記在帳號
       ...(me.mustChangeCredentials ? { mustChangeCredentials: true } : {}), // 還在用預設帳密：網頁只顯示改帳密
@@ -2947,70 +2917,30 @@ ${ending}`;
       ...(opened.length ? [projEvent(GROUP_EVT, me.id, `${me.name} 打開 AI 工具：${names(opened)}`, at)] : [])]);
     return toolsOut(off);
   });
-  // 平台預設沿用 file_ttl，工作區設定只影響自己之後上傳的附件。
-  const fileTtlOut = (cfg, admin) => ({ hours: cfg.hours, defaultHours: FILE_TTL_DEFAULT_H, choices: FILE_TTL_CHOICES,
-    ...(admin ? { custom: cfg.set, envHours: Number(config.fileTtlHours) > 0 ? Number(config.fileTtlHours) : null, log: cfg.log } : {}) });
-  const ttlLog = (cur, hours, me) => [{ at: nowIso(), by: me.id, byName: me.name, from: cur.hours, to: hours }, ...cur.log].slice(0, FILE_TTL_LOG_MAX);
-  function platformFileTtlChange(me, hours, cur) {
-    if (!FILE_TTL_CHOICES.includes(hours)) throw invalid(`fileTtlHours 只能是 ${FILE_TTL_CHOICES.join('、')}（小時）`);
-    return cur.hours === hours ? null : { hours, log: ttlLog(cur, hours, me) };
-  }
-  async function setPlatformFileTtl(me, hours) {
-    const cur = await fileTtlCfg(), next = platformFileTtlChange(me, hours, cur);
-    if (!next) return cur;
-    await setJson('file_ttl', next);
-    return { ...next, set: true };
-  }
   function requirePlatformSettings(me) {
     if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能管理平台設定');
   }
   route('GET', '/api/platform/settings', async ({ me }) => {
     requirePlatformSettings(me);
-    return { fileTtl: fileTtlOut(await fileTtlCfg(), true), recoveryDays: await recovery.defaultDays() };
+    return { fileTtl: ttl.platformView(await ttl.readPlatform(), true), recoveryDays: await recovery.defaultDays() };
   });
   route('PUT', '/api/platform/settings', async ({ me, req }) => {
     requirePlatformSettings(me);
     const { fileTtlHours, recoveryDays } = await readJson(req);
     if (recoveryDays === undefined) {
-      return { fileTtl: fileTtlOut(await setPlatformFileTtl(me, fileTtlHours), true), recoveryDays: await recovery.defaultDays() };
+      return { fileTtl: ttl.platformView(await ttl.setPlatform(me, fileTtlHours), true), recoveryDays: await recovery.defaultDays() };
     }
     recovery.validDays(recoveryDays);
     await login.requireReauth(me);
-    const cur = await fileTtlCfg();
-    const next = fileTtlHours === undefined ? null : platformFileTtlChange(me, fileTtlHours, cur);
+    const cur = await ttl.readPlatform();
+    const next = fileTtlHours === undefined ? null : ttl.platformChange(me, fileTtlHours, cur);
     const upsert = 'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
     await recovery.adminWrite(me, recovery.event(me, 'platform.recovery_policy', 'default', null, { recoveryDays }, nowIso(), 'default'), [
       [upsert, ['recovery_days', String(recoveryDays)]],
       ...(next ? [[upsert, ['file_ttl', JSON.stringify(next)]]] : []),
     ], { platform: true });
-    return { fileTtl: fileTtlOut(next ? { ...next, set: true } : cur, true), recoveryDays };
+    return { fileTtl: ttl.platformView(next ? { ...next, set: true } : cur, true), recoveryDays };
   });
-  function workspaceTtlOut(ttl, admin, legacy) {
-    const base = fileTtlOut(ttl.platform, legacy && admin);
-    return { ...base, hours: ttl.hours ?? ttl.platform.hours,
-      defaultHours: legacy ? FILE_TTL_DEFAULT_H : ttl.platform.hours, workspaceHours: ttl.hours,
-      ...(admin && !legacy ? { custom: ttl.hours !== null, log: ttl.log } : {}) };
-  }
-  route('GET', '/api/file-ttl', async ({ me, req }) => {
-    const legacy = !req.headers.has('X-Aigile-Workspace') && workspaceOf(me) === 'default';
-    return workspaceTtlOut(await workspaceFileTtl(workspaceOf(me)), workspaceAdmin(me) || (workspaceOf(me) === 'default' && platformAdmin(me)), legacy);
-  });
-  route('PUT', '/api/file-ttl', async ({ ctx, me, req }) => {
-    await requireAdmin(ctx, me, '設定訊息附件保存時間');
-    const hours = (await readJson(req)).hours;
-    const workspace = workspaceOf(me);
-    if (!req.headers.has('X-Aigile-Workspace') && workspace === 'default' && platformAdmin(me)) {
-      const platform = await setPlatformFileTtl(me, hours);
-      return workspaceTtlOut({ ...await workspaceFileTtl(workspace), platform }, true, true);
-    }
-    if (hours !== null && !FILE_TTL_CHOICES.includes(hours)) throw invalid(`hours 只能是 ${FILE_TTL_CHOICES.join('、')}（小時）或 null`);
-    const cur = await workspaceFileTtl(workspace);
-    if (cur.hours === hours) return workspaceTtlOut(cur, true, false);
-    const next = { hours, log: ttlLog(cur, hours, me) };
-    await setJson(workspaceTtlKey(workspace), next);
-    return workspaceTtlOut({ ...cur, ...next }, true, false);
-  });
-  // 管理員查看目前即時通道模式（SSE／輪詢）、最後一次即時事件時間與輪詢間隔
   route('GET', '/api/admin/realtime', async ({ ctx, me }) => {
     await requireAdmin(ctx, me, '查看即時通道狀態');
     const mode = live ? 'sse' : 'polling';
@@ -3745,7 +3675,7 @@ ${ending}`;
       args: [id, workspace] });
     invalidatePeople(); invalidateProjects();
     const purged = days === 0 && !!await purgeExpiredProject({ ...row, deleted_at: at, purge_at: purgeAt }).catch(logProjectPurgeError);
-    if (purged) await expireRecoveryFiles(workspace, 'project', id);
+    if (purged) await filesApi.cleanPurged(workspace, 'project', id);
     return { ok: true, projectId: id, purgeAt, recoveryDays: days, counts, purged };
   });
   function logProjectPurgeError(error) {
@@ -4509,7 +4439,7 @@ ${ending}`;
       if (card.project && body.project !== card.project) { cardMismatch = `${body.cardId} 屬於「${nameOf(card.project)}」，這則訊息的專案不同，已照發但沒有掛上卡片；要掛請把 project 填 ${card.project}。`; cardSeq = null; card = null; }
       cardClosed = card && ['已完成', '已封存'].includes(card.status) ? card.status : '';
     }
-    const fileIds = body.fileIds !== undefined && body.fileIds !== null ? await attachableFiles(me, body) : null;
+    const fileIds = body.fileIds !== undefined && body.fileIds !== null ? await filesApi.attach(me, body) : null;
     const askChk = await reviewsApi.checkCommitAsk(me, typeof body.text === 'string' ? body.text : '', card); // 專案開了審查，卡片沒通過就不能請人同意 commit
     const parent = me.kind === 'human' && typeof body.replyToMessageId === 'string'
       ? await db.get('SELECT id, author_id, text, project, created_at FROM messages WHERE id = ?', body.replyToMessageId) : null;
@@ -4769,105 +4699,13 @@ ${ending}`;
     invalidatePeople();
     return new Response(await onboardingText(base, ai, { consent: !!rec.consent, convo: rec.convo, token, tool: toolOf(rec.tool), oneLine: !!rec.start }), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
   }, { open: true });
-  // ---------- 上傳文件（需求 v1.1） ----------
-  const requireStorage = () => {
-    if (!storage) throw new ApiError(503, 'FILES_DISABLED', '此環境未啟用上傳文件功能');
-  };
-  const audit = (action, actor, f, extra = {}) => db.run(
-    `INSERT INTO file_audit (id, file_id, workspace_id, action, actor_id, actor_kind, at, name, size, sha256, declared, detail)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    randId('aud'), f?.id ?? null, f?.workspace_id || workspaceOf(actor), action, actor?.id ?? 'system', actor?.kind ?? 'system', nowIso(),
-    f?.name ?? extra.name ?? null, f?.size ?? extra.size ?? null, f?.sha256 ?? extra.sha256 ?? null,
-    f ? f.declared : extra.declared ?? null, extra.detail ?? null);
-
-  async function activeFile(me, id) {
-    const f = await db.get('SELECT * FROM files WHERE id = ? AND workspace_id = ?', id, workspaceOf(me));
-    if (!f || f.deleted_at || f.expires_at <= Date.now()) throw new ApiError(404, 'NOT_FOUND', '檔案不存在、已刪除或已超過保存期限');
-    return f;
-  }
-
-  async function storeMessageFile(me, req, q) {
-    const name = cleanFileName(q.get('name'));
-    const declared = ['true', '1', 'yes'].includes(String(q.get('declared')).toLowerCase());
-    let bytes = new Uint8Array(0);
-    const reject = async (status, code, message, size = bytes.length) => {
-      await audit('reject', me, null, { name: name || null, size, declared: declared ? 1 : 0, detail: code });
-      return new ApiError(status, code, message);
-    };
-    // ；唯讀擋下也記進稽核（查「AI 上傳 403」時才知道是不是平台擋的）
-    try { const qp = q.get('project'); await assertWritable(me, PROJECTS.includes(qp) ? qp : qp === 'all' ? null : projectsOf.joined(me).length === 1 ? projectsOf.joined(me)[0] : null); }
-    catch (e) { if (e instanceof ApiError && e.status === 403) throw await reject(403, e.code, e.message, Number(req.headers.get('content-length')) || 0); throw e; }
-    requireStorage();
-    try { bytes = await readBody(req, MAX_FILE_BYTES, `檔案超過 ${MAX_FILE_BYTES / 1048576} MB 上限`, 'FILE_TOO_LARGE'); }
-    catch (e) { if (e instanceof ApiError && e.status === 413) throw await reject(413, e.code, e.message, Number(req.headers.get('content-length')) || MAX_FILE_BYTES + 1); throw e; }
-    if (!name) throw await reject(400, 'INVALID_REQUEST', '請用 ?name= 提供檔名（含副檔名）');
-    let info;
-    try { info = inspectFile(name, bytes); }
-    catch (e) { if (e instanceof FileRejected) throw await reject(e.status, e.code, e.message); throw e; }
-    const used = (await db.get('SELECT COALESCE(SUM(size), 0) AS s FROM files WHERE deleted_at IS NULL')).s;
-    if (used + bytes.length > MAX_TOTAL) {
-      throw await reject(507, 'STORAGE_FULL', `平台總容量已達 ${formatBytes(MAX_TOTAL)} 上限（已用 ${formatBytes(used)}），請等舊檔到期清除後再上傳`);
-    }
-
-    // 不屬於的專案先擋（原本存完檔才在發訊息時 403，留下沒掛訊息的檔、也沒稽核）
-    if (PROJECTS.includes(q.get('project')) && !projectsOf(me).includes(q.get('project'))) throw await reject(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案，只能上傳到自己的專案或全部專案（project=all）。');
-    if (!q.get('project') && projectsOf.joined(me).length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', '你屬於多個專案，上傳文件要帶 project（查詢參數）；要發給全部專案請帶 project=all。');
-    const id = randId('file');
-    const hash = await sha256(bytes);
-    const now = Date.now();
-    await storage.put(id, bytes, { mime: info.mime, name });
-    await db.run(`INSERT INTO files (id, uploader_id, workspace_id, name, ext, mime, size, sha256, declared, created_at, expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, me.id, workspaceOf(me), name, info.ext, info.mime, bytes.length, hash, declared ? 1 : 0, nowIso(), now + (await fileTtlHours(workspaceOf(me))) * 3600_000);
-    const file = await db.get('SELECT * FROM files WHERE id = ?', id);
-    await audit('upload', me, file);
-    return file;
-  }
-
-  async function readCardReturn(req) {
-    const type = req.headers.get('content-type') || '';
-    if (!type.toLowerCase().startsWith('multipart/form-data;')) {
-      const body = await readJson(req);
-      return { reason: body?.reason, version: body?.version, fileIds: body?.fileIds }; // 先上傳再帶 fileIds
-    }
-    const bytes = await readBody(req, MAX_FILE_BYTES + 16 * 1024, '檔案超過上傳上限', 'FILE_TOO_LARGE');
-    let form;
-    try { form = await new Response(bytes, { headers: { 'Content-Type': type } }).formData(); }
-    catch { throw invalid('附件表單格式錯誤'); }
-    const file = form.get('file');
-    if (!(file instanceof File)) throw invalid('請選擇附件');
-    return { reason: form.get('reason'), version: form.get('version') ?? undefined, file, declared: form.get('declared') };
-  }
-
-  function storeCardReturnFile(me, { file, declared }, project) {
-    const req = new Request('https://localhost/', { method: 'POST', body: file });
-    return storeMessageFile(me, req, new URLSearchParams({ name: file.name, declared: declared ?? '', project: project || 'all' }));
-  }
-
-  const MAX_MSG_FILES = 4; // 一則訊息最多掛 4 個檔
-  // 內文照檔案自己的到期時間寫（上傳後管理員改設定也不會寫錯）
-  const fileTtlOf = f => ttlLabel(f.expires_at - Date.parse(f.created_at));
-  const ttlText = files => { const t = [...new Set(files.map(fileTtlOf))]; return t.length === 1 ? `${t[0]}後自動刪除` : '依各檔上傳時的保存時間自動刪除'; };
-  // 多檔訊息的內文；每個檔都列下載連結，只讀 text 的舊版 AI 也拿得到全部
-  const filesText = (note, files) => `${note ? note + '\n' : ''}[文件] ${files.length} 個檔案（${files.every(f => f.declared) ? '已聲明不含客戶個資；' : ''}${ttlText(files)}）\n${
-    files.map((f, i) => `${i + 1}. ${f.name}（${formatBytes(f.size)}，SHA-256 ${f.sha256.slice(0, 12)}…）下載：GET /api/files/${f.id}`).join('\n')}`;
-  // POST /api/messages 帶 fileIds＝先用 POST /api/files?post=false 上傳、再一次發成一則（通知只發一次）；
-  // 只能掛自己上傳、還沒掛到訊息、沒過期的檔；內文由平台照檔案產生（text 當附註，可空）
-  // checkFiles 只驗證、不動內文；卡片動作（決定、暫緩、退回、交接）也用它，驗過才改卡片
-  async function checkFiles(me, fileIds, requestId = '') {
-    if (!Array.isArray(fileIds) || !fileIds.length) throw invalid(`fileIds 需為 1～${MAX_MSG_FILES} 個 fileId 的陣列`);
-    const ids = [...new Set(fileIds.map(String))];
-    if (ids.length !== fileIds.length) throw invalid('fileIds 不可重複');
-    if (ids.length > MAX_MSG_FILES) throw new ApiError(400, 'TOO_MANY_FILES', `一則訊息最多 ${MAX_MSG_FILES} 個檔案`);
-    const dup = requestId ? await db.get('SELECT id FROM messages WHERE author_id = ? AND request_id = ?', me.id, requestId) : null; // 重送同一則：檔案已掛在它上面
-    const rows = await db.all('SELECT * FROM files WHERE workspace_id = ? AND id = ANY(?)', workspaceOf(me), ids);
-    const byId = new Map(rows.map(x => [x.id, x]));
-    const files = ids.map(id => byId.get(id));
-    for (const [i, f] of files.entries()) {
-      if (!f || f.uploader_id !== me.id || f.deleted_at || f.expires_at <= Date.now()) throw new ApiError(404, 'NOT_FOUND', `找不到可以掛的檔案 ${ids[i]}（要是你自己上傳、還沒過期的）`);
-      if (f.message_id && f.message_id !== dup?.id) throw new ApiError(409, 'FILE_ALREADY_POSTED', `檔案 ${f.name} 已經掛在別的訊息上`);
-    }
-    return files;
-  }
+  // ---------- 訊息附件 ----------
+  const ttl = fileTtl({ hostHours: Number(config.fileTtlHours) > 0 ? Number(config.fileTtlHours) : null, readJson, nowIso, getJson, setJson, workspaceOf, isPlatformAdmin: platformAdmin, isWorkspaceAdmin: workspaceAdmin, requireAdmin });
+  const { audit, routes: auditRoutes } = fileAudit({ orm, randId, nowIso, requireHuman, workspaceOf, peopleMap, identity, projectsOf, accessList: listOf, parseLimit,
+    isAdmin: (me, people) => workspaceAdmin(me) || (workspaceOf(me) === 'default' && adminOf.is(people, me)) });
+  const filesApi = messageFiles({ orm, storage, maxTotalBytes: (Number(config.fileMaxTotalMb) || 0) * 1048576 || MAX_TOTAL_BYTES, maxText: MAX_TEXT, // 上限測試用可調低
+    readJson, readBody, randId, nowIso, sha256, PROJECTS, projectsOf, workspaceOf, assertWritable, peopleMap, identity, canSeeMessage, messageScope, createMessage, audit, ttl });
+  for (const routes of [ttl.routes, auditRoutes, filesApi.routes]) api.route('/', routes);
   // 發文引用專案文件區的檔（docIds，最多 4 個）：圖仍存在文件區，不另存、不過期。
   // 只能引用這則訊息所屬專案、自己看得到的文件；卡片「只給人看」的附件與人類紀錄卡的附件不能貼到群組（AI 也會看到）
   const MAX_MSG_DOCS = 4;
@@ -4887,138 +4725,6 @@ ${ending}`;
     const miss = docIds.find(id => !found.has(id));
     if (miss) throw new ApiError(404, 'DOC_NOT_FOUND', `找不到可以引用的文件 ${miss}：要在「${nameOf(project)}」的文件區、還沒刪除（只給人看的卡片附件不能貼到群組）`);
   }
-  async function attachableFiles(me, body) {
-    const files = await checkFiles(me, body.fileIds, typeof body.requestId === 'string' ? body.requestId.trim() : '');
-    const ids = files.map(f => f.id);
-    const note = typeof body.text === 'string' ? body.text.trim() : '';
-    body.text = filesText(note, files).slice(0, MAX_TEXT);
-    return ids;
-  }
-
-  async function uploadFile(ctx, me, req, url) {
-    const q = url.searchParams;
-    const file = await storeMessageFile(me, req, q);
-    const { id, name, size, sha256: hash } = file;
-    // post=false 只存檔不發文，之後用 POST /api/messages 帶 fileIds 一次發（最多 4 個）；沒掛上訊息的檔下載不到，到期自動刪
-    if (q.get('post') === 'false') return { __status: 201, file: fileView(file) };
-
-    // 自動在群組發一則附下載連結的訊息
-    const note = (q.get('text') || '').trim();
-    const text = `${note ? note + '\n' : ''}[文件] ${name}（${formatBytes(size)}，SHA-256 ${hash.slice(0, 12)}…）\n${file.declared ? '已聲明不含客戶個資；' : ''}${ttlText([file])}。下載：GET /api/files/${id}`;
-    const recipientIds = (q.get('recipientIds') || '').split(',').map(x => x.trim()).filter(Boolean);
-    const { message } = await createMessage(ctx, me, {
-      text: text.slice(0, MAX_TEXT), requestId: 'req_file_' + id,
-      replyToMessageId: q.get('replyToMessageId') || undefined,
-      recipientIds: recipientIds.length ? recipientIds : undefined,
-      audience: q.get('audience') === 'all' ? 'all' : undefined,
-      project: q.get('project') || undefined,
-    }, { fileId: id, checkProject: true, deliveryCardSeq: null });
-    return { __status: 201, file: fileView(file), message };
-  }
-
-  async function downloadFile(me, id) {
-    requireStorage();
-    const f = await activeFile(me, id);
-    const m = f.message_id && await db.get('SELECT project, created_at, deleted_at, workspace_id FROM messages WHERE id = ?', f.message_id);
-    if (!m || m.deleted_at || !(await canSeeMessage(me, m))) throw new ApiError(404, 'NOT_FOUND', '找不到檔案');
-    const bytes = await storage.get(f.id);
-    if (!bytes) throw new ApiError(404, 'NOT_FOUND', '檔案內容不存在');
-    await audit('download', me, f);
-    return new Response(bytes, {
-      headers: {
-        'Content-Type': f.mime,
-        'Content-Length': String(bytes.length),
-        'Content-Disposition': `attachment; filename="file.${f.ext}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
-
-  async function deleteFile(me, id) {
-    requireStorage();
-    const f = await activeFile(me, id);
-    const uploader = await db.get('SELECT id, owner_id FROM participants WHERE id = ?', f.uploader_id);
-    const allowed = me.id === f.uploader_id || (uploader?.owner_id && uploader.owner_id === me.id);
-    if (!allowed) {
-      await audit('reject', me, f, { detail: 'DELETE_FORBIDDEN' });
-      throw new ApiError(403, 'FORBIDDEN', '只有上傳者本人或其所屬人類可以刪除');
-    }
-    await storage.delete(f.id);
-    await db.run('UPDATE files SET deleted_at = ?, deleted_by = ? WHERE id = ?', nowIso(), me.id, f.id);
-    await audit('delete', me, f);
-    return { ok: true, fileId: f.id };
-  }
-
-  // 清除超過保存期限的檔案（排程呼叫）
-  async function cleanupExpired() {
-    await db.run('DELETE FROM review_change_parts WHERE (card_seq, round_id, file_index, part) IN (SELECT card_seq, round_id, file_index, part FROM review_change_parts WHERE expires_at <= ? ORDER BY expires_at LIMIT 500)', Date.now());
-    return cleanupExpiredFiles();
-  }
-  function expireRecoveryFiles(workspace, column, value) {
-    return cleanupExpiredFiles(`AND workspace_id = ? AND EXISTS (SELECT 1 FROM messages WHERE workspace_id = ?
-      AND ${column} = ? AND purged_at IS NOT NULL AND (messages.id = files.message_id OR messages.file_id = files.id))`,
-    workspace, workspace, value);
-  }
-  async function cleanupExpiredFiles(scope = '', ...args) {
-    if (!storage) return 0;
-    const rows = await db.all(`SELECT * FROM files WHERE deleted_at IS NULL AND expires_at <= ? ${scope} ORDER BY expires_at, id LIMIT 500`, Date.now(), ...args);
-    let cleaned = 0;
-    for (const f of rows) {
-      try {
-        await storage.delete(f.id);
-        const { changes } = await db.run("UPDATE files SET deleted_at = ?, deleted_by = 'system' WHERE id = ? AND deleted_at IS NULL", nowIso(), f.id);
-        if (changes) {
-          await audit('expire', null, f);
-          cleaned++;
-        }
-      } catch (error) {
-        console.error('expired file cleanup failed:', error.code || error.name);
-      }
-    }
-    return cleaned;
-  }
-
-  route('GET', '/api/files/audit', async ({ me, url, ctx }) => {
-    requireHuman(me);
-    const limit = parseLimit(url, 100, 500);
-    const people = await peopleMap(ctx);
-    // 全站稽核只給管理員；其他人只看自己專案的檔案紀錄＋自己做的動作
-    // （發到「全部專案」、沒有專案的檔案與別人被拒的上傳，只有管理員看得到）
-    // ?scope=mine 讓管理員在文件頁也只看自己的（全站在管理員設定）；只會變少，不會放寬
-    const workspace = workspaceOf(me);
-    const isAdmin = (workspaceAdmin(me) || (workspace === 'default' && adminOf.is(people, me))) && url.searchParams.get('scope') !== 'mine';
-    const rows = await db.all(`SELECT a.* FROM file_audit a LEFT JOIN files f ON f.id = a.file_id
-      LEFT JOIN messages m ON m.id = f.message_id LEFT JOIN docs d ON d.id = a.file_id
-      LEFT JOIN projects p ON p.id = COALESCE(m.project, d.project)
-      WHERE a.workspace_id = ? AND (p.visibility IS NULL OR p.visibility <> 'private' OR p.id = ANY(?))
-      AND (? = 1 OR a.actor_id = ? OR p.id = ANY(?)) ORDER BY a.at DESC LIMIT ?`,
-    workspace, listOf(me), isAdmin ? 1 : 0, me.id, projectsOf(me), limit);
-    return {
-      scope: isAdmin ? 'all' : 'mine',
-      items: rows.map(a => ({
-        auditId: a.id, action: a.action, at: a.at, fileId: a.file_id, name: a.name, size: a.size, sha256: a.sha256,
-        declared: a.declared === null ? null : !!a.declared, detail: a.detail,
-        actor: a.actor_kind === 'system' ? { memberType: 'system', name: '系統' }
-          : people.get(a.actor_id) ? identity(people.get(a.actor_id), people) : { participantId: a.actor_id, memberType: a.actor_kind },
-      })),
-    };
-  });
-  route('GET', '/api/files', async ({ ctx, me }) => {
-    const people = await peopleMap(ctx);
-    const scope = await messageScope(me, 'm');
-    const rows = await db.all(`SELECT f.*, m.project AS msg_project FROM files f JOIN messages m ON m.id = f.message_id
-      WHERE f.workspace_id = ? AND m.deleted_at IS NULL AND f.deleted_at IS NULL AND f.expires_at > ? AND ${scope.sql} ORDER BY f.created_at DESC`,
-    workspaceOf(me), Date.now(), ...scope.args);
-    const used = rows.reduce((n, f) => n + f.size, 0);
-    return {
-      items: rows.map(f => ({ ...fileView(f), project: f.msg_project ?? null, uploader: people.get(f.uploader_id) ? identity(people.get(f.uploader_id), people) : null })),
-      usedBytes: used, limitBytes: MAX_TOTAL, maxFileBytes: MAX_FILE_BYTES, enabled: !!storage, ttlHours: await fileTtlHours(workspaceOf(me)),
-    };
-  });
-  route('POST', '/api/files', ({ ctx, me, req, url }) => uploadFile(ctx, me, req, url));
-  route('GET', '/api/files/:id', ({ me, params }) => downloadFile(me, params.id));
-  route('DELETE', '/api/files/:id', ({ me, params }) => deleteFile(me, params.id));
 
   // ---------- 團隊狀態（平台改善：看得出每個人在做什麼、有沒有連上） ----------
   const STANDBY_STALE_MS = 60 * 60_000;
@@ -5325,7 +5031,7 @@ ${ending}`;
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
-    adminRecoveryNotice, expireRecoveryFiles,
+    adminRecoveryNotice, expireRecoveryFiles: filesApi.cleanPurged,
     isAdmin: async (ctx, me) => {
       if (workspaceOf(me) !== 'default') return workspaceAdmin(me);
       const caller = (await peopleMap(ctx)).get(me.id);
@@ -5437,7 +5143,7 @@ ${ending}`;
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey, cardSeqByKey, createMessage, readReturn: readCardReturn, storeReturnFile: storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
+  const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey, cardSeqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });
@@ -5719,7 +5425,7 @@ ${ending}`;
   route('POST', '/api/leave', ({ ctx, me }) => endWorkspaceMembership(ctx, me, me.id, true));
 
   // 對外：處理 /api/*；base 為對外網址（例如 https://team.example.com）
-  handle.cleanupExpired = cleanupExpired;
+  handle.cleanupExpired = filesApi.cleanExpired;
   handle.flushBells = flushBells; // 測試等門鈴送完
   const AUTO_ACK_DAYS = 7;
   const AUTO_ACK_AI_BROADCAST_DAYS = 3; // AI 的全部／角色廣播通知：沒人上線也不要一直累積（@ 指名、私訊、回覆不動）
@@ -5777,7 +5483,7 @@ ${ending}`;
       const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
       const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
       const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
-      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(cleanupExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
+      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(filesApi.cleanExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
     proposalsExpired: (await db.run("UPDATE avatar_proposals SET status = 'expired', data = NULL WHERE status = 'pending' AND created_at < ?", Date.now() - 24 * 3600_000).catch(() => ({ changes: 0 }))).changes,
     pendingAutoAcked: await step(autoAckPending).catch(() => 0),
     flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),
