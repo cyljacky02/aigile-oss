@@ -77,7 +77,7 @@ try {
     const answer = await app(new Request(`http://localhost/api/cards/${card.cardId}/reject`, { method: 'POST', headers: { Authorization: `Bearer ${lead.token}` }, body: form }), 'http://localhost');
     note('return with a form', { status: answer.status, body: await answer.json() });
   };
-  await ok(lead, `/api/cards/${card.cardId}`, 'PATCH', { status: '待確認' });
+  await ok(lead, `/api/cards/${card.cardId}`, 'PATCH', { status: '待確認', waitForId: lead.id });
   await sendBack({ reason: 'No file' });
   await sendBack({ reason: 'Bad file', declared: 'true' }, new File(['x'], 'run.exe'));
   await sendBack({ reason: 'See file', declared: 'true' }, new File(['details'], 'details.txt'));
