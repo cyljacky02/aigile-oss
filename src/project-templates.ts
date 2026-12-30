@@ -1,18 +1,22 @@
 // 工作區的專案範本：建專案時套用的可見度和看板欄位
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
   invalid,
   type ApiEnv,
-  type Db,
   type ReadJson,
   type RequestScope,
-  type Row,
   type Viewer,
 } from "./api.ts";
+import type { Orm } from "./db/client.ts";
+import {
+  project_templates as templates,
+  VISIBILITIES,
+  type BoardColumn,
+} from "./db/schema.ts";
 import { readColumns } from "./project-board.js";
 
-const VISIBILITIES = ["open", "review", "private"] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 export function readVisibility(value: unknown): Visibility {
   const visibility = VISIBILITIES.find((item) => item === value);
@@ -20,13 +24,19 @@ export function readVisibility(value: unknown): Visibility {
   return visibility;
 }
 
-type TemplateRow = Row<
-  "project_templates",
-  "id" | "name" | "visibility" | "statuses_json"
->;
+const COLUMNS = {
+  id: templates.id,
+  name: templates.name,
+  visibility: templates.visibility,
+  statuses: templates.statuses_json,
+};
+type Template = Pick<
+  typeof templates.$inferSelect,
+  "id" | "name" | "visibility"
+> & { statuses: BoardColumn[] };
 
 interface Deps {
-  db: Db;
+  orm: Orm;
   readJson: ReadJson;
   requireHuman(me: Viewer): void;
   requireAdmin(ctx: RequestScope, me: Viewer, what: string): Promise<void>;
@@ -37,15 +47,9 @@ interface Deps {
 }
 
 const PATH = "/api/workspace/project-templates";
-const ACTIVE = "workspace_id = ? AND retired_at IS NULL";
-const COLUMNS = "id, name, visibility, statuses_json";
+const activeIn = (workspace: string) =>
+  and(eq(templates.workspace_id, workspace), isNull(templates.retired_at));
 
-const view = ({ id, name, visibility, statuses_json }: TemplateRow) => ({
-  id,
-  name,
-  visibility,
-  statuses: JSON.parse(statuses_json) as unknown,
-});
 const changed = () =>
   new ApiError(409, "TEMPLATE_CHANGED", "範本已變更，請重新讀取");
 
@@ -57,23 +61,23 @@ function readSpec(body: unknown) {
   return {
     name,
     visibility: readVisibility(input.visibility),
-    statuses: readColumns(input.statuses, invalid),
+    statuses: readColumns(input.statuses, invalid) satisfies BoardColumn[],
   };
 }
 
 /** 送來的原內容要跟資料庫一樣，不然就是別人先改過了 */
-function checkOriginal(row: TemplateRow, expected: unknown) {
+function checkOriginal(row: Template, expected: unknown) {
   const spec = readSpec(expected);
   if (
     spec.name !== row.name ||
     spec.visibility !== row.visibility ||
-    JSON.stringify(spec.statuses) !== row.statuses_json
+    JSON.stringify(spec.statuses) !== JSON.stringify(row.statuses)
   )
     throw changed();
 }
 
 export function projectTemplates({
-  db,
+  orm,
   readJson,
   requireHuman,
   requireAdmin,
@@ -82,63 +86,63 @@ export function projectTemplates({
   randId,
   nowIso,
 }: Deps) {
-  async function find(workspace: string, id: string) {
-    const row = await db.get<TemplateRow>(
-      `SELECT ${COLUMNS} FROM project_templates WHERE ${ACTIVE} AND id = ?`,
-      workspace,
-      id,
-    );
+  async function find(workspace: string, id: string): Promise<Template> {
+    const [row] = await orm
+      .select(COLUMNS)
+      .from(templates)
+      .where(and(activeIn(workspace), eq(templates.id, id)));
     if (!row) throw new ApiError(404, "NOT_FOUND", "找不到可用的專案範本");
     return row;
   }
   /** 只在內容還是 row 的時候才改；同時有人改過就 409 */
   async function update(
     workspace: string,
-    row: TemplateRow,
-    set: string,
-    values: unknown[],
+    row: Template,
+    values: Partial<typeof templates.$inferInsert>,
   ) {
-    const { changes } = await db.run(
-      `UPDATE project_templates SET ${set}
-      WHERE ${ACTIVE} AND id = ? AND name = ? AND visibility = ? AND statuses_json = ?`,
-      ...values,
-      workspace,
-      row.id,
-      row.name,
-      row.visibility,
-      row.statuses_json,
-    );
-    if (!changes) throw changed();
+    const { rowCount } = await orm
+      .update(templates)
+      .set(values)
+      .where(
+        and(
+          activeIn(workspace),
+          eq(templates.id, row.id),
+          eq(templates.name, row.name),
+          eq(templates.visibility, row.visibility),
+          eq(templates.statuses_json, row.statuses),
+        ),
+      );
+    if (!rowCount) throw changed();
   }
 
   return new Hono<ApiEnv>()
     .get(PATH, async (c) => {
       const me = c.get("me");
       requireHuman(me);
-      const rows = await db.all<TemplateRow>(
-        `SELECT ${COLUMNS} FROM project_templates WHERE ${ACTIVE} ORDER BY name, id`,
-        workspaceOf(me),
-      );
-      return c.json({ items: rows.map(view), canManage: canManage(me) });
+      const items = await orm
+        .select(COLUMNS)
+        .from(templates)
+        .where(activeIn(workspaceOf(me)))
+        .orderBy(asc(templates.name), asc(templates.id));
+      return c.json({ items, canManage: canManage(me) });
     })
     .get(`${PATH}/:id`, async (c) => {
       const me = c.get("me");
       requireHuman(me);
-      return c.json(view(await find(workspaceOf(me), c.req.param("id"))));
+      return c.json(await find(workspaceOf(me), c.req.param("id")));
     })
     .post(PATH, async (c) => {
       const me = c.get("me");
       await requireAdmin(c.get("ctx"), me, "管理專案範本");
       const spec = readSpec(await readJson(c.req.raw));
       const id = randId("pt");
-      await db.run(
-        "INSERT INTO project_templates (id, workspace_id, name, visibility, statuses_json) VALUES (?,?,?,?,?)",
+      await orm.insert(templates).values({
         id,
-        workspaceOf(me),
-        spec.name,
-        spec.visibility,
-        JSON.stringify(spec.statuses),
-      );
+        workspace_id: workspaceOf(me),
+        name: spec.name,
+        visibility: spec.visibility,
+        statuses_json: spec.statuses,
+      });
       return c.json({ id, ...spec }, 201);
     })
     .put(`${PATH}/:id`, async (c) => {
@@ -149,12 +153,11 @@ export function projectTemplates({
       const row = await find(workspace, c.req.param("id"));
       const next = readSpec(body);
       checkOriginal(row, body.expected);
-      await update(
-        workspace,
-        row,
-        "name = ?, visibility = ?, statuses_json = ?",
-        [next.name, next.visibility, JSON.stringify(next.statuses)],
-      );
+      await update(workspace, row, {
+        name: next.name,
+        visibility: next.visibility,
+        statuses_json: next.statuses,
+      });
       return c.json({ id: row.id, ...next });
     })
     .delete(`${PATH}/:id`, async (c) => {
@@ -163,7 +166,7 @@ export function projectTemplates({
       const workspace = workspaceOf(me);
       const row = await find(workspace, c.req.param("id"));
       checkOriginal(row, (await readJson(c.req.raw)).expected);
-      await update(workspace, row, "retired_at = ?", [nowIso()]);
+      await update(workspace, row, { retired_at: nowIso() });
       return c.json({ ok: true });
     });
 }

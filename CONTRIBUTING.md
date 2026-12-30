@@ -47,7 +47,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 後端正在從 JavaScript 逐步換成 TypeScript＋Hono。做法、原因和還沒搬的部分見[後端架構](docs/backend-architecture.md)。
 
-- 新的 API 用 TypeScript 寫，照 `src/audit-log.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。改既有的 JavaScript API 不必順便搬。
+- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。改既有的 JavaScript API 不必順便搬。
 - 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。TypeScript 模組一律要登入；不用登入的 API 目前只能用 `route(…, { open: true })`。
 - 回傳資料一律用 `c.json()`。`guard` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `guard` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
@@ -56,10 +56,22 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 只用 Web 標準 API（沒有放 Node 的型別）；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
 - `/api/response-items` 會直接呼叫另外 8 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用（例如 `join.ts` 的 `pendingRequests`）。
-- 資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`，不要自己寫 interface。它只保證欄位名稱和型別跟 `schema.sql` 一致，不檢查 SQL 有沒有選這些欄位，所以每句 SQL 都要有測試跑過。
+- 還在用 SQL 文字的模組：資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`。它不檢查 SQL 有沒有選這些欄位。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
 
-## SQL
+## 查詢：Drizzle
+
+目標是所有查詢都用 Drizzle（1.0 候選版，鎖定版本）。新的模組直接用，改到舊模組時一起搬。
+
+- 模組收 `orm`（`src/db/client.ts`），資料表從 `src/db/schema.ts` import。查詢直接寫在用到的地方。
+- **不能用 `db.transaction`**，也沒有開放：請求本身就是交易。Drizzle 的語句自動在裡面，一樣受還原鎖保護。
+- 每個查詢都要 `await`，忘了的不會執行；`npm run server:check` 會擋。
+- 資料庫的錯誤包了一層，要看代碼（例如 23505）用 `databaseError(error).code`。
+- 固定幾種值的欄位在 schema 寫 `text({ enum: … })`，JSON 欄位寫 `json<內容的型別>()`。先確認資料庫裡真的只有這些值。
+- 複雜到 Drizzle 寫不清楚的，用 `` sql`…` `` 加測試。算出來的數字要 `.mapWith(Number)`。
+- 升級 Drizzle：`drizzle-orm` 和 `drizzle-kit` 一起換成同一版，跑 `npm run db:schema` 看 `schema.sql` 有沒有變，再跑全部測試。
+
+## 還沒搬的模組：SQL 文字
 
 - 直接寫 PostgreSQL，要能在 17 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/db-pg.js`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
 - 一串值用一個參數：`id = ANY(?)`、`id <> ALL(?)`，直接傳陣列。一次插入很多列用 `FROM json_array_elements(?::json)`，傳 JSON 文字。
@@ -84,11 +96,11 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 ## 資料表變更
 
-`src/schema.sql` 是資料庫結構的唯一來源，直接寫 PostgreSQL。改資料表一定要三件一起做：
+`src/db/schema.ts` 是資料庫結構的唯一來源（函式、觸發器、view 在 `src/db/extras.sql`）。改資料表一定要三件一起做：
 
 1. 在 `migrations/` 新增 `NNN_說明.sql`：三位數編號接著最後一個（053 起，更早的已經併進 `schema.sql`）、英文小寫說明，例 `054_add_nickname.sql`。已經發佈的升級檔只增不改；要修就再加一個。
-2. 把 `src/schema.sql` 改成最新的完整結構（全新的站直接用它建表，現有升級會標成已套、不重跑），每一句都要能重複執行（`IF NOT EXISTS`、`CREATE OR REPLACE`）。
-3. 執行 `node scripts/db-tables.mjs`（要設 `AIGILE_TEST_PG_URL`），重新產生 TypeScript 用的 `src/db-tables.ts`。忘了的話 `npm run server:check` 和 CI 會失敗。
+2. 改 `src/db/schema.ts`。
+3. 執行 `npm run db:schema`，重新產生 `src/schema.sql`：全新的站直接用它建表，現有升級會標成已套、不重跑。忘了的話 `npm run server:check` 和 CI 會失敗；升級檔跟結構不一致，`migration-safety-test` 會失敗。
 
 - 啟動時自動套沒套過的，全部在一個交易裡；失敗會整個回復、印出檔名與原因、停止啟動。同時啟動兩個伺服器時，第二個會等第一個做完。舊程式不會開比它新的資料庫。已套過的記在資料庫的 `schema_migrations` 表。
 - 欄位照現有的寫法：文字 `TEXT COLLATE "C"`，數字和毫秒時間 `BIGINT`，開頭有 `rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE`。

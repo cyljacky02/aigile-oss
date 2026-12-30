@@ -1,0 +1,30 @@
+// Drizzle 的查詢入口。所有語句都經過 src/db-pg.js 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+
+// transaction 不開放：請求本身就是交易（src/request-transaction.js），Drizzle 自己的 BEGIN／COMMIT 會提早提交它
+const METHODS = [
+  "select",
+  "selectDistinct",
+  "selectDistinctOn",
+  "insert",
+  "update",
+  "delete",
+  "execute",
+  "$count",
+  "$with",
+  "with",
+] as const;
+export type Orm = Pick<NodePgDatabase, (typeof METHODS)[number]>;
+
+/** db：core.js 加過保護的資料庫介面，不是連線池 */
+export function openOrm(db: { query: unknown }): Orm {
+  const orm = drizzle({ client: db as never });
+  return Object.fromEntries(
+    METHODS.map((name) => [name, (orm[name] as () => unknown).bind(orm)]),
+  ) as unknown as Orm;
+}
+
+/** Drizzle 會把資料庫的錯誤包一層，錯誤代碼（例如 23505）在裡面那個 */
+export const databaseError = (error: unknown) =>
+  error instanceof DrizzleQueryError && error.cause ? error.cause : error;

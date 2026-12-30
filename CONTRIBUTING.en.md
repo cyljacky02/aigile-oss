@@ -47,7 +47,7 @@ node scripts/<name>-test.js  # Run one script test (Node 22.18+; on older versio
 
 The backend is moving from JavaScript to TypeScript and Hono one feature at a time. The design, the reasons and what is left are in [Backend architecture](docs/backend-architecture.md) (in Chinese).
 
-- Write new APIs in TypeScript, following `src/audit-log.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. If other code needs more than the routes, return `{ routes, … }` (see `src/push.ts`). Editing an existing JavaScript API does not mean you have to migrate it.
+- Write new APIs with TypeScript, Hono and Drizzle, following `src/project-templates.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. If other code needs more than the routes, return `{ routes, … }` (see `src/push.ts`). Editing an existing JavaScript API does not mean you have to migrate it.
 - Sign-in, workspaces, project isolation and the restore lock are handled by `guard` in `core.js` for both styles. A module only checks its own permission (for example `requireAdmin`) and never parses tokens. TypeScript modules always require sign-in; for now an API without sign-in must use `route(…, { open: true })`.
 - Always return data with `c.json()`. `guard` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
 - To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `guard` checked the permissions of a different API, and answers 404 when no other path matches.
@@ -59,7 +59,19 @@ The backend is moving from JavaScript to TypeScript and Hono one feature at a ti
 - Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
 - `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`.
 
-## SQL
+## Queries: Drizzle
+
+The goal is Drizzle for every query (1.0 release candidate, pinned). New modules use it from the start; move an old module when you change it.
+
+- A module receives `orm` (`src/db/client.ts`) and imports tables from `src/db/schema.ts`. Write queries where they are used.
+- **There is no `db.transaction`**: the request already is a transaction. Drizzle statements run inside it and respect the restore lock.
+- `await` every query. A forgotten one never runs; `npm run server:check` rejects it.
+- Database errors are wrapped. Use `databaseError(error).code` to read a code such as 23505.
+- Columns with fixed values use `text({ enum: … })`, JSON columns `json<Content>()`. First check that the database holds nothing else.
+- Use `` sql`…` `` with a test when Drizzle would be harder to read. Add `.mapWith(Number)` to computed numbers.
+- To upgrade Drizzle, change `drizzle-orm` and `drizzle-kit` to the same version, run `npm run db:schema`, look for changes in `schema.sql`, then run all tests.
+
+## Modules that still use SQL text
 
 - Write PostgreSQL that runs on 16 and later. Always use `?` for parameters; never put values into the text. The adapter (`src/db-pg.js`) only numbers the `?` and sends the rest as it is, so use `jsonb_exists()` instead of the jsonb operator `?`.
 - A list is one parameter: `id = ANY(?)` or `id <> ALL(?)` with an array. To insert many rows, use `FROM json_array_elements(?::json)` with JSON text.
@@ -84,11 +96,11 @@ The rule is **minimal and justified**, not zero.
 
 ## Database schema changes
 
-`src/schema.sql` is the only source of the database structure, written in PostgreSQL. Schema changes must always do all three together:
+`src/db/schema.ts` is the single source of the database structure (functions, triggers and views are in `src/db/extras.sql`). Every change needs three steps:
 
 1. Add `migrations/NNN_description.sql` with the next three-digit number (from `053`; earlier ones are part of `schema.sql`) and lowercase English description (e.g., `054_add_nickname.sql`). Published migrations are append-only; add a new migration to fix an earlier one.
-2. Update `src/schema.sql` to reflect the full current schema with statements that can run again (`IF NOT EXISTS`, `CREATE OR REPLACE`) (fresh installs run `schema.sql` directly and mark existing migrations as applied).
-3. Run `node scripts/db-tables.mjs` (needs `AIGILE_TEST_PG_URL`) to regenerate `src/db-tables.ts`, the TypeScript row types. `npm run server:check` and CI fail if you forget.
+2. Change `src/db/schema.ts`.
+3. Run `npm run db:schema` to regenerate `src/schema.sql`. New sites are created from it, with existing migrations marked as applied. `npm run server:check` and CI fail if you forget, and `migration-safety-test` fails if the migration and the schema differ.
 
 - The server applies pending migrations at startup, all in one transaction; on failure it rolls back, prints the filename and error, and exits. When two servers start together, the second waits for the first. An old program refuses a database that is newer than itself. Applied migrations are recorded in `schema_migrations`.
 - Write columns like the existing ones: `TEXT COLLATE "C"` for text, `BIGINT` for numbers and millisecond timestamps, and `rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` first.

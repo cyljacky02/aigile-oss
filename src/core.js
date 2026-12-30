@@ -57,6 +57,7 @@ import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
+import { databaseError, openOrm } from './db/client.ts';
 import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
@@ -131,7 +132,7 @@ export function serverTiming(now = () => performance.now()) {
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
 export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.js）；LIVE=0 時沒有
-  const restoreWrites = bindRestoreWrites(db), transactions = requestTransactions(db, { expected: error => error instanceof ApiError });
+  const restoreWrites = bindRestoreWrites(db), transactions = requestTransactions(db, { expected: error => databaseError(error) instanceof ApiError });
   const hub = live;
   if (live) live = { ...live, toPeople: (...args) => afterCommit(() => hub.toPeople(...args)), dropPerson: (...args) => afterCommit(() => hub.dropPerson(...args)) }; // 提交之後才推
   db = restoreWrites.db;
@@ -139,6 +140,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const shadowProbe = globalThis[Symbol.for('aigile.accessShadow')];
   const accessShadow = config.accessShadow === '1' || shadowProbe ? createAccessShadow({ db, onDifference: item => (shadowProbe || (d => console.warn('權限比對差異', JSON.stringify(d))))(item) }) : null;
   if (accessShadow) db = accessShadow.db;
+  const orm = openOrm(db);
   storage = storage?.forDatabase?.(db) ?? storage;
   const rawDocStorage = docStorage?.forDatabase?.(db) ?? docStorage;
   docStorage = resolveDocStorage(db, rawDocStorage);
@@ -5332,7 +5334,7 @@ ${ending}`;
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: transactions.background, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: recovery.event,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
-  api.route('/', projectTemplates({ db, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
+  api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
   // 卡片的寫入一律先擋唯讀（不用改 cards.js 每條路由）
   const cardRoute = (method, path, handler, opts) => route(method, path, async args => {
     if (args.params?.id && /^[A-Za-z]{2,5}-\d+$/.test(args.params.id) && !/^C-\d+$/i.test(args.params.id)) { // 專案代號號也收
@@ -5853,7 +5855,8 @@ ${ending}`;
     const timing = serverTiming();
     try {
       return await api.fetch(req, { url, base, timing });
-    } catch (e) {
+    } catch (error) {
+      let e = databaseError(error);
       if (e.code === 'CLAIMS_REACTIVATION_REQUIRED') e = new ApiError(503, e.code, '次工作區寫入需重新啟用');
       if (e.code === 'RESTORE_IN_PROGRESS') e = new ApiError(503, e.code, '資料還原中，請稍後再試');
       if (e.code === 'RESTORE_CHANGED') e = new ApiError(409, e.code, '資料已還原，請重新載入後再試');

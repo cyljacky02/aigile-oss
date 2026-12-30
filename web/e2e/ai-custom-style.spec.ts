@@ -154,6 +154,8 @@ test('ai-custom-style: 個人設定我的風格、請 AI 設計、預覽套用�
 
   await expect(page.getByText('我的風格 0 / 3')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-style', /^custom:/);
+  // 背景還在重讀 /api/me：先停止攔截，不然伺服器關掉後它會連不上
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 void react;

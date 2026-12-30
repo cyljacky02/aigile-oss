@@ -27,7 +27,8 @@ export function projectGrants({ participants, memberships, projects, leaders = {
 }
 
 // 這句寫入會不會改到授權的來源資料（心跳、改名這類不算）
-export function touchesAccess(sql, args = []) {
+export function touchesAccess(statement, args = []) {
+  const sql = (statement.text ?? statement).replaceAll('"', ''); // Drizzle 的名稱有引號
   if (/^\s*(INSERT|DELETE)\b[\s\S]*?\b(INTO|FROM)\s+(participants|workspace_members|projects)\b/i.test(sql)) return true;
   if (/^\s*UPDATE\s+(workspace_members|projects)\s+SET\b[\s\S]*\b(role|deleted_at|purged_at|workspace_id)\s*=/i.test(sql)) return true;
   if (/^\s*UPDATE\s+participants\s+SET\b[\s\S]*?\b(projects|is_admin|platform_role|status|workspace_id|workspace_removed_at)\s*=/i.test(sql.split(/\bWHERE\b/i)[0])) return true;
@@ -42,6 +43,7 @@ export function createAccessShadow({ db, onDifference = () => {} }) {
   const watch = statements => { if (statements.some(([sql, args]) => touchesAccess(sql, args))) dirty = true; };
   // 寫入完成後才標記：先標記的話，別的請求可能拿寫入前的資料投影完又清掉標記
   observed.run = async (sql, ...args) => { try { return await db.run(sql, ...args); } finally { watch([[sql, args]]); } };
+  observed.query = async (config, values) => { try { return await db.query(config, values); } finally { watch([[config, values]]); } };
   observed.batch = async (statements, ...rest) => { try { return await db.batch(statements, ...rest); } finally { watch(statements); } };
   for (const method of ['get', 'all']) { // 用 RETURNING 的寫入
     observed[method] = async (sql, ...args) => { try { return await db[method](sql, ...args); } finally { if (returnsRows(sql)) watch([[sql, args]]); } };

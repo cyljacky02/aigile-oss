@@ -29,8 +29,22 @@ export default tseslint.config(
       ],
     },
   },
-  // 由 scripts/db-tables.mjs 產生，長度跟著資料表走
-  { files: ["src/db-tables.ts"], rules: { "max-lines": "off" } },
+  // 忘了 await 的 Drizzle 查詢不會執行，也不會報錯
+  {
+    files: ["src/**/*.ts"],
+    languageOptions: { parserOptions: { project: "./src/tsconfig.json" } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        { checkThenables: true },
+      ],
+    },
+  },
+  // 長度跟著資料表走
+  {
+    files: ["src/db/schema.ts"],
+    rules: { "max-lines": "off" },
+  },
   // 外框（第一次開網頁一定會下載的程式）只能 import 功能的 index（輕介面）：頁面、彈窗由 index 用 lazyPage／lazyModal 匯出，
   // 直接 import 功能裡的檔案會把整頁程式拉回第一包（scripts/web-bundle-budget-test.js 量大小）
   {
