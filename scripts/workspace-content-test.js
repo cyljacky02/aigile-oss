@@ -137,8 +137,8 @@ try {
   const concurrentText = 'Concurrent workspace file.';
   const finalWorkspaceTotal = scopedDoc.doc.size + Buffer.byteLength(concurrentText);
   let uploading, deleting;
-  db.batch = async function (statements) {
-    const result = await originalBatch.call(this, statements);
+  db.batch = async function (statements, ...rest) {
+    const result = await originalBatch.call(this, statements, ...rest);
     if (statements.some(([sql, args]) => /^insert into "?docs"? /i.test(sql.text ?? sql) && args.includes(concurrentName))) {
       inserted.resolve();
       await finishUpload.promise;
