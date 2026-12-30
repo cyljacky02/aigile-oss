@@ -84,6 +84,15 @@ try {
   await set(free, '已完成', bot);
   await ok(bot, `/api/cards/${waiter}`);
 
+  // 舊資料的「已取消」：不算還沒完成的前置卡
+  const [gone, final, held] = [await newCard(), await newCard(), await newCard({ ownerId: bot.id })];
+  await ok(...link(held, 'blockedBy', gone));
+  await ok(...link(held, 'blockedBy', final));
+  await db.run("UPDATE cards SET status = '已取消' WHERE title = ?", `Card ${made - 2}`);
+  await set(final, '已完成');
+  await ok(bot, `/api/cards/${held}`);
+  assert.equal((await db.all("SELECT text FROM card_log WHERE via = '前置卡' AND text LIKE ?", `%${final}%`)).length, 1);
+
   // 母卡結案：子卡一起結，等子卡的也解除
   const parent = await newCard({ ownerId: lead.id }), child = await newCard({ ownerId: bot.id, parent }), next = await newCard({ ownerId: helper.id });
   await ok(...link(next, 'blockedBy', child));

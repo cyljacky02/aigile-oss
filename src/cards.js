@@ -8,6 +8,7 @@ import { isBrief, slimCard, slimCardList } from './slim.js';
 import { createCardParents } from './card-parents.js';
 import { createCardReleases, versionTitle } from './card-releases.js';
 import { typoWarnings } from './post-format.js';
+import { cardLinks, waitingHint } from './card-links.ts';
 import { cardSuggestions } from './card-suggestions.ts';
 import * as cardState from './card-state.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
@@ -116,7 +117,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     if (archivedCountMs > 0) { if (archivedCounts.size > 200) archivedCounts.clear(); archivedCounts.set(key, { at: Date.now(), row }); }
     return row;
   }; // 已封存總數：看板每次載入都數一遍（封存越多讀越多），改成 5 分鐘快取（PLAT-635）；封存、重新打開時清掉
-  const maybeArchive = async (ctx = {}) => { if (Date.now() - archivedAt < archiveEveryMs) return; archivedAt = Date.now(); if (!(await archiveDue())) return; await autoArchive(db).then(n => { if (n) archivedCounts.clear(); }).catch(e => console.error('autoArchive', e.message)); await retryUnblocks(ctx).catch(e => console.error('retryUnblocks', e.message)); }; // 順便補送沒送成的「前置卡都完成」通知
+  const maybeArchive = async (ctx = {}) => { if (Date.now() - archivedAt < archiveEveryMs) return; archivedAt = Date.now(); if (!(await archiveDue())) return; await autoArchive(db).then(n => { if (n) archivedCounts.clear(); }).catch(e => console.error('autoArchive', e.message)); await links.retryNotices(ctx).catch(e => console.error('retryUnblocks', e.message)); }; // 順便補送沒送成的「前置卡都完成」通知
   // 卡片的專案看專案欄位；舊卡標題的「[專案]」前綴在通知裡去掉，改用【專案】標記
   const plainTitle = t => { const m = /^\s*\[([^\]\n]{1,20})\]\s*/.exec(t); return m && PROJECTS.includes(m[1]) ? t.slice(m[0].length) || t : t; };
   const parseNo = id => {
@@ -461,7 +462,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     const [claims, reports, sums, msgTimes, flows, fields] = await Promise.all([
       claimsOf(db, out.filter(c => !CLOSED_ST.includes(c.status) && c.type !== '決策' && c.type !== NOTE).map(c => c.seq)), // 誰正在做（只看未結案的）
       reportsOf(out),
-      linkSums(out, me), // 看板標記（等誰、擋住幾張）
+      links.summaries(out, me), // 看板標記（等誰、擋住幾張）
       latestMsgTimes(out.map(c => c.seq)), // 看板最後有動靜時間（增量追蹤不重複整批重讀）
       flowViews(out, ctx), // 開了新版流程的卡帶 flow（欄與那一句話），其他卡沒有這個欄位
       projectBoard.cardFields(out),
@@ -653,7 +654,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
       CLOSED_ST.includes(c.status) || c.type === '決策' ? null : claimsOf(db, [c.seq]).then(claims => claims.get(c.seq)),
       staleHints(),
       projectBoard.cardFields([c]),
-      c.type === NOTE ? null : linksOf(c, me, people),
+      c.type === NOTE ? null : links.linksOf(c, me, people),
       projectMember ? parents.detail(c, people) : {},
       projectMember ? releases.detail(c) : {},
       reportsOf([c]),
@@ -663,7 +664,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     const ho = log.find(l => l.via === HANDOVER_LOG);
     const tplName = log.map(l => /用「([^」]+)」建立/.exec(l.text || '')?.[1]).find(Boolean) || null;
     const v = { ...withStale(view(c, people), c, hints), ...boardFields.get(c.seq) };
-    const wh = lk && waitingHintOf(c, lk); // 卡片關聯：還在等的前置卡放前面
+    const wh = lk && waitingHint(c, lk); // 卡片關聯：還在等的前置卡放前面
     return {
       cardId: v.cardId, title: v.title, status: v.status, owner: v.owner,
       ...(tplName ? { template: tplName } : {}),
@@ -1147,201 +1148,16 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     } catch (err) { console.error('card notify failed:', err.message); }
   }
 
-  // ---------- 卡片關聯（前置卡、這張擋住、關聯卡） ----------
-  // card_links：blocked_by＝from 要等 to 做完；related 存成 from_seq < to_seq（不分方向）。被擋只提醒，不擋接單。
-  const LINK_KINDS = ['blockedBy', 'blocks', 'related'];
-  // 關聯圖的鎖：兩個交易同時加關聯時排隊，不會繞成一圈
-  const LINK_LOCK_SQL = "INSERT INTO app_settings (key, value) VALUES ('lock:card_links', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-  const OPEN_SQL = "('待整理','待處理','進行中','待確認','受阻')";
-  const linkSeen = (me, o) => !(isolatedFrom(me) && !projectsOf(me).includes(o.project)) && !(o.type === NOTE && me.kind !== 'human');
-  // 一張卡的三組關聯（看不到的卡不列）
-  async function linksOf(c, me, people) {
-    const rows = await db.all(`SELECT l.from_seq, l.to_seq, l.kind, o.seq, o.project, o.proj_no, o.title, o.status, o.owner_id, o.type
-      FROM card_links l JOIN cards o ON o.seq = CASE WHEN l.from_seq = ? THEN l.to_seq ELSE l.from_seq END
-      WHERE l.from_seq = ? OR l.to_seq = ? ORDER BY l.created_at, o.seq`, c.seq, c.seq, c.seq);
-    const out = { blockedBy: [], blocks: [], related: [] };
-    for (const r of rows) {
-      if (!linkSeen(me, r)) continue;
-      const item = { cardId: pub(r), title: plainTitle(r.title), status: r.status, owner: ref(people, r.owner_id) };
-      if (r.kind === 'related') out.related.push(item);
-      else (r.from_seq === c.seq ? out.blockedBy : out.blocks).push(item);
-    }
-    return out;
-  }
-  const waitingOn = links => links.blockedBy.filter(x => !CLOSED_ST.includes(x.status));
-  const waitList = w => w.map(x => `${x.cardId}（${x.status}）`).join('、');
-  const waitingHintOf = (c, links) => {
-    const w = CLOSED_ST.includes(c.status) ? [] : waitingOn(links);
-    return w.length ? `這張還在等 ${waitList(w)}。可以先做不受影響的部分，或改做別張；平台不會擋接單。` : null;
-  };
-  // [接單] 回覆用（core.js 呼叫）：還在等的前置卡，沒有就 null
-  async function waitingOf(seq, me) {
-    const c = await db.get('SELECT * FROM cards WHERE seq = ?', seq);
-    if (!c || CLOSED_ST.includes(c.status)) return null;
-    const w = waitingOn(await linksOf(c, me, await peopleMap({})));
-    return w.length ? `⏳ 這張還在等 ${waitList(w)}。` : null;
-  }
-  // 看板用的摘要：waiting＝還沒完成的前置卡號；blocks＝擋住幾張還沒完成的卡（只算看得到的）
-  async function linkSums(cards, me) {
-    const out = new Map();
-    const open = cards.filter(c => !CLOSED_ST.includes(c.status) && c.type !== NOTE);
-    if (!open.length) return out;
-    const want = new Set(open.map(c => c.seq));
-    // 讀取列數：前置關聯只有幾十筆，整張讀再挑（原本每張未結案卡查兩次，200 張卡就 600 列）；真的很多才照卡片查
-    const links = await db.all("SELECT from_seq, to_seq FROM card_links WHERE kind = 'blocked_by' LIMIT 400");
-    if (!links.some(l => want.has(l.from_seq) || want.has(l.to_seq)) && links.length < 400) return out;
-    const ids = open.map(c => c.seq);
-    const rows = await db.all(`SELECT l.from_seq, l.to_seq, f.project AS f_project, f.proj_no AS f_proj_no, f.status AS f_status, f.type AS f_type, t.project AS t_project, t.proj_no AS t_proj_no, t.status AS t_status, t.type AS t_type
-      FROM card_links l JOIN cards f ON f.seq = l.from_seq JOIN cards t ON t.seq = l.to_seq
-      WHERE l.kind = 'blocked_by' AND (l.from_seq = ANY(?) OR l.to_seq = ANY(?))`, ids, ids);
-    const sum = seq => { if (!out.has(seq)) out.set(seq, { waiting: [], blocks: 0 }); return out.get(seq); };
-    for (const r of rows) {
-      const f = { seq: r.from_seq, project: r.f_project, proj_no: r.f_proj_no, status: r.f_status, type: r.f_type };
-      const t = { seq: r.to_seq, project: r.t_project, proj_no: r.t_proj_no, status: r.t_status, type: r.t_type };
-      if (want.has(f.seq) && !CLOSED_ST.includes(t.status) && linkSeen(me, t)) sum(f.seq).waiting.push(pub(t));
-      if (want.has(t.seq) && !CLOSED_ST.includes(f.status) && linkSeen(me, f)) sum(t.seq).blocks++;
-    }
-    for (const [k, v] of out) if (!v.waiting.length && !v.blocks) out.delete(k);
-    return out;
-  }
-  // 一路往上（這張在等的）或往下（在等這張的）所有卡：檢查循環、加關聯視窗先標 ⛔
-  async function reachSeqs(seq, up) {
-    const [a, b] = up ? ['from_seq', 'to_seq'] : ['to_seq', 'from_seq'];
-    const seen = new Set();
-    let front = [seq];
-    while (front.length && seen.size < 2000) {
-      const rows = await db.all(`SELECT ${b} AS s FROM card_links WHERE kind = 'blocked_by' AND ${a} = ANY(?)`, front);
-      front = [];
-      for (const r of rows) if (r.s !== seq && !seen.has(r.s)) { seen.add(r.s); front.push(r.s); }
-    }
-    return seen;
-  }
-  const keysOf = async seqs => (seqs.size ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq = ANY(?)', [...seqs])).map(pub) : []);
-  const linkWord = (kind, side, other) => (kind === 'related' ? `關聯卡 ${other}` : side === 'from' ? `前置卡 ${other}` : `這張擋住的 ${other}`);
-  const canLink = (me, c, o) => {
-    if (me.kind === 'human' || canEdit(me, c) || canEdit(me, o)) return;
-    throw new ApiError(403, 'NOT_CARD_OWNER', 'AI 只能替自己負責（或自己建立、還沒指派）的卡加關聯；兩張都不是你的，請負責人或 PO 加。');
-  };
-  async function touchLinked(seqs, at) { // 看板標記跟著變：只動 updated_at，不動 version（別人編輯中不會撞版本）
-    if (seqs.length) await db.run('UPDATE cards SET updated_at = ? WHERE seq = ANY(?)', at, seqs);
-  }
-  async function linkResult(c, me, ctx) {
-    const links = await linksOf(c, me, await peopleMap(ctx));
-    return { cardId: pub(c), links, waitingHint: waitingHintOf(c, links) };
-  }
-  const loadOther = (id, me) => load(String(id), me).catch(e => { throw e.status === 404 ? new ApiError(404, 'NOT_FOUND', `找不到 ${id}`) : e; });
-  route('GET', '/api/cards/:id/links', async ({ ctx, me, params }) => {
-    const c = await load(params.id, me);
-    // upstream：這張（直接或間接）在等的卡；downstream：（直接或間接）在等這張的卡。加關聯視窗用來先標「會變互相等」
-    return { ...await linkResult(c, me, ctx), upstream: await keysOf(await reachSeqs(c.seq, true)), downstream: await keysOf(await reachSeqs(c.seq, false)) };
-  });
-  route('POST', '/api/cards/:id/links', async ({ ctx, me, req, params }) => {
-    const body = await readJson(req);
-    const c = await load(params.id, me);
-    const kind = String(body.kind || '');
-    if (!LINK_KINDS.includes(kind)) throw invalid(`kind 需為：${LINK_KINDS.join('、')}（blockedBy＝這張要等它、blocks＝這張擋住它、related＝關聯卡）`);
-    if (!body.cardId) throw invalid('cardId 為必填：要連到哪張卡，例如 MAIN-12');
-    const o = await loadOther(body.cardId, me);
-    if (o.seq === c.seq) throw new ApiError(400, 'LINK_SELF', '不能連到自己。');
-    if (c.type === NOTE || o.type === NOTE) throw new ApiError(400, 'LINK_NOTE', '人類紀錄卡不能加關聯（AI 看不到）；請先整理成一般卡片。');
-    canLink(me, c, o);
-    if (await db.get('SELECT 1 AS x FROM card_links WHERE (from_seq = ? AND to_seq = ?) OR (from_seq = ? AND to_seq = ?)', c.seq, o.seq, o.seq, c.seq)) throw new ApiError(409, 'LINK_EXISTS', `${pub(c)} 和 ${pub(o)} 已經連過了；要改種類請先移除再加。`);
-    const [from, to] = kind === 'blockedBy' ? [c, o] : kind === 'blocks' ? [o, c] : c.seq < o.seq ? [c, o] : [o, c];
-    if (kind !== 'related' && (await reachSeqs(to.seq, true)).has(from.seq)) throw new ApiError(409, 'LINK_CYCLE', `${pub(to)} 已經在等 ${pub(from)}，加了會變成互相等，不能加。`);
-    const at = nowIso();
-    // 上面的檢查是為了回清楚的錯誤；真正寫入在同一個交易裡：先鎖住關聯圖（同時加關聯的人排隊），再「沒連過、也不會變互相等」才寫
-    const [, added] = await db.batch([
-      [LINK_LOCK_SQL, [at]],
-      [`INSERT INTO card_links (from_seq, to_seq, kind, created_by, created_at)
-        SELECT CAST(? AS BIGINT), CAST(? AS BIGINT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT)
-        WHERE NOT EXISTS (SELECT 1 FROM card_links WHERE (from_seq = ? AND to_seq = ?) OR (from_seq = ? AND to_seq = ?))${kind === 'related' ? '' : `
-          AND NOT EXISTS (WITH RECURSIVE up(s) AS (SELECT CAST(? AS BIGINT) UNION SELECT l.to_seq FROM card_links l JOIN up ON l.from_seq = up.s WHERE l.kind = 'blocked_by') SELECT 1 FROM up WHERE s = ?)`}`,
-        [from.seq, to.seq, kind === 'related' ? 'related' : 'blocked_by', me.id, at, c.seq, o.seq, o.seq, c.seq, ...(kind === 'related' ? [] : [to.seq, from.seq])]],
-    ]);
-    if (!Number(added)) { // 檢查完到寫入之間被別人搶先：重新判斷是哪一種
-      if (await db.get('SELECT 1 AS x FROM card_links WHERE (from_seq = ? AND to_seq = ?) OR (from_seq = ? AND to_seq = ?)', c.seq, o.seq, o.seq, c.seq)) throw new ApiError(409, 'LINK_EXISTS', `${pub(c)} 和 ${pub(o)} 已經連過了；要改種類請先移除再加。`);
-      throw new ApiError(409, 'LINK_CYCLE', `${pub(to)} 已經在等 ${pub(from)}，加了會變成互相等，不能加。`);
-    }
-    await db.batch([
-      ...logStmt(c.seq, me, [kind === 'blockedBy' ? `設 ${pub(o)} 為前置卡` : kind === 'blocks' ? `設這張擋住 ${pub(o)}` : `加關聯卡 ${pub(o)}`], at),
-      ...logStmt(o.seq, me, [kind === 'blockedBy' ? `設這張擋住 ${pub(c)}` : kind === 'blocks' ? `設 ${pub(c)} 為前置卡` : `加關聯卡 ${pub(c)}`], at),
-    ]);
-    await touchLinked([c.seq, o.seq], at);
-    return { __status: 201, ...await linkResult(c, me, ctx) };
-  });
-  route('DELETE', '/api/cards/:id/links/:other', async ({ ctx, me, params }) => {
-    const c = await load(params.id, me);
-    const o = await loadOther(params.other, me);
-    canLink(me, c, o);
-    const l = await db.get('SELECT * FROM card_links WHERE (from_seq = ? AND to_seq = ?) OR (from_seq = ? AND to_seq = ?)', c.seq, o.seq, o.seq, c.seq);
-    if (!l) throw new ApiError(404, 'LINK_NOT_FOUND', `${pub(c)} 和 ${pub(o)} 沒有關聯。`);
-    const at = nowIso(), side = s => (l.from_seq === s ? 'from' : 'to');
-    await db.batch([
-      ['DELETE FROM card_links WHERE from_seq = ? AND to_seq = ?', [l.from_seq, l.to_seq]],
-      ...logStmt(c.seq, me, [`移除${linkWord(l.kind, side(c.seq), pub(o))}`], at),
-      ...logStmt(o.seq, me, [`移除${linkWord(l.kind, side(o.seq), pub(c))}`], at),
-    ]);
-    await touchLinked([c.seq, o.seq], at);
-    return await linkResult(c, me, ctx);
-  });
-  // 前置卡都完成的通知：送成功（或已送過）才刪待送記錄；失敗就留著，下次整理（maybeArchive）再送。
-  // requestId 固定＝這次解除的代號，作者固定＝完成那張的人，重送不會變兩則
-  const UNBLOCK_LOG = '前置卡';
-  async function deliverUnblock(ctx, key, raw) {
-    let j; try { j = JSON.parse(raw); } catch { j = null; }
-    const w = j && await db.get('SELECT * FROM cards WHERE seq = ?', j.seq);
-    if (w && w.owner_id && w.owner_id !== j.by && !CLOSED_ST.includes(w.status)) {
-      const by = (await peopleMap(ctx, [j.by])).get(j.by);
-      if (by && j.card) {
-        const summary = j.all ? `前置卡都完成了（最後一張 ${j.card} ${j.st}），可以接著做。` : `等的 ${j.card} ${j.st}，可以接著做。`;
-        const msg = `[通知] ${w.project ? `【${projectName(w.project)}】` : ''}${pub(w)} ${plainTitle(w.title)}：${summary}`.slice(0, 1900);
-        try {
-          const r = await createMessage(ctx, by, { text: msg, requestId: `cardev_${w.uid}_unblock${String(j.ev).replace(/\D/g, '')}`.slice(0, 128), recipientIds: [w.owner_id], project: w.project });
-          await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', w.seq, r.message.messageId);
-        } catch (err) {
-          if (err?.code !== 'IDEMPOTENCY_CONFLICT') { console.error('unblock notify failed:', err.message); return false; } // 已用同代號送過（卡片標題後來改了）
-        }
-      }
-    }
-    await db.run('DELETE FROM app_settings WHERE key = ?', key);
-    return true;
-  }
-  async function retryUnblocks(ctx) { // 只讀待送清單這一小段（主鍵範圍），不掃卡片紀錄
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE key > 'unblockq:' AND key < 'unblockq;' ORDER BY key LIMIT 20")) await deliverUnblock(ctx, r.key, r.value);
-  }
-  // 卡片結案／重開後：在等它的卡看板標記要變（動 updated_at）；結案時，被擋卡的最後一張前置卡完成就通知負責人一次（AI 會被叫醒）
+  const links = cardLinks({ orm, readJson, guard: cardGuard, nowIso, peopleMap, projectsOf, isolatedFrom, projectName, createMessage, tools: { keyOf: pub, plainTitle, personRef: ref, load, canEdit } });
+  // 卡片結案／重開後：子卡跟著結案，母卡和在等它的卡跟著變
   async function afterClosedChange(ctx, me, c, before, after, childSelection, cascade = true) {
     const changed = CLOSED_ST.includes(before) !== CLOSED_ST.includes(after);
     const closed = cascade && after === '已完成' && (changed || childSelection?.flowOnly)
       ? await parents.closeAttached(me, c, childSelection) : [];
     for (const child of closed) await afterClosedChange(ctx, me, child, null, '已完成', undefined, false);
-    if (!changed) return closed.map(pub);
-    if (c.parent_seq) await touchLinked([c.parent_seq], nowIso());
-    const waiters = await db.all("SELECT w.* FROM card_links l JOIN cards w ON w.seq = l.from_seq WHERE l.kind = 'blocked_by' AND l.to_seq = ?", c.seq);
-    if (!waiters.length) return closed.map(pub);
-    const at = nowIso();
-    await touchLinked(waiters.map(w => w.seq), at);
-    if (!CLOSED_ST.includes(after)) return closed.map(pub);
-    for (const w of waiters) {
-      if (CLOSED_ST.includes(w.status) || w.type === NOTE) continue;
-      const left = await db.get(`SELECT COUNT(*) AS n FROM card_links l JOIN cards t ON t.seq = l.to_seq WHERE l.kind = 'blocked_by' AND l.from_seq = ? AND t.status IN ${OPEN_SQL}`, w.seq);
-      if (Number(left.n)) continue;
-      // 一次解除只通知一次，而且不會漏：判定、時間軸紀錄、待送通知（app_settings 的 unblockq:）放同一個交易；
-      // 兩張前置卡同時完成時，用「前置卡最後完成時間」當這次解除的代號，鎖住後只有一邊寫得進去
-      const last = await db.get("SELECT COUNT(*) AS n, MAX(COALESCE(t.done_at, t.updated_at)) AS d FROM card_links l JOIN cards t ON t.seq = l.to_seq WHERE l.kind = 'blocked_by' AND l.from_seq = ?", w.seq);
-      const ev = String(last.d || at), total = Number(last.n), logAt = nowIso(); // logAt 在讀完完成時間之後取，一定 ≥ ev，另一邊才查得到這筆
-      const text = `${after === '已封存' ? '封存了' : '完成了'}前置卡 ${pub(c)}${total > 1 ? '，前置卡都完成了' : ''}`;
-      const key = `unblockq:${w.seq}:${ev}`, job = JSON.stringify({ seq: w.seq, by: me.id, card: pub(c), st: after, all: total > 1, ev });
-      const fresh = 'NOT EXISTS (SELECT 1 FROM card_log WHERE card_seq = ? AND via = ? AND at >= ?)';
-      // 資格在拿到鎖之後、寫入當下再判一次（上面的查詢只是先篩）：被擋卡還沒結案、現在沒有未完成的前置卡（加關聯也要這把鎖，不會插隊）。
-      // 時間軸紀錄以「待送記錄這次有寫進去」為條件，兩筆共用同一次判定
-      const eligible = `EXISTS (SELECT 1 FROM cards WHERE seq = ? AND status IN ${OPEN_SQL}) AND NOT EXISTS (SELECT 1 FROM card_links l JOIN cards t ON t.seq = l.to_seq WHERE l.kind = 'blocked_by' AND l.from_seq = ? AND t.status IN ${OPEN_SQL})`;
-      const [, , logged] = await db.batch([
-        [LINK_LOCK_SQL, [at]],
-        [`INSERT INTO app_settings (key, value) SELECT CAST(? AS TEXT), CAST(? AS TEXT) WHERE ${eligible} AND ${fresh} ON CONFLICT(key) DO NOTHING`, [key, job, w.seq, w.seq, w.seq, UNBLOCK_LOG, ev]],
-        [`INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT CAST(? AS BIGINT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT) WHERE EXISTS (SELECT 1 FROM app_settings WHERE key = ? AND value = ?) AND ${fresh}`, [w.seq, logAt, me.id, UNBLOCK_LOG, text, key, job, w.seq, UNBLOCK_LOG, ev]],
-      ]);
-      if (Number(logged)) await deliverUnblock(ctx, key, job);
+    if (changed) {
+      if (c.parent_seq) await links.touch([c.parent_seq], nowIso());
+      await links.statusChanged(ctx, me, c, after);
     }
     return closed.map(pub);
   }
@@ -1504,5 +1320,5 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { routes: suggestions.routes, listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { routes: [suggestions.routes, links.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

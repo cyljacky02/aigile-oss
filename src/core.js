@@ -5338,15 +5338,23 @@ ${ending}`;
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: recovery.together, assertEvent: recovery.assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
   // 卡片的寫入一律先擋唯讀（不用改 cards.js 每條路由）
+  // 專案代號號也收，換成 C-xxx；找不到就 404
+  async function cardParam(id) {
+    if (!id || !/^[A-Za-z]{2,5}-\d+$/.test(id) || /^C-\d+$/i.test(id)) return id;
+    const seq = await cardSeqByKey(id);
+    if (seq === null) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${id}`);
+    return `C-${seq + 100}`;
+  }
   const cardRoute = (method, path, handler, opts) => route(method, path, async args => {
-    if (args.params?.id && /^[A-Za-z]{2,5}-\d+$/.test(args.params.id) && !/^C-\d+$/i.test(args.params.id)) { // 專案代號號也收
-      const seq = await cardSeqByKey(args.params.id);
-      if (seq === null) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${args.params.id}`);
-      args.params.id = `C-${seq + 100}`;
-    }
+    if (args.params?.id) args.params.id = await cardParam(args.params.id);
     if (method !== 'GET' && args.me) await cardGuard(path, args);
     return handler(args);
   }, opts);
+  // 已經搬到 Hono 的卡片 API 用，跟 cardRoute 一樣
+  async function guardCardRequest(c) {
+    const id = await cardParam(c.req.param('id')), { path, method, raw } = c.req;
+    if (method !== 'GET') await cardGuard(path.startsWith('/api/cards/') ? '/api/cards/:id' : path, { me: c.get('me'), req: raw, params: { id } });
+  }
   async function cardGuard(path, { me, req, params }) {
     await loadReadOnly();
     const body = req ? await readJson(req.clone()).catch(() => ({})) : {}; // 也受大小上限
@@ -5429,8 +5437,8 @@ ${ending}`;
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ orm, cardGuard: c => cardGuard(c.req.path, { me: c.get('me'), req: c.req.raw }), projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
-  api.route('/', cardsApi.routes);
+  const cardsApi = registerCards({ orm, cardGuard: guardCardRequest, projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
+  for (const routes of cardsApi.routes) api.route('/', routes);
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });

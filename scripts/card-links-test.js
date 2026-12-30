@@ -167,7 +167,7 @@ try {
   const pendingN = async () => Number((await db.get("SELECT COUNT(*) AS n FROM app_settings WHERE key > 'unblockq:' AND key < 'unblockq;'")).n);
   const realBatch = db.batch;
   let broke = 0;
-  db.batch = async stmts => { if (stmts.some(([sql]) => /INSERT INTO messages/.test(sql))) { broke++; throw new Error('模擬寫訊息失敗'); } return realBatch.call(db, stmts); };
+  db.batch = async (stmts, ...rest) => { if (stmts.some(([sql]) => /INSERT INTO messages/.test(sql))) { broke++; throw new Error('模擬寫訊息失敗'); } return realBatch.call(db, stmts, ...rest); };
   try { assert.equal((await setSt(p3.cardId, '已完成')).status, 200, '前置卡完成照樣成功'); } finally { db.batch = realBatch; }
   assert.ok(broke >= 1, '有模擬到寫訊息失敗');
   assert.equal(await unblockN(), 0, '失敗時還沒送到');
@@ -179,22 +179,17 @@ try {
   await call(liu.token, '/api/cards?status=open');
   assert.equal(await unblockN(), 1, '不重複送');
 
-  // 8d) 交錯：判定「沒有未完成的前置卡」之後、拿到鎖之前，有人加了一張新的未完成前置卡 → 不能寫「都完成」、不通知
+  // 8d) 同時：最後一張前置卡完成、又有人加一張沒完成的前置卡 → 先加到的就不通知；先完成的照樣通知
   const w4 = await mk('交錯的被擋卡', { ownerId: A.id }), p4 = await mk('前置四'), late = await mk('晚加的前置卡');
   await link(liu.token, w4.cardId, 'blockedBy', p4.cardId);
-  const w4seq = Number((await db.get("SELECT card_seq FROM card_log WHERE text = ? ORDER BY id LIMIT 1", `設 ${p4.cardId} 為前置卡`)).card_seq);
-  const lateRow = await db.get('SELECT seq FROM cards WHERE title = ?', '晚加的前置卡');
-  let sneaked = 0;
-  db.batch = async stmts => {
-    if (!sneaked && stmts.some(([sql, args]) => /INSERT INTO app_settings \(key, value\) SELECT/.test(sql) && String(args?.[0]).startsWith('unblockq:'))) { sneaked++; await realBatch.call(db, [["INSERT INTO card_links (from_seq, to_seq, kind, created_by, created_at) VALUES (?,?,'blocked_by','test',?)", [w4seq, Number(lateRow.seq), new Date().toISOString()]]]); }
-    return realBatch.call(db, stmts);
-  };
-  try { assert.equal((await setSt(p4.cardId, '已完成')).status, 200); } finally { db.batch = realBatch; }
-  assert.equal(sneaked, 1, '有插隊成功');
-  assert.equal(Number((await db.get('SELECT COUNT(*) AS n FROM card_log WHERE card_seq = ? AND via = ?', w4seq, '前置卡')).n), 0, '不寫「都完成」紀錄');
+  const raced = await Promise.all([setSt(p4.cardId, '已完成'), link(liu.token, w4.cardId, 'blockedBy', late.cardId)]);
+  assert.deepEqual(raced.map(x => x.status), [200, 201]);
+  const history = (await db.all('SELECT l.via, l.text FROM card_log l JOIN cards c ON c.seq = l.card_seq WHERE c.title = ? ORDER BY l.id', '交錯的被擋卡'));
+  const told = history.findIndex(l => l.via === '前置卡'), addedLate = history.findIndex(l => l.text === `設 ${late.cardId} 為前置卡`);
+  assert.ok(told < addedLate, '加了新的前置卡之後，不能再寫「都完成」');
   assert.equal(await pendingN(), 0, '不留待送');
   noti = (await call(A.tok, '/api/notifications?status=pending')).body.items;
-  assert.equal(noti.filter(n => (n.preview || '').includes(w4.cardId) && (n.preview || '').includes('可以接著做')).length, 0, '不通知');
+  assert.equal(noti.filter(n => (n.preview || '').includes(w4.cardId) && (n.preview || '').includes('可以接著做')).length, told < 0 ? 0 : 1, '有寫紀錄才通知');
   assert.match((await get(w4.cardId)).waitingHint, new RegExp(late.cardId), '還在等晚加的那張');
 
   // 9) AI 讀卡（MCP aigile_card_get 走同一個 API）：links、waitingHint 在最前面幾個欄位
