@@ -1,6 +1,6 @@
 # Target backend architecture (proposal)
 
-Status: **proposed 2026-12-30, waiting for the owner.** Agreed scope is in [decisions.md](agents/decisions.md). Prototype, scripts and logs: branch `research/request-transactions`, folder `lab/`.
+Status: **approved by the owner on 2026-12-30.** Agreed scope is in [decisions.md](agents/decisions.md). Prototype, scripts and logs: branch `research/request-transactions`, folder `lab/`.
 
 ## The idea
 
@@ -22,7 +22,7 @@ Today the server coordinates in its own memory: a write queue, a server lock, an
 | Master key | Generated file on disk | Required setting `AIGILE_MASTER_KEY` |
 | Scheduled work | Every server runs it | Whoever gets a database lock runs it |
 | Backup | JSON export and import, plus `pg_dump` | `pg_dump` only |
-| Migrations | 51 files since 1.0 | One 2.1 baseline, then new files |
+| Migrations | 51 files since 1.0 | One 2.1.1 baseline, then new files |
 | Queries | Native SQL, generated types | The same, plus `CHECK` constraints on status columns. No Drizzle |
 | Language | JavaScript and TypeScript | TypeScript for new and changed modules. No big conversion |
 
@@ -89,10 +89,9 @@ The transaction code that replaces the queue was about 100 lines in the prototyp
 
 ## Order
 
-1. **2.1.x, last release with SQLite.** Add the missing fix for text with NUL characters to the import tools.
-2. **3.0, PostgreSQL only.** Merge the existing branch, remove what is listed in the decisions, replace the write queue with request transactions, start from the 2.1 baseline. Still one server.
-3. **3.1, disposable servers.** `access_grants` as the only source, documents in PostgreSQL, events between servers, one scheduler. Then two servers are supported and a container needs no volume.
-4. **Continuous.** Split `core.js` by feature when a feature changes. Move routes from the exclusive to the shared lock only with a race test.
+1. **3.0, PostgreSQL only.** Merge the existing branch, remove what is listed in the decisions, replace the write queue with request transactions, start from the 2.1.1 baseline. Still one server.
+2. **3.1, disposable servers.** `access_grants` as the only source, documents in PostgreSQL, events between servers, one scheduler. Then two servers are supported and a container needs no volume.
+3. **Continuous.** Split `core.js` by feature when a feature changes. Move routes from the exclusive to the shared lock only with a race test.
 
 Upgrades still stop the old server first: old code must not run on a newer schema.
 

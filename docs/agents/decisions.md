@@ -1,5 +1,19 @@
 # Fork maintenance decisions
 
+## 2026-12-30 — PostgreSQL as the only store and coordinator
+
+The owner approved [the target backend](../backend-target.md):
+
+- **Request transactions replace the write queue in 3.0**, before release.
+- **No Drizzle and no big TypeScript conversion.** Keep native SQL; use TypeScript for new and changed modules. This replaces "One backend modernization: TypeScript, Hono, Zod and Drizzle" (2026-12-24, on `research/greenfield-data-layer`) and issue #62.
+- **`pg_dump` becomes the only backup** in 3.1, after documents move to PostgreSQL. The backup and restore pages go away.
+- **Project documents move into PostgreSQL** in 3.1, and `AIGILE_MASTER_KEY` becomes required. Reconsider object storage at about 50 GB.
+- **3.0 upgrades only from 2.1.1**, with one baseline instead of the old migrations.
+- **There is no SQLite or D1 data to keep.** No further 2.1.x release, no import tools, no fix for them, and no startup check for leftover SQLite files. This replaces the import point in the entry below.
+- **Windows stays a supported server host** and stays in CI. This replaces the Windows point in the entry below.
+
+Merging into `main` and releasing still need the owner. Reopen if a site with SQLite or D1 data turns up.
+
 ## 2026-12-30 — PostgreSQL only ships first, on its own
 
 The owner agreed to these scope decisions. PostgreSQL 17 is the minimum and 18 the default; Node.js is the only runtime.
