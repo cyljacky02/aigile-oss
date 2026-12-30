@@ -42,7 +42,7 @@ import {
 } from "./card-view.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { card_flows, card_log, cards, projects } from "./db/schema.ts";
-import { likeArg } from "./kb.js";
+import { likeArg } from "./kb-search.ts";
 import type { projectBoard } from "./project-board.ts";
 import { isBrief, slimCardList } from "./slim.js";
 

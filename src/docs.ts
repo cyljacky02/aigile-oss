@@ -49,7 +49,7 @@ import {
   type Doc,
   type KbDeps,
 } from "./kb-index.ts";
-import { likeArg } from "./kb.js";
+import { likeArg } from "./kb-search.ts";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024; // 全部專案合計（DOC_MAX_TOTAL_MB 可調）
