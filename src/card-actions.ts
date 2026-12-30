@@ -571,8 +571,7 @@ export function cardActions({
         .select({ n: count() })
         .from(card_msgs)
         .where(eq(card_msgs.card_seq, card.seq));
-      if (n >= MAX_MESSAGES)
-        throw invalid(`一張卡片最多關聯 ${MAX_MESSAGES} 則訊息`);
+      if (n >= MAX_MESSAGES) throw invalid("一張卡片最多關聯 50 則訊息");
       await linkMessage(card, messageId);
       return c.json({ cardId: keyOf(card), messageId });
     });

@@ -461,6 +461,8 @@ window.AIGILE_EN = {
     "choice 只能是 approve、withdraw、back、hold、unhold 或 stop": "Choose approve, withdraw, back, hold, unhold, or stop.",
     "你不在這一步能同意的人裡，或這一票已按過": "You are ineligible to approve this step or have already voted.",
     "批次版本已變更，請重讀後再修改": "The batch version changed. Reload it before editing",
+    "不同意請寫原因": "Give a reason for disagreeing",
+    "要求補充請寫要補什麼": "Say what needs to be added",
     "批次已結束": "This batch is closed",
     "專案沒有適用的緊急流程": "This project has no emergency flow for this card",
     "原 SHA 未在此程式庫通過審查": "The original SHA has not passed review in this repository",
