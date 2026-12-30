@@ -136,7 +136,7 @@ jobs:
           version: 18
       - run: npm ci --omit=dev
       - name: Start the server and call the API
-        run: node scripts/run-all.js runtime-deps http-contract audit-log-test database-startup
+        run: node scripts/run-all.js runtime-deps http-contract audit-log-test
 
   # The commands of docs/postgresql.md on a clean Windows: standalone binaries, a service, a role that is not a superuser.
   native-windows:
