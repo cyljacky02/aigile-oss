@@ -109,6 +109,14 @@ try {
   const { status, body } = await kit.call(amy, '/api/search/messages?q=login');
   assert.deepEqual([status, body.error.code], [429, 'SEARCH_LIMIT']);
 
+  // ---------- 等回覆的訊息後來怎麼了 ----------
+  await send(lead, '[回覆] Yes, push it', { replyToMessageId: question });
+  await send(amy, 'Not the one who was asked', { replyToMessageId: ask });
+  const closed = (who, ids) => call(who, `/api/response-items/closed${ids === undefined ? '' : `?messages=${ids}`}`);
+  for (const who of everyone) await closed(who, all.join(','));
+  for (const ids of [undefined, '', 'x', `${ask},x`, 'msg_nope', Array(41).fill(ask).join(',')]) await closed(lead, ids);
+  await call(lead, '/api/response-items/closed?nope=1');
+
   // ---------- 私人專案 ----------
   await ok(admin, `/api/projects/${B}/visibility`, 'PUT', { visibility: 'private' });
   for (const who of everyone) { await list(who); await call(who, `/api/messages/${inB}`); await search(who, 'q=login'); }
