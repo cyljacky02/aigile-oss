@@ -5379,7 +5379,7 @@ ${ending}`;
     const people = await peopleMap(ctx), who = people.get(me.id);
     return workspaceAdmin(who) || platformAdmin(who) || adminOf.is(people, me) || ((await loadLeaders())[pj] || []).includes(me.id);
   };
-  api.route('/', cardTimingReports({ db, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
+  api.route('/', cardTimingReports({ orm, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
   const docsApi = registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
     findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
@@ -5472,7 +5472,7 @@ ${ending}`;
     return onboardingText(base, { ...ai, token_expires_at: expires }, { consent: true, oneLine: true, tool, token });
   }
   let flowExt = null;
-  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
+  forceStopApi = forceStop({ orm, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });

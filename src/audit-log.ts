@@ -1,5 +1,5 @@
 // 管理稽核查詢：目前工作區內、只有管理員能讀
-import { and, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import * as z from "zod";
 import {
@@ -10,7 +10,7 @@ import {
   type RequestScope,
   type Viewer,
 } from "./api.ts";
-import type { Orm } from "./db/client.ts";
+import { anyOf, type Orm } from "./db/client.ts";
 import { audit_log as log, projects } from "./db/schema.ts";
 
 interface Deps {
@@ -80,7 +80,7 @@ export const auditLog = ({ orm, requireAdmin, workspaceOf }: Deps) =>
       .where(
         and(
           eq(log.workspace_id, workspace),
-          or(isNull(log.project), inArray(log.project, allowed)),
+          or(isNull(log.project), anyOf(log.project, allowed)),
           project ? eq(log.project, project) : undefined,
           action ? eq(log.action, action) : undefined,
           actorId ? eq(log.actor_id, actorId) : undefined,

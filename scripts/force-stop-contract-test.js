@@ -82,26 +82,17 @@ try {
   assert.equal((await ok(...stop(owner, bot))).forceStop.log.length, 1);
 
   // 讀完到寫入之間被別人改過：重讀再寫，不蓋掉
-  const run = db.run, swap = /^UPDATE "?app_settings"? SET "?value"? = \? WHERE "?key"? = \? AND "?value"? = \?/i;
+  const { run, batch } = db, swap = /^update "?app_settings"? set "?value"? = \$1 where .*"?value"? = \$3/i;
   let raced = false;
-  db.run = async (sql, ...args) => {
-    if (!raced && swap.test(sql)) {
-      raced = true;
-      await run('UPDATE app_settings SET value = ? WHERE key = ?', JSON.stringify({ ...await record(bot), beats: 9 }), `forcestop:${bot.id}`);
-    }
-    return run(sql, ...args);
-  };
-  const batch = db.batch;
-  db.batch = async (statements, ...rest) => {
-    const index = statements.findIndex(([sql]) => swap.test(sql));
-    if (!raced && index >= 0) {
+  db.batch = async (statements, ...rest) => { // 寫入都經過 batch（還原鎖）
+    if (!raced && statements.some(([sql]) => swap.test(sql.text ?? sql))) {
       raced = true;
       await run('UPDATE app_settings SET value = ? WHERE key = ?', JSON.stringify({ ...await record(bot), beats: 9 }), `forcestop:${bot.id}`);
     }
     return batch(statements, ...rest);
   };
   await ok(...ack(bot));
-  Object.assign(db, { run, batch });
+  db.batch = batch;
   assert.ok(raced);
   assert.deepEqual([(await record(bot)).beats, (await record(bot)).ackAt > 0], [9, true]);
 

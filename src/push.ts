@@ -1,5 +1,5 @@
 // 推播通知：每台裝置自己開。只推三種：要你回覆、要你同意、輪到你；一般 @ 只留在平台上
-import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -8,7 +8,7 @@ import {
   type ReadJson,
   type Viewer,
 } from "./api.ts";
-import type { Orm } from "./db/client.ts";
+import { anyOf, type Orm } from "./db/client.ts";
 import { devices, push_subscriptions as subs } from "./db/schema.ts";
 import {
   allowedEndpoint,
@@ -131,7 +131,7 @@ export function push({
       .select(KEYS)
       .from(subs)
       .innerJoin(devices, deviceOfSub)
-      .where(and(inArray(subs.participant_id, ids), signedIn()));
+      .where(and(anyOf(subs.participant_id, ids), signedIn()));
   const remove = (id: string) => orm.delete(subs).where(eq(subs.id, id));
 
   async function deliver(

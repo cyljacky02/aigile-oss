@@ -1,4 +1,5 @@
 // 時間統計：專案的卡片各階段花多久、AI 接的卡片花多久。計算方式跟網頁共用 public/card-timing.js
+import { and, asc, desc, eq, exists, gte, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import * as z from "zod"; // 用 * 才能去掉沒用到的部分
 import "../public/card-timing.js";
@@ -7,13 +8,17 @@ import {
   invalid,
   queryOf,
   type ApiEnv,
-  type Db,
-  type Joined,
   type Person,
   type RequestScope,
-  type Row,
   type Viewer,
 } from "./api.ts";
+import { anyOf, type Orm } from "./db/client.ts";
+import {
+  card_flows as flows,
+  card_log as log,
+  card_steps as steps,
+  cards,
+} from "./db/schema.ts";
 
 interface Interval {
   from: number;
@@ -41,8 +46,8 @@ declare global {
 const { cardTiming, aggregate, concurrency, time, closed } =
   globalThis.AigileCardTiming;
 
-type CardRow = Row<
-  "cards",
+type CardColumns = Pick<
+  typeof cards.$inferSelect,
   | "seq"
   | "project"
   | "proj_no"
@@ -53,20 +58,14 @@ type CardRow = Row<
   | "done_at"
   | "verified_at"
   | "updated_at"
-> &
-  Joined<Row<"card_flows", "flow_id" | "snapshot" | "state">>;
-type LogRow = Row<"card_log", "card_seq" | "at" | "by_id" | "via" | "text">;
-type StepRow = Row<
-  "card_steps",
-  "card_seq" | "flow_id" | "step_id" | "status" | "at"
 >;
 
 interface Deps {
-  db: Db;
+  orm: Orm;
   projectsOf(person: Person): string[];
   peopleMap(ctx: RequestScope, ids: string[]): Promise<Map<string, Person>>;
   isLead(me: Viewer, project: string): Promise<boolean>;
-  cardKey(card: CardRow): string | null;
+  cardKey(card: CardColumns): string | null;
 }
 
 const DAY = 86_400_000;
@@ -121,7 +120,7 @@ function groupByCard<Row extends { card_seq: number }>(rows: Row[]) {
 }
 
 export function cardTimingReports({
-  db,
+  orm,
   projectsOf,
   peopleMap,
   isLead,
@@ -135,42 +134,78 @@ export function cardTimingReports({
     since: number,
     { actor = "", flow = "", type = "" },
   ) {
-    const filters = [
-      flow && ["AND f.flow_id = ?", flow],
-      type && ["AND c.type = ?", type],
-      actor && [
-        "AND EXISTS (SELECT 1 FROM card_log l WHERE l.card_seq = c.seq AND l.via = '認領' AND l.by_id = ?)",
-        actor,
-      ],
-    ].filter((filter) => filter !== "");
-    return db.all<CardRow>(
-      `SELECT c.seq, c.project, c.proj_no, c.title, c.type, c.status, c.created_at, c.done_at, c.verified_at, c.updated_at,
-      f.flow_id, f.snapshot, f.state FROM cards c LEFT JOIN card_flows f ON f.card_seq = c.seq
-      WHERE c.project = ? AND c.updated_at >= ? AND c.type IN ('工作', '阻塞', '決策')
-      ${filters.map(([clause]) => clause).join(" ")}
-      ORDER BY c.updated_at DESC, c.seq DESC`,
-      project,
-      iso(since),
-      ...filters.map(([, value]) => value),
-    );
+    const claimed = orm
+      .select({ seq: log.card_seq })
+      .from(log)
+      .where(
+        and(
+          eq(log.card_seq, cards.seq),
+          eq(log.via, "認領"),
+          eq(log.by_id, actor),
+        ),
+      );
+    return orm
+      .select({
+        seq: cards.seq,
+        project: cards.project,
+        proj_no: cards.proj_no,
+        title: cards.title,
+        type: cards.type,
+        status: cards.status,
+        created_at: cards.created_at,
+        done_at: cards.done_at,
+        verified_at: cards.verified_at,
+        updated_at: cards.updated_at,
+        flow_id: flows.flow_id,
+        snapshot: flows.snapshot,
+        state: flows.state,
+      })
+      .from(cards)
+      .leftJoin(flows, eq(flows.card_seq, cards.seq))
+      .where(
+        and(
+          eq(cards.project, project),
+          gte(cards.updated_at, iso(since)),
+          inArray(cards.type, ["工作", "阻塞", "決策"]),
+          flow ? eq(flows.flow_id, flow) : undefined,
+          type ? eq(cards.type, type) : undefined,
+          actor ? exists(claimed) : undefined,
+        ),
+      )
+      .orderBy(desc(cards.updated_at), desc(cards.seq));
   }
+  type CardRow = Awaited<ReturnType<typeof cohort>>[number];
 
-  async function evidence(cards: CardRow[], now: number) {
-    if (!cards.length) return [];
-    const ids = cards.map((card) => card.seq);
-    const [logs, steps] = await Promise.all([
-      db.all<LogRow>(
-        "SELECT card_seq, at, by_id, via, text FROM card_log WHERE card_seq = ANY(?) ORDER BY card_seq, id",
-        ids,
-      ),
-      db.all<StepRow>(
-        "SELECT card_seq, flow_id, step_id, status, at FROM card_steps WHERE card_seq = ANY(?) ORDER BY card_seq, at",
-        ids,
-      ),
+  async function evidence(rows: CardRow[], now: number) {
+    if (!rows.length) return [];
+    const ids = rows.map((row) => row.seq);
+    const [logs, done] = await Promise.all([
+      orm
+        .select({
+          card_seq: log.card_seq,
+          at: log.at,
+          by_id: log.by_id,
+          via: log.via,
+          text: log.text,
+        })
+        .from(log)
+        .where(anyOf(log.card_seq, ids))
+        .orderBy(asc(log.card_seq), asc(log.id)),
+      orm
+        .select({
+          card_seq: steps.card_seq,
+          flow_id: steps.flow_id,
+          step_id: steps.step_id,
+          status: steps.status,
+          at: steps.at,
+        })
+        .from(steps)
+        .where(anyOf(steps.card_seq, ids))
+        .orderBy(asc(steps.card_seq), asc(steps.at)),
     ]);
     const logsByCard = groupByCard(logs);
-    const stepsByCard = groupByCard(steps);
-    return cards.map((row) => {
+    const stepsByCard = groupByCard(done);
+    return rows.map((row) => {
       const flow = readSnapshot(row.snapshot);
       const state = readSnapshot(row.state);
       const progress = new Map(

@@ -1,15 +1,21 @@
 // 強制停止：主人在網頁停掉一隻 AI 的接入程式。狀態存 app_settings（不改資料表），停止訊號跟著現有的未讀數回應送，不加輪詢。
+import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
   type ApiEnv,
-  type Db,
   type People,
   type ReadJson,
   type RequestScope,
-  type Row,
   type Viewer,
 } from "./api.ts";
+import type { Orm } from "./db/client.ts";
+import {
+  app_settings as settings,
+  launcher_jobs as jobs,
+  launchers,
+  participants,
+} from "./db/schema.ts";
 
 const PREFIX = "forcestop:";
 const OLD_AFTER_MS = 30_000; // 回了停止這麼久還沒收到確認＝舊版接入程式不認得
@@ -42,7 +48,7 @@ interface StopRecord {
 }
 
 interface Deps {
-  db: Db;
+  orm: Orm;
   readJson: ReadJson;
   requireHuman(me: Viewer): void;
   peopleMap(ctx: RequestScope): Promise<People>;
@@ -65,23 +71,26 @@ const withLog = (record: StopRecord, entry: LogEntry): StopRecord => ({
 });
 
 export function forceStop({
-  db,
+  orm,
   readJson,
   requireHuman,
   peopleMap,
   ring,
   realtime,
 }: Deps) {
-  const read = (id: string) =>
-    db.get<Row<"app_settings", "value">>(
-      "SELECT value FROM app_settings WHERE key = ?",
-      PREFIX + id,
-    );
+  async function read(id: string) {
+    const [row] = await orm
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, PREFIX + id));
+    return row;
+  }
   const get = async (id: string) => parse((await read(id))?.value);
   async function all() {
-    const rows = await db.all<Row<"app_settings">>(
-      "SELECT key, value FROM app_settings WHERE key >= 'forcestop:' AND key < 'forcestop;'",
-    );
+    const rows = await orm
+      .select()
+      .from(settings)
+      .where(and(gte(settings.key, PREFIX), lt(settings.key, "forcestop;"))); // ; 是 : 的下一個字元
     return new Map(
       rows.map((row) => [row.key.slice(PREFIX.length), parse(row.value)]),
     );
@@ -98,19 +107,18 @@ export function forceStop({
       const next = transition(current);
       if (next === current) return { record: current, changed: false };
       const value = JSON.stringify(next);
-      const { changes } = row
-        ? await db.run(
-            "UPDATE app_settings SET value = ? WHERE key = ? AND value = ?",
-            value,
-            PREFIX + id,
-            row.value,
-          )
-        : await db.run(
-            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
-            PREFIX + id,
-            value,
-          );
-      if (changes) return { record: next, changed: true };
+      const { rowCount } = row
+        ? await orm
+            .update(settings)
+            .set({ value })
+            .where(
+              and(eq(settings.key, PREFIX + id), eq(settings.value, row.value)),
+            )
+        : await orm
+            .insert(settings)
+            .values({ key: PREFIX + id, value })
+            .onConflictDoNothing();
+      if (rowCount) return { record: next, changed: true };
     }
   }
 
@@ -189,20 +197,25 @@ export function forceStop({
       const existing = await get(ai.id);
       if (existing?.on) return c.json({ forceStop: view(existing) });
       const now = Date.now();
-      const opened = await db.get<
-        { pc: string } & Row<"launcher_jobs", "folder">
-      >(
-        `SELECT l.name AS pc, j.folder FROM launcher_jobs j JOIN launchers l ON l.id = j.launcher_id
-        WHERE j.ai_id = ? AND j.owner_id = ? AND j.status = 'opened' ORDER BY j.created_at DESC LIMIT 1`,
-        ai.id,
-        me.id,
+      const mine = and(
+        eq(jobs.ai_id, ai.id),
+        eq(jobs.owner_id, me.id),
+        eq(jobs.status, "opened"),
       );
-      const seen = await db.get<
-        Row<"participants", "standby_at" | "last_seen_at">
-      >(
-        "SELECT standby_at, last_seen_at FROM participants WHERE id = ?",
-        ai.id,
-      );
+      const [opened] = await orm
+        .select({ pc: launchers.name, folder: jobs.folder })
+        .from(jobs)
+        .innerJoin(launchers, eq(launchers.id, jobs.launcher_id))
+        .where(mine)
+        .orderBy(desc(jobs.created_at))
+        .limit(1);
+      const [seen] = await orm
+        .select({
+          standby_at: participants.standby_at,
+          last_seen_at: participants.last_seen_at,
+        })
+        .from(participants)
+        .where(eq(participants.id, ai.id));
       const seenAt = Math.max(seen?.standby_at ?? 0, seen?.last_seen_at ?? 0);
       const { record, changed } = await change(ai.id, (current) =>
         current?.on
@@ -231,19 +244,20 @@ export function forceStop({
             ),
       );
       if (!changed) return c.json({ forceStop: view(record) });
-      await db.run(
-        "UPDATE participants SET standby_at = 0 WHERE id = ?",
-        ai.id,
-      );
+      await orm
+        .update(participants)
+        .set({ standby_at: 0 })
+        .where(eq(participants.id, ai.id));
       // 平台開的視窗一併立刻關
-      await db.run(
-        `UPDATE launcher_jobs SET wrap_requested_at = COALESCE(wrap_requested_at, ?), stop_requested_at = COALESCE(stop_requested_at, ?)
-        WHERE ai_id = ? AND owner_id = ? AND status = 'opened' AND window_closed_at IS NULL AND stop_hash IS NOT NULL`,
-        now,
-        now,
-        ai.id,
-        me.id,
-      );
+      await orm
+        .update(jobs)
+        .set({
+          wrap_requested_at: sql`COALESCE(${jobs.wrap_requested_at}, ${now})`,
+          stop_requested_at: sql`COALESCE(${jobs.stop_requested_at}, ${now})`,
+        })
+        .where(
+          and(mine, isNull(jobs.window_closed_at), isNotNull(jobs.stop_hash)),
+        );
       ring([ai.id], new Date(now).toISOString(), { forceStop: true });
       return c.json({ forceStop: view(record) });
     })
