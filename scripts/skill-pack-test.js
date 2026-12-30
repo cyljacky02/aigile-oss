@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
-import { canonical, isScript, runsScript } from '../src/skills.js';
+import { canonical, isScript, runsScript } from '../src/skill-package.ts';
 
 const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'))); // macOS 的 /var 其實是 /private/var，腳本印的是真實路徑

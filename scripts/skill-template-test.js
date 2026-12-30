@@ -12,7 +12,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { SKILL_TEMPLATES, templateIn, templateMarkOf } from '../src/skill-templates.js';
-import { parseFrontmatter, isScript } from '../src/skills.js';
+import { parseFrontmatter, isScript } from '../src/skill-package.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-tpl-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));

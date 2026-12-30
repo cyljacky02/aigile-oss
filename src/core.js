@@ -31,7 +31,8 @@ import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
-import { registerSkills, KEYISH } from './skills.js'; // 角色技能庫
+import { KEYISH } from './skill-package.ts';
+import { skillLibrary } from './skills.ts'; // 角色技能庫
 import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
 import { defaultColumns, insertColumns, projectBoard as openProjectBoard, readColumns } from './project-board.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
@@ -5386,8 +5387,9 @@ ${ending}`;
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
     maxTotalBytes: (Number(config.docMaxTotalMb) || 0) * 1048576 || undefined });
   api.route('/', docsApi.routes);
-  const skillsApi = registerSkills({ route, db, ApiError, invalid, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi, requireHuman, loadReadOnly, roIn, readOnlyError, setupSha: SETUP_SHA256, roleDefsMap, storage,
+  const skillsApi = skillLibrary({ orm, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi, requireHuman, assertWritable, loadReadOnly, roIn, setupSha: SETUP_SHA256, roleDefsMap, storage,
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectRows.find(row => row.id === pj), me) });
+  api.route('/', skillsApi.routes);
   const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
     await requireAdmin(ctx, me, what);
     const scopes = new Set(['default', ...(platformAdmin(me) ? (await db.all('SELECT workspace_id FROM workspace_members WHERE participant_id = ? AND role = ?', me.id, 'admin')).map(row => row.workspace_id) : [])]);
@@ -5561,7 +5563,7 @@ ${ending}`;
       human ? source('/api/flow-v2/overdue') : { items: [] },
       human ? source('/api/flow-v2/delegated') : { items: [] },
       human && inScope('/api/join-requests') ? joinApi.pendingRequests(ctx, me) : [],
-      human ? source('/api/skills') : { items: [] },
+      human && inScope('/api/skills') ? skillsApi.overview(ctx, me) : { items: [] },
       human && inScope('/api/reviews/mine') ? reviewsApi.waitingFor(ctx, me).then(items => ({ items })) : { items: [] },
       human ? source('/api/suggestions', '?limit=200') : { items: [] },
       human && workspaceAdmin(me) && !project

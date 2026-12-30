@@ -79,6 +79,8 @@ export interface RequestScope {
 export type ReadJson = (req: Request) => Promise<Record<string, unknown>>;
 
 export interface ApiEnv {
+  /** base：這個站的網址，訊息裡的連結用 */
+  Bindings: { base: string };
   Variables: { me: Viewer; ctx: RequestScope };
 }
 

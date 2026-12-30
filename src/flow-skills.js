@@ -1,4 +1,4 @@
-import { SHARED, targetOf } from './skills.js';
+import { SHARED, targetOf } from './skill-package.ts';
 
 // Only a currently published skill can be assigned. A fixed version can use
 // an older published revision of that same skill.
