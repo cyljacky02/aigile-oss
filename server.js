@@ -130,7 +130,6 @@ const handle = createApp({
     archiveEveryMs: process.env.ARCHIVE_EVERY_MS,
     peopleCheckMs: process.env.PEOPLE_CHECK_MS, // 測試用：成員在線狀態多久重讀一次（預設 30 秒）
     scheduleHeavyMs: process.env.SCHEDULE_HEAVY_MS,
-    archivedCountMs: process.env.ARCHIVED_COUNT_MS,
     updateCheck: process.env.UPDATE_CHECK ?? (process.env.AIGILE_TEST_PROJECTS === '1' ? '0' : undefined), // 管理頁查新版本；設 0 關掉（測試模式不連 GitHub）
     feedbackRepo: process.env.FEEDBACK_REPO,
   },

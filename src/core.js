@@ -514,7 +514,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return PROJECTS.filter(x => list.includes(x)); // 固定順序
   }
   // ?project= 過濾：專案代號｜mine（我的專案）；回傳 SQL 片段（含「全部專案」的訊息）；兩邊成員的 mine 不過濾
-  function projectFilter(raw, me, col = 'project', withNull = true) {
+  // ?project= 指的專案（代號｜mine｜沒帶）；null＝不用限制
+  function projectsIn(raw, me) {
     if (!raw && !inherits(me)) return null;
     let list;
     if (!raw) list = projectsOf.shown(me); // 管理員沒指定專案時，只列他加入的，加上畫面正開著的那個
@@ -523,7 +524,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       requireDiscoverable(projectRows.find(row => row.id === raw), me);
       list = [raw];
     } else throw invalid('project 須為可見專案或 mine');
-    if (list.length === PROJECTS.length) return null;
+    return list.length === PROJECTS.length ? null : list;
+  }
+  function projectFilter(raw, me, col = 'project', withNull = true) {
+    const list = projectsIn(raw, me);
+    if (!list) return null;
     if (!list.length) return { sql: withNull ? `(${col} IS NULL)` : '(1 = 0)', args: [] };
     // 多個專案要用 IN，不然只綁得到第一個參數
     return { sql: `(${col} IN (${list.map(() => '?').join(',')})${withNull ? ` OR ${col} IS NULL` : ''})`, args: list };
@@ -4439,7 +4444,7 @@ ${ending}`;
     const page = Math.min(parseLimit(url, 20, 50), 50), cardOffset = Math.max(0, Number.parseInt(url.searchParams.get('cardOffset') || '0', 10) || 0);
     const sub = (path, extra = '') => new URL(`http://local${path}?q=${encodeURIComponent(kw)}&limit=${page}${extra}`);
     const [cards, messages] = await Promise.all([
-      only === 'messages' ? { items: [], hasMore: false } : cardsApi.listCards({ ctx, me, url: sub('/api/cards', `&include=archived&offset=${cardOffset}`) }, { quota: false, searchProject: project, search: true }),
+      only === 'messages' ? { items: [], hasMore: false } : cardsApi.listCards(ctx, me, sub('/api/cards', `&include=archived&offset=${cardOffset}`).searchParams, { quota: false, searchProject: project, search: true }),
       oneDigit || only === 'cards' ? { items: [], nextBefore: null } : searchMessages(ctx, me, sub('/api/search/messages', url.searchParams.get('before') ? `&before=${encodeURIComponent(url.searchParams.get('before'))}` : ''), { quota: false }),
     ]);
     return { cards: cards.items, cardTotal: cards.total ?? cards.items.length, cardsMore: !!cards.hasMore, messages: messages.items, messagesMore: !!messages.nextBefore, nextBefore: messages.nextBefore ?? null };
@@ -5437,9 +5442,8 @@ ${ending}`;
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
   themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ orm, cardGuard: guardCardRequest, projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
+  const cardsApi = registerCards({ orm, cardGuard: guardCardRequest, projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
-  route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
   pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
@@ -5567,7 +5571,7 @@ ${ending}`;
         AND EXISTS (SELECT 1 FROM pending_response_messages p WHERE p.notification_id = n.id)`, me.id, ...notificationArgs)
         .then(rows => serializeNotifications(ctx, rows)),
       human ? teamStatusView(args) : { decisions: [] },
-      source('/api/cards', '?limit=200&status=open'),
+      inScope('/api/cards') ? cardsApi.listCards(ctx, me, new URLSearchParams({ limit: 200, status: 'open' })) : { items: [] },
       human ? source('/api/flow-qa') : { items: [] },
       human ? source('/api/flow-v2/overdue') : { items: [] },
       human ? source('/api/flow-v2/delegated') : { items: [] },

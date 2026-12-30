@@ -3,14 +3,17 @@
 // 「已驗證」必須由完成者以外的人或 AI 標記。
 // AI 建議在 card-suggestions.ts。
 // 決策卡片（第二階段）：只有指定決策者（人類）能決定；要求補充會把球丟回提案人，補充後自動回到決策者。AI 建議在後續階段。
-import { createCardOrder, topOfColumnsFirst } from './card-order.js';
-import { isBrief, slimCard, slimCardList } from './slim.js';
+import { createCardOrder } from './card-order.js';
 import { cardParents } from './card-parents.ts';
 import { cardReleases, versionTitle } from './card-releases.ts';
 import { typoWarnings } from './post-format.js';
 import { cardActions } from './card-actions.ts';
-import { BUILTIN_RESULTS, cardDecisions, isDeferred, optionsOf } from './card-decisions.ts';
-import { cardLinks, waitingHint } from './card-links.ts';
+import { BUILTIN_RESULTS, cardDecisions } from './card-decisions.ts';
+import { cardDetail } from './card-detail.ts';
+import { cardLinks } from './card-links.ts';
+import { cardList } from './card-list.ts';
+import { cardStats } from './card-stats.ts';
+import { cardViews } from './card-view.ts';
 import { cardSuggestions } from './card-suggestions.ts';
 import * as cardState from './card-state.js';
 export const CARD_STATUSES = ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成', '已封存'];
@@ -19,12 +22,6 @@ export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 // AI 主動查（type=人類紀錄 或卡號）讀得到（含紀錄），只能讀；唯一能做的是整理完標已完成並註明「已整理到 PLAT-xxx」
 export const NOTE = '人類紀錄';
 const NOTE_LOG = '紀錄'; // card_log.via：卡上的人類紀錄（不發群組）
-const MERGED = /^已整理到 ((?:C|[A-Z]{2,5})-\d+)/; // 新紀錄寫專案卡號，舊紀錄是 C-xxx
-// 用 IN 列出狀態才走得到 idx_cards_status（NOT IN、!= 會逐列濾）
-const UNFINISHED_SQL = "('待整理','待處理','進行中','待確認','受阻')";
-// 看板的欄：待整理併進待處理；做完還沒驗收放待確認（決策卡決定了就算完成）。與 React 的 cardColumn 同步。
-const columnOf = c => (c.status === '待整理' ? '待處理' : c.status === '已完成' && !c.verified_at && !c.byFlow && c.type !== '決策' && c.type !== '人類紀錄' ? '待確認' : c.status); // byFlow：流程走完的卡不另外驗收
-const NOT_ARCHIVED_SQL = "('待整理','待處理','進行中','待確認','受阻','已完成')";
 export const CARD_LIMITS = { title: 100, reason: 500, next: 300, blocker: 300, criteria: 500, question: 200, recommendation: 500, impact: 200, afterNext: 300, note: 500, option: 40, handover: 300, record: 1000, progress: 300, changes: 300, nextStep: 300, caution: 300, takeover: 200 };
 const CARD_NO_BASE = 100; // 舊的全站編號 = C-(seq + 100)； 起只當輸入別名，不再顯示、不再對外回傳
 
@@ -98,9 +95,8 @@ export async function teamCards(db, keyOf = c => cardNo(c.seq), workspace = 'def
   return { work, open, decisions: decisions.map(d => ({ cardId: keyOf(d), title: d.question || d.title, createdAt: d.created_at, proposerId: d.proposer_id, deciderId: d.decider_id, project: d.project })) };
 }
 
-export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, accessList, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, archivedCountMs = 5 * 60_000, PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
+export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, accessList, route, flowWarning = async () => null, searchQuota = () => {}, cardKey = () => null, cardSeqByKey = async () => null, createMessage, readCardReturn, storeCardReturnFile, checkFiles = async () => { throw new Error('checkFiles 未提供'); }, filesText = (note, files) => note, reviewOf = async () => null, flowViews = async () => new Map(), flowManaged = async () => false, flowSeqs = async () => new Set(), syncFlow = async () => {}, uploadsOf = async () => [], workflowOf = async () => null, cardTemplates = null, createFlowLock = async () => null, manualFlowStatus = async () => false, assertWritable = async () => {}, isolatedFrom, canSeeMessage = async () => true, projectName = id => id, archiveEveryMs = 10 * 60_000, PROJECTS, projectsOf, projectsIn, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople, cardStaleHours, boardLimit = 200 }) {
   const STALE_CARD_MS = (cardStaleHours !== undefined && cardStaleHours !== '' && Number.isFinite(Number(cardStaleHours)) ? Number(cardStaleHours) : 24) * 3600_000; // 卡片多久沒更新才可能過時
-  const BOARD_LIMIT = boardLimit;
   const notFound = () => new ApiError(404, 'NOT_FOUND', '找不到這張卡片');
   let archivedAt = 0;
   // 讀取成本：同時跑多份程式時，不要各自每 10 分鐘掃一次已完成卡；全站共用上次執行時間（app_settings 1 列）
@@ -110,15 +106,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     await db.run("INSERT INTO app_settings (key, value) VALUES ('archive_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now())).catch(() => {});
     return true;
   };
-  const archivedCounts = new Map();
-  const archivedCount = async (where, args) => {
-    const key = JSON.stringify([where, args]), hit = archivedCounts.get(key);
-    if (hit && Date.now() - hit.at < archivedCountMs) return hit.row;
-    const row = await db.get(`SELECT COUNT(*) AS n FROM cards WHERE status = '已封存' AND ${where}`, ...args);
-    if (archivedCountMs > 0) { if (archivedCounts.size > 200) archivedCounts.clear(); archivedCounts.set(key, { at: Date.now(), row }); }
-    return row;
-  }; // 已封存總數：看板每次載入都數一遍（封存越多讀越多），改成 5 分鐘快取（PLAT-635）；封存、重新打開時清掉
-  const maybeArchive = async (ctx = {}) => { if (Date.now() - archivedAt < archiveEveryMs) return; archivedAt = Date.now(); if (!(await archiveDue())) return; await autoArchive(db).then(n => { if (n) archivedCounts.clear(); }).catch(e => console.error('autoArchive', e.message)); await links.retryNotices(ctx).catch(e => console.error('retryUnblocks', e.message)); }; // 順便補送沒送成的「前置卡都完成」通知
+  const maybeArchive = async (ctx = {}) => { if (Date.now() - archivedAt < archiveEveryMs) return; archivedAt = Date.now(); if (!(await archiveDue())) return; await autoArchive(db).catch(e => console.error('autoArchive', e.message)); await links.retryNotices(ctx).catch(e => console.error('retryUnblocks', e.message)); }; // 順便補送沒送成的「前置卡都完成」通知
   // 卡片的專案看專案欄位；舊卡標題的「[專案]」前綴在通知裡去掉，改用【專案】標記
   const plainTitle = t => { const m = /^\s*\[([^\]\n]{1,20})\]\s*/.exec(t); return m && PROJECTS.includes(m[1]) ? t.slice(m[0].length) || t : t; };
   const parseNo = id => {
@@ -127,44 +115,13 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     if (!Number.isInteger(seq) || seq < 1) throw notFound();
     return seq;
   };
-  // 對外卡號一律是專案卡號；舊的 C-xxx 只當輸入別名（legacyId 給網頁對舊訊息，不顯示）
-  const pub = c => cardKey(c) || cardNo(c.seq);
+  const views = cardViews({ orm, cardKey, flowSeqs, staleMs: STALE_CARD_MS });
+  const { keyOf: pub, personRef: ref, markOf: mark, view } = views;
   const seqOf = async id => (/^C-\d+$/i.test(String(id || '').trim()) ? parseNo(String(id).trim().toUpperCase()) : (await cardSeqByKey(id)) ?? parseNo(''));
-  const ref = (people, id) => {
-    const p = id && people.get(id);
-    return p ? { participantId: p.id, name: p.status === 'deleted' ? p.name + '（已刪除）' : p.name, memberType: p.kind, ...(p.status === 'deleted' ? { deleted: true } : {}) } : null;
-  };
-  const mark = (people, by, at) => (by ? { by: by === 'system' ? { participantId: 'system', name: '系統', memberType: 'system' } : ref(people, by), at } : null);
   const parents = cardParents({ orm, db, readJson, guard: cardGuard, nowIso, projectsOf, assertWritable, invalidatePeople, syncFlow, workflowOf, tools: { keyOf: pub, personRef: ref, load } });
 
-  const view = (c, people) => ({
-    cardId: pub(c), key: pub(c), legacyId: cardNo(c.seq), type: c.type, project: c.project, title: c.title, reason: c.reason, status: c.status, // key＝專案代號號；cardId 也是
-    owner: ref(people, c.owner_id), next: c.next, blocker: c.blocker, waitFor: ref(people, c.wait_for_id), criteria: c.criteria,
-    createdBy: ref(people, c.created_by), createdAt: c.created_at, updatedAt: c.updated_at, version: c.version, boardOrder: Number(c.board_order), ...(c.board_moved_at ? { boardMovedAt: c.board_moved_at } : {}),
-    done: mark(people, c.done_by, c.done_at), verified: mark(people, c.verified_by, c.verified_at),
-    ...(c.type === '決策' ? { decision: decisionView(c, people) } : {}),
-    ...(c.merged_into ? { mergedInto: c.merged_into } : {}),
-    ...(c.is_release ? { isRelease: true } : {}),
-  });
-  // 「已整理到 PLAT-xxx」（人類紀錄卡被 AI 整理後留下的紀錄）與「整理自」；舊紀錄寫 C-xxx，回傳時換成專案卡號
-  async function attachMerged(rows) {
-    const notes = rows.filter(c => c.type === NOTE);
-    if (!notes.length) return rows;
-    const logs = await db.all("SELECT card_seq, text FROM card_log WHERE card_seq = ANY(?) AND text ILIKE '已整理到 %' ORDER BY id", notes.map(c => c.seq));
-    const m = new Map(logs.map(l => [l.card_seq, MERGED.exec(l.text)?.[1]]).filter(([, v]) => v));
-    const old = [...new Set([...m.values()].filter(v => /^C-/.test(v)).map(v => Number(v.slice(2)) - CARD_NO_BASE))];
-    const keys = new Map(old.length ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq = ANY(?)', old)).map(c => [cardNo(c.seq), pub(c)]) : []);
-    return rows.map(c => (m.get(c.seq) ? { ...c, merged_into: keys.get(m.get(c.seq)) || m.get(c.seq) } : c));
-  }
   const CLOSED_ST = ['已完成', '已封存'];
-  const handoverView = (people, l) => { let d = {}; try { d = JSON.parse(l.text); } catch {} return { from: ref(people, l.by_id), to: ref(people, d.to), at: l.at, ...Object.fromEntries([...HANDOVER_FIELDS, 'note'].filter(k => d[k]).map(k => [k, d[k]])) }; };
   const aiNoteForbidden = () => new ApiError(403, 'HUMAN_NOTE_READONLY', '這是人類紀錄卡：AI 只能讀。整理完請另建一張卡，並可把這張標「已完成」同時帶 mergedInto（例如 MAIN-12），其他都不能改。');
-  const decisionView = (c, people) => ({
-    question: c.question || c.title, proposer: ref(people, c.proposer_id), decider: ref(people, c.decider_id),
-    recommendation: c.recommendation, options: optionsOf(c), impact: c.impact, afterNext: c.after_next,
-    deferred: isDeferred(c), result: c.decision_result, by: ref(people, c.decision_by), at: c.decision_at, note: c.decision_note,
-  });
-
   const canEdit = (me, c) => me.kind === 'human' || c.owner_id === me.id || (!c.owner_id && c.created_by === me.id);
   const requireEdit = (me, c) => {
     if (!canEdit(me, c)) {
@@ -232,11 +189,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     ['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [seq, at, me.id, me.kind === 'human' ? '網頁' : 'API', t]]);
 
   // 換狀態的連動：完成者記錄；離開「已完成」時清掉完成與驗證
-  // 只有「已完成、沒驗收」的卡要再看是不是流程走完的（滿 7 天會封存，不會一直長）
-  async function markByFlow(rows) {
-    const done = rows.filter(c => c.status === '已完成' && !c.verified_at), seqs = done.length ? await flowSeqs(done) : new Set();
-    for (const c of done) if (seqs.has(c.seq)) c.byFlow = true;
-  }
   // 開了新版流程的卡，狀態由流程算；封存與重新打開照舊（打開後流程會算回該在的欄）
   async function notFlow(c, to) {
     if (to !== '已封存' && c.status !== '已封存' && await flowManaged(c)) throw new ApiError(409, 'FLOW_STATUS', '這張卡的狀態由流程決定，不能手動改；請在流程的步驟上操作');
@@ -244,7 +196,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   function statusChange(c, to, me, at) {
     if (c.type === '決策' && to === '已完成') throw new ApiError(400, 'USE_DECIDE', '決策卡片要由指定決策者用 POST /api/cards/:id/decide 決定，不能直接標為已完成。');
     const sets = { status: to }, logs = [`狀態 ${c.status} → ${to}`];
-    if (to === '已封存' || c.status === '已封存') archivedCounts.clear();
     // 離開「已完成」或「已封存」都清掉完成／驗證標記（重新打開的封存卡要重新完成＋驗證，7 天重新計）
     const leaving = (c.status === '已完成' && to !== '已完成') || (c.status === '已封存' && to !== '已封存');
     if (to === '已完成' && (!c.done_by || leaving)) { Object.assign(sets, { done_by: me.id, done_at: at }); logs.push('標為已完成'); }
@@ -285,303 +236,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     if (logs.length) await db.batch(logStmt(c.seq, me, logs, at));
   }
 
-  // 可能過時：未結案、updated_at 超過門檻，且關聯訊息在 updated_at 之後 1 分鐘以上又有新動態（[通知] 系統訊息不算）
-  // 原本每次讀卡片列表都把所有未結案卡的關聯訊息整批 JOIN（一天 300 萬列讀取）。
-  // 改成先用 updated_at 索引只挑「夠久沒更新」的未結案卡，再只讀這幾張的關聯訊息；結果在記憶體留一下（門檻 24 小時時為 60 秒）。
-  // 一天還有約 30 萬列。找舊卡改用狀態索引只讀未結案的（原本把已完成、已封存的舊卡也讀進來再丟）；
-  // 關聯訊息第一次讀完記在記憶體，之後只補讀新加的關聯（card_msgs 只會新增、訊息不會改）；快取 1 → 5 分鐘
-  const STALE_CACHE_MS = Math.min(300_000, STALE_CARD_MS / 60);
-  const OPEN_LIST = CARD_STATUSES.filter(status => !['已完成', '已封存'].includes(status));
-  let staleCache = { at: 0, map: null };
-  // 讀取成本：過時提示與看板動靜都要「每張卡最新一則非 [通知] 的關聯訊息」，共用這份記憶體。
-  // 程式重開（或雲端換新的一份）記憶體一空就要整批補讀；補讀原本把每張卡的關聯訊息全部讀出來，
-  // 改成每張卡順著 idx_card_msgs_card（021，card_seq＋rowid）從最後關聯的往回找、找到第一則非 [通知] 就停（約 1/10）。
-  // 以關聯先後代表新舊（card_msgs 只會新增）；之後只補讀新加的關聯
-  const linkLatest = new Map(); // card_seq → { id, at }；null＝沒有非 [通知] 的關聯訊息
-  let linkRowid = null;          // 讀到哪一筆 card_msgs
-  const bump = (seq, r) => { const cur = linkLatest.get(seq); if (!cur || r.at > cur.at) linkLatest.set(seq, { id: r.id, at: r.at }); };
-  async function latestLinks(seqs) {
-    if (linkRowid === null) linkRowid = (await db.get('SELECT COALESCE(MAX(rowid), 0) AS r FROM card_msgs')).r;
-    else {
-      const fresh = await db.all(`SELECT cm.rowid AS rid, cm.card_seq AS seq, m.id AS id, m.created_at AS at, m.text ILIKE '[通知]%' AS sys
-        FROM card_msgs cm JOIN messages m ON m.id = cm.message_id WHERE cm.rowid > ?`, linkRowid);
-      for (const r of fresh) { linkRowid = Math.max(linkRowid, r.rid); if (!r.sys && linkLatest.has(r.seq)) bump(r.seq, r); }
-    }
-    const need = [...new Set(seqs)].filter(seq => !linkLatest.has(seq));
-    if (need.length) {
-      if (linkLatest.size > 3000) linkLatest.clear();
-      for (const seq of need) linkLatest.set(seq, null);
-      // rowid + 0：不讓 Postgres 照 rowid 從全站最新的關聯往回找這張卡（卡片很久沒討論就會掃完整張表），改用 idx_card_msgs_card
-      const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND m.text NOT ILIKE '[通知]%' ORDER BY cm.rowid + 0 DESC LIMIT 1) AS l FROM cards c WHERE c.seq = ANY(?)`, need);
-      for (const r of rows) if (r.l) { const sp = r.l.indexOf(' '); bump(r.seq, { at: r.l.slice(0, sp), id: r.l.slice(sp + 1) }); }
-    }
-    return linkLatest;
-  }
-  async function staleHints() {
-    if (staleCache.map && Date.now() - staleCache.at < STALE_CACHE_MS) return staleCache.map;
-    const now = Date.now(), out = new Map();
-    const old = await db.all('SELECT seq, updated_at FROM cards WHERE status = ANY(?) AND updated_at < ?', OPEN_LIST, new Date(now - STALE_CARD_MS).toISOString());
-    if (old.length) {
-      const latest = await latestLinks(old.map(c => c.seq));
-      for (const c of old) {
-        const l = latest.get(c.seq);
-        if (l && Date.parse(l.at) - Date.parse(c.updated_at) > Math.min(60_000, STALE_CARD_MS)) out.set(c.seq, { lastUpdatedAt: c.updated_at, latestMessageAt: l.at, latestMessageId: l.id });
-      }
-    }
-    staleCache = { at: now, map: out };
-    return out;
-  }
-  const withStale = (v, c, stale) => (stale.get(c.seq)?.lastUpdatedAt === c.updated_at ? { ...v, staleHint: stale.get(c.seq) } : v);
-
-  // 看板「最後有動靜」（跟過時提示共用 latestLinks）
-  async function latestMsgTimes(seqs) {
-    if (!seqs.length) return new Map();
-    const latest = await latestLinks(seqs);
-    return new Map(seqs.map(seq => [seq, latest.get(seq)?.at || null]));
-  }
-  const maxAt = (...xs) => xs.filter(Boolean).sort().at(-1) || null;
-
-  // 卡片列表（合併搜尋 /api/search 也用；quota: false 由呼叫端算次數）
-  async function listCards({ ctx, me, url }, { quota = true, searchProject = null, search = false } = {}) {
-    await maybeArchive(ctx);
-    const q = url.searchParams, limit = parseLimit(url, 100, 200); // 關鍵字搜尋不另設筆數上限：用 limit／offset 分頁往下抓
-    const offset = Math.max(0, Math.min(Number.parseInt(q.get('offset') || '0', 10) || 0, 100_000)); // 已封存分頁
-    const canReadProject = `NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = cards.project AND (p.deleted_at IS NOT NULL
-      OR p.workspace_id <> ? OR (p.visibility = 'private' AND p.id <> ALL(?))))`;
-    const scope = [workspaceOf(me), accessList(me)];
-    const where = [canReadProject], args = [...scope];
-    const status = q.get('status'), column = q.get('column'); // column=待確認 只回看板「等確認」那一欄（待確認＋做完還沒驗收），跟 counts.byColumn 同一個算法
-    if (column && (column !== '待確認' || status || q.get('since'))) throw invalid('column 只能是「待確認」，而且不能跟 status、since 一起用');
-    if (column) where.push(`(status IN ('待確認','已完成') AND type != '${NOTE}' AND (status = '待確認' OR (verified_at IS NULL AND type != '決策')))`);
-    else if (status === 'open' && q.has('order')) where.push(`(status IN ${UNFINISHED_SQL} OR (status = '已完成' AND verified_at IS NULL AND type NOT IN ('決策', '${NOTE}')))`); // 看板的「等確認」含做完還沒驗收的
-    else if (status === 'open') where.push(`status IN ${UNFINISHED_SQL}`);
-    else if (status) { where.push('status = ?'); args.push(checkStatus(status)); }
-    else if (!q.get('since') && q.get('include') !== 'archived') where.push(`status IN ${NOT_ARCHIVED_SQL}`);
-    const boardFirst = q.has('order'); // 看板載入：各欄從最上面開始取
-    if (boardFirst && (q.get('order') !== 'board' || !(column || status === 'open') || q.get('owner') || q.get('since'))) throw invalid('order 只能是 board，並搭配 status=open 或 column，不能跟 owner、since 一起用');
-    if (q.get('owner')) { where.push('owner_id = ?'); args.push(q.get('owner')); }
-    if (q.get('type')) { where.push('type = ?'); args.push(checkType(q.get('type'))); }
-    else if (me.kind !== 'human') where.push("type != '人類紀錄'"); // AI 平常的列表、增量不含
-    const rawSince = q.get('since');
-    const [sinceAt, sinceSeqRaw] = rawSince ? String(rawSince).split('|') : [null, null];
-    const sinceSeq = sinceSeqRaw !== undefined && /^\d+$/.test(sinceSeqRaw) ? Number(sinceSeqRaw) : null;
-    if (sinceAt) {
-      if (sinceSeq !== null) { where.push('(updated_at > ? OR (updated_at = ? AND seq > ?))'); args.push(sinceAt, sinceAt, sinceSeq); }
-      else { where.push('updated_at > ?'); args.push(sinceAt); }
-    }
-    // 讀取列數：有狀態或 since 時，專案條件寫成 (project || '')，不讓它搶走狀態／時間索引、把整個專案的卡都讀一遍（AI 每次增量同步都中）
-    const PCOL = status || column || q.get('since') || q.get('include') !== 'archived' ? "(project || '')" : 'project';
-    const pf = projectFilter(q.get('project'), me, PCOL, false);
-    if (pf) { where.push(pf.sql); args.push(...pf.args); }
-    if (isolatedFrom(me)) { const mine = projectsOf(me); where.push(mine.length ? `${PCOL} IN (${mine.map(() => '?').join(',')})` : '1 = 0'); args.push(...mine); }
-    if (q.has('parent')) {
-      const parent = await load(q.get('parent'), me);
-      if (!projectsOf(me).includes(parent.project)) throw notFound();
-      where.push('parent_seq = ? AND project = ?'); args.push(parent.seq, parent.project);
-    }
-    if (q.has('flowId')) {
-      where.push('seq IN (SELECT card_seq FROM card_flows WHERE flow_id = ?)'); args.push(q.get('flowId'));
-    }
-    const kw = (q.get('q') || '').trim();
-    const numberProject = searchProject ?? q.get('project');
-    const number = /^\d+$/.test(kw) ? Number(kw) : 0;
-    const numberArgs = Number.isSafeInteger(number) && number > 0 && projectsOf(me).includes(numberProject) ? [numberProject, number] : [];
-    if (kw) { // 關鍵字搜尋卡片（人類、AI 都算）：至少 2 字、算進每人每分鐘 10 次
-      if ([...kw].length < 2 && !numberArgs.length) throw invalid('搜尋至少 2 個字');
-      if (quota) await searchQuota(me);
-    }
-    // 打卡號（MAIN-12 或 C-xxx）也找得到那張
-    const kwSeq = !kw ? null : (await cardSeqByKey(kw)) ?? (/^C-\d+$/i.test(kw) ? Number(kw.slice(2)) - 100 : null);
-    const exactMatch = kwSeq !== null ? 'seq = ?' : numberArgs.length ? 'project = ? AND proj_no = ?' : '';
-    const exactArgs = kwSeq !== null ? [kwSeq] : numberArgs;
-    if (kw) {
-      where.push(`(title ILIKE ? ESCAPE '\\' OR next ILIKE ? ESCAPE '\\'${exactMatch ? ` OR (${exactMatch})` : ''})`);
-      const like = `%${kw.replace(/[%_\\]/g, m => '\\' + m)}%`;
-      args.push(like, like, ...exactArgs);
-    }
-    // 未結案、已完成的卡不多：一次讀完在這裡排（SQL 排序會再算一次讀取）；其他（已封存、增量、沒給狀態）照舊讓 SQL 排
-    const small = (column || status === 'open' || ['待整理', '待處理', '進行中', '待確認', '受阻', '已完成'].includes(status)) && !q.get('owner') && !q.get('since');
-    let pool = small ? await db.all(`SELECT * FROM cards WHERE ${where.join(' AND ')}`, ...args) : null;
-    if (column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) === column); } // 流程走完的不用另外驗收；先濾掉再分頁
-    if (boardFirst) {
-      if (!column) { await markByFlow(pool); pool = pool.filter(c => columnOf(c) !== '已完成'); }
-      // 做完還沒驗收的放在「等確認」；備忘固定放在第一個待辦欄（跟網頁的 columnOfCard 一致）
-      const shownAs = c => (columnOf(c) === '待確認' && c.status === '已完成' ? { ...c, status: '待確認', status_id: null }
-        : c.type === NOTE ? { ...c, status: '待處理', status_id: null } : c);
-      const columns = await projectBoard.columnKeys(pool.map(shownAs));
-      pool = topOfColumnsFirst(pool, c => columns.get(c.seq));
-    }
-    // 增量同步要維持時間順序，才不會跨過 nextSince 游標。
-    const rankExact = !!exactMatch && !rawSince;
-    const exactRank = c => Number(rankExact && (kwSeq !== null ? c.seq === kwSeq : c.project === numberProject && c.proj_no === number));
-    const order = rawSince ? 'updated_at ASC, seq ASC' : (search ? "CASE WHEN status IN ('已完成','已封存') THEN 1 ELSE 0 END, " : '') + 'updated_at DESC, seq DESC'; // 搜尋：沒結案的排前面（完整卡號仍最前）
-    const rows = small
-      ? (boardFirst ? pool : pool.sort((a, b) => exactRank(b) - exactRank(a) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.seq - a.seq))).slice(offset, offset + limit + 1)
-      : await db.all(`SELECT * FROM cards ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-        ORDER BY ${rankExact ? `CASE WHEN ${exactMatch} THEN 0 ELSE 1 END, ` : ''}${order} LIMIT ? OFFSET ?`, ...args, ...(rankExact ? exactArgs : []), limit + 1, offset);
-    const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit);
-    const people = await peopleMap(ctx);
-    const stale = await staleHints();
-    let out = items, movedAt = '';
-    if (q.get('since')) { // 增量同步：過時狀態會隨時間改變、卡片本身沒更新，所以把目前過時的卡也一併帶回
-      const have = new Set(items.map(c => c.seq));
-      // 只改順序的卡 updated_at 不變，網頁要另外帶回才會跟著換位置。剛排完 10 秒內一律再帶：可能在上次同步讀完之後才寫進去。
-      // AI 不帶：排順序不算卡片有變，不該讓輪詢的 AI 以為有事要處理；順序在一般列表就讀得到
-      const reordered = me.kind === 'human' ? await db.all('SELECT seq FROM cards WHERE board_moved_at > ? OR board_moved_at > ?', sinceAt, new Date(Date.now() - 10_000).toISOString()) : [];
-      const extra = [...new Set([...stale.keys(), ...reordered.map(c => c.seq)])].filter(seq => !have.has(seq));
-      if (extra.length) out = [...items, ...(await db.all(`SELECT * FROM cards WHERE seq = ANY(?)
-        AND ${canReadProject}${pf ? ' AND ' + pf.sql : ''}`,
-      extra, ...scope, ...(pf ? pf.args : [])))].filter(c => me.kind === 'human' || c.type !== NOTE || q.get('type') === NOTE)
-        .filter(c => !isolatedFrom(me) || projectsOf(me).includes(c.project)); // 過時提示的卡也只能是看得到的專案（曾經會帶出別專案的卡）
-      const moved = new Set(reordered.map(c => c.seq));
-      movedAt = out.reduce((m, c) => (moved.has(c.seq) && c.board_moved_at > m ? c.board_moved_at : m), ''); // 游標跟著往前，不然沒有別的更新時會一直重送
-    }
-    let counts;
-    if (q.get('counts') === '1') { // 已封存總數＋未結案總數與看板上限（依可見專案）
-      const mine = !q.get('project') && projectsOf.shown(me).length < projectsOf(me).length ? projectsOf.shown(me) : isolatedFrom(me) ? projectsOf(me) : null;
-      const cw = mine ? ` AND (project || '') IN (${mine.map(() => '?').join(',') || "''"})` : ''; // 不讓專案索引搶走狀態索引
-      const vis = `${cw}${me.kind === 'human' ? '' : " AND type != '人類紀錄'"}`;
-      const [archRow, openRows] = await Promise.all([
-        archivedCount(`${canReadProject}${vis}`, [...scope, ...(mine || [])]),
-        db.all(`SELECT seq, project, status, type, verified_at FROM cards WHERE status IN ${NOT_ARCHIVED_SQL} AND ${canReadProject}${vis}`, ...scope, ...(mine || [])), // 張數在這裡數（GROUP BY 要排序，會再算一次讀取）
-      ]);
-      await markByFlow(openRows);
-      const openByProject = {}, byStatus = {}, byColumn = {}; // byStatus：各專案每個狀態真正有幾張；byColumn：照看板的欄算，看板載不完時補數字用
-      for (const r of openRows) { const by = (byStatus[r.project] ||= {}); by[r.status] = (by[r.status] || 0) + 1; if (r.status !== '已完成') openByProject[r.project] = (openByProject[r.project] || 0) + 1; }
-      for (const r of openRows) if (r.type !== NOTE) { const by = (byColumn[r.project] ||= {}), col = columnOf(r); by[col] = (by[col] || 0) + 1; }
-      counts = { archived: archRow.n, open: Object.values(openByProject).reduce((s, n) => s + n, 0), openByProject, byStatus, byColumn, boardLimit: BOARD_LIMIT };
-    }
-    out = await attachMerged(out);
-    const withNotes = q.get('type') === NOTE; // 主動查人類紀錄：一次拿全部，含紀錄
-    const noteMap = withNotes && out.length ? new Map() : null;
-    if (noteMap) for (const l of await db.all('SELECT card_seq, at, by_id, text FROM card_log WHERE via = ? AND card_seq = ANY(?) ORDER BY id', NOTE_LOG, out.map(c => c.seq))) { if (!noteMap.has(l.card_seq)) noteMap.set(l.card_seq, []); noteMap.get(l.card_seq).push(actions.noteView(people, l)); }
-    const [claims, reports, sums, msgTimes, flows, fields] = await Promise.all([
-      claimsOf(db, out.filter(c => !CLOSED_ST.includes(c.status) && c.type !== '決策' && c.type !== NOTE).map(c => c.seq)), // 誰正在做（只看未結案的）
-      reportsOf(out),
-      links.summaries(out, me), // 看板標記（等誰、擋住幾張）
-      latestMsgTimes(out.map(c => c.seq)), // 看板最後有動靜時間（增量追蹤不重複整批重讀）
-      flowViews(out, ctx), // 開了新版流程的卡帶 flow（欄與那一句話），其他卡沒有這個欄位
-      projectBoard.cardFields(out),
-    ]);
-    const lastItem = items[items.length - 1];
-    const nextSince = boardFirst ? (offset ? null : pool.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), '') || null) : (hasMore && lastItem ? `${lastItem.updated_at}|${lastItem.seq}` : items.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), movedAt > (sinceAt || '') ? movedAt : sinceAt || '')) || sinceAt || null;
-    const noFlow = me.kind !== 'human' && q.get('project') && projectsOf(me).includes(q.get('project')) ? await flowWarning(q.get('project')) : null;
-    const parentInfo = await parents.summaries(out.filter(c => projectsOf(me).includes(c.project)));
-    // 關鍵字搜尋回真正的總數（畫面顯示「共 N 張」，往下分頁看完）
-    const total = kw ? (await db.get(`SELECT COUNT(*) AS n FROM cards WHERE ${where.join(' AND ')}`, ...args)).n : undefined;
-    return { ...(noFlow ? { flowWarning: noFlow } : {}), items: out.map(c => ({ ...withStale(view(c, people), c, stale), ...fields.get(c.seq), ...parentInfo.get(c.seq), lastActivityAt: maxAt(c.updated_at, msgTimes.get(c.seq), stale.get(c.seq)?.latestMessageAt), ...(flows.has(c.seq) ? { flow: flows.get(c.seq) } : {}), ...(sums.has(c.seq) ? { linkSum: sums.get(c.seq) } : {}), ...(claims.get(c.seq) ? { claim: mark(people, claims.get(c.seq).by, claims.get(c.seq).at) } : {}), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}), ...(noteMap ? { notes: noteMap.get(c.seq) || [] } : {}) })), hasMore, ...(total !== undefined ? { total } : {}), ...(counts ? { counts } : {}), nextSince };
-  }
-  // brief=1 回給 AI 的精簡版（跟 MCP 同一份）；網頁不帶，照舊
-  route('GET', '/api/cards', async args => (isBrief(args.url) ? slimCardList(await listCards(args)) : listCards(args)));
-
-  async function projectTimeline({ ctx, me, params, url }) {
-    const project = params.id;
-    if (!projectsOf(me).includes(project)) throw notFound();
-    projectFilter(project, me);
-    const from = Date.parse(url.searchParams.get('from')), to = Date.parse(url.searchParams.get('to'));
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw invalid('時程的起訖時間無效');
-    const rows = await db.all(`SELECT c.seq, c.project, c.proj_no, c.parent_seq, c.title, c.owner_id,
-      c.status, c.created_at, c.done_at, c.is_release, c.release_card_seq, c.type
-      FROM cards c JOIN projects p ON p.id = c.project
-      WHERE c.project = ? AND p.workspace_id = ? AND p.deleted_at IS NULL
-        AND c.type IN ('工作', '阻塞', '決策')
-      ORDER BY c.created_at, c.seq`, project, workspaceOf(me));
-    const ids = new Set(rows.map(row => row.seq));
-    const parents = new Set(rows.filter(row => ids.has(row.parent_seq)).map(row => row.parent_seq));
-    const inRange = row => row.is_release || (Date.parse(row.created_at) < to &&
-      (!row.done_at || Date.parse(row.done_at) >= from || parents.has(row.seq) || ids.has(row.parent_seq)));
-    const drawn = rows.filter(inRange).map(row => row.seq);
-    const [logs, marks, flows, people] = await Promise.all([
-      db.all("SELECT card_seq, at, text FROM card_log WHERE card_seq = ANY(?) AND via IN ('系統', '網頁', 'API') AND text ILIKE '狀態 % → %' ORDER BY id", drawn),
-      db.all("SELECT card_seq, flow_id, step_id, by_id, at FROM card_steps WHERE card_seq = ANY(?) AND status = 'done' ORDER BY at", drawn),
-      db.all('SELECT card_seq, flow_id, snapshot, state FROM card_flows WHERE card_seq = ANY(?)', drawn),
-      peopleMap(ctx),
-    ]);
-    const byCard = list => {
-      const map = new Map();
-      for (const row of list) {
-        if (!map.has(row.card_seq)) map.set(row.card_seq, []);
-        map.get(row.card_seq).push(row);
-      }
-      return map;
-    };
-    const flowJson = raw => { try { return JSON.parse(raw) || {}; } catch { return {}; } };
-    const cardById = new Map(rows.map(row => [row.seq, row]));
-    const logByCard = byCard(logs), marksByCard = byCard(marks);
-    const flowByCard = new Map(flows.map(flow => [flow.card_seq, flow]));
-    return { items: rows.map(row => {
-      const flow = flowByCard.get(row.seq);
-      const snapshot = flowJson(flow?.snapshot), state = flowJson(flow?.state);
-      const actions = new Map((Array.isArray(snapshot.steps) ? snapshot.steps : []).map(step => [step.id, step.action]));
-      const completed = (marksByCard.get(row.seq) || []).filter(step => step.flow_id === flow?.flow_id);
-      const submitted = completed.findLast(step => actions.get(step.step_id) === 'commit');
-      const developer = completed.findLast(step => actions.get(step.step_id) === 'develop');
-      const deployed = row.is_release ? completed.findLast(step => actions.get(step.step_id) === 'deploy') : null;
-      const parent = cardById.get(row.parent_seq);
-      const release = cardById.get(row.release_card_seq);
-      return {
-        id: pub(row), parentId: parent ? pub(parent) : null, title: row.title,
-        createdAt: row.created_at, doneAt: row.done_at,
-        isRelease: row.is_release === 1, releaseVersion: row.is_release ? versionTitle.exec(row.title)?.[1] || row.title : null,
-        releaseCardId: release ? pub(release) : null,
-        releaseAt: row.is_release && row.status !== '已取消' ? deployed?.at || row.done_at : null,
-        canScheduleRelease: row.type === '工作' || row.type === '阻塞',
-        status: row.status === '已封存' ? row.status : state.column || row.status,
-        submittedAt: submitted?.at || null,
-        owner: ref(people, row.owner_id)?.name || null, developer: ref(people, developer?.by_id)?.name || null,
-        changes: (logByCard.get(row.seq) || []).flatMap(log => {
-          const match = /^狀態 (待整理|待處理|進行中|待確認|受阻|已完成|已封存) → (待整理|待處理|進行中|待確認|受阻|已完成|已封存)(?:$|[（，])/.exec(log.text);
-          return match ? [{ at: log.at, from: match[1], to: match[2] }] : [];
-        }),
-      };
-    }) };
-  }
-
-  // 概觀的數字由伺服器算，不受看板一次載入幾張的上限影響。days＝瀏覽器那邊每天 0 點的時間（由舊到新，1～31 個），最後一天算到現在
-  // 讀取量：完成、新建的卡 updated_at 一定不早於那天，走 idx_cards_updated 只讀這段時間動過的；待確認、受阻、已完成走 idx_cards_status（已完成驗收滿 7 天會封存，不會一直長）；project || '' 是不讓它改走專案索引把整個專案的卡都讀一遍
-  route('GET', '/api/projects/:id/card-stats', async ({ ctx, me, params, url }) => {
-    const project = params.id;
-    if (!projectsOf(me).includes(project)) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案。');
-    const days = String(url.searchParams.get('days') || '').split(',').map(d => Date.parse(d));
-    if (!days.length || days.length > 31 || days.some((d, i) => !Number.isFinite(d) || (i && d <= days[i - 1])) || Date.now() - days[0] > 32 * 86400_000) throw invalid('days 要是 1～31 個由舊到新的時間（ISO，逗號分開，最近 32 天內）');
-    const from = new Date(days[0]).toISOString(), note = me.kind === 'human' ? '' : " AND type != '人類紀錄'";
-    const COLS = 'seq, uid, project, proj_no, type, title, status, done_by, done_at, verified_at, created_at';
-    const [recent, now] = await Promise.all([
-      db.all(`SELECT ${COLS} FROM cards WHERE updated_at >= ? AND (project || '') = ?${note}`, from, project),
-      db.all(`SELECT ${COLS} FROM cards WHERE status IN ('待確認', '受阻', '已完成') AND (project || '') = ?${note}`, project),
-    ]);
-    await markByFlow(now);
-    const people = await peopleMap(ctx);
-    const done = recent.filter(c => c.done_at && c.done_at >= from).sort((a, b) => b.done_at.localeCompare(a.done_at) || b.seq - a.seq);
-    const slim = c => ({ cardId: pub(c), key: pub(c), project: c.project, title: c.title, status: c.status, ...(c.done_at ? { done: mark(people, c.done_by, c.done_at) } : {}) });
-    const review = now.filter(c => c.type !== NOTE && columnOf(c) === '待確認'), undone = review.filter(c => c.status === '已完成'); // 看板「等確認」那一欄
-    const oldestDone = list => list.map(c => c.done_at).filter(Boolean).sort()[0] || null;
-    const unverified = now.filter(c => c.status === '已完成' && !c.verified_at && !c.byFlow), stuck = now.filter(c => c.status === '受阻');
-    return { project, created: recent.filter(c => c.created_at >= from).length, done: done.length,
-      perDay: days.map((d, i) => done.filter(c => { const t = Date.parse(c.done_at); return t >= d && (i === days.length - 1 || t < days[i + 1]); }).length),
-      waiting: now.filter(c => c.status === '待確認').length,
-      unverified: { count: unverified.length, oldest: oldestDone(unverified) },
-      review: { count: review.length, unverified: { count: undone.length, oldest: oldestDone(undone) } },
-      stuck: { count: stuck.length, items: stuck.slice(0, 20).map(slim) }, recentDone: done.slice(0, 5).map(slim) };
-  });
-  // 等人驗收的卡（待確認、有等誰、不是決策），找負責人最後一則 [完成] 或 [交接]，網頁「看回報」直接跳過去
-  // 只查這幾張卡的關聯訊息；沒有回報的就不帶 report（網頁寫「AI 還沒交回報」）
-  async function reportsOf(cards) {
-    const want = cards.filter(c => c.status === '待確認' && c.type !== '決策' && c.type !== NOTE && c.wait_for_id);
-    const out = new Map();
-    if (!want.length) return out;
-    // 讀取成本：每張卡只讀自己的關聯訊息（idx_card_msgs_card；rowid + 0 的原因見 latestLinks），內文不傳出來
-    // 回傳「時間 空格 訊息 id」（兩者都不含空格）
-    const rows = await db.all(`SELECT c.seq AS seq, (SELECT m.created_at || ' ' || m.id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id
-        WHERE cm.card_seq = c.seq AND (m.text ILIKE '[交接]%' OR (m.text ILIKE '[完成]%' AND m.author_id = c.owner_id)) ORDER BY cm.rowid + 0 DESC LIMIT 1) AS r
-      FROM cards c WHERE c.seq = ANY(?)`, want.map(c => c.seq));
-    for (const r of rows) if (r.r) { const sp = r.r.indexOf(' '); out.set(r.seq, { messageId: r.r.slice(sp + 1), at: r.r.slice(0, sp) }); }
-    return out;
-  }
-
-  route('GET', '/api/cards/:id', async args => (isBrief(args.url) ? slimCard(await getCard(args)) : getCard(args)));
   route('PUT', '/api/cards/:id/board-status', async ({ me, params, req }) => {
     const card = await load(params.id, me);
     if (!projectsOf(me).includes(card.project)) throw notFound();
@@ -601,72 +255,10 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     if (before && after) throw invalid('before 和 after 只能給一個');
     const anchor = before || after ? await load(String(before || after), me) : null;
     if (anchor && (anchor.seq === card.seq || anchor.project !== card.project)) throw invalid('要放在同專案的另一張卡旁邊');
-    await markByFlow([card]);
-    if (CLOSED_ST.includes(columnOf(card))) throw new ApiError(409, 'CARD_CLOSED', '已完成、已封存的卡照時間排，不能手動調整順序。');
+    if (CLOSED_ST.includes((await views.readColumns([card])).columnOf(card))) throw new ApiError(409, 'CARD_CLOSED', '已完成、已封存的卡照時間排，不能手動調整順序。');
     if (anchor?.status === '已封存') throw new ApiError(409, 'CONFLICT', '旁邊那張卡剛被封存，請再排一次。');
     return { cardId: pub(card), project: card.project, ...await cardOrder.place(card, anchor, !!before) };
   });
-  async function getCard({ ctx, me, params }) {
-    // 同一次詳情讀取共用流程設定，避免流程與審查各自重複查詢。
-    ctx.cardWorkflowDefinitions = new Map();
-    await maybeArchive(ctx);
-    const loaded = await load(params.id, me);
-    const [merged, people] = await Promise.all([attachMerged([loaded]), peopleMap(ctx)]);
-    const c = merged[0];
-    const projectMember = projectsOf(me).includes(c.project);
-    // 只有人類紀錄卡會「已整理到」。讀取成本：原本 cards 沒有 type 索引、每次掃整張 cards（約 1,000 列）；
-    // 改用 0051 的部分索引 idx_card_log_merged（只收「已整理到 …」的紀錄），LIKE 條件要跟索引條件一字不差
-    // 流程可能更新卡片狀態；只有與狀態無關的資料可在同步流程時先讀。
-    const [wf, mergedFrom, attachments, notes, uploads] = await Promise.all([
-      workflowOf(c, ctx, me),
-      // 要用 LIKE：條件跟 idx_card_log_merged 一樣才用得到索引，寫成 ILIKE 會掃整張 card_log
-      c.type === NOTE ? [] : db.all("SELECT seq, project, proj_no FROM cards WHERE type = ? AND seq IN (SELECT card_seq FROM card_log WHERE text IN (?, ?) AND text LIKE '已整理到 %') ORDER BY seq", NOTE, `已整理到 ${cardNo(c.seq)}`, `已整理到 ${pub(c)}`).then(rows => rows.map(pub)),
-      !projectMember || (c.type === NOTE && me.kind !== 'human') ? [] : db.all(
-        'SELECT d.id, d.name, d.ext, d.size, d.created_at, d.uploader_id, a.note_id FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND (a.human_only = 0 OR ? = 1) ORDER BY d.created_at, d.id',
-        c.seq, c.project, me.kind === 'human' ? 1 : 0
-      ),
-      c.type !== '決策' ? actions.notesOf(c.seq) : [],
-      uploadsOf(c, ctx),
-    ]);
-    const [log, msgs, msgTimes, cl, hints, boardFields, lk, parentDetail, releaseDetail, reports, review] = await Promise.all([
-      db.all('SELECT at, by_id, via, text FROM card_log WHERE card_seq = ? ORDER BY id DESC LIMIT 200', c.seq),
-      db.all('SELECT message_id FROM card_msgs WHERE card_seq = ? ORDER BY rowid', c.seq),
-      latestMsgTimes([c.seq]),
-      CLOSED_ST.includes(c.status) || c.type === '決策' ? null : claimsOf(db, [c.seq]).then(claims => claims.get(c.seq)),
-      staleHints(),
-      projectBoard.cardFields([c]),
-      c.type === NOTE ? null : links.linksOf(c, me, people),
-      projectMember ? parents.detail(c, people) : {},
-      projectMember ? releases.detail(c) : {},
-      reportsOf([c]),
-      reviewOf(c, ctx),
-    ]);
-    // 正在做的人與最近一次結構化交接放最前面，下一位讀卡最先看到
-    const ho = log.find(l => l.via === HANDOVER_LOG);
-    const tplName = log.map(l => /用「([^」]+)」建立/.exec(l.text || '')?.[1]).find(Boolean) || null;
-    const v = { ...withStale(view(c, people), c, hints), ...boardFields.get(c.seq) };
-    const wh = lk && waitingHint(c, lk); // 卡片關聯：還在等的前置卡放前面
-    return {
-      cardId: v.cardId, title: v.title, status: v.status, owner: v.owner,
-      ...(tplName ? { template: tplName } : {}),
-      ...(cl ? { claim: mark(people, cl.by, cl.at) } : {}), ...(ho ? { handover: handoverView(people, ho) } : {}),
-      ...(wh ? { waitingHint: wh } : {}), ...(lk ? { links: lk } : {}),
-      ...parentDetail, ...releaseDetail,
-      attachments: attachments.map(d => ({
-        docId: d.id, name: d.name, ext: d.ext, size: d.size, createdAt: d.created_at,
-        uploader: ref(people, d.uploader_id), noteId: d.note_id,
-        downloadUrl: `/api/projects/${encodeURIComponent(c.project)}/docs/${encodeURIComponent(d.id)}`,
-      })),
-      ...v, lastActivityAt: maxAt(v.updatedAt, msgTimes.get(c.seq), v.staleHint?.latestMessageAt), messageIds: msgs.map(m => m.message_id), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}),
-      log: log.filter(l => l.via !== NOTE_LOG && l.via !== HANDOVER_LOG).map(l => ({ at: l.at, by: l.by_id === 'system' ? { participantId: 'system', name: '系統', memberType: 'system' } : ref(people, l.by_id), via: l.via, text: l.text })),
-      ...(c.type !== '決策' ? { notes: notes.map(l => actions.noteView(people, l)) } : {}),
-      ...(mergedFrom.length ? { mergedFrom } : {}),
-      ...(review ? { review } : {}), // 審查欄
-      ...(uploads.length ? { changeUploads: uploads } : {}), // 只上傳（沒送審）的比較
-      workflow: wf || { flowId: null, note: '這張卡沒有套流程' }, ...(wf?.flowV2?.state ? { flow: wf.flowV2.state } : {}), // 流程進度與下一步；那一句話
-    };
-  }
-
   route('POST', '/api/cards', async ({ ctx, me, req }) => {
     const body = await readJson(req);
     const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
@@ -857,7 +449,8 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
       const at = nowIso(), ch = statusChange(c, '已完成', me, at);
       invalidatePeople();
       await save(c, ch.sets, [...ch.logs, `已整理到 ${pub(into)}`], me, at);
-      return view((await attachMerged([await load(params.id)]))[0], await peopleMap(ctx));
+      const merged = await load(params.id);
+      return view(merged, await peopleMap(ctx), (await views.mergedInto([merged])).get(merged.seq));
     }
     // 認領：AI 可把「未指派、待整理或待處理、非決策」的卡片的負責人設為自己
     const claiming = me.kind === 'ai' && !c.owner_id && body.ownerId === me.id && c.type !== '決策' && c.type !== NOTE && ['待整理', '待處理'].includes(c.status);
@@ -1029,6 +622,12 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   const decisions = cardDecisions({ orm, readJson, guard: cardGuard, nowIso, peopleMap, invalidatePeople, tools });
   const actions = cardActions({ orm, readJson, guard: cardGuard, nowIso, peopleMap, projectsOf, projectName, invalidatePeople, syncFlow, canSeeMessage, createMessage, readReturn: readCardReturn, storeReturnFile: storeCardReturnFile, tools });
 
+  const claimsBySeq = seqs => claimsOf(db, seqs);
+  const reading = { orm, maybeArchive, peopleMap, projectsOf, claimsOf: claimsBySeq, tools, views, board: projectBoard, links, parents, actions };
+  const list = cardList({ ...reading, projectsIn, isolatedFrom, workspaceOf, accessList, parseLimit, searchQuota, cardSeqByKey, flowViews, flowWarning, boardLimit });
+  const detail = cardDetail({ ...reading, guard: cardGuard, workflowOf, reviewOf, uploadsOf, releases });
+  const stats = cardStats({ orm, peopleMap, projectsOf, projectsIn, workspaceOf, views });
+
   // 伺服器代開工作卡（知識庫整理卡）：負責人直接是指定的 AI、狀態待處理；建立者記 me（按的人或上傳的人）
   async function createCardBy(me, { project, title, reason = '', next = '', criteria = '', ownerId, requestId, initialFlow }) {
     const at = nowIso(), uid = randId('card');
@@ -1056,5 +655,5 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { routes: [suggestions.routes, decisions.routes, actions.routes, links.routes, parents.routes, releases.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { routes: [list.routes, stats.routes, detail.routes, suggestions.routes, decisions.routes, actions.routes, links.routes, parents.routes, releases.routes], listSuggestions: suggestions.list, listCards: list.list, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }
