@@ -226,7 +226,7 @@ export function cardActions({
     people: People,
     value: unknown,
   ) {
-    const id = await tools.readPerson(people, value, "接手者");
+    const id = tools.readPerson(people, value, "接手者");
     const to = people.get(id ?? "");
     if (!to) throw invalid("toId 為必填：要交給誰");
     if (to.id === card.owner_id || to.id === me.id)

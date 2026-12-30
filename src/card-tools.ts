@@ -1,5 +1,6 @@
-// cards.js 還沒搬的卡片共用函式，給已經搬走的部分用。cards.js 搬完就變成一般的 import
+// 卡片各部分共用的函式，由 cards.ts 組好傳進去
 import type { ApiError, People, Person, RequestScope } from "./api.ts";
+import type { TextField } from "./card-fields.ts";
 import type { cards, files } from "./db/schema.ts";
 
 type Card = typeof cards.$inferSelect;
@@ -21,17 +22,13 @@ export interface CardTools {
   /** 讀一個文字欄位並檢查長度；沒帶是 undefined */
   readText(
     body: Record<string, unknown>,
-    field: string,
+    field: TextField,
     options?: { required?: boolean },
   ): string | undefined;
   readType(value: unknown): string;
   readStatus(value: unknown): string;
   /** 有效的成員 id；沒填是 null */
-  readPerson(
-    people: People,
-    id: unknown,
-    label: string,
-  ): Promise<string | null>;
+  readPerson(people: People, id: unknown, label: string): string | null;
   /** 要附的檔案（先上傳好的 fileIds）；沒帶是 null */
   readFiles(
     me: Person,

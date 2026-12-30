@@ -1,4 +1,4 @@
-import { CARD_TYPES } from './cards.js';
+import { CARD_TYPES } from './card-fields.ts';
 import { ROLES } from './roles.js';
 import { validateV2Step, validateV2Flow, flowHealth, copyToV2, settingKey, hasV2 } from './flow-v2.js';
 import { compileText, readLines } from './flow-judge.js';

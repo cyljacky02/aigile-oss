@@ -225,7 +225,7 @@ export function cardSuggestions({
       );
     if (type === NOTE)
       throw new ApiError(403, "HUMAN_ONLY", "人類紀錄只有人類能建立。");
-    const ownerId = await tools.readPerson(people, body.ownerId, "負責人");
+    const ownerId = tools.readPerson(people, body.ownerId, "負責人");
     if (!ownerId || ownerId === me.id)
       throw new ApiError(
         400,
@@ -245,7 +245,7 @@ export function cardSuggestions({
       ownerId,
       next: tools.readText(body, "next") ?? "",
       blocker: tools.readText(body, "blocker") ?? "",
-      waitForId: await tools.readPerson(people, body.waitForId, "等誰"),
+      waitForId: tools.readPerson(people, body.waitForId, "等誰"),
       criteria: tools.readText(body, "criteria") ?? "",
     };
   }
@@ -272,7 +272,7 @@ export function cardSuggestions({
         "USE_DECIDE",
         "決策卡片要由決策者決定，不能建議直接完成。",
       );
-    const waitForId = await tools.readPerson(people, body.waitForId, "等誰");
+    const waitForId = tools.readPerson(people, body.waitForId, "等誰");
     return { card, payload: { to, waitForId } };
   }
 
@@ -387,9 +387,9 @@ export function cardSuggestions({
         throw invalid(`project 需為：${projectsOf(me).join("、")}`);
     }
     if (body.ownerId !== undefined)
-      fields.ownerId = await tools.readPerson(people, body.ownerId, "負責人");
+      fields.ownerId = tools.readPerson(people, body.ownerId, "負責人");
     if (body.waitForId !== undefined)
-      fields.waitForId = await tools.readPerson(people, body.waitForId, "等誰");
+      fields.waitForId = tools.readPerson(people, body.waitForId, "等誰");
     const { type, ownerId = null, waitForId = null } = fields;
     const at = nowIso();
     const { card, silent } = await tools.addCard(

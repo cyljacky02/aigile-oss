@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { appRoots, BYPASS, writesCardState } from './card-state-guard.mjs';
 import { edit, insert, moveColumn, transition } from '../src/card-state.js';
-import { CARD_STATUSES } from '../src/cards.js';
+import { CARD_STATUSES } from '../src/card-fields.ts';
 import { pgAdapter } from '../src/db-pg.js';
 import { emptySchema, openTestDb } from './test-db.js';
 

@@ -342,7 +342,7 @@ export function projectBoard({
     return (await db.run(text, ...args)).changes;
   }
 
-  // ---------- cards.js 用 ----------
+  // ---------- 卡片用 ----------
   async function boardsOf(list: Placed[]) {
     const boards = new Map<string, Column[]>(
       list.map(({ project }) => [project, []]),
