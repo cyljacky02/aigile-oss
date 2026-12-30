@@ -23,6 +23,7 @@ import {
   type ReadJson,
   type RequestScope,
 } from "./api.ts";
+import type { CardTools } from "./card-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import {
   app_settings,
@@ -42,7 +43,6 @@ const QUEUE = "unblockq:"; // app_settings 的鍵：還沒送出的「前置卡�
 const MAX_CHAIN = 2000;
 
 type Card = typeof cards.$inferSelect;
-type CardKey = Pick<Card, "seq" | "project" | "proj_no">;
 /** 背景工作沒有請求，傳空的 */
 type Scope = Partial<RequestScope>;
 interface LinkedCard {
@@ -83,16 +83,10 @@ interface Deps {
       project: string | null;
     },
   ): Promise<{ message: { messageId: string } }>;
-  /** cards.js 的卡片共用函式，那一塊搬到 TypeScript 時一起整理 */
-  tools: {
-    keyOf(card: CardKey): string;
-    /** 去掉標題開頭的 [專案] */
-    plainTitle(title: string): string;
-    personRef(people: People, id: string | null): object | null;
-    /** 用卡號找；看不到的當成找不到 */
-    load(id: string, me: Person): Promise<Card>;
-    canEdit(me: Person, card: Card): boolean;
-  };
+  tools: Pick<
+    CardTools,
+    "keyOf" | "plainTitle" | "personRef" | "load" | "canEdit"
+  >;
 }
 
 const isClosed = ({ status }: Pick<Card, "status">) => CLOSED.includes(status);
