@@ -10,6 +10,7 @@ import {
   type ReadJson,
   type RequestScope,
 } from "./api.ts";
+import type { CardTools } from "./card-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import {
   card_log,
@@ -50,67 +51,6 @@ interface Notice {
   ids: (string | null | undefined)[];
 }
 
-/** cards.js 的卡片共用函式，那一塊搬到 TypeScript 時一起整理 */
-interface CardTools {
-  keyOf(card: Pick<Card, "seq" | "project" | "proj_no">): string;
-  view(card: Card, people: People): object;
-  personRef(people: People, id: string | null | undefined): object | null;
-  /** 用卡號找；看不到的當成找不到 */
-  load(id: string, me: Person): Promise<Card>;
-  /** 讀一個文字欄位並檢查長度；沒帶是 undefined */
-  readText(
-    body: Record<string, unknown>,
-    field: string,
-    options?: { required?: boolean },
-  ): string | undefined;
-  readType(value: unknown): string;
-  readStatus(value: unknown): string;
-  /** 有效的成員 id；沒填是 null */
-  readPerson(
-    people: People,
-    id: unknown,
-    label: string,
-  ): Promise<string | null>;
-  canEdit(me: Person, card: Card): boolean;
-  /** 流程管狀態的卡不能手動改 */
-  assertManualStatus(card: Card, to: string): Promise<void>;
-  statusChange(
-    card: Card,
-    to: string,
-    me: Person,
-    at: string,
-  ): { sets: Partial<Card>; logs: string[] };
-  /** 版本相符才存，並寫紀錄 */
-  save(
-    card: Card,
-    sets: Partial<Card>,
-    logs: string[],
-    me: Person,
-    at: string,
-  ): Promise<void>;
-  /** 新增卡片、給專案卡號、套流程。silent：流程自己會通知 */
-  addCard(
-    row: Partial<Card>,
-    me: Person,
-  ): Promise<{ card: Card; silent: boolean }>;
-  notify(
-    ctx: RequestScope,
-    me: Person,
-    card: Card,
-    ids: Notice["ids"],
-    summary: string,
-    key: string,
-  ): Promise<void>;
-  /** 結案或重開之後的連動：通知等它的卡、子卡 */
-  afterStatus(
-    ctx: RequestScope,
-    me: Person,
-    card: Card,
-    before: string,
-    after: string,
-  ): Promise<unknown>;
-  noteReadOnly(): ApiError;
-}
 interface Deps {
   orm: Orm;
   readJson: ReadJson;

@@ -26,7 +26,7 @@ const open = [];
 function interruptible(raw) {
   let next = null;
   const pause = async statements => {
-    if (!next || !statements.some(([sql]) => next.pattern.test(sql))) return;
+    if (!next || !statements.some(([sql]) => next.pattern.test((sql.text ?? sql).replaceAll('"', '')))) return;
     const { work } = next;
     next = null;
     await work();
@@ -38,6 +38,7 @@ function interruptible(raw) {
       ...raw,
       async get(sql, ...args) { await pause([[sql]]); return raw.get(sql, ...args); },
       async all(sql, ...args) { await pause([[sql]]); return raw.all(sql, ...args); },
+      async query(sql, ...args) { await pause([[sql]]); return raw.query(sql, ...args); }, // Drizzle 的讀取；寫入走 batch
       async batch(statements, ...rest) { await pause(statements); return raw.batch(statements, ...rest); },
     },
   };
@@ -58,7 +59,7 @@ async function restoreLock(name, extra) {
   assert.equal(await fails('someone'), 4);
   assert.equal((await login('someone', 'wrong-pass-1')).body.error.code, 'ACCOUNT_LOCKED');
 
-  before(/INSERT INTO login_fails[\s\S]*RETURNING/, async () => {
+  before(/INSERT INTO login_fails[\s\S]*RETURNING/i, async () => {
     const started = await call(admin.token, '/api/admin/restore/begin', 'POST', { format: 'aigile-backup', formatVersion: 1, appVersion: APP_VERSION });
     assert.equal(started.status, 200, JSON.stringify(started.body));
   });
@@ -102,7 +103,7 @@ async function workspaceFence() {
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.ok(Number.isInteger(first.body.noteId), '拿得到新紀錄的編號');
 
-  before(/INSERT INTO card_log[\s\S]*RETURNING/, () => raw.run('DELETE FROM app_settings WHERE key = ?', CLAIM_ACTIVATION_KEY));
+  before(/INSERT INTO card_log[\s\S]*RETURNING/i, () => raw.run('DELETE FROM app_settings WHERE key = ?', CLAIM_ACTIVATION_KEY));
   const late = await note('after');
   assert.ok(!waiting(), '有在寫入前讓啟用失效');
   assert.equal(await saved('after'), 0, '啟用失效後不能再寫入次工作區');

@@ -13,6 +13,7 @@ import {
   type Viewer,
 } from "./api.ts";
 import * as cardState from "./card-state.js";
+import type { CardTools } from "./card-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import {
   card_flows,
@@ -78,13 +79,7 @@ interface Deps {
     ctx: Scope,
     me: Person,
   ): Promise<{ flowV2?: { state?: { pickParent?: unknown } } } | null>;
-  /** cards.js 的卡片共用函式，那一塊搬到 TypeScript 時一起整理 */
-  tools: {
-    keyOf(card: Pick<Card, "seq" | "project" | "proj_no">): string;
-    personRef(people: People, id: string | null): object | null;
-    /** 用卡號找；看不到的當成找不到 */
-    load(id: string, me: Person): Promise<Card>;
-  };
+  tools: Pick<CardTools, "keyOf" | "personRef" | "load">;
 }
 
 const conflict = (message: string) =>

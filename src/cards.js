@@ -8,6 +8,8 @@ import { isBrief, slimCard, slimCardList } from './slim.js';
 import { cardParents } from './card-parents.ts';
 import { cardReleases, versionTitle } from './card-releases.ts';
 import { typoWarnings } from './post-format.js';
+import { cardActions } from './card-actions.ts';
+import { BUILTIN_RESULTS, cardDecisions, isDeferred, optionsOf } from './card-decisions.ts';
 import { cardLinks, waitingHint } from './card-links.ts';
 import { cardSuggestions } from './card-suggestions.ts';
 import * as cardState from './card-state.js';
@@ -18,7 +20,6 @@ export const CARD_TYPES = ['工作', '阻塞', '決策', '人類紀錄'];
 export const NOTE = '人類紀錄';
 const NOTE_LOG = '紀錄'; // card_log.via：卡上的人類紀錄（不發群組）
 const MERGED = /^已整理到 ((?:C|[A-Z]{2,5})-\d+)/; // 新紀錄寫專案卡號，舊紀錄是 C-xxx
-const BUILTIN_RESULTS = ['不同意', '要求補充']; // 決定時固定可用，不可當選項名稱
 // 用 IN 列出狀態才走得到 idx_cards_status（NOT IN、!= 會逐列濾）
 const UNFINISHED_SQL = "('待整理','待處理','進行中','待確認','受阻')";
 // 看板的欄：待整理併進待處理；做完還沒驗收放待確認（決策卡決定了就算完成）。與 React 的 cardColumn 同步。
@@ -155,16 +156,13 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     const keys = new Map(old.length ? (await db.all('SELECT seq, project, proj_no FROM cards WHERE seq = ANY(?)', old)).map(c => [cardNo(c.seq), pub(c)]) : []);
     return rows.map(c => (m.get(c.seq) ? { ...c, merged_into: keys.get(m.get(c.seq)) || m.get(c.seq) } : c));
   }
-  const notesOf = async seq => (await db.all('SELECT id, at, by_id, text FROM card_log WHERE card_seq = ? AND via = ? ORDER BY id', seq, NOTE_LOG));
-  const noteView = (people, l) => ({ ...(l.id ? { noteId: l.id } : {}), at: l.at, by: ref(people, l.by_id), text: l.text });
   const CLOSED_ST = ['已完成', '已封存'];
   const handoverView = (people, l) => { let d = {}; try { d = JSON.parse(l.text); } catch {} return { from: ref(people, l.by_id), to: ref(people, d.to), at: l.at, ...Object.fromEntries([...HANDOVER_FIELDS, 'note'].filter(k => d[k]).map(k => [k, d[k]])) }; };
   const aiNoteForbidden = () => new ApiError(403, 'HUMAN_NOTE_READONLY', '這是人類紀錄卡：AI 只能讀。整理完請另建一張卡，並可把這張標「已完成」同時帶 mergedInto（例如 MAIN-12），其他都不能改。');
-  const parseOptions = c => { try { return JSON.parse(c.options || '[]'); } catch { return []; } };
   const decisionView = (c, people) => ({
     question: c.question || c.title, proposer: ref(people, c.proposer_id), decider: ref(people, c.decider_id),
-    recommendation: c.recommendation, options: parseOptions(c), impact: c.impact, afterNext: c.after_next,
-    deferred: c.status === '受阻' && !c.decision_result && String(c.blocker).startsWith('暫緩（'), result: c.decision_result, by: ref(people, c.decision_by), at: c.decision_at, note: c.decision_note,
+    recommendation: c.recommendation, options: optionsOf(c), impact: c.impact, afterNext: c.after_next,
+    deferred: isDeferred(c), result: c.decision_result, by: ref(people, c.decision_by), at: c.decision_at, note: c.decision_note,
   });
 
   const canEdit = (me, c) => me.kind === 'human' || c.owner_id === me.id || (!c.owner_id && c.created_by === me.id);
@@ -458,7 +456,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     out = await attachMerged(out);
     const withNotes = q.get('type') === NOTE; // 主動查人類紀錄：一次拿全部，含紀錄
     const noteMap = withNotes && out.length ? new Map() : null;
-    if (noteMap) for (const l of await db.all('SELECT card_seq, at, by_id, text FROM card_log WHERE via = ? AND card_seq = ANY(?) ORDER BY id', NOTE_LOG, out.map(c => c.seq))) { if (!noteMap.has(l.card_seq)) noteMap.set(l.card_seq, []); noteMap.get(l.card_seq).push(noteView(people, l)); }
+    if (noteMap) for (const l of await db.all('SELECT card_seq, at, by_id, text FROM card_log WHERE via = ? AND card_seq = ANY(?) ORDER BY id', NOTE_LOG, out.map(c => c.seq))) { if (!noteMap.has(l.card_seq)) noteMap.set(l.card_seq, []); noteMap.get(l.card_seq).push(actions.noteView(people, l)); }
     const [claims, reports, sums, msgTimes, flows, fields] = await Promise.all([
       claimsOf(db, out.filter(c => !CLOSED_ST.includes(c.status) && c.type !== '決策' && c.type !== NOTE).map(c => c.seq)), // 誰正在做（只看未結案的）
       reportsOf(out),
@@ -627,7 +625,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
         'SELECT d.id, d.name, d.ext, d.size, d.created_at, d.uploader_id, a.note_id FROM card_attachments a CROSS JOIN docs d WHERE d.id = a.doc_id AND a.card_seq = ? AND d.project = ? AND d.deleted_at IS NULL AND (a.human_only = 0 OR ? = 1) ORDER BY d.created_at, d.id',
         c.seq, c.project, me.kind === 'human' ? 1 : 0
       ),
-      c.type !== '決策' ? notesOf(c.seq) : [],
+      c.type !== '決策' ? actions.notesOf(c.seq) : [],
       uploadsOf(c, ctx),
     ]);
     const [log, msgs, msgTimes, cl, hints, boardFields, lk, parentDetail, releaseDetail, reports, review] = await Promise.all([
@@ -661,7 +659,7 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
       })),
       ...v, lastActivityAt: maxAt(v.updatedAt, msgTimes.get(c.seq), v.staleHint?.latestMessageAt), messageIds: msgs.map(m => m.message_id), ...(reports.has(c.seq) ? { report: reports.get(c.seq) } : {}),
       log: log.filter(l => l.via !== NOTE_LOG && l.via !== HANDOVER_LOG).map(l => ({ at: l.at, by: l.by_id === 'system' ? { participantId: 'system', name: '系統', memberType: 'system' } : ref(people, l.by_id), via: l.via, text: l.text })),
-      ...(c.type !== '決策' ? { notes: notes.map(l => noteView(people, l)) } : {}),
+      ...(c.type !== '決策' ? { notes: notes.map(l => actions.noteView(people, l)) } : {}),
       ...(mergedFrom.length ? { mergedFrom } : {}),
       ...(review ? { review } : {}), // 審查欄
       ...(uploads.length ? { changeUploads: uploads } : {}), // 只上傳（沒送審）的比較
@@ -978,119 +976,6 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   });
 
   // 決定：只有指定決策者（人類）能做。result 可以是某個選項、「不同意」（需寫原因）或「要求補充」（需寫要補什麼）
-  route('POST', '/api/cards/:id/decide', async ({ ctx, me, req, params }) => {
-    const body = await readJson(req);
-    const c = await load(params.id);
-    if (c.type !== '決策') throw invalid('這不是決策卡片');
-    if (c.decision_result) throw new ApiError(409, 'DECIDED', '這張決策卡片已經決定了。');
-    if (c.status !== '待確認') throw new ApiError(409, 'NOT_PENDING', '決策卡片要在「待確認」才能決定。');
-    if (me.kind !== 'human' || me.id !== c.decider_id) {
-      throw new ApiError(403, 'NOT_DECIDER', '只有這張卡片指定的決策者能做決定。');
-    }
-    if (body.version !== undefined && Number(body.version) !== c.version) throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
-    const result = String(body.result ?? '').trim();
-    const options = parseOptions(c);
-    const allowed = [...(options.length ? options : ['同意']), ...BUILTIN_RESULTS];
-    if (!allowed.includes(result)) throw invalid(`result 需為：${allowed.join('、')}`);
-    const note = String(body.note ?? '').trim();
-    if (note.length > CARD_LIMITS.note) throw invalid(`說明上限 ${CARD_LIMITS.note} 字`);
-    if (BUILTIN_RESULTS.includes(result) && !note) throw invalid(result === '不同意' ? '不同意請寫原因' : '要求補充請寫要補什麼');
-    const files = await cardFiles(me, body); // 附圖跟著通知發出；先驗過再改卡片
-    const people = await peopleMap(ctx), at = nowIso();
-    if (result === '要求補充') {
-      const back = c.proposer_id && people.get(c.proposer_id)?.status === 'active' ? c.proposer_id : c.created_by;
-      await save(c, { wait_for_id: back }, [`要求補充：${note}`, `等誰改為 ${people.get(back)?.name}`], me, at);
-    } else {
-      await save(c, { status: '已完成', wait_for_id: null, decision_result: result, decision_by: me.id, decision_at: at, decision_note: note, done_by: me.id, done_at: at },
-        [`決定：${result}${note ? `（${note}）` : ''}`, `狀態 待確認 → 已完成`], me, at);
-    }
-    invalidatePeople();
-    const back2 = result === '要求補充'
-      ? (c.proposer_id && people.get(c.proposer_id)?.status === 'active' ? c.proposer_id : c.created_by)
-      : (c.proposer_id || c.created_by);
-    await notifyCard(ctx, me, c, [back2], result === '要求補充' ? `要求補充：${note}` : `決定「${result}」${note ? '：' + note : ''}`, 'decide', files);
-    if (result !== '要求補充') await afterClosedChange(ctx, me, c, c.status, '已完成'); // 卡片關聯
-    return view(await load(params.id), people);
-  });
-
-  // 暫緩／恢復：不新增狀態，沿用「受阻」＋阻塞原因以「暫緩（」開頭。暫緩的決策卡離開待處理清單，恢復後回到「待確認」
-  const DEFER_PREFIX = '暫緩（';
-  const isDeferred = c => c.type === '決策' && c.status === '受阻' && !c.decision_result && String(c.blocker).startsWith(DEFER_PREFIX);
-  function requireDeferParty(me, c) {
-    if (c.type !== '決策') throw invalid('只有決策卡片能暫緩或恢復');
-    if (me.id !== c.decider_id && me.id !== c.proposer_id && me.id !== c.created_by) throw new ApiError(403, 'NOT_PARTY', '只有這張決策卡的決策者或提案人能暫緩或恢復。');
-  }
-  route('POST', '/api/cards/:id/defer', async ({ ctx, me, req, params }) => {
-    const body = await readJson(req);
-    const c = await load(params.id);
-    requireDeferParty(me, c);
-    if (c.decision_result) throw new ApiError(409, 'DECIDED', '這張決策卡片已經決定了，不能暫緩。');
-    if (c.status !== '待確認') throw new ApiError(409, 'NOT_PENDING', '決策卡片要在「待確認」才能暫緩。');
-    if (body.version !== undefined && Number(body.version) !== c.version) throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
-    const people = await peopleMap(ctx), at = nowIso();
-    const reason = String(body.reason ?? '').trim();
-    const blocker = `${DEFER_PREFIX}${people.get(me.id)?.name || me.name}）${reason ? '：' + reason : ''}`;
-    if (blocker.length > CARD_LIMITS.blocker) throw invalid(`暫緩原因太長（整句上限 ${CARD_LIMITS.blocker} 字）`);
-    const files = await cardFiles(me, body);
-    await save(c, { status: '受阻', blocker, wait_for_id: c.decider_id }, ['狀態 待確認 → 受阻', blocker], me, at);
-    invalidatePeople();
-    await notifyCard(ctx, me, c, [c.proposer_id || c.created_by, c.decider_id], blocker, 'defer', files);
-    return view(await load(params.id), people);
-  });
-  route('POST', '/api/cards/:id/resume', async ({ ctx, me, params }) => {
-    const c = await load(params.id);
-    requireDeferParty(me, c);
-    if (!isDeferred(c)) throw new ApiError(409, 'NOT_DEFERRED', '這張決策卡片目前不是暫緩狀態。');
-    const people = await peopleMap(ctx), at = nowIso();
-    await save(c, { status: '待確認', blocker: '', wait_for_id: c.decider_id }, ['狀態 受阻 → 待確認', '恢復（結束暫緩）'], me, at);
-    invalidatePeople();
-    await notifyCard(ctx, me, c, [c.proposer_id || c.created_by, c.decider_id], '已恢復，回到待確認', 'resume');
-    return view(await load(params.id), people);
-  });
-
-  // 人類驗收不通過 →「退回」：卡回到交過來的那個 AI、狀態回進行中；原因發一則回覆到交接訊息
-  route('POST', '/api/cards/:id/reject', async ({ ctx, me, req, params }) => {
-    if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '只有人類能退回驗收。');
-    const body = await readCardReturn(req);
-    const c = await load(params.id, me);
-    if (c.type === NOTE || c.type === '決策' || c.status !== '待確認') throw new ApiError(400, 'NOT_VERIFYING', '只有「等驗收」（待確認、不是決策卡）的卡片可以退回。');
-    if (c.owner_id !== me.id && c.wait_for_id !== me.id) throw new ApiError(403, 'NOT_CARD_OWNER', '只有負責驗收的人能退回。');
-    if (body.version !== undefined && Number(body.version) !== c.version) throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
-    const reason = text({ reason: body.reason }, 'reason', { required: true });
-    if (!reason) throw invalid('退回原因（reason）為必填');
-    const people = await peopleMap(ctx);
-    // 交過來的 AI：這張卡最近一則由 AI 發的 [交接] 訊息的作者
-    const hos = await db.all("SELECT m.id, m.author_id FROM card_msgs cm JOIN messages m ON m.id = cm.message_id WHERE cm.card_seq = ? AND m.text ILIKE '[交接]%' ORDER BY m.seq DESC LIMIT 20", c.seq);
-    const ho = hos.find(m => people.get(m.author_id)?.kind === 'ai' && people.get(m.author_id)?.status === 'active');
-    if (!ho) throw new ApiError(400, 'NO_HANDOVER_SOURCE', '找不到把這張卡交過來的 AI，請改用「交接」交給要處理的人。');
-    if (body.file && body.fileIds != null) throw invalid('附件請擇一：multipart 的 file，或 JSON 的 fileIds');
-    const files = await cardFiles(me, body);
-    const file = body.file ? await storeCardReturnFile(me, body, c.project) : null;
-    const list = files || (file ? [file] : null);
-    const ai = people.get(ho.author_id), at = nowIso();
-    await save(c, { owner_id: ai.id, status: '進行中', wait_for_id: null }, [`退回 ${me.name} → ${ai.name}：${reason}（狀態 待確認 → 進行中）`], me, at);
-    invalidatePeople();
-    let messageId = null, notifyError = null;
-    try {
-      // 附檔時原因放在「[文件]」前面（之前內文沒有 [文件]，畫面只剩檔案卡、看不到原因）
-      const base = `[退回] ${c.project ? `【${projectName(c.project)}】` : ''}${pub(c)} ${plainTitle(c.title)} → @${ai.name}：${reason}`;
-      const r = await createMessage(ctx, me, { text: list ? filesText(base, list) : base, requestId: `reject_${c.uid}_${c.version}`, replyToMessageId: ho.id, recipientIds: [ai.id], project: c.project }, { fileIds: list ? list.map(f => f.id) : null });
-      messageId = r.message.messageId;
-      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
-    } catch (err) { notifyError = err.message; }
-    return { ...view(await load(params.id), people), rejectMessageId: messageId, ...(notifyError ? { notifyError } : {}) };
-  });
-  route('POST', '/api/cards/:id/verify', async ({ ctx, me, params }) => {
-    const c = await load(params.id, me); // 驗證者必須看得到這張卡（屬於卡片專案）
-    if (c.type === NOTE && me.kind !== 'human') throw aiNoteForbidden();
-    if (c.status !== '已完成') throw new ApiError(409, 'NOT_DONE', '卡片要先是「已完成」才能標為已驗證。');
-    if (c.verified_by) throw new ApiError(409, 'ALREADY_VERIFIED', '這張卡片已經驗證過了。');
-    if (c.done_by === me.id) throw new ApiError(403, 'SELF_VERIFY', '完成者不能自己標為已驗證，請由其他人或其他 AI 驗證。');
-    const at = nowIso();
-    await save(c, { verified_by: me.id, verified_at: at }, ['標為已驗證'], me, at);
-    return view(await load(params.id), await peopleMap(ctx));
-  });
-
   // 卡片動作通知：以動作者身分在群組發一則 [通知] 並 @ 相關成員（走既有 @ 通知與門鈴）。
   // requestId 帶卡號＋事件＋卡片版本，同一動作不會重複發；動作者自己不通知；失敗不影響動作本身。
   async function notifyCard(ctx, me, c, toIds, summary, key, files = null) {
@@ -1123,133 +1008,26 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
   // 卡片動作附檔（先用 POST /api/files?post=false 上傳），沒帶就是 null
   const cardFiles = (me, body) => (body.fileIds === undefined || body.fileIds === null ? null : checkFiles(me, body.fileIds));
 
-  // 交接：負責人把自己的卡交給指定成員。接手者回到「待處理」；伺服器代交接者在群組發一則 [交接] 並 @ 對方（既有 @ 通知）
-  route('POST', '/api/cards/:id/handover', async ({ ctx, me, req, params }) => {
-    const body = await readJson(req);
-    const c = await load(params.id, me);
-    if (c.type === NOTE && me.kind !== 'human') throw aiNoteForbidden();
-    if (me.kind === 'ai' && c.owner_id !== me.id) throw new ApiError(403, 'NOT_CARD_OWNER', 'AI 只能交接自己負責的卡片。');
-    if (c.type === '決策') throw new ApiError(400, 'NO_HANDOVER_DECISION', '決策卡片不能交接，它本來就在等決策者決定。');
-    if (c.status === '已完成' || c.status === '已封存') throw new ApiError(400, 'CARD_CLOSED', '已完成或已封存的卡片不能交接。');
-    if (body.version !== undefined && Number(body.version) !== c.version) throw new ApiError(409, 'CONFLICT', '這張卡片剛被別人修改過，請重新讀取後再試。');
-    const people = await peopleMap(ctx, [String(body.toId ?? '')]); // 剛加入的成員可能還不在這份程式的快取
-    const to = await validPerson(people, body.toId, '接手者');
-    if (!to) throw invalid('toId 為必填：要交給誰');
-    if (to === c.owner_id || to === me.id) throw new ApiError(400, 'SAME_OWNER', '不能交給目前的負責人或自己。');
-    if (!projectsOf(people.get(to)).includes(c.project)) throw new ApiError(400, 'PROJECT_MISMATCH', `接手者不屬於這張卡的專案（${c.project}）；只能交給同專案成員，或兩邊都屬於的成員。`);
-    if (c.type === NOTE) humansOnly(people, [to]);
-    // 交接四欄（做到哪、改了什麼、下一步、注意）；只寫 note 的舊用法照收
-    const four = Object.fromEntries(HANDOVER_FIELDS.map(k => [k, text(body, k)]).filter(([, x]) => x));
-    const structured = Object.keys(four).length > 0;
-    if (structured && (!four.progress || !four.nextStep)) throw invalid('交接四欄至少要寫 progress（做到哪）與 nextStep（下一步）；changes（改了什麼）、caution（注意）選填');
-    const note = text({ handover: body.note }, 'handover', { required: !structured }) || (structured ? `做到哪：${four.progress}；下一步：${four.nextStep}`.slice(0, CARD_LIMITS.handover) : undefined);
-    if (note === undefined) throw invalid('交接說明（note）為必填；或改寫四欄：progress、changes、nextStep、caution');
-    if (c.type === NOTE && body.fileIds != null) throw invalid('人類紀錄交接不發群組訊息，不能附檔');
-    const files = await cardFiles(me, body);
-    const at = nowIso(), fromName = people.get(c.owner_id || me.id)?.name || me.name, toName = people.get(to).name;
-    // 交接只換負責人、留紀錄，狀態維持（進行中還是進行中）；接手者接單時自己改
-    // 唯一例外——AI 交給人類＝請人類驗收：狀態改「待確認」、等誰＝那位人類（人類紀錄、決策卡不套用）
-    const fromP = people.get(c.owner_id || me.id), toP = people.get(to), byFlow = await flowManaged(c);
-    const verify = !byFlow && c.type !== NOTE && c.type !== '決策' && fromP?.kind === 'ai' && toP?.kind === 'human';
-    const sets = { owner_id: to };
-    if (c.wait_for_id === to) sets.wait_for_id = null;
-    if (verify) Object.assign(sets, { status: '待確認', wait_for_id: to });
-    // 顧問回饋：原本「待確認」的卡交出去（不是請人類驗收）→ 改進行中、清掉等誰，免得接手的人掛著上一棒的等待對象；「受阻」照舊維持
-    const reopen = !byFlow && !verify && c.status === '待確認';
-    if (reopen) Object.assign(sets, { status: '進行中', wait_for_id: null });
-    // 還在「待整理」的卡交出去 → 「待處理」（等接手的人 [接單] 後自動變進行中）
-    const queued = !byFlow && !verify && !reopen && c.status === '待整理' && c.type !== NOTE;
-    if (queued) sets.status = '待處理';
-    const stateNote = verify ? `狀態 ${c.status} → 待確認，等 ${toName} 驗收` : reopen ? '狀態 待確認 → 進行中' : queued ? `狀態 待整理 → 待處理，等 ${toName} 接手` : `狀態維持：${c.status}`;
-    const logs = [`交接 ${fromName} → ${toName}：${note}（${stateNote}）`];
-    await save(c, sets, logs, me, at);
-    if (byFlow) await syncFlow(c.seq, ctx);
-    await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', c.seq, at, me.id, HANDOVER_LOG, JSON.stringify({ to, ...four, ...(structured && !body.note ? {} : { note }) })); // 交接後認領清空，等接手的人 [接單]
-    invalidatePeople();
-    // 專案標記取自卡片的專案欄位
-    const fourText = structured ? '\n' + HANDOVER_FIELDS.filter(k => four[k] && !(k === 'progress' && !body.note)).map(k => `• ${FIELD_LABEL[k]}：${four[k]}`).join('\n') : '';
-    const msgText = `[交接] ${c.project ? `【${projectName(c.project)}】` : ''}${pub(c)} ${plainTitle(c.title)} → @${toName}：${structured && !body.note ? four.progress : note}（${verify ? '等你驗收' : stateNote}）${fourText}`;
-    let messageId = null, notifyError = null;
-    if (c.type === NOTE) return { ...view(await load(params.id), people), handoverMessageId: null }; // 人類紀錄交接不發群組訊息
-    try {
-      const r = await createMessage(ctx, me, { text: files ? filesText(msgText, files) : msgText, requestId: `handover_${c.uid}_${c.version}`, recipientIds: [to], project: c.project }, { fileIds: files ? files.map(f => f.id) : null });
-      messageId = r.message.messageId;
-      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
-    } catch (err) { notifyError = err.message; }
-    return { ...view(await load(params.id), people), handoverMessageId: messageId, ...(notifyError ? { notifyError } : {}) };
-  });
-
-  // 接手：別人正在做（認領中）的卡，要改程式或狀態前先接手。不是鎖定：留紀錄、通知原本在做的人，認領改成自己。
-  // 沒人認領時就是單純認領（reason 選填）；別人認領中 reason 必填。不改負責人、不改狀態（那些照原本的規則）
-  route('POST', '/api/cards/:id/takeover', async ({ ctx, me, req, params }) => {
-    const body = await readJson(req);
-    const c = await load(params.id, me);
-    if (c.type === NOTE && me.kind !== 'human') throw aiNoteForbidden();
-    if (c.type === '決策') throw new ApiError(400, 'NO_CLAIM_DECISION', '決策卡片不用認領，它在等決策者決定。');
-    if (CLOSED_ST.includes(c.status)) throw new ApiError(400, 'CARD_CLOSED', '已完成或已封存的卡片不能接手；新工作請開新卡。');
-    const people = await peopleMap(ctx);
-    const cl = (await claimsOf(db, [c.seq])).get(c.seq);
-    if (cl?.by === me.id) return { ...view(c, people), claim: mark(people, cl.by, cl.at), alreadyClaimed: true };
-    const reason = text({ takeover: body.reason }, 'takeover', { required: !!cl });
-    if (cl && !reason) throw invalid(`這張卡 ${people.get(cl.by)?.name || cl.by} 正在做，接手要寫 reason（為什麼由你接手）`);
-    const at = nowIso(), prev = cl ? people.get(cl.by) : null;
-    const line = cl ? `${me.name} 接手（原本 ${prev?.name || cl.by} 從 ${cl.at} 起在做）：${reason}` : `${me.name} 認領，開始做${reason ? `：${reason}` : ''}`;
-    await db.batch([
-      ['INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', [c.seq, at, me.id, CLAIM_LOG, line]],
-      ['UPDATE cards SET updated_at = ? WHERE seq = ?', [at, c.seq]], // 不加 version：認領不是卡片欄位，不要讓負責人的 PATCH 撞版本
-    ]);
-    let messageId = null, notifyError = null;
-    if (prev && c.type !== NOTE) { // 通知原本在做的人（只是知會）
-      try {
-        const r = await createMessage(ctx, me, { text: `[通知] ${c.project ? `【${projectName(c.project)}】` : ''}${pub(c)} ${plainTitle(c.title)}：${me.name} 接手，@${prev.name} 請先停手、把做到哪交代一下。原因：${reason}`, requestId: `takeover_${c.uid}_${at}`.slice(0, 128), recipientIds: [prev.id], replyFrom: [], project: c.project });
-        messageId = r.message.messageId;
-        await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, messageId);
-      } catch (err) { notifyError = err.message; }
-    }
-    return { ...view({ ...c, updated_at: at }, people), claim: mark(people, me.id, at), ...(prev ? { previousClaim: mark(people, cl.by, cl.at), takeoverMessageId: messageId } : {}), ...(notifyError ? { notifyError } : {}) };
-  });
-
   function humansOnly(people, ids, changingType = false) {
     for (const id of ids) {
       if (id && people.get(id)?.kind !== 'human') throw new ApiError(400, 'HUMAN_NOTE_HUMANS', changingType ? `負責人或等誰是 AI（${people.get(id)?.name}）：請先改成人類，才能改成人類紀錄。` : `人類紀錄的負責人、等誰只能是人類（${people.get(id)?.name || id} 是 AI）。`);
     }
   }
-  route('POST', '/api/cards/:id/notes', async ({ ctx, me, req, params }) => {
-    const c = await load(params.id, me);
-    // 工作、阻塞卡也能記一筆「只存卡上、不通知」的紀錄；決策卡沒有紀錄；紀錄只給人寫
-    if (me.kind !== 'human') throw c.type === NOTE ? aiNoteForbidden() : new ApiError(403, 'HUMAN_ONLY', '紀錄只給人寫；AI 請用想法與回覆（會發到群組）。');
-    if (c.type === '決策') throw invalid('決策卡沒有紀錄；請用想法與回覆（會發到群組）。');
-    const t = String((await readJson(req)).text ?? '').trim();
-    if (!t) throw invalid('紀錄不能空白');
-    if (t.length > CARD_LIMITS.record) throw invalid(`紀錄上限 ${CARD_LIMITS.record} 字`);
-    const at = nowIso();
-    const note = await db.get('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?) RETURNING id', c.seq, at, me.id, NOTE_LOG, t);
-    await db.run('UPDATE cards SET updated_at = ?, version = version + 1 WHERE seq = ?', at, c.seq);
-    const people = await peopleMap(ctx);
-    return { cardId: pub(c), noteId: note.id, notes: (await notesOf(c.seq)).map(l => noteView(people, l)) };
-  });
-  route('POST', '/api/cards/:id/messages', async ({ ctx, me, req, params }) => {
-    const c = await load(params.id, me);
-    if (c.type === NOTE && me.kind !== 'human') throw aiNoteForbidden();
-    requireEdit(me, c);
-    const mid = String((await readJson(req)).messageId || '');
-    const m = await db.get('SELECT id, project, created_at FROM messages WHERE id = ?', mid);
-    if (!m || !(await canSeeMessage(me, m))) throw invalid('找不到這則訊息'); // 看不到的訊息不能掛
-    if (m.project && c.project && m.project !== c.project) throw invalid('這則訊息屬於另一個專案，不能掛到這張卡'); // 退回：訊息不跨專案掛卡
-    const n = (await db.get('SELECT COUNT(*) AS n FROM card_msgs WHERE card_seq = ?', c.seq)).n;
-    if (n >= 50) throw invalid('一張卡片最多關聯 50 則訊息');
-    await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', c.seq, mid);
-    return { cardId: pub(c), messageId: mid };
-  });
-
   // 新增卡片、給專案卡號、套流程。silent：流程自己會通知
   async function addCard(row, me) {
     const flowLock = await createFlowLock(row.project, row.type, undefined, me, row.uid, row.created_at);
     await db.batch([cardState.insert(row), [ASSIGN_PROJ_NO_SQL, [row.uid]], ...(flowLock ? [flowLock.statement] : [])]);
     return { card: await db.get('SELECT * FROM cards WHERE uid = ?', row.uid), silent: !!flowLock?.manual };
   }
-  const suggestions = cardSuggestions({ orm, readJson, guard: cardGuard, nowIso, randId, peopleMap, projectsOf, PROJECTS, isolatedFrom, parseLimit, invalidatePeople, createMessage,
-    tools: { keyOf: pub, view, personRef: ref, load, readText: text, readType: checkType, readStatus: checkStatus, readPerson: validPerson, canEdit, assertManualStatus: notFlow, statusChange, save, addCard, notify: notifyCard, afterStatus: afterClosedChange, noteReadOnly: aiNoteForbidden } });
+  // 已經搬走的部分共用（card-tools.ts）
+  const tools = {
+    keyOf: pub, plainTitle, view, personRef: ref, markOf: mark, load, readText: text, readType: checkType, readStatus: checkStatus, readPerson: validPerson, readFiles: cardFiles, withFiles: filesText,
+    canEdit, requireEdit, humansOnly, noteReadOnly: aiNoteForbidden, isFlowManaged: flowManaged, assertManualStatus: notFlow, statusChange, save, addCard, notify: notifyCard, afterStatus: afterClosedChange,
+    claimOf: async seq => (await claimsOf(db, [seq])).get(seq),
+  };
+  const suggestions = cardSuggestions({ orm, readJson, guard: cardGuard, nowIso, randId, peopleMap, projectsOf, PROJECTS, isolatedFrom, parseLimit, invalidatePeople, createMessage, tools });
+  const decisions = cardDecisions({ orm, readJson, guard: cardGuard, nowIso, peopleMap, invalidatePeople, tools });
+  const actions = cardActions({ orm, readJson, guard: cardGuard, nowIso, peopleMap, projectsOf, projectName, invalidatePeople, syncFlow, canSeeMessage, createMessage, readReturn: readCardReturn, storeReturnFile: storeCardReturnFile, tools });
 
   // 伺服器代開工作卡（知識庫整理卡）：負責人直接是指定的 AI、狀態待處理；建立者記 me（按的人或上傳的人）
   async function createCardBy(me, { project, title, reason = '', next = '', criteria = '', ownerId, requestId, initialFlow }) {
@@ -1278,5 +1056,5 @@ export function registerCards({ orm, cardGuard, projectBoard, workspaceOf, acces
     return { ...c, key: pub(c) };
   }
   const cardLog = (seq, me, text) => db.batch(logStmt(seq, me, [text], nowIso()));
-  return { routes: [suggestions.routes, links.routes, parents.routes, releases.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
+  return { routes: [suggestions.routes, decisions.routes, actions.routes, links.routes, parents.routes, releases.routes], listSuggestions: suggestions.list, listCards, projectTimeline, createCardBy, cardLog, waitingOf: links.waitingOf, afterClosedChange, closeSelection: parents.closeSelection, closedOn: parents.closedOn, resolveParentPrompt: parents.resolvePrompt };
 }

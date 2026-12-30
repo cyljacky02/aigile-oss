@@ -10,6 +10,7 @@ import {
   type ReadJson,
   type Viewer,
 } from "./api.ts";
+import type { CardTools } from "./card-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { card_log, cards } from "./db/schema.ts";
 
@@ -31,13 +32,7 @@ interface Deps {
   assertWritable(me: Viewer, project: string | null): Promise<void>;
   /** 所有下層的卡（card-parents.ts） */
   descendants(card: Card): PromiseLike<Card[]>;
-  /** cards.js 的卡片共用函式，那一塊搬到 TypeScript 時一起整理 */
-  tools: {
-    keyOf(card: Pick<Card, "seq" | "project" | "proj_no">): string;
-    /** 用卡號找；看不到的當成找不到 */
-    load(id: string, me: Person): Promise<Card>;
-    requireEdit(me: Person, card: Card): void;
-  };
+  tools: Pick<CardTools, "keyOf" | "load" | "requireEdit">;
 }
 
 const conflict = (message: string) =>
