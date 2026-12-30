@@ -1,5 +1,15 @@
 # Fork maintenance decisions
 
+## 2026-12-30 — Agents merge the #62 pull requests
+
+The owner allowed agents to merge pull requests that move features to Hono, TypeScript and Drizzle (#62) into `main` without asking each time. All of these must hold:
+
+- every CI check passes,
+- stored data does not change and there is no migration,
+- the API behaves the same.
+
+Migrations, releases and anything outside #62 still need the owner. Reopen if one of these merges breaks something for users.
+
 ## 2026-12-30 — Hono, TypeScript and Drizzle are the target stack
 
 The owner set Hono, TypeScript and Drizzle ORM as the definitive backend stack. This is not a trial: whether to use Drizzle is not evaluated again.

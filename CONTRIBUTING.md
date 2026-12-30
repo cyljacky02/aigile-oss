@@ -65,6 +65,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 - 模組收 `orm`（`src/db/client.ts`），資料表從 `src/db/schema.ts` import。查詢直接寫在用到的地方。
 - **不能用 `db.transaction`**，也沒有開放：請求本身就是交易。Drizzle 的語句自動在裡面，一樣受還原鎖保護。
+- 清單可能很長時用 `anyOf(欄位, 清單)`，不用 `inArray`：後者每個值一個參數，超過 65,535 個會失敗。
 - 每個查詢都要 `await`，忘了的不會執行；`npm run server:check` 會擋。
 - 資料庫的錯誤包了一層，要看代碼（例如 23505）用 `databaseError(error).code`。
 - 固定幾種值的欄位在 schema 寫 `text({ enum: … })`，JSON 欄位寫 `json<內容的型別>()`。先確認資料庫裡真的只有這些值。

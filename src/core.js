@@ -5314,7 +5314,7 @@ ${ending}`;
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
     event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
     notify: notifyProjectRequests });
-  api.route('/', auditLog({ db, requireAdmin, workspaceOf }));
+  api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage, serializeMessage, randId, nowIso, refresh: invalidateTeam,
     adminRecoveryNotice, expireRecoveryFiles,
@@ -5365,7 +5365,7 @@ ${ending}`;
       if (p && roIn(p, pj)) throw new ApiError(400, 'READ_ONLY_MEMBER', `${p.name} 在「${nameOf(pj)}」是唯讀，不能當負責人、交接對象或決策者。`);
     }
   }
-  const joinApi = joinRequests({ db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
+  const joinApi = joinRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
     projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
   api.route('/', joinApi.routes);
@@ -5379,7 +5379,7 @@ ${ending}`;
     const people = await peopleMap(ctx), who = people.get(me.id);
     return workspaceAdmin(who) || platformAdmin(who) || adminOf.is(people, me) || ((await loadLeaders())[pj] || []).includes(me.id);
   };
-  api.route('/', cardTimingReports({ db, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
+  api.route('/', cardTimingReports({ orm, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
   const docsApi = registerDocs({ route, db, cardSeqByKey, cardKey, ApiError, invalid, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
     findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
@@ -5427,7 +5427,7 @@ ${ending}`;
   const cardsApi = registerCards({ projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), route: cardRoute, searchQuota, cardKey, cardSeqByKey, createMessage, readCardReturn, storeCardReturnFile, checkFiles, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, flowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, cardTemplates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, archivedCountMs: config.archivedCountMs !== undefined && config.archivedCountMs !== '' ? Number(config.archivedCountMs) : 5 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectFilter, db, ApiError, invalid, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, cardStaleHours: config.cardStaleHours, boardLimit: BOARD_LIMIT });
   route('GET', '/api/projects/:id/timeline', cardsApi.projectTimeline);
   // 審查者：設定能改的人跟知識庫一樣（管理員或這個專案的 leader）
-  pushApi = push({ db, config, readJson, requireHuman, randId, nowIso });
+  pushApi = push({ orm, config, readJson, requireHuman, randId, nowIso });
   api.route('/', pushApi.routes);
   const introsApi = memberIntros({ db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
   api.route('/', introsApi.routes);
@@ -5472,7 +5472,7 @@ ${ending}`;
     return onboardingText(base, { ...ai, token_expires_at: expires }, { consent: true, oneLine: true, tool, token });
   }
   let flowExt = null;
-  forceStopApi = forceStop({ db, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
+  forceStopApi = forceStop({ orm, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
   const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });

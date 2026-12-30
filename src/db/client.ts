@@ -1,4 +1,5 @@
 // Drizzle 的查詢入口。所有語句都經過 src/db-pg.js 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
+import { sql, type Column, type GetColumnData } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 
@@ -28,3 +29,9 @@ export function openOrm(db: { query: unknown }): Orm {
 /** Drizzle 會把資料庫的錯誤包一層，錯誤代碼（例如 23505）在裡面那個 */
 export const databaseError = (error: unknown) =>
   error instanceof DrizzleQueryError && error.cause ? error.cause : error;
+
+/** 欄位的值在清單裡。inArray 每個值用一個參數，上限 65,535 個，清單會變長的都用這個：整份只算一個參數 */
+export const anyOf = <Of extends Column>(
+  column: Of,
+  values: GetColumnData<Of, "raw">[],
+) => sql<boolean>`${column} = ANY(${sql.param(values)})`;

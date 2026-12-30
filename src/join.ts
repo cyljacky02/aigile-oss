@@ -1,6 +1,7 @@
 // 申請加入專案：專案預設開放申請（leader／管理員可以關）；同仁（只有人類）送申請；leader／管理員人工核准或拒絕，不自動加入
 // 開放設定存在 app_settings 的 join_settings（{ 專案id: { open, note } }，一列）；申請存在 join_requests 表
 // 通知用帳號通知（account_notices）：送出→該專案 leader（沒有 leader 就管理員）；結果→申請人
+import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import {
   ApiError,
@@ -17,6 +18,12 @@ import {
   type Statement,
   type Viewer,
 } from "./api.ts";
+import { anyOf, databaseError, type Orm } from "./db/client.ts";
+import {
+  account_notices as notices,
+  app_settings as settingsTable,
+  join_requests as requests,
+} from "./db/schema.ts";
 
 export type JoinSettings = Record<string, { open?: boolean; note?: string }>;
 /** 沒設過＝開放（新專案、預設專案、引導建的專案都一樣）；leader 關掉才存 open: false */
@@ -29,6 +36,8 @@ const DESCRIPTION_MAX = 100;
 type Project = Row<"projects">;
 
 interface Deps {
+  orm: Orm;
+  /** 只給 projEvent 用，它還是 SQL 文字 */
   db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
@@ -73,6 +82,7 @@ interface Deps {
 }
 
 export function joinRequests({
+  orm,
   db,
   readJson,
   randId,
@@ -99,26 +109,47 @@ export function joinRequests({
   invalidatePeople,
   liveTo,
 }: Deps) {
-  const saveSetting = (key: string, value: unknown): Statement => [
-    "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    [key, JSON.stringify(value)],
-  ];
+  function saveSetting(key: string, content: unknown) {
+    const value = JSON.stringify(content);
+    return orm
+      .insert(settingsTable)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: settingsTable.key, set: { value } });
+  }
   async function joinSettings(): Promise<JoinSettings> {
-    const row = await db
-      .get<Row<"app_settings", "value">>(
-        "SELECT value FROM app_settings WHERE key = 'join_settings'",
-      )
-      .catch(() => null);
+    const [row] = await orm
+      .select({ value: settingsTable.value })
+      .from(settingsTable)
+      .where(eq(settingsTable.key, "join_settings"))
+      .catch(() => []);
     try {
       return JSON.parse(row?.value || "{}") || {};
     } catch {
       return {};
     }
   }
-  const notice = (person: string, kind: string, detail: string): Statement => [
-    "INSERT INTO account_notices (id, participant_id, kind, detail, created_at) VALUES (?,?,?,?,?)",
-    [randId("ntc"), person, kind, detail.slice(0, 200), Date.now()],
-  ];
+  const notice = (person: string, kind: string, detail: string) => ({
+    id: randId("ntc"),
+    participant_id: person,
+    kind,
+    detail: detail.slice(0, 200),
+    created_at: Date.now(),
+  });
+  async function record(...event: Parameters<Deps["projEvent"]>) {
+    const [sql, args] = projEvent(...event);
+    await db.run(sql, ...args);
+  }
+  /** 只改還在審的；別人先處理掉就 409 */
+  async function decide(
+    id: string,
+    values: Partial<typeof requests.$inferInsert>,
+  ) {
+    const { rowCount } = await orm
+      .update(requests)
+      .set(values)
+      .where(and(eq(requests.id, id), eq(requests.status, "pending")));
+    if (!rowCount) throw decided("這個申請已經處理過了");
+  }
   const projectRow = (id: string) => projectRows().find((row) => row.id === id);
   const isAdmin = (people: People, me: Viewer) =>
     adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me);
@@ -145,10 +176,10 @@ export function joinRequests({
   const decided = (message: string) =>
     new ApiError(409, "JOIN_DECIDED", message);
   async function pendingRequest(ctx: RequestScope, me: Viewer, id: string) {
-    const request = await db.get<Row<"join_requests">>(
-      "SELECT * FROM join_requests WHERE id = ?",
-      id,
-    );
+    const [request] = await orm
+      .select()
+      .from(requests)
+      .where(eq(requests.id, id));
     if (!request) throw new ApiError(404, "NOT_FOUND", "找不到這個申請");
     const { admin } = await requireReviewer(ctx, me, request.project);
     if (request.status !== "pending")
@@ -170,12 +201,14 @@ export function joinRequests({
     const people = await peopleMap(c.get("ctx"));
     const mine = projectsOf.joined(me);
     const admin = adminOf(people);
-    const requests = await db.all<Row<"join_requests">>(
-      "SELECT * FROM join_requests WHERE participant_id = ? ORDER BY created_at DESC LIMIT 200",
-      me.id,
-    );
+    const sent = await orm
+      .select()
+      .from(requests)
+      .where(eq(requests.participant_id, me.id))
+      .orderBy(desc(requests.created_at))
+      .limit(200);
     const items = projectRows().flatMap((row) => {
-      const last = requests.find((request) => request.project === row.id);
+      const last = sent.find((request) => request.project === row.id);
       const pending = last?.status === "pending";
       const open = row.visibility === "open" || joinOpen(settings, row.id);
       if (
@@ -227,22 +260,31 @@ export function joinRequests({
           projectsOf(me).includes(id)),
     );
     if (!projects.length) return [];
-    const rows = await db.all<Row<"join_requests">>(
-      `SELECT * FROM join_requests WHERE status = 'pending' AND project = ANY(?)
-      ORDER BY created_at LIMIT 200`,
-      projects,
-    );
+    const rows = await orm
+      .select()
+      .from(requests)
+      .where(
+        and(eq(requests.status, "pending"), anyOf(requests.project, projects)),
+      )
+      .orderBy(asc(requests.created_at))
+      .limit(200);
     if (!rows.length) return [];
-    const rejected = await db.all<
-      Row<
-        "join_requests",
-        "participant_id" | "project" | "reason" | "decided_at"
-      >
-    >(
-      `SELECT participant_id, project, reason, decided_at FROM join_requests
-      WHERE status = 'rejected' AND participant_id = ANY(?) ORDER BY decided_at DESC`,
-      [...new Set(rows.map((row) => row.participant_id))],
-    );
+    const applicants = [...new Set(rows.map((row) => row.participant_id))];
+    const rejected = await orm
+      .select({
+        participant_id: requests.participant_id,
+        project: requests.project,
+        reason: requests.reason,
+        decided_at: requests.decided_at,
+      })
+      .from(requests)
+      .where(
+        and(
+          eq(requests.status, "rejected"),
+          anyOf(requests.participant_id, applicants),
+        ),
+      )
+      .orderBy(desc(requests.decided_at));
     return rows.map((row) => {
       const applicant = people.get(row.participant_id);
       const last = rejected.find(
@@ -280,24 +322,19 @@ export function joinRequests({
         throw invalid(`說明最多 ${DESCRIPTION_MAX} 字、不能換行`);
       const next = { open: body.open === true, note };
       const all = await joinSettings();
-      const statements = [
-        saveSetting("join_settings", { ...all, [project.id]: next }),
-      ];
+      await saveSetting("join_settings", { ...all, [project.id]: next });
       if (joinOpen(all, project.id) !== next.open)
-        statements.push(
-          projEvent(
-            project.id,
-            me.id,
-            `${me.name} ${next.open ? "打開" : "關閉"}「開放申請加入」`,
-            nowIso(),
-          ),
+        await record(
+          project.id,
+          me.id,
+          `${me.name} ${next.open ? "打開" : "關閉"}「開放申請加入」`,
+          nowIso(),
         );
-      await db.batch(statements);
-      const count = await db.get<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM join_requests WHERE project = ? AND status = 'pending'",
-        project.id,
+      const pending = await orm.$count(
+        requests,
+        and(eq(requests.project, project.id), eq(requests.status, "pending")),
       );
-      return c.json({ project: project.id, ...next, pending: count?.n });
+      return c.json({ project: project.id, ...next, pending });
     })
     .get("/api/join/projects", joinable)
     .get("/api/joinable-projects", joinable)
@@ -347,24 +384,31 @@ export function joinRequests({
         ? leaders
         : [...adminOf.ids(await peopleMap(c.get("ctx")))];
       try {
-        await db.batch([
-          [
-            "INSERT INTO join_requests (id, project, participant_id, note, status, created_at) VALUES (?,?,?,?,'pending',?)",
-            [requestId, id, me.id, note, nowIso()],
-          ],
-          ...reviewers.map((reviewer) =>
-            notice(
-              reviewer,
-              "join_request",
-              `${me.name} 申請加入「${project.name}」`,
-            ),
-          ),
-        ]);
+        await orm.insert(requests).values({
+          id: requestId,
+          project: id,
+          participant_id: me.id,
+          note,
+          status: "pending",
+          created_at: nowIso(),
+        });
       } catch (error) {
-        if (error instanceof Error && /UNIQUE/i.test(error.message))
+        if ((databaseError(error) as { code?: string }).code === "23505")
           throw new ApiError(409, "JOIN_PENDING", "審核中，等專案負責人處理");
         throw error;
       }
+      if (reviewers.length)
+        await orm
+          .insert(notices)
+          .values(
+            reviewers.map((reviewer) =>
+              notice(
+                reviewer,
+                "join_request",
+                `${me.name} 申請加入「${project.name}」`,
+              ),
+            ),
+          );
       return c.json({ id: requestId, project: id, status: "pending" });
     })
     .get("/api/join-requests", async (c) =>
@@ -410,11 +454,7 @@ export function joinRequests({
       if (readOnly) ids.add(person.id);
       else if (!joined) ids.delete(person.id);
       if (ids.size !== (viewers[project.id]?.length ?? 0)) {
-        const [sql, args] = saveSetting("read_only", {
-          ...viewers,
-          [project.id]: [...ids],
-        });
-        await db.run(sql, ...args);
+        await saveSetting("read_only", { ...viewers, [project.id]: [...ids] });
         await loadReadOnly(true);
       }
       if (role) {
@@ -438,28 +478,28 @@ export function joinRequests({
           ],
           { byLeader: !admin },
         );
-      const { changes } = await db.run(
-        "UPDATE join_requests SET status = 'approved', role = ?, read_only = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+      await decide(request.id, {
+        status: "approved",
         role,
-        readOnly ? 1 : 0,
+        read_only: readOnly ? 1 : 0,
+        decided_by: me.id,
+        decided_at: at,
+      });
+      await record(
+        project.id,
         me.id,
+        `${me.name} 核准 ${person.name} 加入${role ? `（${role}）` : ""}${readOnly ? "，唯讀" : ""}`,
         at,
-        request.id,
       );
-      if (!changes) throw decided("這個申請已經處理過了");
-      await db.batch([
-        projEvent(
-          project.id,
-          me.id,
-          `${me.name} 核准 ${person.name} 加入${role ? `（${role}）` : ""}${readOnly ? "，唯讀" : ""}`,
-          at,
-        ),
-        notice(
-          person.id,
-          "join_approved",
-          `「${project.name}」已核准你加入${readOnly ? "（唯讀）" : ""}`,
-        ),
-      ]);
+      await orm
+        .insert(notices)
+        .values(
+          notice(
+            person.id,
+            "join_approved",
+            `「${project.name}」已核准你加入${readOnly ? "（唯讀）" : ""}`,
+          ),
+        );
       invalidatePeople();
       liveTo([person.id], "join", {
         project: project.id,
@@ -486,21 +526,22 @@ export function joinRequests({
       const reason = readNote((await readJson(c.req.raw)).reason);
       if (!reason) throw invalid("拒絕要寫一句原因（申請人會看到）");
       if (reason.length > NOTE_MAX) throw invalid(`原因最多 ${NOTE_MAX} 字`);
-      const { changes } = await db.run(
-        "UPDATE join_requests SET status = 'rejected', reason = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+      await decide(request.id, {
+        status: "rejected",
         reason,
-        me.id,
-        nowIso(),
-        request.id,
-      );
-      if (!changes) throw decided("這個申請已經處理過了");
+        decided_by: me.id,
+        decided_at: nowIso(),
+      });
       const name = nameOf(request.project);
-      const [sql, args] = notice(
-        request.participant_id,
-        "join_rejected",
-        `「${name}」沒有核准你的申請：${reason}`,
-      );
-      await db.run(sql, ...args);
+      await orm
+        .insert(notices)
+        .values(
+          notice(
+            request.participant_id,
+            "join_rejected",
+            `「${name}」沒有核准你的申請：${reason}`,
+          ),
+        );
       liveTo([request.participant_id], "join", {
         project: request.project,
         name,

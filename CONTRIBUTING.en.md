@@ -65,6 +65,7 @@ The goal is Drizzle for every query (1.0 release candidate, pinned). New modules
 
 - A module receives `orm` (`src/db/client.ts`) and imports tables from `src/db/schema.ts`. Write queries where they are used.
 - **There is no `db.transaction`**: the request already is a transaction. Drizzle statements run inside it and respect the restore lock.
+- Use `anyOf(column, list)` instead of `inArray` when a list can grow: `inArray` sends one parameter per value and fails above 65,535.
 - `await` every query. A forgotten one never runs; `npm run server:check` rejects it.
 - Database errors are wrapped. Use `databaseError(error).code` to read a code such as 23505.
 - Columns with fixed values use `text({ enum: … })`, JSON columns `json<Content>()`. First check that the database holds nothing else.

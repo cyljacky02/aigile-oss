@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { touchesAccess } from '../src/access-grants.js';
-import { databaseError, openOrm } from '../src/db/client.ts';
+import { anyOf, databaseError, openOrm } from '../src/db/client.ts';
 import * as schema from '../src/db/schema.ts';
 import { requestTransactions } from '../src/request-transaction.js';
 import { bindRestoreWrites } from '../src/restore-write-guard.js';
@@ -61,6 +61,11 @@ try {
   assert.deepEqual([card.seq, card.board_order, card.version, 'rowid' in card], [1, 1767225600000001, 1, false]);
   assert.equal(await orm.$count(cards), 1);
   assert.equal((await orm.select({ n: sql`count(*)`.mapWith(Number) }).from(cards))[0].n, 1);
+
+  // 很長的清單只用一個參數
+  const many = Array.from({ length: 70_000 }, (_, i) => i + 1);
+  assert.equal((await orm.select({ seq: cards.seq }).from(cards).where(anyOf(cards.seq, many))).length, 1);
+  assert.equal((await orm.select().from(settings).where(anyOf(settings.key, []))).length, 0);
 
   // 看 SQL 文字的檢查也認得 Drizzle 的寫法（名稱有引號）
   const seen = [], check = Symbol.for('aigile.sqlCheck'), before = globalThis[check];
