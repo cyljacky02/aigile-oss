@@ -1,0 +1,97 @@
+// 權限名單：負責人、唯讀、專案角色、跨專案角色。第一次載入怎麼從舊資料建立、壞掉的內容、快取多久、改到一半失敗、邀請帶進來的設定、誰因此能做什麼。
+// 用法：node scripts/permission-lists-contract-test.js
+import assert from 'node:assert/strict';
+import { createApp } from '../src/core.js';
+import { dbStorage } from '../src/storage-db.js';
+import { contractKit } from './contract-kit.mjs';
+import { appCaller } from './test-call.js';
+
+const A = '預設專案', B = '第二專案', LISTS = ['cross_roles', 'project_leaders', 'project_roles', 'read_only'];
+const { now } = Date; let ahead = 0; Date.now = () => now() + ahead; const later = ms => { ahead += ms; };
+const kit = await contractKit('permission-lists'), { db, call, ok, fails, person, ai, note, outcomes } = kit;
+const textOf = sql => String(sql.text ?? sql).replaceAll('"', '');
+
+/** 另一台伺服器。reads：這段期間讀了哪幾份名單 */
+function server() {
+  let seen = [];
+  const hook = { after: null }, spied = method => async (sql, ...args) => { const text = textOf(sql); if (/^\s*select/i.test(text)) for (const key of LISTS) if (text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`)) seen.push(key); const result = await db[method](sql, ...args); await hook.after?.(text, args); return result; };
+  const send = appCaller(createApp({ db: { ...db, get: spied('get'), all: spied('all'), query: spied('query') }, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } }));
+  return { hook, call: (who, url, method, body) => send(who?.token, encodeURI(url), method, body), async reads(work) { seen = []; await work(); return [...new Set(seen)].sort(); } };
+}
+const list = async key => { const row = await db.get('SELECT value FROM app_settings WHERE key = ?', key); return row ? JSON.parse(row.value) : null; };
+const put = (key, value) => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, typeof value === 'string' ? value : JSON.stringify(value));
+const drop = key => db.run('DELETE FROM app_settings WHERE key = ?', key);
+const matrix = (who, changes, more = {}) => call(who, '/api/members/matrix', 'PUT', { changes, ...more });
+const code = ({ status, body }) => (status < 300 ? 'ok' : body.error?.code ?? status);
+
+try {
+  const boss = await kit.signIn(await person('Boss', [A, B])), lead = await person('Lead', [A]), amy = await person('Amy', [A, B]), ben = await person('Ben', [A]), po = await person('Olive', [A]), sm = await person('Sam', [A]), out = await person('Omar', [A]), gone = await person('Gone', [A]);
+  const bot = await ai(amy, 'Bot', [A]), poBot = await ai(boss, 'PoBot', [A]); const byId = Object.fromEntries([boss, lead, amy, ben, po, sm, out, gone, bot, poBot].map(({ id, name }) => [id, name]));
+  /** 名單裡的 id 換成名字，順序固定 */
+  const named = value => JSON.parse(JSON.stringify(value ?? null, (key, inner) => (key === 'frozen' && inner ? '<time>' : Array.isArray(inner) ? inner.map(id => byId[id] ?? id).sort() : inner)).replace(/"(p_[^"]+|a_[^"]+|[a-z]+_[A-Za-z0-9_-]{8,})"/g, (all, id) => JSON.stringify(byId[id] ?? id)));
+  const saved = async what => note(what, Object.fromEntries(await Promise.all(LISTS.map(async key => [key, named(await list(key))]))));
+
+  // ---------- 第一次載入：從舊資料建立 ----------
+  await db.run("UPDATE participants SET role = ' po ' WHERE id = ?", po.id); await db.run("UPDATE participants SET role_key = 'SM', role = 'x' WHERE id = ?", sm.id); await db.run("UPDATE participants SET role = 'PO' WHERE id IN (?, ?, ?)", out.id, gone.id, boss.id); await db.run("UPDATE participants SET role_key = 'PO' WHERE id = ?", poBot.id);
+  await db.run("UPDATE participants SET role = '一二三四五六七八九十多的' WHERE id = ?", ben.id); await db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", gone.id);
+  await put('cross_roles', { add: [ben.id], remove: [out.id] }); await drop('project_roles');
+  const first = server(); await first.call(boss, '/api/me'); await first.call(boss, '/api/projects'); await first.call(boss, '/api/roster');
+  const cross = await list('cross_roles'); assert.deepEqual(named(cross.add), ['Ben', 'Boss', 'Olive', 'PoBot', 'Sam'], '舊的 PO、SM 寫成固定名單，移除過的、停用的不算'); assert.deepEqual(cross.remove, []); assert.match(cross.frozen, /^\d{4}-/);
+  const titles = await list('project_roles'); assert.deepEqual(Object.fromEntries(Object.entries(titles).map(([id, roles]) => [byId[id], roles])), { Ben: { [A]: '一二三四五六七八九十' }, Olive: { [A]: 'po' }, Sam: { [A]: 'x' }, Omar: { [A]: 'PO' } }, '人的角色帶到他加入的專案；管理員、停用的、AI 不帶'); await saved('first load');
+  // 只建一次：之後改了角色也不會再加
+  await db.run("UPDATE participants SET role = 'PO' WHERE id = ?", amy.id); await server().call(boss, '/api/projects'); assert.deepEqual([await list('cross_roles'), await list('project_roles')], [cross, titles]);
+  // 好幾台同時第一次載入：只留下一份
+  await put('cross_roles', {}); await drop('project_roles'); const together = await Promise.all(Array.from({ length: 4 }, () => server().call(boss, '/api/projects'))); assert.deepEqual(together.map(code), ['ok', 'ok', 'ok', 'ok']); assert.deepEqual(named((await list('cross_roles')).add), ['Amy', 'Boss', 'Olive', 'Omar', 'PoBot', 'Sam']); assert.equal(Object.keys(await list('project_roles')).length, 5);
+  await put('cross_roles', { add: [], remove: [], frozen: 'x' }); await put('project_roles', {});
+
+  // ---------- 內容壞掉、是 null：當成空的，不會讓網站打不開 ----------
+  for (const broken of ['{', 'null', '']) { for (const key of ['read_only', 'project_leaders', 'project_roles']) await put(key, broken); const it = server(); for (const url of ['/api/me', '/api/projects', '/api/roster', '/api/members/matrix']) note(`broken ${broken} ${url}`, code(await it.call(boss, url))); assert.equal(code(await it.call(amy, '/api/messages', 'POST', { project: A, text: 'hi', requestId: `broken${broken}` })), 'ok'); }
+  for (const key of ['read_only', 'project_leaders', 'project_roles']) await put(key, {}); await put('cross_roles', '{'); await server().call(boss, '/api/projects'); assert.match((await list('cross_roles')).frozen, /^\d{4}-/); await put('cross_roles', { add: [], remove: [], frozen: 'x' });
+
+  // ---------- 快取：十秒內用現有的，管理的動作一定讀最新的 ----------
+  later(60_000); await kit.app.runScheduled?.({ force: false }); const one = server(), post = (who, n) => one.call(who, '/api/messages', 'POST', { project: A, text: 'hello', requestId: `c${n}` });
+  assert.equal(code(await post(amy, 1)), 'ok'); await put('read_only', { [A]: [amy.id] }); assert.equal(code(await post(amy, 2)), 'ok', '十秒內不知道別台改了'); later(9_000); assert.equal(code(await post(amy, 3)), 'ok'); later(2_000); assert.equal(code(await post(amy, 4)), 'READ_ONLY'); assert.equal(code(await post(bot, 5)), 'READ_ONLY', 'AI 跟著主人');
+  await put('read_only', {}); assert.equal(code(await post(amy, 6)), 'READ_ONLY'); later(11_000); assert.equal(code(await post(amy, 7)), 'ok');
+  const rename = (who, name) => one.call(who, `/api/projects/${A}`, 'PATCH', { name }); assert.equal(code(await rename(lead, 'One')), 'NOT_ADMIN'); await put('project_leaders', { [A]: [lead.id] }); assert.equal(code(await rename(lead, 'One')), 'ok', '馬上看得到新的負責人');
+  await put('read_only', { [A]: [lead.id] }); assert.equal(code(await rename(lead, 'Two')), 'READ_ONLY', '馬上看得到唯讀'); await put('read_only', {}); await put('project_leaders', {}); assert.equal(code(await rename(lead, 'Two')), 'READ_ONLY', '在所有專案都唯讀的人，先被用快取的那一關擋下'); later(11_000); assert.equal(code(await rename(lead, 'Two')), 'NOT_ADMIN'); await rename(boss, A);
+  // 每一頁在快取還新、過期之後各讀哪幾份名單
+  for (const url of ['/api/me', '/api/projects', '/api/roster', '/api/members/matrix', '/api/cards', '/api/messages?limit=1', '/api/inbox', '/api/my-ais']) { for (const page of ['/api/me', '/api/projects', '/api/roster']) await one.call(boss, page); const fresh = await one.reads(() => one.call(boss, url)); later(11_000); note(`lists read by ${url}`, { fresh, expired: await one.reads(() => one.call(boss, url)) }); }
+  await one.call(boss, '/api/me'); assert.deepEqual(await one.reads(() => one.call(boss, '/api/me')), [], '十秒內不讀');
+
+  // ---------- 改名單：馬上生效；失敗就整個回復 ----------
+  later(60_000); const set = async (who, ...changes) => matrix(who, changes);
+  assert.equal((await set(boss, { id: amy.id, readOnlyIn: [A] }, { id: lead.id, leaderOf: [A], projectRoles: { [A]: 'QA' } }, { id: ben.id, crossRole: true })).status, 200); await saved('changed');
+  await ok(amy, '/api/me'); await fails(403, 'READ_ONLY', amy, '/api/messages', 'POST', { project: A, text: 'x', requestId: 'r1' }); await fails(403, 'READ_ONLY', bot, '/api/messages', 'POST', { project: A, text: 'x', requestId: 'r2' }); await ok(amy, '/api/messages', 'POST', { project: B, text: 'x', requestId: 'r3' }); await ok(ben, '/api/me'); await ok(lead, '/api/me');
+  const before = await Promise.all(LISTS.map(list)), { batch, query } = db; let broke = 0; const fail = (text, args) => { if (/^\s*insert into project_events/i.test(text)) { broke++; throw new Error('disk full'); } };
+  db.query = async (sql, args) => { fail(textOf(sql), args); return query(sql, args); }; db.batch = async (items, ...more) => { for (const [sql] of items) fail(textOf(sql)); return batch(items, ...more); };
+  await fails(500, 'INTERNAL', boss, '/api/members/matrix', 'PUT', { changes: [{ id: amy.id, readOnlyIn: [] }, { id: lead.id, leaderOf: [] }, { id: ben.id, crossRole: false }] }); Object.assign(db, { batch, query }); assert.ok(broke);
+  assert.deepEqual(await Promise.all(LISTS.map(list)), before); await fails(403, 'READ_ONLY', amy, '/api/messages', 'POST', { project: A, text: 'x', requestId: 'r4' }); await ok(lead, `/api/projects/${A}`, 'PATCH', { name: A }); outcomes('ok×12 READ_ONLY×2 ok×3 INTERNAL READ_ONLY ok');
+
+  // ---------- 全部專案都是唯讀 ----------
+  await set(boss, { id: amy.id, readOnlyIn: [A, B] }); await call(amy, '/api/me/login-code'); await call(amy, '/api/me'); await call(amy, '/api/messages?limit=1'); await call(amy, '/api/notifications/ack', 'POST', { ids: [] }); await call(amy, '/api/me/notices/read', 'POST', {}); await call(amy, '/api/me/prefs', 'PUT', {}); await call(amy, '/api/messages', 'POST', { project: 'all', text: 'x', requestId: 'v1' }); await call(amy, '/api/messages', 'POST', { text: 'x', requestId: 'v2' });
+  await set(boss, { id: amy.id, readOnlyIn: [B] }); await call(amy, '/api/me/login-code'); await call(amy, '/api/me/prefs', 'PUT', {}); await call(amy, '/api/messages', 'POST', { project: 'all', text: 'x', requestId: 'v3' }); outcomes('ok READ_ONLY ok×2 INVALID_REQUEST×2 READ_ONLY×3 ok CODE_NOT_STORED INVALID_REQUEST READ_ONLY');
+  // 管理員在名單裡也沒用；私人專案的唯讀成員不能從錯誤知道專案存在
+  await put('read_only', { [A]: [boss.id], [B]: [amy.id, ben.id] }); later(11_000); await call(boss, '/api/messages', 'POST', { project: A, text: 'x', requestId: 'b1' }); await call(boss, '/api/me/prefs', 'PUT', {});
+  await db.run("UPDATE projects SET visibility = 'private' WHERE id = ?", B); await db.run('UPDATE participants SET projects = ? WHERE id = ?', A, ben.id); await put('cross_roles', { add: [], remove: [], frozen: 'x' }); await put('people_ver', 'z'); await put('projects_ver', 'z'); later(61_000);
+  await call(ben, '/api/messages', 'POST', { project: B, text: 'x', requestId: 'b2' }); await call(ben, '/api/docs', 'POST', { project: B, title: 'x', text: 'x' }); await db.run("UPDATE projects SET visibility = 'workspace' WHERE id = ?", B); await put('projects_ver', 'y'); later(61_000); outcomes('ok INVALID_REQUEST PROJECT_FORBIDDEN NOT_FOUND');
+
+  // ---------- 誰是專案的什麼：管理、檢視、角色 ----------
+  await put('read_only', { [A]: [amy.id], [B]: ['p_nobody'], nowhere: [amy.id] }); await put('project_leaders', { [A]: [lead.id, amy.id], [B]: [lead.id], nowhere: [lead.id] }); await put('project_roles', { [lead.id]: { [A]: 'QA', [B]: 'not there', nowhere: 'x' }, [amy.id]: { [B]: 'PG' } }); later(11_000);
+  for (const who of [boss, lead, amy, ben, bot]) { await call(who, '/api/me'); await call(who, '/api/projects'); await call(who, '/api/roster'); await call(who, `/api/projects/${A}/code`, 'PUT', { code: 'bad code' }); for (const id of [A, B]) { await call(who, `/api/projects/${id}`, 'PATCH', { name: '' }); await call(who, `/api/projects/${id}/repo`, 'PUT', { url: 'not a link' }); } } await call(boss, '/api/members/matrix'); outcomes('ok×3 INVALID_REQUEST×5 ok×3 NOT_ADMIN INVALID_REQUEST×2 NOT_ADMIN INVALID_REQUEST ok×3 NOT_ADMIN READ_ONLY INVALID_REQUEST NOT_ADMIN×2 ok×3 NOT_ADMIN×5 ok×3 NOT_ADMIN FORBIDDEN×4 NOT_FOUND');
+
+  // ---------- 邀請帶進來的設定 ----------
+  for (const key of ['read_only', 'project_leaders', 'project_roles']) await put(key, {}); later(11_000);
+  const invited = async (name, body, join = {}) => { const made = await ok(boss, '/api/invites', 'POST', { name, ...body }); const joined = await ok(null, '/api/auth/invite', 'POST', { token: made.token, name, ...join }); byId[joined.participant.participantId] = name; await saved(`invited ${name}`); return { id: joined.participant.participantId, name, token: joined.token }; };
+  const ivy = await invited('Ivy', { projects: [A, B], roles: { [A]: ' QA ' }, readOnly: [B] }); await call(ivy, '/api/messages', 'POST', { project: A, text: 'x', requestId: 'i1' }); await call(ivy, '/api/messages', 'POST', { project: B, text: 'x', requestId: 'i2' });
+  const jon = await invited('Jon', { projects: [A], role: 'Designer of things' }); await call(jon, '/api/me'); await invited('Kim', { projects: [B] });
+  const liz = await invited('Liz', { projects: [{ project: A, role: 'admin', title: 'TL' }, { project: B, role: 'viewer' }] }); await call(liz, `/api/projects/${A}`, 'PATCH', { name: A }); await call(liz, '/api/messages', 'POST', { project: B, text: 'x', requestId: 'i3' }); await call(liz, `/api/projects/${B}`, 'PATCH', { name: B });
+  // 名單裡原本的人都還在
+  assert.deepEqual(named(await list('read_only')), { [A]: [], [B]: ['Ivy', 'Liz'] }); assert.deepEqual(named(await list('project_leaders'))[A], ['Liz']);
+  // 名單在接受邀請的途中被改掉：不能蓋掉別人的，請他再試一次
+  const made = await ok(boss, '/api/invites', 'POST', { name: 'Max', projects: [{ project: A, role: 'viewer' }] }); await put('read_only', { [B]: [ivy.id] }); const busy = server(); busy.hook.after = async (text, args) => { if (!/^\s*select/i.test(text) || !LISTS.slice(1).every(key => text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`))) return; busy.hook.after = null; await put('project_leaders', { [A]: [lead.id] }); };
+  const refused = await busy.call(null, '/api/auth/invite', 'POST', { token: made.token, name: 'Max' }); assert.equal(busy.hook.after, null, '有改到'); note('changed while accepting', { status: refused.status, code: code(refused) }); await saved('Max refused');
+  assert.equal(refused.status, 409); assert.equal(await db.get("SELECT 1 FROM participants WHERE name = 'Max'") ?? null, null); await call(null, '/api/auth/invite', 'POST', { token: made.token, name: 'Max' }); byId[(await db.get("SELECT id FROM participants WHERE name = 'Max'")).id] = 'Max'; await saved('Max'); outcomes('ok×3 READ_ONLY ok×8 READ_ONLY×2 ok×2');
+  // 角色太長、有換行
+  for (const title of ['12345678901', 'a\nb', 5, null, '  ']) await call(boss, '/api/members/matrix', 'PUT', { changes: [{ id: lead.id, projectRoles: { [A]: title } }] }); await saved('titles'); outcomes('INVALID_REQUEST×2 ok×3');
+  console.log('permission-lists-contract-test：全部通過');
+} finally { await kit.close(); }
