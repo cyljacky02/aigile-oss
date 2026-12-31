@@ -9,13 +9,10 @@ import {
   type ReadJson,
   type RequestScope,
 } from "./api.ts";
-import { toolKeys, toolLabel } from "./agent-tools.js";
+import { DEFAULT_TOOL, toolKeys, toolLabel } from "./agent-tools.js";
 
-/** 沒說用哪個工具，就照 Claude Code */
-const DEFAULT_TOOL = "claude";
-const TOOLS: string[] = toolKeys();
-export const toolOf = (value: unknown) =>
-  TOOLS.find((key) => key === value) ?? null;
+export const toolOf = (value: unknown): string | null =>
+  toolKeys().find((key: string) => key === value) ?? null;
 
 interface Deps {
   readJson: ReadJson;
@@ -35,6 +32,7 @@ export function aiToolSettings({
   requireHuman,
   record,
 }: Deps) {
+  const TOOLS: string[] = toolKeys();
   /** 關掉的工具。全關就當沒關，不讓人完全接不了 */
   async function readOff() {
     const saved = (await getJson("ai_tools")) as { off?: unknown } | null;
