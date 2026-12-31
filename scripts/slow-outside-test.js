@@ -17,6 +17,7 @@ const quick = async (what, who) => {
   const took = performance.now() - started;
   assert.ok(took < SOON, `${what}：另一個人的寫入等了 ${Math.round(took)} 毫秒`);
 };
+let refresh; // 失敗時也要等它做完才關資料庫，不然它會先因為資料表不見而當掉，蓋掉真正的錯誤
 try {
   const admin = await kit.signIn(await person('Admin')), other = await person('Other');
 
@@ -34,8 +35,8 @@ try {
   for (const [id, who] of [['slow', admin.id], ['fast', other.id]]) {
     await db.run('INSERT INTO directory_identities (scope, directory_id, participant_id, display_name, confirmed_at, checked_at) VALUES (?,?,?,?,?,?)', 'corp', id, who, id, Date.now(), 0);
   }
-  const refresh = kit.app.refreshDirectory();
-  await wait(100);
+  refresh = kit.app.refreshDirectory();
+  for (let i = 0; lookups < 2 && i < 100; i++) await wait(20); // 機器忙的時候，兩筆查詢會晚一點才開始
   assert.equal(lookups, 2);
   await quick('公司目錄有一個人查得慢', other);
   await refresh;
@@ -44,7 +45,7 @@ try {
   const flood = Array.from({ length: 200 }, () => call({ token: 'wrong' }, '/api/messages', 'POST', {}));
   await quick('一堆沒登入的請求', other);
   assert.ok((await Promise.all(flood)).every(r => r.status === 401));
-} finally { await kit.close(); }
+} finally { await refresh?.catch(() => {}); await kit.close(); }
 
 // 新站的第一批請求同時到：預設管理員只建一次，沒有人卡住
 const fresh = await contractKit('first-requests', { defaultAdmin: '1' });

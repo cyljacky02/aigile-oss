@@ -9,7 +9,6 @@ import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
 import { startLine } from './start-line.js';
 import { forceStop } from './force-stop.ts';
-import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
 import { registerApprovals } from './approvals.js';
 import { registerFlowAssign } from './flow-assign.js';
@@ -42,6 +41,9 @@ import { projectRepositories } from './project-repositories.ts';
 import { projectSettings, readProjectName } from './project-settings.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
 import { accounts } from './accounts.ts';
+import { memberMatrix } from './member-matrix.ts';
+import { membership } from './membership.ts';
+import { projectMembers } from './project-members.ts';
 import { adminConditions } from './admin-conditions.ts';
 import { adminRoles } from './admin-roles.ts';
 import { adminWrites } from './admin-writes.ts';
@@ -1280,8 +1282,6 @@ ${ending}`;
     if (/[\n\r]/.test(s)) throw invalid('角色不能換行');
     return s;
   }
-  // 誰能改某人在某專案的角色：管理員全部；該專案 leader；本人只改自己
-  const canSetRole = (me, target, pj, isAdmin) => isAdmin || leaderProjectsOf(me.id).includes(pj) || me.id === target.id;
   const crossRole = (p, ov = crossOv) => p.status === 'active' && p.kind !== 'system' && !ov.remove.has(p.id) && (ov.add.has(p.id) || defaultCross(p));
   const listOf = p => (inherits(p) ? projectRows.filter(row => workspaceOf(row) === workspaceOf(p)).map(row => row.id) : joinedList(p));
   const joinedList = p => String(p?.projects ?? '').split(',').map(x => x.trim()).filter(Boolean);
@@ -1297,488 +1297,9 @@ ${ending}`;
   }
   const twDate = isoStr => new Date(Date.parse(isoStr) + 8 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '/');
 
-  // 改成員所屬專案（單人或批次）。移出某專案時，他在該專案負責的未結案卡片退回「待處理」、改為未指派。
-  // changes: [{ id, projects: [...] }]；dryRun 只回影響，不寫入
-  async function applyMembership(ctx, me, changes, { dryRun = false, ov = null, byLeader = false, openJoinProject = null } = {}) {
-    const who = pj => (byLeader ? `${me.name}（${nameOf(pj)} leader）` : me.name);
-    await loadProjects(true);
-    ov = ov || await loadCrossRoles();
-    const people = await peopleMap(ctx, changes.map(ch => String(ch.id)));
-    // 人被移出專案，他名下的 AI 一起移出：AI 的專案不能超出所屬人類
-    for (const ch of [...changes]) {
-      const owner = people.get(String(ch.id));
-      if (owner?.kind !== 'human' || !Array.isArray(ch.projects)) continue;
-      const lost = listOf(owner).filter(id => PROJECTS.includes(id) && !ch.projects.includes(id) && !hiddenFrom(me, id));
-      if (!lost.length) continue;
-      for (const ai of people.values()) {
-        if (ai.kind !== 'ai' || ai.status !== 'active' || ai.owner_id !== owner.id) continue;
-        const own = changes.find(c => String(c.id) === ai.id), before = own?.projects ?? listOf(ai).filter(id => PROJECTS.includes(id));
-        const projects = before.filter(id => !lost.includes(id));
-        if (projects.length === before.length) continue;
-        changes = [...changes.filter(c => c !== own), { ...own, id: ai.id, projects, allowEmpty: true, allowEmptyAi: true }];
-      }
-    }
-    const plan = [];
-    for (const ch of changes) {
-      const target = people.get(String(ch.id));
-      if (!target || target.status !== 'active' || target.kind === 'system') throw new ApiError(404, 'NOT_FOUND', `找不到成員 ${ch.id}`);
-      // 人類可以回到「還沒有專案」（例如復原剛才的加入）；AI 至少要一個專案
-      const next = ch.allowEmpty && (target.kind === 'human' || ch.allowEmptyAi) && Array.isArray(ch.projects) && !ch.projects.length ? [] : readProjects(ch.projects);
-      // 開啟跨專案角色只新增資格。readProjects 只列未封存專案，不能用它覆寫原有的封存資格。
-      if (ch.keepExisting) next.push(...listOf(target).filter(id => !next.includes(id)));
-      const cur = listOf(target).filter(x => PROJECTS.includes(x));
-      const had = listOf(target); // 含已封存與其他工作區的既有資格，不算新增
-      const unseen = next.find(x => !had.includes(x) && hiddenFrom(me, x));
-      if (unseen) requireDiscoverable(null, me);
-      next.push(...cur.filter(x => !next.includes(x) && hiddenFrom(me, x)));
-      const added = next.filter(x => PROJECTS.includes(x) && !cur.includes(x)), removed = cur.filter(x => !next.includes(x));
-      if (crossRole(target, ov) && removed.length) {
-        throw new ApiError(400, 'CROSS_ROLE_FIXED', `${target.name} 是跨專案角色（PO／SM），固定屬於所有專案，不能移出「${removed.map(nameOf).join('、')}」。`);
-      }
-      if (target.kind === 'ai' && (added.length || removed.length) && cloudApi) await cloudApi.checkProjects(target.id, next); // 雲端 AI 只屬於一個專案
-      if (target.kind === 'ai' && added.length) {
-        // AI 的專案不能超出所屬人類；所屬人類同一批被加入也算
-        const owner = people.get(target.owner_id);
-        const ownerNext = changes.find(c => String(c.id) === target.owner_id)?.projects ?? listOf(owner);
-        const outside = added.filter(x => !ownerNext.includes(x));
-        if (outside.length) throw new ApiError(400, 'OWNER_NOT_IN_PROJECT', `${target.name} 的所屬人類 ${owner?.name || ''} 不在「${outside.map(nameOf).join('、')}」，AI 的專案不能超出所屬人類。`);
-      }
-      const cards = removed.length ? await db.all(
-        `SELECT seq, project, proj_no FROM cards WHERE owner_id = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') AND project IN (${removed.map(() => '?').join(',')}) ORDER BY seq`,
-        target.id, ...removed) : [];
-      if (added.length || removed.length) plan.push({ target, next, added, removed, cards });
-    }
-    // 同名檢查（以這次調整後的最終各人專案為準，允許同一批一進一出）
-    if (plan.some(x => x.added.length)) {
-      const planMap = new Map(plan.map(x => [x.target.id, x]));
-      const all = await peopleMap(ctx);
-      for (const x of plan) {
-        if (!x.added.length) continue;
-        const nameL = x.target.name.toLowerCase();
-        for (const other of all.values()) {
-          if (other.id === x.target.id || other.status !== 'active' || other.kind === 'system' || other.name.toLowerCase() !== nameL) continue;
-          const otherPjs = planMap.get(other.id)?.next ?? (crossRole(other, ov) || Number(other.is_admin) === 1 ? [...PROJECTS] : listOf(other));
-          const overlap = x.added.filter(pj => otherPjs.includes(pj));
-          if (overlap.length) {
-            throw new ApiError(409, 'NAME_TAKEN', `名稱「${x.target.name}」在「${overlap.map(nameOf).join('、')}」已被使用，請先請其中一位改名再加入`);
-          }
-        }
-      }
-    }
-    const impact = plan.map(x => ({ participantId: x.target.id, name: x.target.name, added: x.added, removed: x.removed, returnedCards: x.cards.map(pubNo) }));
-    if (dryRun || !plan.length) return impact;
-    const at = nowIso(), stmts = [];
-    if (openJoinProject) {
-      stmts.push(['UPDATE projects SET board_revision = board_revision WHERE id = ?', [openJoinProject]]);
-      const { target } = plan[0];
-      stmts.push([`INSERT INTO project_events (project_id, at, actor_id, text)
-        VALUES (?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM projects WHERE id = ? AND archived = 0 AND visibility = 'open')
-        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'active' AND projects = ?) THEN ? ELSE NULL END)`,
-      [openJoinProject, at, me.id, openJoinProject, target.id, target.projects, `${me.name} 自行加入專案`]]);
-    }
-    for (const x of plan) {
-      stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [x.next.join(','), at, x.target.id]]);
-      for (const c of x.cards) {
-        const { update, log } = cardState.transition(c, '待處理', { by: me.id, via: '網頁', text: `${x.target.name} 已移出「${nameOf(c.project)}」，改為未指派（狀態改為待處理）` },
-          { at, set: { owner_id: null } });
-        stmts.push(update, log);
-      }
-      for (const pj of x.added) stmts.push(projEvent(pj, me.id, `${who(pj)} 加入 ${x.target.name}`, at));
-      for (const pj of x.removed) {
-        const n = x.cards.filter(c => c.project === pj).length;
-        stmts.push(projEvent(pj, me.id, `${who(pj)} 移除 ${x.target.name}${n ? `（${n} 張卡退回待處理）` : ''}`, at));
-      }
-    }
-    try { await db.batch(stmts); }
-    catch (error) {
-      if (openJoinProject && (error.code === '23502' || /NOT NULL constraint failed/i.test(error.message))) {
-        throw new ApiError(409, 'JOIN_CHANGED', '專案可見度或成員資格已變更，請重試');
-      }
-      throw error;
-    }
-    invalidatePeople();
-    ctx.people = null; // 同一請求接下來要讀到更新後的成員（例如回應裡的 projects）
-    // 移出某專案，那個專案的角色一起清掉（之後再加入＝未設定）
-    const rmRoles = plan.filter(x => x.removed.length && projRoles[x.target.id]);
-    if (rmRoles.length) {
-      await loadProjectRoles(true);
-      const nx = { ...projRoles };
-      for (const x of rmRoles) { const o = { ...(nx[x.target.id] || {}) }; for (const pj of x.removed) delete o[pj]; nx[x.target.id] = o; }
-      await saveProjectRoles(nx);
-    }
-    return impact;
-  }
-
-  // 單人：人人可看自己的專案；只有管理員能改（起一般成員不能自己加入）
-  route('PUT', '/api/participants/:id/projects', async ({ ctx, me, req, params }) => {
-    await requireAdmin(ctx, me);
-    const body = await readJson(req);
-    const impact = await applyMembership(ctx, me, [{ id: params.id, projects: body.projects }], { dryRun: body.dryRun === true });
-    if (body.dryRun === true) return { dryRun: true, impact };
-    const people = await peopleMap(ctx, [params.id]);
-    return { ...identity(people.get(params.id), people), impact };
-  });
-  // 改某位人類在各專案的角色。管理員全部、該專案 leader、本人只改自己
-  route('PUT', '/api/participants/:id/project-roles', async ({ ctx, me, req, params }) => {
-    requireHuman(me);
-    await loadProjects(true); await loadLeaders(true); await loadProjectRoles(true);
-    const people = await peopleMap(ctx, [params.id]), admin = adminOf(people);
-    const target = people.get(params.id);
-    if (!target || target.status !== 'active' || target.kind !== 'human') throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員（AI 的角色在「我的 AI」改）');
-    const body = await readJson(req);
-    if (!body.roles || typeof body.roles !== 'object' || Array.isArray(body.roles)) throw invalid('roles 需為物件，例如 {"預設專案":"PO"}');
-    const inP = projectsOf(target), next = { ...projRoles, [target.id]: { ...(projRoles[target.id] || {}) } }, at = nowIso(), events = [];
-    for (const [pj, v] of Object.entries(body.roles)) {
-      if (!inP.includes(pj)) throw invalid(`${target.name} 不在「${nameOf(pj)}」，不能設那個專案的角色`);
-      if (!canSetRole(me, target, pj, adminOf.is(people, me))) throw new ApiError(403, 'NOT_PROJECT_LEADER', `只有管理員、「${nameOf(pj)}」的專案負責人或 ${target.name} 本人能改他在這個專案的角色。`);
-      const role = readRole(v);
-      if ((next[target.id][pj] || '') === role) continue;
-      if (role) next[target.id][pj] = role; else delete next[target.id][pj];
-      events.push(projEvent(pj, me.id, `${me.name} 把 ${target.name} 的角色設為「${role || '未設定'}」`, at));
-    }
-    if (events.length) { await saveProjectRoles(next); await db.batch(events); }
-    return { participantId: target.id, projectRoles: projectRolesOf(target) };
-  });
-  // 批次：某專案的成員名單（專案管理畫面的「儲存」）；memberIds 以外的人移出此專案
-  route('PUT', '/api/projects/:id/members', async ({ ctx, me, req, params }) => {
-    await requireAdmin(ctx, me);
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    if (row.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '專案已封存，請先還原再調整成員');
-    const body = await readJson(req);
-    if (!Array.isArray(body.memberIds)) throw invalid('memberIds 需為陣列');
-    const want = new Set(body.memberIds.map(String));
-    const changes = [];
-    for (const p of (await peopleMap(ctx)).values()) {
-      if (p.status !== 'active' || p.kind === 'system') continue;
-      const cur = listOf(p).filter(x => PROJECTS.includes(x));
-      const has = cur.includes(row.id);
-      if (has === want.has(p.id)) continue;
-      const next = has ? cur.filter(x => x !== row.id) : PROJECTS.filter(x => cur.includes(x) || x === row.id);
-      if (!next.length) throw new ApiError(400, 'NEEDS_ONE_PROJECT', `${p.name} 只屬於這個專案，移出後就沒有任何專案；請先把他加入別的專案。`);
-      changes.push({ id: p.id, projects: next });
-    }
-    const impact = await applyMembership(ctx, me, changes, { dryRun: body.dryRun === true });
-    return projectsApi.respond(ctx, { dryRun: body.dryRun === true, impact });
-  });
-
-  // 「成員與權限」一次儲存所有專案。changes: [{ id, projects?, crossRole? }]；跨專案角色打開＝自動在所有專案
-  async function changeMemberMatrix(ctx, me, body, managedProject = null) {
-    await loadProjects(true);
-    await loadCrossRoles(true);
-    await loadLeaders(true);
-    const people = await peopleMap(ctx);
-    const admin = adminOf(people), isAdmin = workspaceAdmin(people.get(me.id)) || platformAdmin(people.get(me.id)) || adminOf.is(people, me);
-    const myLead = leaderProjectsOf(me.id);
-    // 非管理員要是某個專案的 leader 才能用，而且只能改那些專案的欄（伺服器檢查，不只靠畫面）
-    if (!isAdmin && !myLead.length) throw new ApiError(403, 'NOT_ADMIN', `只有群組管理員（${admin?.name || '未設定'}）或專案 leader 能管理成員。`);
-    if (!Array.isArray(body.changes)) throw invalid('changes 需為陣列');
-    const person = id => { const p = people.get(String(id)); if (!p || p.status !== 'active' || p.kind === 'system') throw new ApiError(404, 'NOT_FOUND', `找不到成員 ${id}`); return p; };
-    const forbid = msg => new ApiError(403, 'NOT_PROJECT_LEADER', msg);
-    if (body.project !== undefined) {
-      const project = body.project;
-      if (typeof project !== 'string' || !project) throw invalid('project 需為專案 ID');
-      await manageProjectMembers(ctx, me, project);
-      if (!isAdmin && !myLead.includes(project)) throw forbid('只能更改自己負責的專案成員。');
-      const readOnly = await loadReadOnly(true);
-      // 單一專案設定只送變更；其他專案的成員資格和唯讀狀態由伺服器保留。
-      const changes = body.changes.map(ch => {
-        const p = person(ch?.id);
-        const next = { id: p.id };
-        if (typeof ch.included === 'boolean') {
-          const current = listOf(p);
-          next.projects = PROJECTS.filter(pj => pj === project ? ch.included : current.includes(pj));
-        }
-        if (typeof ch.readOnly === 'boolean') {
-          next.readOnlyIn = PROJECTS.filter(pj => pj === project ? ch.readOnly : roHuman(p.id, pj, readOnly));
-        }
-        return next;
-      });
-      body = { changes, dryRun: body.dryRun };
-    }
-    const ov = { add: new Set(crossOv.add), remove: new Set(crossOv.remove), frozen: crossOv.frozen };
-    const crossChanges = [];
-    for (const ch of body.changes) {
-      if (typeof ch.crossRole !== 'boolean') continue;
-      const p = person(ch.id);
-      if (workspaceOf(p) !== 'default' || p.workspace_removed_at) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
-      if (crossRole(p, ov) === ch.crossRole) continue;
-      if (!isAdmin) throw forbid('只有管理員能設定跨專案角色。');
-      if (!ch.crossRole && p.id === me.id) throw new ApiError(400, 'ADMIN_CROSS_ROLE', '管理員本人不能關掉自己的跨專案角色（避免沒人能管專案）。');
-      if (ch.crossRole) { ov.remove.delete(p.id); if (!defaultCross(p)) ov.add.add(p.id); } else { ov.add.delete(p.id); if (defaultCross(p)) ov.remove.add(p.id); }
-      crossChanges.push({ participantId: p.id, name: p.name, crossRole: ch.crossRole });
-    }
-    const memberChanges = [];
-    for (const raw of body.changes) {
-      if (raw.projects === undefined && raw.crossRole !== true) continue;
-      const p = person(raw.id);
-      const cur = listOf(p).filter(x => PROJECTS.includes(x));
-      // 操作者的名單裡沒有他看不到的專案；補回去，下面才不會當成移出而清掉資格與負責人
-      const ch = Array.isArray(raw.projects) ? { ...raw, projects: [...raw.projects, ...cur.filter(x => !raw.projects.includes(x) && hiddenFrom(me, x))] } : raw;
-      if (crossRole(p, ov)) {
-        if (!isAdmin && Array.isArray(ch.projects) && PROJECTS.some(x => !ch.projects.includes(x))) throw forbid(`${p.name} 是跨專案角色，專案負責人不能改。`);
-        const projects = ch.crossRole === true || !Array.isArray(ch.projects)
-          ? [...new Set([...cur, ...crossProjects('default')])] : ch.projects;
-        memberChanges.push({ id: p.id, projects, allowEmpty: true, keepExisting: ch.crossRole === true }); continue;
-      }
-      if (Array.isArray(ch.projects) && !ch.projects.length && p.kind !== 'human' && !(managedProject && ch.allowEmpty)) throw new ApiError(400, 'NEEDS_ONE_PROJECT', `${p.name} 至少要屬於一個專案。`);
-      const next = ch.projects ?? cur;
-      if (!isAdmin) {
-        const touched = [...next.filter(x => !cur.includes(x)), ...cur.filter(x => !next.includes(x))];
-        const outside = touched.filter(x => !myLead.includes(x));
-        if (outside.length) throw forbid(`你不是「${outside.map(nameOf).join('、')}」的專案負責人，不能改那些專案的成員。`);
-        if (adminOf.is(people, p)) throw forbid('專案負責人不能改管理員。');
-        if (p.id === me.id && cur.some(x => !next.includes(x))) throw forbid('專案負責人不能把自己移出專案。');
-      }
-      memberChanges.push({ id: p.id, projects: next, allowEmpty: true, allowEmptyAi: !!managedProject && ch.allowEmpty === true });
-    }
-    // leader 指定（只有管理員）：leaderOf＝這位成員要當 leader 的專案；只能人類、要先在那個專案
-    const nextLeaders = Object.fromEntries(PROJECTS.map(pj => [pj, [...(leadersMap[pj] || [])]]));
-    const leaderChanges = [];
-    const projAfter = id => memberChanges.find(c => c.id === id)?.projects ?? listOf(people.get(id)).filter(x => PROJECTS.includes(x));
-    for (const ch of body.changes) {
-      if (!Array.isArray(ch.leaderOf)) continue;
-      const p = person(ch.id), want = ch.leaderOf.map(String);
-      if (p.kind !== 'human' && want.length) throw invalid('專案負責人只能是人類');
-      for (const pj of PROJECTS) {
-        const has = nextLeaders[pj].includes(p.id), on = want.includes(pj);
-        if (has === on) continue;
-        if (hiddenFrom(me, pj)) { if (on) requireDiscoverable(null, me); continue; }
-        if (!isAdmin && managedProject !== pj) throw forbid('只有管理員能指定專案負責人。');
-        if (on && !crossRole(p, ov) && !projAfter(p.id).includes(pj)) throw new ApiError(400, 'LEADER_NOT_MEMBER', `${p.name} 要先加入「${nameOf(pj)}」才能當專案負責人。`);
-        nextLeaders[pj] = on ? [...nextLeaders[pj], p.id] : nextLeaders[pj].filter(x => x !== p.id);
-        leaderChanges.push({ participantId: p.id, name: p.name, project: pj, leader: on });
-      }
-    }
-    // 移出專案的人，那個專案的 leader 身分一起拿掉
-    for (const c of memberChanges) for (const pj of PROJECTS) {
-      if (!c.projects.includes(pj) && nextLeaders[pj].includes(c.id)) {
-        nextLeaders[pj] = nextLeaders[pj].filter(x => x !== c.id);
-        leaderChanges.push({ participantId: c.id, name: people.get(c.id).name, project: pj, leader: false, auto: true });
-      }
-    }
-    // 每個專案的人類角色，跟加入／移出一起存
-    await loadProjectRoles(true);
-    const roleChanges = [];
-    for (const ch of body.changes) {
-      if (!ch.projectRoles || typeof ch.projectRoles !== 'object' || Array.isArray(ch.projectRoles)) continue;
-      const p = person(ch.id);
-      if (p.kind !== 'human') throw invalid('AI 的角色在「我的 AI」改，不分專案');
-      const after = crossRole(p, ov) ? [...PROJECTS] : projAfter(p.id);
-      for (const [pj, v] of Object.entries(ch.projectRoles)) {
-        if (hiddenFrom(me, pj)) requireDiscoverable(null, me);
-        if (!after.includes(pj)) throw invalid(`${p.name} 不在「${nameOf(pj)}」，不能設那個專案的角色`);
-        if (!isAdmin && !myLead.includes(pj)) throw forbid(`你不是「${nameOf(pj)}」的專案負責人，不能改那個專案的角色。`);
-        const role = readRole(v);
-        if ((projRoles[p.id]?.[pj] || '') !== role) roleChanges.push({ participantId: p.id, name: p.name, project: pj, role });
-      }
-    }
-    // 唯讀：只能人類、要在那個專案、管理員與該專案 leader 不能設；他和名下 AI 負責的未結案卡退回待處理
-    await loadReadOnly(true);
-    const nextRo = Object.fromEntries(PROJECTS.map(pj => [pj, [...(roMap[pj] || [])]]));
-    const roChanges = [];
-    for (const ch of body.changes) {
-      if (!Array.isArray(ch.readOnlyIn)) continue;
-      const p = person(ch.id);
-      if (p.kind !== 'human') throw invalid('唯讀只能設人類；他名下的 AI 會跟著唯讀');
-      const want = ch.readOnlyIn.map(String), after = crossRole(p, ov) ? [...PROJECTS] : projAfter(p.id);
-      for (const pj of PROJECTS) {
-        const has = nextRo[pj].includes(p.id), on = want.includes(pj);
-        if (has === on) continue;
-        if (hiddenFrom(me, pj)) { if (on) requireDiscoverable(null, me); continue; }
-        if (!isAdmin && !myLead.includes(pj)) throw forbid(`你不是「${nameOf(pj)}」的專案負責人，不能改那個專案的權限。`);
-        if (on && !after.includes(pj)) throw invalid(`${p.name} 不在「${nameOf(pj)}」，不能設唯讀`);
-        if (on && (workspaceAdmin(p) || platformAdmin(p) || adminOf.is(people, p))) throw invalid('管理員不能設成唯讀');
-        if (on && nextLeaders[pj].includes(p.id)) throw invalid(`${p.name} 是「${nameOf(pj)}」的專案負責人，先取消專案負責人再設唯讀`);
-        nextRo[pj] = on ? [...nextRo[pj], p.id] : nextRo[pj].filter(x => x !== p.id);
-        const ids = [p.id, ...[...people.values()].filter(a => a.kind === 'ai' && a.owner_id === p.id).map(a => a.id)];
-        const cards = on ? await db.all("SELECT seq, project, proj_no FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻') AND owner_id = ANY(?) ORDER BY seq", pj, ids) : [];
-        roChanges.push({ participantId: p.id, name: p.name, project: pj, readOnly: on, returnedCards: cards.map(pubNo), seqs: cards.map(c => c.seq) });
-      }
-    }
-    for (const pj of PROJECTS) if (nextLeaders[pj].some(id => nextRo[pj].includes(id))) throw invalid(`唯讀的人不能當專案負責人（${nameOf(pj)}）`);
-    for (const c of memberChanges) for (const pj of PROJECTS) if (!c.projects.includes(pj) && nextRo[pj].includes(c.id)) nextRo[pj] = nextRo[pj].filter(x => x !== c.id); // 移出專案就不用記唯讀
-    const dryRun = body.dryRun === true;
-    for (const c of crossChanges) {
-      if (!c.crossRole) continue;
-      const nameL = c.name.toLowerCase();
-      for (const other of people.values()) {
-        if (other.id === c.participantId || other.status !== 'active' || other.kind === 'system' || other.name.toLowerCase() !== nameL) continue;
-        const otherPjs = memberChanges.find(m => m.id === other.id)?.projects ?? (crossRole(other, ov) || Number(other.is_admin) === 1 ? [...PROJECTS] : listOf(other));
-        if (otherPjs.length) throw new ApiError(409, 'NAME_TAKEN', `名稱「${c.name}」在「${otherPjs.map(nameOf).join('、')}」已被使用，請先請其中一位改名再設跨專案`);
-      }
-    }
-    const impact = await applyMembership(ctx, me, memberChanges, { dryRun, ov, byLeader: !isAdmin });
-    if (!dryRun && (roChanges.length || JSON.stringify(nextRo) !== JSON.stringify(Object.fromEntries(PROJECTS.map(pj => [pj, roMap[pj] || []]))))) {
-      const at = nowIso(), stmts = [["INSERT INTO app_settings (key, value) VALUES ('read_only', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(nextRo)]]];
-      for (const c of roChanges) {
-        stmts.push(projEvent(c.project, me.id, `${me.name} 把 ${c.name} 設為${c.readOnly ? '唯讀' : '一般成員'}${c.returnedCards.length ? `（${c.returnedCards.length} 張卡退回待處理）` : ''}`, at));
-        for (const seq of c.seqs) {
-          const { update, log } = cardState.transition({ seq }, '待處理', { by: me.id, via: '網頁', text: `${c.name} 在「${nameOf(c.project)}」改為唯讀，改為未指派（狀態改為待處理）` },
-            { at, set: { owner_id: null } });
-          stmts.push(update, log);
-        }
-      }
-      await db.batch(stmts);
-      await loadReadOnly(true);
-      invalidatePeople();
-    }
-    if (!dryRun && roleChanges.length) {
-      await loadProjectRoles(true); // applyMembership 可能清掉了移出專案的角色
-      const next = { ...projRoles }, at = nowIso();
-      for (const c of roleChanges) { const o = { ...(next[c.participantId] || {}) }; if (c.role) o[c.project] = c.role; else delete o[c.project]; next[c.participantId] = o; }
-      await saveProjectRoles(next);
-      await db.batch(roleChanges.map(c => projEvent(c.project, me.id, `${me.name} 把 ${c.name} 的角色設為「${c.role || '未設定'}」`, at)));
-    }
-    if (!dryRun) {
-      const at = nowIso(), stmts = [];
-      if (crossChanges.length) {
-        stmts.push(["INSERT INTO app_settings (key, value) VALUES ('cross_roles', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify({ add: [...ov.add], remove: [...ov.remove], frozen: ov.frozen || nowIso() })]]); // frozen 要留著，不然會重新套舊規則
-        stmts.push(...crossChanges.flatMap(c => crossProjects('default').map(pj => projEvent(pj, me.id, `${me.name} ${c.crossRole ? '設' : '取消'} ${c.name} 為跨專案角色`, at))));
-      }
-      if (leaderChanges.length) {
-        stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify(nextLeaders)]]);
-        stmts.push(...leaderChanges.map(c => projEvent(c.project, me.id, c.auto ? `${c.name} 已移出，不再是專案負責人` : `${me.name} ${c.leader ? '指定' : '取消'} ${c.name} 為專案負責人`, at)));
-      }
-      if (stmts.length) await db.batch(stmts);
-      await loadCrossRoles(true); await loadLeaders(true);
-      // leader 改的成員：通知管理員（訊息發在該專案）
-      if (!isAdmin && impact.length && admin) {
-        for (const pj of myLead) {
-          const lines = impact.flatMap(x => [...(x.added.includes(pj) ? [`把 ${x.name} 加入${nameOf(pj)}`] : []), ...(x.removed.includes(pj) ? [`把 ${x.name} 移出${nameOf(pj)}${x.returnedCards.length ? `（${x.returnedCards.length} 張卡退回待處理）` : ''}`] : [])]);
-          if (!lines.length) continue;
-          await createMessage(ctx, me, { text: `[通知] 【${nameOf(pj)}】${me.name}（${nameOf(pj)} leader）${lines.join('；')}`.slice(0, 1900), requestId: `leader_${me.id}_${pj}_${at}`.slice(0, 128), recipientIds: [admin.id], project: pj }).catch(() => {});
-        }
-      }
-    }
-    return projectsApi.only(await projectsApi.respond(ctx, { dryRun, impact, crossChanges, leaderChanges, roleChanges, roChanges: roChanges.map(({ seqs, ...c }) => c) }), me);
-  }
-  // 次工作區只接受帳號管理頁的跨專案開關，不能將整份成員矩陣套用到其他工作區。
-  async function changeWorkspaceCrossRoles(ctx, me, body) {
-    await requireAdmin(ctx, me, '設定跨專案角色');
-    const workspace = workspaceOf(me);
-    if (!Array.isArray(body.changes) || !body.changes.length || Object.keys(body).some(k => k !== 'changes')) throw invalid('changes 需為非空陣列');
-    await loadProjects(true);
-    const authority = workspaceAdminSql(workspace, me.id), eligible = crossProjects(workspace), seen = new Set(), stmts = [], at = nowIso();
-    const rows = await db.all(`SELECT p.id, p.projects FROM participants p JOIN workspace_members m ON p.id = m.participant_id
-      WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.kind = 'human' AND p.status = 'active'`, workspace);
-    const members = new Map(rows.map(p => [p.id, p]));
-    for (const change of body.changes) {
-      if (typeof change?.id !== 'string' || typeof change.crossRole !== 'boolean' || seen.has(change.id)
-        || Object.keys(change).some(k => k !== 'id' && k !== 'crossRole')) throw invalid('每位成員只能設定一次跨專案角色');
-      const { id, crossRole: enabled } = change;
-      seen.add(id);
-      const p = members.get(id);
-      if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
-      if (!enabled && id === me.id) throw new ApiError(400, 'ADMIN_CROSS_ROLE', '管理員本人不能關掉自己的跨專案角色');
-      stmts.push(assertEvent(`${authority.sql}
-        AND EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-          WHERE m.workspace_id = ? AND p.id = ? AND m.role <> 'removed' AND p.status = 'active' AND p.projects = ?)`,
-      [...authority.args, workspace, id, p.projects], writes.event(me, 'workspace.cross_role', id, null, { enabled }, at)));
-      const key = workspaceCrossKey(workspace, id);
-      if (enabled) {
-        stmts.push(["INSERT INTO app_settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING", [key]]);
-        const projects = [...new Set([...listOf(p), ...eligible])].join(',');
-        if (projects !== p.projects) stmts.push(['UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ?', [projects, at, id]]);
-      } else stmts.push(['DELETE FROM app_settings WHERE key = ?', [key]]);
-    }
-    await writes.together(workspace, stmts);
-    invalidatePeople();
-    ctx.people = null;
-    return projectsApi.respond(ctx);
-  }
-  route('PUT', '/api/members/matrix', async ({ ctx, me, req }) => {
-    const update = workspaceOf(me) === 'default' ? changeMemberMatrix : changeWorkspaceCrossRoles;
-    return update(ctx, me, await readJson(req));
-  });
-
   const memberRole = (person, project) => roIn(person, project) ? 'viewer'
     : person.kind === 'human' && (leadersMap[project] || []).includes(person.id) ? 'admin' : 'member';
   const memberTitle = (person, project) => person.kind === 'human' ? projRoles[person.id]?.[project] || '' : person.role || '';
-  async function membersFor(ctx, project) {
-    await Promise.all([loadLeaders(true), loadReadOnly(true), loadProjectRoles()]);
-    const people = await peopleMap(ctx);
-    return { project, members: [...people.values()].filter(person => person.status === 'active' && person.kind !== 'system' && listOf(person).includes(project))
-      .map(person => ({ ...identity(person, people), role: memberRole(person, project), title: memberTitle(person, project) })) };
-  }
-  const readMemberRole = role => {
-    if (!['admin', 'member', 'viewer'].includes(role)) throw invalid('專案角色須為 admin、member 或 viewer');
-    return role;
-  };
-  async function editProjectMembers(ctx, me, project, entries, dryRun) {
-    await Promise.all([loadLeaders(true), loadReadOnly(true)]);
-    const people = await peopleMap(ctx, entries.map(entry => entry.id));
-    const changes = new Map();
-    for (const { id, operation, role } of entries) {
-      const person = people.get(id);
-      if (!person || person.status !== 'active' || person.kind === 'system' ||
-        (workspaceOf(me) === 'default' ? workspaceOf(person) !== 'default' : !await workspaceApi.isMember(workspaceOf(me), person))) {
-        throw new ApiError(404, 'NOT_FOUND', '找不到成員');
-      }
-      const before = projectsOf(person);
-      if (operation === 'add' ? before.includes(project) : !before.includes(project)) {
-        throw new ApiError(operation === 'add' ? 409 : 404, operation === 'add' ? 'ALREADY_MEMBER' : 'NOT_MEMBER', '成員資格已變更，請重新讀取');
-      }
-      if (id !== me.id && (workspaceAdmin(person) || platformAdmin(person)) && !workspaceAdmin(me) && !platformAdmin(me)) {
-        throw new ApiError(403, 'NOT_ADMIN', '專案管理員不能修改平台或工作區管理員的權限');
-      }
-      if (person.kind === 'ai' && role !== 'member' && operation !== 'remove') throw invalid('AI 的唯讀權限沿用所屬人類，也不能當管理員');
-      if (operation === 'add') changes.set(id, { id, projects: [...before, project] });
-      if (operation === 'remove') {
-        changes.set(id, { id, projects: before.filter(pj => pj !== project) });
-        for (const ai of people.values()) {
-          if (ai.kind === 'ai' && ai.status === 'active' && ai.owner_id === id && listOf(ai).includes(project)) {
-            changes.set(ai.id, { id: ai.id, projects: projectsOf(ai).filter(pj => pj !== project), allowEmpty: true });
-          }
-        }
-        continue;
-      }
-      if (person.kind === 'human') {
-        const change = changes.get(id) || { id };
-        const otherProjects = PROJECTS.filter(pj => pj !== project);
-        change.leaderOf = [...otherProjects.filter(pj => (leadersMap[pj] || []).includes(id)), ...(role === 'admin' ? [project] : [])];
-        change.readOnlyIn = [...otherProjects.filter(pj => roHuman(id, pj)), ...(role === 'viewer' ? [project] : [])];
-        changes.set(id, change);
-      }
-    }
-    return changeMemberMatrix(ctx, me, { changes: [...changes.values()], dryRun }, project);
-  }
-  route('GET', '/api/projects/:id/members', async ({ ctx, me, params }) => {
-    await projectAccess(ctx, me, params.id);
-    return { ...await membersFor(ctx, params.id), canManage: canManageProject(me, params.id) };
-  });
-  async function manageProjectMembers(ctx, me, id) {
-    const project = await projectAccess(ctx, me, id, true);
-    if (project.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '專案已封存');
-    return project;
-  }
-  route('POST', '/api/projects/:id/members', async ({ ctx, me, req, params }) => {
-    await manageProjectMembers(ctx, me, params.id);
-    const body = await readJson(req), role = readMemberRole(body.role ?? 'member');
-    const ids = Array.isArray(body.participantIds) ? body.participantIds : [body.participantId];
-    if (!ids.length || ids.some(id => typeof id !== 'string' || !id)) throw invalid('請提供有效成員 ID');
-    const added = [...new Set(ids)];
-    await editProjectMembers(ctx, me, params.id, added.map(id => ({ id, operation: 'add', role })), false);
-    return { __status: 201, ...await membersFor(ctx, params.id), added };
-  });
-  route('PUT', '/api/projects/:id/members/:pid', async ({ ctx, me, req, params }) => {
-    await manageProjectMembers(ctx, me, params.id);
-    const body = await readJson(req), role = readMemberRole(body.role), dryRun = body.dryRun === true;
-    await Promise.all([loadLeaders(true), loadReadOnly(true)]);
-    const person = (await peopleMap(ctx, [params.pid])).get(params.pid);
-    if (!person) throw new ApiError(404, 'NOT_FOUND', '找不到成員');
-    const previousRole = memberRole(person, params.id);
-    const { roChanges } = await editProjectMembers(ctx, me, params.id, [{ id: params.pid, operation: 'edit', role }], dryRun);
-    return { project: params.id, participantId: params.pid, role, previousRole, dryRun, returnedCards: roChanges.flatMap(change => change.returnedCards) };
-  });
-  route('DELETE', '/api/projects/:id/members/:pid', async ({ ctx, me, req, params }) => {
-    await manageProjectMembers(ctx, me, params.id);
-    const dryRun = (await readJson(req)).dryRun === true;
-    const { impact } = await editProjectMembers(ctx, me, params.id, [{ id: params.pid, operation: 'remove' }], dryRun);
-    return { project: params.id, participantId: params.pid, removed: !dryRun, dryRun,
-      returnedCards: impact.flatMap(change => change.returnedCards), ais: impact.filter(change => change.participantId !== params.pid) };
-  });
   // ---------- 專案頁、代號與網址、程式庫 ----------
   async function openForLead(ctx, me, id, denied) {
     requireHuman(me);
@@ -1855,7 +1376,7 @@ ${ending}`;
   const ais = myAis({ orm, db, readJson, randId, nowIso, requireHuman, newToken, tokenKey, tokenTtlMs: AI_TOKEN_TTL_MS, newCode, peopleMap, workspaceOf, PROJECTS, projectsOf, nameOf, readProjects, validateName, assertNameFree,
     isCrossRole: async p => { await loadCrossRoles(); return crossRole(p); }, customRoleKeys: projRoleKeys,
     assertNotReadOnly: async (me, projects) => { await loadReadOnly(); const pj = projects.find(id => roHuman(me.id, id)); if (pj) throw readOnlyError(me, pj); },
-    changeProjects: (ctx, me, change, dryRun) => applyMembership(ctx, me, [change], { dryRun }),
+    changeProjects: (ctx, me, change, dryRun) => membershipApi.change(ctx, me, [change], { dryRun }),
     publicView: publicParticipant, settingsOf, isAlive: p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS, keyOf: pubNo, readAvatarText: readAvatar, toolOf, toolsOff: toolsApi.readOff,
     skillsWaiting: list => skillsApi.waitingAllow(list), forceStop: { all: () => forceStopApi.all(), view: row => forceStopApi.view(row) },
     cloud: { create: (...args) => cloudApi.createCloudAi(...args), decorate: items => cloudApi.decorate(items) }, send: createMessage, invalidatePeople });
@@ -1886,8 +1407,21 @@ ${ending}`;
   // 專案 leader 另外看得到「還沒有任何專案」的人類，才能把新成員加進自己的專案
   const seesPerson = (me, p) => !isolatedFrom(me) || p.id === me.id || crossRole(p) || projectsOf(p).some(x => projectsOf(me).includes(x))
     || (p.kind === 'human' && !projectsOf(p).length && leaderProjectsOf(me.id).length > 0);
-  // ---------- 帳號、管理員、離開工作區 ----------
+  // ---------- 專案成員 ----------
   const forgetPeople = ctx => { invalidatePeople(); ctx.people = null; };
+  const requireManageMembers = async (ctx, me, id) => {
+    const project = await projectAccess(ctx, me, id, true);
+    if (project.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '專案已封存');
+  };
+  const memberDeps = { orm, db, nowIso, requireAdmin, requireManage: requireManageMembers, isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, adminOf, workspaceOf, peopleMap, forgetPeople, loadProjects: () => loadProjects(true),
+    PROJECTS, nameOf, listOf, projectsOf, isHidden: hiddenFrom, isCross: crossRole, crossKey: workspaceCrossKey, openProjects: crossProjects, readRole, keyOf: pubNo, respond: (ctx, extra) => projectsApi.respond(ctx, extra),
+    access: { cross: () => loadCrossRoles(true), leaders: () => loadLeaders(true), readOnly: () => loadReadOnly(true), personRoles: () => loadProjectRoles(true), savePersonRoles: saveProjectRoles } };
+  const membershipApi = membership({ ...memberDeps, loadCross: () => loadCrossRoles(), readProjects, checkCloudAi: (id, projects) => cloudApi.checkProjects(id, projects), readPersonRoles: memberDeps.access.personRoles, savePersonRoles: saveProjectRoles });
+  const matrixApi = memberMatrix({ ...memberDeps, membership: membershipApi, conditions, writes, send: createMessage, respondTo: async (ctx, me, extra) => projectsApi.only(await projectsApi.respond(ctx, extra), me) });
+  const projectMembersApi = projectMembers({ ...memberDeps, readJson, requireHuman, requireAccess: projectAccess, canManage: canManageProject, rows: () => projectRows, memberRole, memberTitle, projectRolesOf, identity, membership: membershipApi, matrix: matrixApi,
+    isInWorkspace: async (me, person) => (workspaceOf(me) === 'default' ? workspaceOf(person) === 'default' : workspaceApi.isMember(workspaceOf(me), person)) });
+  api.route('/', projectMembersApi.routes);
+  // ---------- 帳號、管理員、離開工作區 ----------
   const accountDeps = { orm, nowIso, requireHuman, requireAdmin, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, workspaceOf, conditions, writes, forgetPeople,
     notifyRequests: (ctx, me) => notifyProjectRequests(ctx, me) };
   const accountsApi = accounts({ ...accountDeps, adminOf, peopleMap, rows: () => projectRows, nameOf, canDiscover: projectDiscoverable, projectsOf, isIsolated: isolatedFrom, seesPerson, memberRole, memberTitle, isOnline, identity,
@@ -2036,7 +1570,7 @@ ${ending}`;
     }
   }
   const joinApi = joinRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
-    projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
+    projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership: membershipApi.change, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
   api.route('/', joinApi.routes);
   api.route('/', platformSettings({ orm, readJson, nowIso, platformAdmin, requireReauth: me => login.requireReauth(me), ttl, writes, policy: policyApi }));

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('my-ais-contract', { peopleCheckMs: '1' });
-const { app, db, call, ok, fails, note, person, pushed } = kit;
+const { app, db, call, ok, fails, note, outcomes, person, pushed } = kit;
 const A = '預設專案', B = '第二專案', HOUR = 3600_000;
 const settings = { roleKey: 'PG', role: 'PG', duties: 'Do', style: 'Calm', autonomy: 'Some', mustConfirm: 'Push', handoff: 'Lead' };
 try {
@@ -25,7 +25,7 @@ try {
     await fails(403, 'FORBIDDEN', asBot, `/api/my-ais${path}`, method, method === 'GET' ? undefined : {}); // 只有人能管
     if (path) for (const id of [hers.participantId, amy.id, 'nope']) await call(lead, `/api/my-ais${path.replace(bot.participantId, id)}`, method, method === 'GET' ? undefined : {});
   }
-  await saved('created');
+  await saved('created'); outcomes('ok×6 INVALID_REQUEST×8 NAME_TAKEN×2 INVALID_REQUEST×7 OWNER_NOT_IN_PROJECT READ_ONLY OWNER_NOT_IN_PROJECT ok×3 NAME_TAKEN ok FORBIDDEN×3 NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3 FORBIDDEN NOT_FOUND×3');
 
   // ---------- 修改 ----------
   const edit = (body, id = bot.participantId, who = lead) => [who, `/api/my-ais/${id}`, 'PATCH', body];
@@ -37,7 +37,7 @@ try {
   for (const dryRun of [true, false]) await ok(...edit({ projects: [B], dryRun })); // 移出專案：手上的卡退回
   await ok(...edit({ projects: [A, B], name: 'Bot2' }));
   note('cards after moving', await db.all('SELECT title, status, owner_id, wait_for_id FROM cards ORDER BY seq'));
-  await saved('changed');
+  await saved('changed'); outcomes('INVALID_REQUEST NAME_TAKEN INVALID_REQUEST×7 OWNER_NOT_IN_PROJECT ok×9');
 
   // ---------- 清單 ----------
   const list = (who, params = '') => call(who, `/api/my-ais${params}`);
@@ -104,8 +104,9 @@ try {
   for (const confirmName of [undefined, 'Bot', 'bot2']) await fails(400, 'INVALID_REQUEST', ...act('delete', bot.participantId, { confirmName }));
   pushed(); await ok(...act('delete', bot.participantId, { confirmName: ' Bot2 ' })); await ok(...act('delete', mate.participantId, { confirmName: 'Mate' }));
   note('deleted', { cards: await db.all('SELECT title, status, owner_id, wait_for_id FROM cards ORDER BY seq'), log: await db.all("SELECT text FROM card_log WHERE text LIKE '%已刪除%' ORDER BY id"), message: await db.all("SELECT text, project FROM messages WHERE request_id LIKE 'aidel_%' ORDER BY seq"), pending: await db.all("SELECT COUNT(*) AS n FROM notifications WHERE recipient_id = ? AND status = 'pending'", bot.participantId), state: await db.all('SELECT COUNT(*) AS n FROM ai_state WHERE participant_id = ?', bot.participantId) });
-  await fails(404, 'NOT_FOUND', ...act('enable')); await list(lead); await saved('at the end');
+  await fails(404, 'NOT_FOUND', ...act('enable')); await list(lead); await saved('at the end'); outcomes('ok×25 INVALID_REQUEST×4 ok×15 INVALID_TOKEN ok×3 INVALID_TOKEN ok AI_DISABLED×3 ok×6 TOKEN_MISMATCH×3 TOKEN_EXPIRED ok×4 TOOL_DISABLED×2 ok×3 INVALID_REQUEST×3 ok×2 NOT_FOUND ok');
   assert.ok(cards.length && busy);
+  outcomes('');
   console.log('my-ais-contract-test：全部通過');
 } finally {
   await kit.close();

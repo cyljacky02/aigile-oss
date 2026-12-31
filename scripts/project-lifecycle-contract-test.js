@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('project-lifecycle-contract', { peopleCheckMs: '1', projectsCheckMs: '1' });
-const { db, docs, call, ok, fails, note, person, ai, pushed } = kit;
+const { db, docs, call, ok, fails, note, outcomes, person, ai, pushed } = kit;
 const A = '預設專案', B = '第二專案', AT = '2026-01-01T00:00:00.000Z';
 const add = async (table, row) => db.run(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, ...Object.values(row));
 try {
@@ -28,7 +28,7 @@ try {
   await create({ name: 'Plain' }); await create({ name: '中文專案' }); await create({ name: 'Hidden', visibility: 'private', code: 'hid', slug: 'Hidden-One' }); await create({ name: 'Open', visibility: 'open' });
   for (const body of [{ name: 'Plain' }, { name: 'Other', code: 'HID' }, { name: 'Other', slug: 'hidden-one' }]) await create(body);
   await create({ name: 'Flow', flowTemplates: ['dev-quick'], code: 'FLO' }); await create({ name: 'Flow 2', flowTemplates: [] });
-  await saved('created');
+  await saved('created'); outcomes('ok×7 NOT_ADMIN×2 FORBIDDEN INVALID_TOKEN INVALID_REQUEST×3 NAME_TAKEN INVALID_REQUEST×4 INVALID_SLUG×2 INVALID_REQUEST×2 ok×4 NAME_TAKEN CODE_TAKEN SLUG_TAKEN ok×2');
   // 成員也能建；要先申請時，核准的人不會變成負責人
   await db.run("UPDATE workspaces SET create_projects = 'members' WHERE id = 'default'"); await create({ name: 'By Amy' }, amy);
   await db.run("UPDATE workspaces SET create_projects = 'approval' WHERE id = 'default'"); await create({ name: 'No' }, amy);
@@ -37,7 +37,7 @@ try {
   await create({ name: 'Clash' });
   for (const [request, who] of [[wanted, amy], [wanted, admin], [wanted, admin], [clash, admin]]) await call(who, `${asks}/${request}/approve`, 'POST');
   await db.run("UPDATE workspaces SET create_projects = 'admins' WHERE id = 'default'"); await call(admin, `${asks}/${gone}/approve`, 'POST'); await call(admin, `${asks}?scope=review`);
-  await saved('asked for');
+  await saved('asked for'); outcomes('ok NOT_ADMIN ok×4 NOT_ADMIN ok×2 NAME_TAKEN RECOVERY_CHANGED ok');
   const id = Object.fromEntries((await db.all('SELECT id, name FROM projects')).map(row => [row.name, row.id]));
 
   // ---------- 封存、還原 ----------
@@ -46,7 +46,7 @@ try {
   const { cardId } = await ok(lead, '/api/cards', 'POST', { project: A, title: 'Open', requestId: 'open', ownerId: amy.id });
   await act(A, 'archive', lead); await db.run("UPDATE cards SET status = '已完成'"); await act(A, 'archive', lead); await act(A, 'archive', lead);
   await call(lead, `/api/cards/${cardId}`); await act(A, 'unarchive', lead); await act(A, 'unarchive', lead);
-  await saved('archived and back');
+  await saved('archived and back'); outcomes('NOT_ADMIN×2 FORBIDDEN INVALID_TOKEN NOT_FOUND NOT_ADMIN×2 FORBIDDEN INVALID_TOKEN NOT_FOUND NOT_ADMIN×3 INVALID_TOKEN NOT_FOUND NOT_ADMIN×3 INVALID_TOKEN NOT_FOUND ok HAS_OPEN_CARDS ok×2 CARD_FORBIDDEN ok×2');
 
   // ---------- 刪除 ----------
   const target = id.Plain, only = await ai(admin, 'Only', [target]), both = await ai(admin, 'Both', [target, A]), off = await ai(admin, 'Off', [target]);
@@ -95,12 +95,12 @@ try {
   await kit.signIn(admin); pushed();
   await inventory('before deleting');
   await ok(admin, `/api/projects/${target}/delete`, 'POST', { confirmName: ' Plain ' });
-  await inventory('deleted'); await saved('deleted');
+  await inventory('deleted'); await saved('deleted'); outcomes('ok×19 NOT_ARCHIVED×2 ok×2 NOT_ADMIN×3 INVALID_TOKEN NOT_FOUND INVALID_REQUEST×2 PASSWORD_REQUIRED ok');
   for (const who of [admin, ...everyone]) { await call(who, '/api/projects/deleted'); await call(who, '/api/projects/deleted?expired=1'); await call(who, '/api/project-deletions'); }
   await preview(target); await preview(target, 'purge-preview'); await act(target, 'delete', admin, { confirmName: 'Plain' }); await act(target, 'archive'); await call(only, '/api/me?brief=1'); await call(both, '/api/me?brief=1'); await call(admin, `/api/cards?project=${target}`);
 
   // ---------- 復原 ----------
-  await act(target, 'restore'); await act(target, 'restore'); await act(A, 'restore'); await call(only, '/api/me?brief=1'); await saved('restored'); await inventory('restored');
+  await act(target, 'restore'); await act(target, 'restore'); await act(A, 'restore'); await call(only, '/api/me?brief=1'); await saved('restored'); outcomes('ok×3 NOT_ADMIN×9 INVALID_TOKEN×3 NOT_FOUND RECOVERY_ACTIVE NOT_FOUND×2 INVALID_TOKEN ok INVALID_REQUEST ok NOT_DELETED×2 ok'); await inventory('restored');
   await ok(admin, `/api/projects/${target}/delete`, 'POST', { confirmName: 'Plain' });
 
   // ---------- 到期清除 ----------
@@ -109,7 +109,7 @@ try {
   await act(target, 'restore'); await call(admin, '/api/projects/deleted'); await call(admin, '/api/projects/deleted?expired=1'); await preview(target, 'purge-preview'); await preview(target, 'purge-preview', amy);
   const { delete: erase } = docs; docs.delete = async () => { throw new Error('storage down'); };
   await kit.runScheduled(); await inventory('storage down'); docs.delete = erase;
-  await kit.runScheduled(); await inventory('purged'); await saved('purged');
+  await kit.runScheduled(); await inventory('purged'); await saved('purged'); outcomes('ok RECOVERY_EXPIRED ok×3 NOT_ADMIN');
   // 清掉就救不回來，所以留下什麼要寫死：有紀錄用到的卡片、別的專案的東西
   const titles = new Map((await db.all('SELECT seq, title FROM cards')).map(row => [row.seq, row.title]));
   assert.equal(titles.get(plain), '已刪除');
@@ -140,8 +140,9 @@ try {
   await ok(admin, '/api/platform/settings', 'PUT', { recoveryDays: 0 });
   await ok(admin, `/api/projects/${id.Hidden}/archive`, 'POST'); await ok(admin, `/api/projects/${id.Hidden}/delete`, 'POST', { confirmName: 'Hidden' });
   await add('app_settings', { key: `pdel:${AT}:old`, value: JSON.stringify({ name: 'Old' }) }); await add('app_settings', { key: 'pdel:broken', value: 'x' }); await call(admin, '/api/project-deletions');
-  await saved('at the end'); await inventory('at the end');
+  await saved('at the end'); outcomes('PROJECT_PURGED RECOVERY_EXPIRED ok×12'); await inventory('at the end');
   assert.ok(kept); await fails(404, 'NOT_FOUND', admin, `/api/projects/${id.Hidden}/archive`, 'POST');
+  outcomes('NOT_FOUND');
   console.log('project-lifecycle-contract-test：全部通過');
 } finally {
   await kit.close();
