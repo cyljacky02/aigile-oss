@@ -12,6 +12,8 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
+import { openOrm } from '../src/db/client.ts';
+import { peopleCache } from '../src/people.ts';
 import { dbStorage } from '../src/storage-db.js';
 import { adminSession } from './test-admin.js';
 
@@ -64,7 +66,7 @@ try {
   assert.equal(await wakes(), 6, '算到一半被清快取：舊結果不留在團隊快取，下一次讀到新的');
 
   // 2. 成員表讀到一半被清快取
-  const h2 = hold('SELECT * FROM participants ORDER BY rowid');
+  const h2 = hold('from "participants" order by "participants".rowid');
   await raw.run("UPDATE app_settings SET value = 'changed' WHERE key = 'people_ver'"); // 讓下一個請求整張重讀成員表
   const pending = call(boss.token, '/api/team-status'); // 卡在讀成員表。會寫入的請求一次只跑一個，所以卡住的是讀取
   await h2.hit;
@@ -82,7 +84,7 @@ try {
   await setWakes(12); // 剛有活動：在線狀態查詢會讀到這隻 AI
   for (const t = Date.now(); Date.now() - t < 3;) await new Promise(r => setImmediate(r)); // 跨過上面設的 1 ms 檢查間隔，下一個請求才會去補在線狀態
   const admin = await adminSession(call, boss.token);
-  const h3 = hold('FROM participants WHERE last_seen_at >');
+  const h3 = hold('from "participants" where "participants"."last_seen_at" >');
   const presence = call(boss.token, '/api/team-status');
   await h3.hit;
   await setWakes(13);
@@ -131,6 +133,43 @@ try {
   const done = await archiving;
   assert.equal(done.status, 200, '封存：' + JSON.stringify(done.body).slice(0, 200));
   assert.equal(await archived(), true, '讀到一半被封存：舊清單不當成最新的，下一次讀到已封存');
+
+  // 6. 雲端 AI 的模型設定壞了：成員表要帶原因，流程才不會派給它
+  const members6 = peopleCache({ orm: openOrm(raw), checkEveryMs: 30_000, onForget() {} });
+  await raw.run("INSERT INTO cloud_agents (ai_id, connection_id, model, state, state_note) VALUES (?, 'none', 'm', 'error', 'bad key')", ai.participantId);
+  const errorOf = async () => { members6.invalidate(); return (await members6.read({})).get(ai.participantId).cloud_err; };
+  assert.equal(await errorOf(), 'bad key');
+  await raw.run("UPDATE cloud_agents SET state_note = ''"); assert.equal(await errorOf(), '模型設定有問題');
+  await raw.run("UPDATE cloud_agents SET state = 'ready'"); assert.equal(await errorOf(), undefined);
+
+  // 7. 補在線時間補到一半，成員被改了：這個請求也要拿到新的，不能用手上那份舊的
+  const members7 = peopleCache({ orm: openOrm(db), checkEveryMs: 1, onForget() {} });
+  await members7.read({});
+  for (const t = Date.now(); Date.now() - t < 3;) await new Promise(r => setImmediate(r));
+  const h7 = hold('from "participants" where "participants"."last_seen_at" >');
+  const refreshing = members7.read({});
+  await h7.hit;
+  await raw.run("UPDATE participants SET name = '改名了' WHERE id = ?", ai.participantId);
+  members7.invalidate();
+  h7.release();
+  assert.equal((await refreshing).get(ai.participantId).name, '改名了');
+
+  // 8. 用正式的三十秒：整張讀到一半，成員被改了，或這台發現缺了剛登入的人，讀到的都不能留給下一個請求
+  const members8 = peopleCache({ orm: openOrm(db), checkEveryMs: 30_000, onForget() {} });
+  const nameNow = async () => (await members8.read({})).get(ai.participantId).name;
+  const midway = async (name, change) => {
+    const held = hold('from "participants" order by');
+    const old = members8.read({}, ['p_missing' + name]); // 缺人，所以整張重讀
+    await held.hit;
+    await raw.run('UPDATE participants SET name = ? WHERE id = ?', name, ai.participantId);
+    change();
+    held.release();
+    assert.notEqual((await old).get(ai.participantId).name, name, '他自己拿到的是改之前讀的');
+    assert.equal(await nameNow(), name);
+  };
+  await nameNow();
+  await midway('改第一次', () => members8.invalidate());
+  await midway('改第二次', () => members8.expect('p_just_joined'));
   console.log('people-cache-race-test：全部通過');
 } catch (e) {
   console.error('people-cache-race-test 失敗：', e.message);

@@ -13,7 +13,7 @@ import { testToken } from './test-token.js';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));
 let reads = 0; // 整張成員表被讀幾次
-const db = new Proxy(raw, { get: (t, k) => k === 'all' ? (sql, ...a) => { if (/^SELECT \* FROM participants( ORDER BY rowid)?$/.test(String(sql).trim())) reads++; return t.all(sql, ...a); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
+const db = new Proxy(raw, { get: (t, k) => k === 'query' ? (sql, ...a) => { if (/^select .* from "participants" order by "participants"\.rowid asc$/.test(sql.text ?? sql)) reads++; return t.query(sql, ...a); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
 const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + encodeURI(p), { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
