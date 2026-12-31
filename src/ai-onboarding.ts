@@ -10,7 +10,7 @@ import type { MyAis } from "./my-ais.ts";
 const LINK_TTL_MS = 15 * 60_000;
 const SHELLS = ["powershell", "cmd", "bash"];
 /** 不用登入：AI 拿一次性連結來讀，還沒有 Token */
-export const OPEN_ROUTES = ["GET /api/setup/:key"];
+export const OPEN_SETUP_ROUTES = ["GET /api/setup/:key"];
 
 interface Choices {
   /** 主人同意 AI 自動待命 */

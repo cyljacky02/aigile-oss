@@ -27,6 +27,7 @@ import {
   type RequestScope,
   type Statement,
 } from "./api.ts";
+import { saveSetting } from "./app-settings.ts";
 import { activeGrants, grantsKey, type SavedGrants } from "./ai-grants.ts";
 import { runtimeKey } from "./ai-presence.ts";
 import * as cardState from "./card-state.js";
@@ -650,10 +651,7 @@ export function myAis({
   /** 記下什麼時候換的，畫面才知道開著的視窗還在用舊 Token */
   async function noteReissue(id: string) {
     const value = String(Date.now());
-    await orm
-      .insert(app_settings)
-      .values({ key: reissuedKey(id), value })
-      .onConflictDoUpdate({ target: app_settings.key, set: { value } });
+    await saveSetting(orm, reissuedKey(id), value);
   }
   return { routes, find, create, issueToken };
 }
