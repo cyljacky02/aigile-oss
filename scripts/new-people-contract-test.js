@@ -27,6 +27,8 @@ const PEOPLE = "SELECT name, role, kind, status, projects, is_admin, platform_ro
     await db.run('UPDATE participants SET projects = ? WHERE is_admin = 0', A);
     const [{ name: adminName }] = await db.all('SELECT name FROM participants WHERE is_admin = 1'), other = adminName === 'First' ? 'Second' : 'First';
     kit.outcomes('ok×2'); await fails(409, 'NAME_TAKEN', null, '/api/join', 'POST', { name: adminName }); await ok(null, '/api/join', 'POST', { name: ` ${other} ` });
+    // 停用的人不占名字
+    await db.run("INSERT INTO participants (id, kind, name, code, token, status, projects, created_at, updated_at) VALUES ('p_gone', 'human', 'Gone', 'GONE', 'h:gone', 'disabled', ?, 'x', 'x')", `${A},${B}`); await ok(null, '/api/join', 'POST', { name: 'Gone' });
     // 帳號密碼
     for (const more of [{ username: 'amy-lee' }, { username: 'admin', password: 'pass-word-1' }, { username: 'a', password: 'pass-word-1' }, { username: 'amy-lee', password: 'x' }, { username: 'amy-lee', password: 'pass-word-1', passwordAgain: 'other' }, { username: 'amy-lee', password: 'pass-word-1', passwordAgain: 'pass-word-1' }]) await join({ name: 'Amy', ...more });
     await join({ name: 'Amy2', username: 'AMY-LEE', password: 'pass-word-1' }); // 帳號被用掉
@@ -44,7 +46,7 @@ const PEOPLE = "SELECT name, role, kind, status, projects, is_admin, platform_ro
     await ok(boss, '/api/group/settings', 'PUT', { openJoin: true, roomCode: 'open-sesame' });
     for (const roomCode of [undefined, ' ', ...Array(10).fill('wrong'), 'open-sesame']) await join({ name: 'Guess', roomCode }, from('3.3.3.3'));
     await join({ name: 'Guess', roomCode: 'open-sesame' }, from('4.4.4.4'));
-    outcomes('NAME_TAKEN ok INVALID_REQUEST×5 ok USERNAME_TAKEN ok USERNAME_TAKEN ok×4 TOO_MANY_SIGNUPS INVALID_REQUEST ok×2 TOO_MANY_SIGNUPS ok JOIN_CLOSED ok ROOM_CODE_REQUIRED×2 FORBIDDEN×10 TOO_MANY_ATTEMPTS ok');
+    outcomes('NAME_TAKEN ok×2 INVALID_REQUEST×5 ok USERNAME_TAKEN ok USERNAME_TAKEN ok×4 TOO_MANY_SIGNUPS INVALID_REQUEST ok×2 TOO_MANY_SIGNUPS ok JOIN_CLOSED ok ROOM_CODE_REQUIRED×2 FORBIDDEN×10 TOO_MANY_ATTEMPTS ok');
 
     // ---------- 密鑰檢查 ----------
     await ok(boss, '/api/group/settings', 'PUT', { roomCode: '' }); const bot = await kit.ai(boss, 'Bot', [A]), human = await kit.person('Human', [A]), plain = 'P'.repeat(43);
@@ -84,6 +86,8 @@ const PEOPLE = "SELECT name, role, kind, status, projects, is_admin, platform_ro
     assert.deepEqual([...new Set(first.map(({ status }) => status))], [200]);
     kit.note('default admin', { people: await db.all(PEOPLE), credentials: await db.all('SELECT username FROM credentials'), settings: await db.all("SELECT split_part(key, ':', 1) AS key, value FROM app_settings WHERE key LIKE 'must_change_cred:%' OR key IN ('setup_wizard', 'first_human_lock') ORDER BY 1") });
     assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM participants WHERE kind = 'human'")).n), 1);
+    // 第一次登入要先改帳號和密碼
+    assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM app_settings s JOIN participants p ON s.key = 'must_change_cred:' || p.id")).n), 1);
     // 已經有人就不建；最後一位停用了也不會再建出第二個 admin 帳號
     await db.run("UPDATE participants SET status = 'disabled'"); const again = createApp({ db, storage: dbStorage(db), docText: '', config });
     const { status, body } = await again(new Request('http://localhost/api/health'), 'http://localhost').then(async response => ({ status: response.status, body: await response.json() })); kit.note('admin account already used', { status, code: body.error?.code, people: Number((await db.get('SELECT COUNT(*) AS n FROM participants')).n) });

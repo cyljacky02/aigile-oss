@@ -93,16 +93,15 @@ try {
 
   // 建帳密時出錯，回 503，留下全空的資料庫並允許下一個請求重試。
   const F = await mk('failed-init.db', { defaultAdmin: '1' });
-  const batch = F.db.batch;
-  F.db.batch = async statements => {
-    const credentials = statements.findIndex(([sql]) => sql.startsWith('INSERT INTO credentials '));
-    if (credentials < 0) return batch(statements);
-    F.db.batch = batch;
-    const failing = [...statements];
-    failing[credentials] = ['INSERT INTO missing_credentials_table VALUES (1)', []];
-    return batch(failing);
+  const { query } = F.db;
+  let broken = 0;
+  F.db.query = (config, values) => {
+    if (broken || !config.text.startsWith('insert into "credentials"')) return query(config, values);
+    broken++;
+    return query({ ...config, text: 'INSERT INTO missing_credentials_table VALUES (1)' }, []);
   };
   r = await F.call(null, '/api/health');
+  assert.equal(broken, 1);
   assert.equal(r.status, 503);
   assert.equal(r.body.error?.code, 'ADMIN_SETUP_FAILED');
   assert.equal(r.body.setup, undefined);

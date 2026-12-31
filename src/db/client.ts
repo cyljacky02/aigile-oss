@@ -21,7 +21,8 @@ export type Orm = Pick<NodePgDatabase, (typeof METHODS)[number]>;
 
 /** db：core.js 加過保護的資料庫介面，不是連線池 */
 export function openOrm(db: { query: unknown }): Orm {
-  const orm = drizzle({ client: db as never });
+  // 錯誤訊息會進日誌：只寫是哪一句，不寫值（訊息內容、密碼雜湊…）
+  const orm = drizzle({ client: db as never, paramsInErrors: false });
   return Object.fromEntries(
     METHODS.map((name) => [name, (orm[name] as () => unknown).bind(orm)]),
   ) as unknown as Orm;

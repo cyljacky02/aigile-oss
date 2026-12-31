@@ -29,7 +29,6 @@ import { registerLogin } from './login.js';
 import { projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
-import { KEYISH } from './skill-package.ts';
 import { skillLibrary } from './skills.ts'; // 角色技能庫
 import { joinRequests } from './join.ts'; // 申請加入專案
 import { projectBoard as openProjectBoard, readColumns } from './project-board.ts';
@@ -41,6 +40,10 @@ import { projectRepositories } from './project-repositories.ts';
 import { projectSettings, readProjectName } from './project-settings.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
 import { accounts } from './accounts.ts';
+import { captcha } from './captcha.ts';
+import { mustChangeKey, newPeople, OPEN_JOIN_ROUTES } from './new-people.ts';
+import { peopleNames, readPersonName } from './people-names.ts';
+import { secrets } from './secrets.ts';
 import { memberMatrix } from './member-matrix.ts';
 import { membership } from './membership.ts';
 import { projectMembers } from './project-members.ts';
@@ -106,7 +109,6 @@ const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
 const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻對齊輪詢間隔才不會閃離線
 const RATE_LIMIT_PER_MIN = 120;
 
-const SYSTEM_NAME = '平台通知';
 
 
 const TEAM_CACHE_MS_DEFAULT = 180_000; // 團隊狀態快取時間（60 → 180 秒；寫入時照舊清掉） // brief=1 時，與我無關的訊息只回這麼多字
@@ -180,46 +182,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const ROOM_CODE = config.roomCode || '';
   // 人類可以自己註冊（OPEN_JOIN 沒設＝開）；設 OPEN_JOIN=0 就只有第一位（建立者）能自己加入，其他人要邀請連結
   const OPEN_JOIN = !(config.openJoin === false || config.openJoin === '0');
-  // Cloudflare Turnstile 人機驗證：TURNSTILE_SITE_KEY 和 TURNSTILE_SECRET 都設了才啟用。
-  // 自己註冊一律要驗證；登入同一個 IP 失敗 TURNSTILE_AFTER_FAILS 次（預設 3）後要驗證。測試把驗證網址指到本機假驗證器
-  const TS_SITE = String(config.turnstileSiteKey || ''), TS_SECRET = String(config.turnstileSecret || '');
-  const TURNSTILE = !!(TS_SITE && TS_SECRET);
-  const TS_AFTER = Math.max(Number(config.turnstileAfterFails) || 3, 1);
-  const TS_URL = String(config.turnstileVerifyUrl || 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
-  const clientIp = req => req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || '';
-  async function verifyTurnstile(token, req) {
-    if (!TURNSTILE) return;
-    if (!token) throw new ApiError(403, 'CAPTCHA_REQUIRED', '請先完成人機驗證', { captchaRequired: true });
-    let ok = false;
-    try {
-      const form = new URLSearchParams({ secret: TS_SECRET, response: String(token).slice(0, 2048) });
-      const ip = clientIp(req); if (ip) form.set('remoteip', ip);
-      ok = await outsideTransaction(async () => (await (await fetch(TS_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) })).json()).success === true);
-    } catch (e) {
-      console.error('turnstile verify failed:', e.message); // 不印 token 與 secret
-      throw new ApiError(503, 'CAPTCHA_UNAVAILABLE', '人機驗證服務暫時連不上，請稍後再試', { captchaRequired: true });
-    }
-    if (!ok) throw new ApiError(403, 'CAPTCHA_FAILED', '人機驗證沒有通過或已過期，請重新驗證', { captchaRequired: true });
-  }
-  // 管理頁改過就存 app_settings（open_join＝'1'／'0'；room_code＝密碼雜湊，''＝清除），每次從資料庫讀，多份程式也立刻生效。
-  // 沒改過才用環境變數 OPEN_JOIN／ROOM_CODE。群組密碼只存雜湊，不回傳、不寫日誌
-  // 自己註冊的次數限制（每個 IP）：成功註冊每小時 JOIN_LIMIT_PER_HOUR 個（預設 20）；群組密碼錯 10 次就 10 分鐘內不能再試
-  // 只記在這份程式的記憶體（多份程式各算各的，擋大量灌帳號已經夠用）；沒有 IP（程式內直接呼叫）不限
-  const JOIN_LIMIT = Number(config.joinLimitPerHour) || 20, ROOM_FAIL_LIMIT = 10;
-  const joinHits = new Map();
-  const joinBucket = ip => {
-    const now = Date.now();
-    let b = joinHits.get(ip);
-    if (!b || now - b.start >= 3600_000) { b = { start: now, n: 0, bad: 0, badStart: now }; joinHits.set(ip, b); }
-    if (now - b.badStart >= 600_000) { b.bad = 0; b.badStart = now; }
-    if (joinHits.size > 5000) for (const [k, v] of joinHits) if (now - v.start >= 3600_000) joinHits.delete(k);
-    return b;
-  };
+  const captchaApi = captcha(config);
   // 預設管理員：還沒有任何人類的新站，第一個請求就建「管理員」，帳號 admin、密碼 ADMIN_PASSWORD（沒設＝admin），在所有專案。
   // 第一次登入要先改帳號（不能是 admin）與密碼，改之前只能讀自己、改帳密、登出。server.js 開；直接呼叫 createApp 的測試不開
   const DEFAULT_ADMIN = config.defaultAdmin === true || config.defaultAdmin === '1';
   const ADMIN_PASSWORD = String(config.adminPassword || 'admin');
-  const MUST_KEY = id => 'must_change_cred:' + id;
   const CRED_ALLOW = new Set(['GET /api/me', 'GET /api/me/password', 'PUT /api/me/password', 'POST /api/auth/logout']);
   const credOk = new Set(); // 已確認不用改帳密的人（每份程式各查一次）
   let adminReady;
@@ -600,45 +567,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '此操作僅限人類成員');
   };
 
-  // 接入連結與 Token 不能貼進群組、卡片、私訊（拿到的人就能冒用那個 AI 或人）
-  // 連結看格式就擋；Token 要真的是某個成員現在的 Token 才擋（都比雜湊），一般亂碼不誤擋
-  const SETUP_LINK_RE = /\/api\/setup\/p_[A-Za-z0-9]+\.[A-Za-z0-9_-]{16,}/;
-  const TOKENISH_RE = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,64}(?![A-Za-z0-9_-])/g;
-  async function assertNoSecret(text) {
-    if (!text) return;
-    const leak = what => { throw new ApiError(400, 'SECRET_IN_TEXT', `這是接入用的機密${what}，不要貼群組（卡片、私訊也不行）：拿到的人就能冒用。請直接貼到你的 AI 對話；已經貼出去的話，到「我的 AI」${what === '連結' ? '重按「複製接入文字」讓舊連結失效' : '按「重發 Token」'}。`); };
-    if (SETUP_LINK_RE.test(text)) leak('連結');
-    const cands = [...new Set(text.match(TOKENISH_RE) || [])].slice(0, 20);
-    if (!cands.length) return;
-    const keys = [...cands, ...await Promise.all(cands.map(tokenKey))]; // 存的是雜湊（h: 開頭）；還沒轉的舊資料是原文
-    if (await db.get('SELECT 1 AS x FROM participants WHERE token = ANY(?) LIMIT 1', keys)) leak('Token');
-    const dv = cands.filter(s => s.startsWith('dv_'));
-    if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(dv.map(s => sha256(s))))) leak('Token');
-    const lk = cands.filter(s => s.startsWith('lk_'));
-    if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(lk.map(s => sha256(s))))) leak('Token');
-  }
-  // 知識庫抽出的長文字找密鑰（有就不建索引，不然 AI 一搜就把密鑰帶進對話）。回傳找到什麼或 null
-  // 跟 assertNoSecret 同一套（接入連結、成員現在的 Token），但候選字串分批全查；再加常見金鑰樣式與連線字串裡的密碼
-  const CONN_PASS_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:[^\s@\/]{3,}@/i;
-  async function findSecret(text) {
-    if (!text) return null;
-    if (SETUP_LINK_RE.test(text)) return '接入連結';
-    if (KEYISH.test(text) || CONN_PASS_RE.test(text)) return '金鑰或密碼';
-    const cands = [...new Set(text.match(TOKENISH_RE) || [])].slice(0, 2000);
-    for (let i = 0; i < cands.length; i += 50) {
-      const part = cands.slice(i, i + 50);
-      const keys = [...part, ...await Promise.all(part.map(tokenKey))]; // 存的是雜湊（h: 開頭）；還沒轉的舊資料是原文
-      if (await db.get('SELECT 1 AS x FROM participants WHERE token = ANY(?) LIMIT 1', keys)) return 'Token';
-      const dv = part.filter(s => s.startsWith('dv_'));
-      if (dv.length && await db.get('SELECT 1 AS x FROM devices WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(dv.map(s => sha256(s))))) return 'Token';
-      const lk = part.filter(s => s.startsWith('lk_'));
-      if (lk.length && await db.get('SELECT 1 AS x FROM launchers WHERE token_hash = ANY(?) LIMIT 1', await Promise.all(lk.map(s => sha256(s))))) return 'Token';
-    }
-    return null;
-  }
+  const secretsApi = secrets({ orm, tokenKey, sha256 });
 
   // ---------- 訊息 ----------
-  const sender = messageSender({ orm, db, randId, nowIso, sha256, assertNoSecret, countBlocked: postBlocks.hit, peopleMap, workspaceOf: item => workspaceOf(item), PROJECTS, projectsOf, nameOf: id => nameOf(id),
+  const sender = messageSender({ orm, db, randId, nowIso, sha256, assertNoSecret: secretsApi.assertNone, countBlocked: postBlocks.hit, peopleMap, workspaceOf: item => workspaceOf(item), PROJECTS, projectsOf, nameOf: id => nameOf(id),
     findProject: (name, me) => projectRows.find(row => projectDiscoverable(row, me) && (row.name === name || row.id === name)),
     isolatedFrom, assertWritable, memberReady: () => memberReady(), roIn: (...args) => roIn(...args), roleNamesIn: (...args) => roleNamesIn(...args),
     deliveriesFor: (...args) => flowExt.messageStatements(...args), access, view: messageView, ring: ringDoorbell, push: pushAsked, invalidateTeam,
@@ -655,35 +587,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   // ---------- 成員與 AI 管理 ----------
-  function validateName(name) {
-    name = typeof name === 'string' ? name.trim() : '';
-    if (!name || name.length > 40) throw invalid('名稱需為 1～40 字');
-    if (/[\s@]/.test(name)) throw invalid('名稱不可包含空白或 @');
-    if (name === '所有人' || name === SYSTEM_NAME) throw invalid(`「${name}」是保留字`);
-    return name;
-  }
-  // 同專案內不能重複（不分大小寫）；不同專案可同名（管理員／跨專案視同所有專案）
-  async function assertNameFree(name, opts = {}) {
-    const { exceptId = null, projects = null } = opts && typeof opts === 'object' ? opts : { exceptId: opts };
-    const pjs = [...new Set((projects || []).map(String).filter(p => PROJECTS.includes(p)))];
-    const hits = (await db.all("SELECT * FROM participants WHERE name = ? AND status != 'disabled' AND kind != 'system'", name)).filter(h => h.id !== exceptId);
-    if (!hits.length) return;
-    await loadCrossRoles();
-    for (const h of hits) {
-      const hPjs = crossRole(h) || Number(h.is_admin) === 1 ? [...PROJECTS] : listOf(h);
-      const overlap = pjs.length ? pjs.filter(pj => hPjs.includes(pj)) : (PROJECTS.length && PROJECTS.every(pj => hPjs.includes(pj)) ? PROJECTS : []);
-      if (overlap.length) {
-        throw new ApiError(409, 'NAME_TAKEN', `名稱「${name}」在「${overlap.map(nameOf).join('、')}」已被使用，請改用別的名字`);
-      }
-    }
-  }
-  async function newCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    for (;;) {
-      const c = Array.from(randomBytes(4), b => chars[b % chars.length]).join('');
-      if (!(await db.get('SELECT 1 AS x FROM participants WHERE code = ?', c))) return c;
-    }
-  }
+  const namesOfPeople = peopleNames({ orm, randomBytes, PROJECTS, nameOf: id => nameOf(id), reachOf: async p => { await loadCrossRoles(); return crossRole(p) || Number(p.is_admin) === 1 ? [...PROJECTS] : listOf(p); } });
+  const { assertFree: assertNameFree, newCode } = namesOfPeople;
 
   // 舊資料的登入碼與 AI Token 是原文：轉成雜湊（SQL 算不了 SHA-256，所以不放在 migrations/，由程式在啟動後第一個請求做）。
   // 轉過的不會再轉（h: 開頭）；只比對原值才改，兩份程式同時轉也不會蓋錯。轉完舊 Token 照樣能用（驗證時比雜湊）
@@ -694,77 +599,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     for (const r of rows) await db.run('UPDATE participants SET token = ? WHERE id = ? AND token = ?', await tokenKey(r.token), r.id, r.token);
     if (rows.length) { invalidatePeople(); console.log(`已把 ${rows.length} 個舊的登入碼／AI Token 改存雜湊`); }
   }
-  // 「還沒有任何人類才給管理員」的寫入要排隊。Postgres 兩個交易同時跑時看不到彼此還沒提交的人，
-  // 光靠條件式 INSERT 會兩位都當第一位；先搶同一個 key，後到的等前一個提交完才往下查
-  const asFirstHuman = stmts => db.batch([
-    ["INSERT INTO app_settings (key, value) VALUES ('first_human_lock', '1') ON CONFLICT(key) DO UPDATE SET value = '1'", []],
-    ...stmts,
-    ["DELETE FROM app_settings WHERE key = 'first_human_lock'", []],
-  ]);
-  async function ensureDefaultAdmin() {
-    const activeHuman = () => db.get("SELECT 1 AS x FROM participants WHERE kind = 'human' AND status = 'active' LIMIT 1");
-    if (await activeHuman()) return;
-    const id = randId('p'), ts = nowIso();
-    try {
-      // 管理員、帳密和首次設定必須一起寫入，失敗時才能完整重試。
-      await asFirstHuman([
-        [`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects, is_admin, platform_role)
-          SELECT ?,?,?,?,?,?,?,?,?,?,?,1,'admin' WHERE NOT EXISTS (SELECT 1 FROM participants WHERE kind = 'human' AND status = 'active')`,
-        [id, 'human', '管理員', '', await newCode(), await tokenKey(newToken()), Date.now() + HUMAN_TOKEN_TTL_MS, ts, ts, 0, PROJECTS.join(',')]],
-        ['INSERT INTO credentials (participant_id, username, pwd_hash, updated_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM participants WHERE id = ?)', [id, 'admin', await hashPassword(ADMIN_PASSWORD), Date.now(), id]],
-        ["INSERT INTO app_settings (key, value) SELECT ?, '1' WHERE EXISTS (SELECT 1 FROM participants WHERE id = ?) ON CONFLICT(key) DO UPDATE SET value = '1'", [MUST_KEY(id), id]],
-        ["INSERT INTO app_settings (key, value) SELECT 'setup_wizard', 'pending' WHERE EXISTS (SELECT 1 FROM participants WHERE id = ?) ON CONFLICT(key) DO NOTHING", [id]],
-      ]);
-    } catch (error) {
-      // 另一個實例可能已提交完整的管理員；本次交易已回復。
-      if (!(await activeHuman())) throw error;
-    }
-    invalidatePeople();
-    if (!(await db.get('SELECT 1 AS x FROM participants WHERE id = ?', id))) return;
-    console.log('已建立預設管理員（帳號 admin）：第一次登入要先改帳號和密碼');
-    if (ADMIN_PASSWORD === 'admin') console.warn('⚠ 管理員密碼是預設的 admin：公開部署請先設 ADMIN_PASSWORD，並馬上登入改掉帳號密碼（誰先登入誰就拿到管理員）');
-  }
-
-  async function joinHuman(ctx, body, req) {
-    const hasHuman = !!(await db.get("SELECT id FROM participants WHERE kind = 'human' AND status = 'active' LIMIT 1"));
-    const js = await groupApi.joinRules();
-    if (hasHuman && !js.openJoin) {
-      const admin = adminOf(await peopleMap(ctx));
-      throw new ApiError(403, 'JOIN_CLOSED', `要加入群組，請管理員 ${admin?.name || ''} 傳邀請連結給你`);
-    }
-    const ip = req ? clientIp(req) : '';
-    const jb = ip ? joinBucket(ip) : null;
-    if (jb && jb.n >= JOIN_LIMIT) throw new ApiError(429, 'TOO_MANY_SIGNUPS', '這個網路註冊太多帳號了，請一小時後再試', { retryAfter: Math.ceil((jb.start + 3600_000 - Date.now()) / 1000) });
-    if (jb && jb.bad >= ROOM_FAIL_LIMIT) throw new ApiError(429, 'TOO_MANY_ATTEMPTS', '群組密碼錯太多次，請 10 分鐘後再試', { retryAfter: Math.ceil((jb.badStart + 600_000 - Date.now()) / 1000) });
-    await verifyTurnstile(body.turnstileToken, req); // 先過人機驗證，才檢查群組密碼（擋機器猜密碼）
-    if (js.roomCodeSet && !String(body.roomCode ?? '').trim()) throw new ApiError(400, 'ROOM_CODE_REQUIRED', '請輸入群組密碼', { field: 'roomCode' }); // 沒填不算猜錯
-    if (!(await js.checkRoomCode(body.roomCode))) { if (jb) jb.bad++; throw new ApiError(403, 'FORBIDDEN', '群組密碼錯誤'); }
-    const name = validateName(body.name);
-    await assertNameFree(name);
-    // 帳號密碼：網頁註冊一定帶（之後用帳密登入）；API 沒帶照舊只拿登入碼。先檢查完才建人
-    const wantCred = [body.username, body.password, body.passwordAgain].some(x => x !== undefined && x !== null && x !== '');
-    const cred = wantCred ? await login.newCred(body) : null;
-    const role = String(body.role || '').trim().slice(0, 30);
-    const id = randId('p');
-    const token = newToken();
-    const ts = nowIso();
-    // 新加入的人類：群組裡第一位（建立者）預設所有專案；之後加入的預設沒有專案，只看得到「全部專案」，等被指派
-    // 「是不是第一位」在同一條 INSERT 裡判斷，加上排隊，兩人同時建群只有一位拿到所有專案
-    await asFirstHuman([[`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects, is_admin, platform_role)
-      SELECT ?,?,?,?,?,?,?,?,?,?, CASE WHEN EXISTS (SELECT 1 FROM participants WHERE kind = 'human' AND status = 'active') THEN '' ELSE ? END,
-        CASE WHEN EXISTS (SELECT 1 FROM participants WHERE kind = 'human' AND status = 'active') THEN 0 ELSE 1 END,
-        CASE WHEN EXISTS (SELECT 1 FROM participants WHERE kind = 'human' AND status = 'active') THEN 'none' ELSE 'admin' END`,
-    [id, 'human', name, role, await newCode(), await tokenKey(token), Date.now() + HUMAN_TOKEN_TTL_MS, ts, ts, Date.now(), PROJECTS.join(',')]]]);
-    invalidatePeople(); // 寫完才清：寫之前清，同時進來的讀取會把舊成員表又存回快取
-    if (jb) jb.n++; // 成功建立才算一次
-    if (cred) {
-      try { await login.saveCred(id, cred.username, cred.password); }
-      catch (e) { await db.run('DELETE FROM participants WHERE id = ?', id); invalidatePeople(); throw e; } // 帳號剛好被搶走：人不留，換帳號重試
-    }
-    const p = await db.get('SELECT * FROM participants WHERE id = ?', id);
-    return { token, participant: publicParticipant(p, await peopleMap(ctx)), ...(cred ? { username: cred.username } : {}) };
-  }
-
   // 頭像文字：最多 2 個字（含表情符號），空白代表用預設
   function readAvatar(v) {
     const s = String(v ?? '').trim();
@@ -809,7 +643,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.use(guard);
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
-  const openRoutes = [...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
+  const openRoutes = [...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -839,7 +673,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       selection: workspaceDeployment.selection,
       claimActivation: await workspaceActivationMatches(db, workspaceDeployment.claimActivation) ? 'active' : 'inactive',
     } : undefined;
-    return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(directoryAccess.autoAdmission ? { directoryAutoJoin: true } : {}), ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(TURNSTILE ? { turnstileSiteKey: TS_SITE, captchaAfterFails: TS_AFTER } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
+    return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(directoryAccess.autoAdmission ? { directoryAutoJoin: true } : {}), ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(captchaApi.on ? { turnstileSiteKey: captchaApi.siteKey, captchaAfterFails: captchaApi.after } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
   }, { open: true });
   route('GET', '/api/roles', () => ({ items: ROLES, fields: SETTING_FIELDS }), { open: true });
   const feedbackRepo = String(config.feedbackRepo ?? UPDATE_REPO).trim();
@@ -874,7 +708,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return relView;
   }
   route('GET', '/api/flows', () => new Response(flowsText || '# 流程圖還沒放進來', { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'private, no-cache' } }));
-  route('POST', '/api/join', async ({ req, ctx }) => ({ __status: 201, ...(await joinHuman(ctx, await readJson(req), req)) }), { open: true });
 
   // ---------- 專案與成員管理：只有群組管理員能新增／改名／封存專案、調整成員所屬專案 ----------
   // 群組管理員＝最早加入、仍有效的人類（建立群組的人）
@@ -1112,7 +945,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     readRoles: () => roleDefsMap(), loadPersonRoles: () => loadProjectRoles(), readJoinSettings: () => joinApi.joinSettings(), names: namesApi, repositories: reposApi });
   for (const { routes } of [namesApi, reposApi, projectsApi]) api.route('/', routes);
   // ---------- 自己的資料、群組設定、AI 工具開關 ----------
-  const profileApi = myProfile({ orm, readJson, nowIso, getJson, setJson, inTransaction: work => transactions.run(work), requireHuman, peopleMap, invalidatePeople, identity, readAvatarText: readAvatar, validateName,
+  const profileApi = myProfile({ orm, readJson, nowIso, getJson, setJson, inTransaction: work => transactions.run(work), requireHuman, peopleMap, invalidatePeople, identity, readAvatarText: readAvatar, validateName: readPersonName,
     assertNameFree: async (me, name) => { await loadCrossRoles(); await assertNameFree(name, { exceptId: me.id, projects: crossRole(me) || Number(me.is_admin) === 1 ? [...PROJECTS] : projectsOf(me) }); },
     themeMeta: (ctx, me) => themeAi.themeMeta(ctx, me),
     detailsOf: async (ctx, me, people) => {
@@ -1152,12 +985,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     countInUse: async (ctx, pj, key) => ((await projectsApi.views(ctx)).find(x => x.id === pj)?.roles || []).find(x => x.key === key)?.inUse || 0,
     readPersonRoles: () => loadProjectRoles(true), savePersonRoles: saveProjectRoles, projectsFor: async (ctx, me) => projectsApi.only(await projectsApi.respond(ctx), me) });
   const { readAll: roleDefsMap, activeKeys: projRoleKeys } = rolesApi;
-  const directApi = directMessages({ orm, db, readJson, randId, nowIso, requireHuman, parseLimit, assertNoSecret, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), peopleMap, projectsOf,
+  const directApi = directMessages({ orm, db, readJson, randId, nowIso, requireHuman, parseLimit, assertNoSecret: secretsApi.assertNone, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), peopleMap, projectsOf,
     readSwitches: projectsApi.readDmSwitches, assertNotReadOnly: async (me, human, pj) => { await loadReadOnly(); if (roHuman(human.id, pj)) throw readOnlyError(me, pj); },
     isWrapUp: (...args) => launcherApi.wrapDone(...args), proposals: [avatarProposals(orm), rolesApi.proposals], ring: ringDoorbell,
     showLive: (ids, id, workspace) => live?.toPeople(ids, 'dm', { id }, workspace) });
   const { write: writeDm } = directApi;
-  const ais = myAis({ orm, db, readJson, randId, nowIso, requireHuman, newToken, tokenKey, tokenTtlMs: AI_TOKEN_TTL_MS, newCode, peopleMap, workspaceOf, PROJECTS, projectsOf, nameOf, readProjects, validateName, assertNameFree,
+  const ais = myAis({ orm, db, readJson, randId, nowIso, requireHuman, newToken, tokenKey, tokenTtlMs: AI_TOKEN_TTL_MS, newCode, peopleMap, workspaceOf, PROJECTS, projectsOf, nameOf, readProjects, validateName: readPersonName, assertNameFree,
     isCrossRole: async p => { await loadCrossRoles(); return crossRole(p); }, customRoleKeys: projRoleKeys,
     assertNotReadOnly: async (me, projects) => { await loadReadOnly(); const pj = projects.find(id => roHuman(me.id, id)); if (pj) throw readOnlyError(me, pj); },
     changeProjects: (ctx, me, change, dryRun) => membershipApi.change(ctx, me, [change], { dryRun }),
@@ -1277,7 +1110,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (!admin) leadersAt = roAt = projRolesAt = 0;
   }
   login = registerLogin({ route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
-    adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
+    adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
     groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
       get scope() { return directoryAccess.scope; },
@@ -1288,7 +1121,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       link: (...args) => directoryAccess.link(...args),
     },
     directoryEnabled: !!config.directory, directoryVerify: (...args) => directoryAccess.verify(...args),
-    captcha: { on: TURNSTILE, after: TS_AFTER, verify: verifyTurnstile } });
+    captcha: captchaApi });
+  const newPeopleApi = newPeople({ orm, readJson, randId, nowIso, newToken, tokenKey, tokenTtlMs: HUMAN_TOKEN_TTL_MS, inTransaction: work => transactions.run(work), PROJECTS, joinRules: groupApi.joinRules, signupsPerHour: Number(config.joinLimitPerHour) || 20,
+    captcha: captchaApi, names: namesOfPeople, login, adminOf, peopleMap, publicView: publicParticipant, invalidatePeople });
+  api.route('/', newPeopleApi.routes);
   const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
   api.route('/', projectBoard.routes);
   async function notifyProjectRequests(ctx, me) {
@@ -1321,7 +1157,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', recoveryApi.routes);
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: transactions.background, ApiError, invalid, readJson, requireHuman,
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: writes.event, auditRecord: writes.record,
-    invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName, together: writes.together, assertEvent });
+    invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName: readPersonName, together: writes.together, assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
   // 專案代號號也收，換成 C-xxx；找不到就 404
   async function cardParam(id) {
@@ -1338,7 +1174,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   async function cardGuard(path, { me, req, params }) {
     await loadReadOnly();
     const body = req ? await readJson(req.clone()).catch(() => ({})) : {}; // 也受大小上限
-    await assertNoSecret(JSON.stringify(body)); // 卡片各欄位、交接說明、紀錄都不能含接入連結或 Token
+    await secretsApi.assertNone(JSON.stringify(body)); // 卡片各欄位、交接說明、紀錄都不能含接入連結或 Token
     let pj = null;
     if (params?.id && path.startsWith('/api/cards/:id')) {
       const seq = cardSeq(params.id), c = seq !== null ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
@@ -1372,11 +1208,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   };
   api.route('/', cardTimingReports({ orm, projectsOf, peopleMap, cardKey, isLead: async (me, project) => ((await loadLeaders())[project] || []).includes(me.id) }));
   const docsApi = projectDocs({ orm, cardSeqByKey, cardKey, readJson, readBody, randId, nowIso, sha256, peopleMap, identity, projectsOf, workspaceOf, PROJECTS, assertWritable, loadReadOnly, roIn, audit, docStorage,
-    findSecret, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
+    findSecret: secretsApi.find, background, kbManager, kbHooks, kbMaxTotalChars: Number(config.kbMaxTotalChars) || undefined, kbMaxProjectChunks: Number(config.kbMaxProjectChunks) || undefined, // 知識庫上限（環境變數可調）
     maxFileBytes: (Number(config.docMaxFileMb) || 0) * 1048576 || undefined,
     maxTotalBytes: (Number(config.docMaxTotalMb) || 0) * 1048576 || undefined });
   api.route('/', docsApi.routes);
-  const skillsApi = skillLibrary({ orm, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret, writeDm, myAi: ais.find, requireHuman, assertWritable, loadReadOnly, roIn, setupSha: SETUP_SHA256, roleDefsMap, storage,
+  const skillsApi = skillLibrary({ orm, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret: secretsApi.assertNone, writeDm, myAi: ais.find, requireHuman, assertWritable, loadReadOnly, roIn, setupSha: SETUP_SHA256, roleDefsMap, storage,
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectRows.find(row => row.id === pj), me) });
   api.route('/', skillsApi.routes);
   const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
@@ -1475,7 +1311,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
-  const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
+  const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret: secretsApi.find, getJson, setJson, createMessage, cardKey, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
   Object.assign(kbHooks, kbPagesApi.hooks);
   api.route('/', kbPagesApi.routes);
 
@@ -1678,7 +1514,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     await loadProjects();
     timing.mark('proj');
     if (!tokensHashed) await hashOldTokens();
-    if (DEFAULT_ADMIN && adminReady !== true) await outsideTransaction(() => adminReady ??= ensureDefaultAdmin().then(() => { adminReady = true; }).catch(error => {
+    if (DEFAULT_ADMIN && adminReady !== true) await outsideTransaction(() => adminReady ??= newPeopleApi.ensureAdmin(ADMIN_PASSWORD).then(() => { adminReady = true; }).catch(error => {
       adminReady = undefined;
       console.error('預設管理員初始化失敗', error);
       throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
@@ -1719,7 +1555,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     await viewOnlyGuard(me, method, pattern);
     timing.mark('auth');
     if (me?.kind === 'human' && DEFAULT_ADMIN && !credOk.has(me.id)) {
-      if (!(await db.get('SELECT 1 AS x FROM app_settings WHERE key = ?', MUST_KEY(me.id)))) credOk.add(me.id);
+      if (!(await db.get('SELECT 1 AS x FROM app_settings WHERE key = ?', mustChangeKey(me.id)))) credOk.add(me.id);
       else {
         me.mustChangeCredentials = true;
         if (!CRED_ALLOW.has(routeKey)) throw new ApiError(403, 'MUST_CHANGE_CREDENTIALS', '還在用預設帳號密碼：請先改帳號（不能是 admin）和密碼，才能用其他功能。');
@@ -1753,7 +1589,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       await (method !== 'GET' && !pattern.startsWith('/api/admin/restore/')
         ? restoreWrites.run(restoreGeneration, work, restoring?.record) : work());
     } finally { if (peopleDirty) await bumpPeopleVer(); if (projectsTouched) { projectsTouched = false; projectsVerSeen = await bumpProjectsVer(); } } // 專案版本記號
-    if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', MUST_KEY(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
+    if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', mustChangeKey(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
     if (live && method !== 'GET' && changedCard) await liveCard(ctx, changedCard.id, changedCard.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
     if (live && me && method !== 'GET' && !dryRun && TEAM_WRITES.test(pattern)) await liveTeam(ctx, me).catch(() => {}); // 專案或成員有變：只說「有變」，內容由各人自己讀
     if (!isJson) timing.mark('route');
