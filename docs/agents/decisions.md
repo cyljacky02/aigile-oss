@@ -1,5 +1,13 @@
 # Fork maintenance decisions
 
+## 2026-12-31 — Merge the oversized request fix once CI passes
+
+The owner approved merging the fix for oversized card requests as soon as the full test run and every CI check pass. Without it, one request over the size limit that does not declare its length blocks every write for about 30 seconds.
+
+It ships with 3.0. 2.1.1 gets no separate release: there only the sender's own request hangs.
+
+Scope: this pull request only.
+
 ## 2026-12-31 — Merge two bug fixes once CI passes
 
 The owner approved merging these two fixes as soon as every CI check passes. Both ship with 3.0.
