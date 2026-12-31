@@ -31,7 +31,7 @@ const race = async sql => {
 const db = {
   ...raw,
   run: async (sql, ...a) => { await race(sql); return raw.run(sql, ...a); },
-  batch: async stmts => { for (const [sql] of stmts) await race(sql); return raw.batch(stmts); },
+  batch: async (stmts, ...a) => { for (const [sql] of stmts) await race(sql.text ?? sql); return raw.batch(stmts, ...a); },
 };
 const bells = []; // 送出的門鈴
 const live = { toPeople: (ids, type) => { if (type === 'doorbell') bells.push({ ids }); }, connectedIds: () => [], dropPerson() {}, size: () => 0 };
