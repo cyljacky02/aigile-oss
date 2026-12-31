@@ -32,6 +32,9 @@ export interface Actor extends Viewer {
   /** 網頁正開著、他有管理權但沒加入的專案 */
   also?: string | null;
   mustChangeCredentials?: true;
+  /** 這次操作的工作區，和他在那裡的角色（預設工作區沒有） */
+  selectedWorkspaceId?: string;
+  selectedWorkspaceRole?: string;
 }
 /** 是哪一支 API */
 interface Route {

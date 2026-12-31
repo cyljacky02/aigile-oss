@@ -1,3 +1,4 @@
+import { LAUNCHER_VERSIONS } from '../src/site-info.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,10 +7,9 @@ import { fileURLToPath } from 'node:url';
 const pkgDir = fileURLToPath(new URL('../packages/aigile-launcher', import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
 
-const core = fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8');
 const react = fs.readFileSync(new URL('../web/src/features/my-ai/tools.ts', import.meta.url), 'utf8');
 assert.equal(/LAUNCHER_CLI = 'npx --yes aigile-cli@([^']+)'/.exec(react)?.[1], pkg.version, 'React launcher command matches the npm package');
-assert.equal(/launcherVersions:\s*\{[^}]*max:\s*'([^']+)'/.exec(core)?.[1], pkg.version, 'health endpoint accepts the npm version');
+assert.equal(LAUNCHER_VERSIONS.max, pkg.version, 'health endpoint accepts the npm version');
 
 assert.equal(typeof pkg.bin, 'object');
 assert.ok(pkg.bin && !Array.isArray(pkg.bin), 'bin must be an object map');
