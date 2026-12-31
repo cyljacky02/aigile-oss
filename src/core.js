@@ -773,8 +773,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const avatarsApi = avatarImages({ orm, readBody, randId, nowIso, requireHuman, myAi: ais.find, peopleMap, identity, invalidatePeople, direct: directApi });
   for (const routes of [ais.routes, grantsApi.routes, onboardingApi.routes, directApi.routes, avatarsApi.routes, rolesApi.routesFor(directApi)]) api.route('/', routes);
 
-  // 卡號查詢（其他地方共用）：舊編號 C-xxx 轉 seq
-  const cardSeq = id => { const m = /^C-(\d+)$/.exec(String(id || '')); return m ? Number(m[1]) - 100 : null; };
 
   // ---------- AI 的工作記憶和上線狀態 ----------
   const memoryApi = aiMemory({ orm, readBody, nowIso, peopleMap, projectsOf, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), invalidateTeam });
@@ -882,25 +880,25 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: writes.event, auditRecord: writes.record,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName: readPersonName, together: writes.together, assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
-  // 專案代號號也收，換成 C-xxx；找不到就 404
-  async function cardParam(id) {
-    if (!id || !/^[A-Za-z]{2,5}-\d+$/.test(id) || /^C-\d+$/i.test(id)) return id;
-    const seq = await numbers.seqByKey(id);
-    if (seq === null) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${id}`);
-    return `C-${seq + 100}`;
+  // 卡號的每一種寫法，都跟讀卡片時認得一樣。專案卡號找不到就 404
+  async function guardedSeq(id) {
+    if (!id) return null;
+    const seq = await numbers.seqOf(id);
+    if (seq === null && /^[A-Za-z]{2,5}-\d+$/.test(id)) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${id}`);
+    return seq;
   }
   // 卡片的 API 都先過這關
   async function guardCardRequest(c) {
-    const id = await cardParam(c.req.param('id')), { path, method, raw } = c.req;
-    if (method !== 'GET') await cardGuard(path.startsWith('/api/cards/') ? '/api/cards/:id' : path, { me: c.get('me'), req: raw, params: { id } });
+    const seq = await guardedSeq(c.req.param('id')), { path, method, raw } = c.req;
+    if (method !== 'GET') await cardGuard(path.startsWith('/api/cards/') ? '/api/cards/:id' : path, { me: c.get('me'), req: raw, seq });
   }
-  async function cardGuard(path, { me, req, params }) {
+  async function cardGuard(path, { me, req, seq }) {
     await loadReadOnly();
     const body = req ? await readJson(req.clone()).catch(() => ({})) : {}; // 也受大小上限
     await secretsApi.assertNone(JSON.stringify(body)); // 卡片各欄位、交接說明、紀錄都不能含接入連結或 Token
     let pj = null;
-    if (params?.id && path.startsWith('/api/cards/:id')) {
-      const seq = cardSeq(params.id), c = seq !== null ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
+    if (path.startsWith('/api/cards/:id')) {
+      const c = Number.isSafeInteger(seq) ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
       if (!c) return; // 找不到卡交給原本的路由回 404
       pj = c.project;
     } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf.joined(me).length === 1 ? projectsOf.joined(me)[0] : null);
