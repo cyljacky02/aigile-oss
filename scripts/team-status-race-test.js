@@ -1,4 +1,4 @@
-// 測試：併發呼叫 GET /api/team-status 時 recentMessages／repliesTo 快取不重覆推入新訊息或回覆
+// 測試：同時好幾個人讀 GET /api/team-status，同一則 [需確認] 只出現一次、回覆數不會翻倍
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -11,17 +11,16 @@ import { ROLES } from '../src/roles.js';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-race-'));
 const rawDb = await openTestDb(path.join(dir, 'switch.db'));
 
-// 攔截 db.all：對 recentMessages 的增量查詢（AND seq > ?）人工延遲 30ms，讓兩個併發請求同時進入快取路徑
+// 讀最近的訊息時延遲 30 毫秒，讓幾個請求同時算
 const db = {
   ...rawDb,
-  all: async (sql, ...args) => {
-    const res = await rawDb.all(sql, ...args);
-    if (typeof sql === 'string' && sql.includes('FROM messages') && sql.includes('AND seq > ?')) {
-      await new Promise(r => setTimeout(r, 30));
-    }
-    return res;
+  query: async (config, values = []) => {
+    const result = await rawDb.query(config, values);
+    if (/from "messages" .* order by "messages"\."seq" desc limit/.test(config.text)) { delayed++; await new Promise(r => setTimeout(r, 30)); }
+    return result;
   },
 };
+let delayed = 0;
 
 const app = createApp({ db, docText: '', apiRefText: '', flowsText: '', config: { teamCacheMs: 0 } });
 const server = http.createServer(async (req, res) => {
@@ -72,11 +71,10 @@ try {
     handoff: pg.handoff,
   }, boss.token);
 
-  // 1. 先暖好 recentCache
   const firstStatus = await api('/api/team-status', 'GET', null, boss.token);
   assert.equal(firstStatus.decisions.length, 0);
 
-  // 2. 新增一則 [需確認] 後，同時打 5 次 /api/team-status（不應重複寫入 recentCache.rows）
+  // 2. 新增一則 [需確認] 後，同時打 5 次 /api/team-status
   const askRes = await api('/api/messages', 'POST', {
     requestId: 'race-ask-1',
     project: projId,
@@ -112,6 +110,7 @@ try {
     assert.equal(matches[0].replyCount, 1, '併發請求後 replyCount 必須為 1，不能翻倍');
   }
 
+  assert.ok(delayed > 5, '有延遲到讀訊息的查詢');
   console.log('team-status-race-test: all checks passed');
 } finally {
   server.close();

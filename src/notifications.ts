@@ -101,8 +101,6 @@ interface Deps {
   ): Promise<{ state: { messagesCursor?: string } | null } | null>;
   writeState(id: string, state: string, at: string): Promise<unknown>;
   invalidateTeam(): void;
-  /** 清掉待處理數的快取 */
-  forgetPending(): void;
 }
 
 const isPending = eq(notifications.status, "pending");
@@ -163,7 +161,6 @@ export function notificationCenter({
   readState,
   writeState,
   invalidateTeam,
-  forgetPending,
 }: Deps) {
   // ---------- 條件 ----------
   /** 自己的、看得到內容的通知 */
@@ -678,7 +675,6 @@ export function notificationCenter({
       )
       .returning({ id: notifications.id });
     if (stale.length) {
-      forgetPending();
       invalidateTeam();
     }
     return stale.length;

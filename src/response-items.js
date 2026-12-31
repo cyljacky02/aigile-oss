@@ -2,6 +2,7 @@ import { askItems } from './approvals.js';
 import { parseGitAuth } from './legacy-git-approval.js';
 import { parseQuestions } from './questions.js';
 
+/** @param {{ type: string, id: string, cardIds?: string[], stepId?: string, project?: string | null, category: string, question: string, options?: unknown[], recipientIds: string[], createdAt: string }} item */
 export function responseItem({ type, id, cardIds = [], stepId, project, category, question, options = [], recipientIds, createdAt }) {
   return {
     id: `${type}:${id}`,

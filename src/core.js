@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
-import { ApiError, invalid, onlyParams } from './api.ts';
+import { ApiError, invalid } from './api.ts';
 import { auditLog } from './audit-log.ts';
 import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
@@ -13,12 +13,11 @@ import { forceStop } from './force-stop.ts';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
 import { registerApprovals } from './approvals.js';
-import { collectResponseItems, legacyApprovalOwner, messageResponseItem, responseItem } from './response-items.js';
 import { registerFlowAssign } from './flow-assign.js';
 import { registerFlowV2Cards } from './flow-v2-cards.js';
 import { registerFlowDelegation } from './flow-delegation.js';
 import { registerFlowStage } from './flow-stage.js';
-import { clearFlowAiHistory, registerFlowAi } from './flow-ai.js';
+import { registerFlowAi } from './flow-ai.js';
 import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 // Aigile-Switch 核心：API 處理（Web 標準 Request → Response），由 server.js 接上 HTTP。
 //
@@ -27,7 +26,7 @@ import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 //   run(sql, ...args) → { changes }       batch([[sql, args], ...]) → 原子執行
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards } from './cards.ts';
-import { CLAIM_LOG, claimsOf, teamCards, workFrom } from './card-team.ts';
+import { claimsOf } from './card-team.ts';
 import { registerLogin } from './login.js';
 import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -54,7 +53,7 @@ import { registerUpdateCheck, UPDATE_REPO } from './update.js'; // 管理頁「�
 import { registerDemo } from './demo.js'; // 示範資料
 import { dbBlockCounter } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
-import { isBrief, slimMe, slimTeam } from './slim.js';
+import { isBrief, slimMe } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
 import { databaseError, openOrm } from './db/client.ts';
 import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requestTransactions } from './request-transaction.js';
@@ -62,19 +61,19 @@ import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
 import { aiMemory } from './ai-memory.ts';
-import { aiPresence, HEARTBEATS, runtimeKey, wakeDay } from './ai-presence.ts';
+import { aiPresence, HEARTBEATS, runtimeKey } from './ai-presence.ts';
 import { aiReconnect } from './ai-reconnect.ts';
+import { inbox } from './inbox.ts';
+import { teamStatus } from './team-status.ts';
 import { avatarImages, avatarProposals } from './avatars.ts';
-import { decodeCursor, encodeCursor } from './cursor.ts';
 import { customRoles, MAX_SETTING, settingLabel } from './custom-roles.ts';
 import { directMessages } from './direct-messages.ts';
 import { fileAudit } from './file-audit.ts';
 import { fileTtl } from './file-ttl.ts';
 import { MAX_TOTAL_BYTES } from './files.js';
-import { filesText, fileView, messageFiles } from './message-files.ts';
+import { filesText, messageFiles } from './message-files.ts';
 import { messageAccess } from './message-access.ts';
 import { messageReader } from './message-list.ts';
-import { askOf, closesAsk, headline, isAnnouncement, needsWake, stateOf } from './message-rules.ts';
 import { messagePosts } from './message-post.ts';
 import { messageSearch, searchLimit } from './message-search.ts';
 import { MAX_TEXT, messageSender } from './message-send.ts';
@@ -294,7 +293,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const PEOPLE_CHECK_MS = Number(config.peopleCheckMs) || 30_000, PEOPLE_MAX_MS = 10 * 60_000; // 測試可調短
   let peopleCache = { at: 0, map: null }, peopleDirty = false;
   // 交易提交之前，別的請求讀到的還是舊資料。正在改某一種資料時，只有改的人可以更新記憶體裡的那份，提交或回復之後再清一次。
-  const changing = { people: null, team: null, pending: null, projects: null, access: null };
+  const changing = { people: null, team: null, projects: null, access: null };
   function mark(kind) {
     const mine = currentTransaction();
     if (!mine || changing[kind] === mine) return;
@@ -304,8 +303,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const changedByOther = kind => !!changing[kind] && changing[kind] !== currentTransaction();
   const forget = {
     people: () => { absentIds.clear(); peopleGen++; peopleCache = { at: 0, map: null }; forget.team(); },
-    team: () => { teamCache = { at: 0, data: null }; },
-    pending: () => { pendCache = { at: 0, rows: null }; },
+    team: () => teamApi?.forget(),
     projects: () => { projectsGen++; projectsAt = 0; projectsVerSeen = null; },
     access: () => { crossAt = roAt = leadersAt = projRolesAt = 0; },
   };
@@ -314,7 +312,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 讀到的可能是寫入前的資料：照樣回給這個請求，但不存回快取（不然舊資料會在快取裡留到下次清除，團隊狀態最多 3 分鐘）
   let peopleGen = 0;
   const invalidatePeople = () => { mark('people'); mark('access'); forget.people(); peopleDirty = true; };
-  const forgetPending = () => { mark('pending'); forget.pending(); };
   const invalidateTeam = () => { mark('team'); forget.team(); }; // 卡片變動只影響團隊狀態，不用讓每份程式重讀成員表
   const peopleVer = async () => (await db.get("SELECT value FROM app_settings WHERE key = 'people_ver'").catch(() => null))?.value || '';
   async function bumpPeopleVer() { peopleDirty = false; await db.run("INSERT INTO app_settings (key, value) VALUES ('people_ver', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now()) + Math.random().toString(36).slice(2, 6)).catch(() => {}); }
@@ -368,7 +365,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     }
     return ctx.people;
   }
-  let teamCache = { at: 0, data: null };
+  let teamApi = null; // 團隊狀態；前面的模組建立時還沒有
   let login; // 登入（src/login.js），註冊路由時建立
 
   const isOnline = (p, now = Date.now()) => p.status === 'active' && (!!p.cloud_conn || now - p.last_seen_at < (p.kind === 'ai' ? AI_ACTIVE_WINDOW_MS : ACTIVE_WINDOW_MS)); // 雲端 AI 隨時可叫醒
@@ -523,8 +520,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   // 查詢帶 ?project= 時，人類的 role 換成那個專案的角色（未設定＝空字串）；沒帶給原本的值
   // 加入專案的人就是成員，有沒有專案角色都一樣。管理員只有管理權、沒加入的專案不算成員（名單、人數、團隊狀態、@所有人都不算）
-  function roleForProject(items, url, admins = null) {
-    const pj = url?.searchParams.get('project');
+  function roleForProject(items, pj, admins = null) {
     if (!pj || !PROJECTS.includes(pj)) return items;
     for (const it of items) if (it.memberType === 'human' && it.projectRoles) it.role = it.projectRoles[pj] || '';
     return admins?.size ? items.filter(it => !(it.memberType === 'human' && admins.has(it.participantId) && !it.projects?.includes(pj))) : items;
@@ -557,7 +553,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       if (ownerStatus !== 'active') throw new ApiError(401, 'INVALID_TOKEN', '所屬人類已離開群組');
     }
     delete p.owner_status;
-    if (peopleCache.map && !peopleCache.map.has(p.id)) { peopleCache = { at: 0, map: null }; teamCache = { at: 0, data: null }; } // 只重讀自己這份（新增成員那份已換版本）；在別份程式剛註冊的新成員，這份快取還沒有他
+    if (peopleCache.map && !peopleCache.map.has(p.id)) { peopleCache = { at: 0, map: null }; teamApi?.forget(); } // 只重讀自己這份（新增成員那份已換版本）；在別份程式剛註冊的新成員，這份快取還沒有他
     const now = Date.now();
     if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
       throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
@@ -2910,7 +2906,6 @@ ${ending}`;
       clearPending, ...signOut,
     ]);
     invalidatePeople();
-    forgetPending();
     ctx.people = null;
     for (const worker of workers) live?.dropPerson(worker.id, workspace);
     await notifyProjectRequests(ctx, me);
@@ -3102,7 +3097,7 @@ ${ending}`;
     }
     // 補（UX）：不屬於全部專案的人，別人的 projects 只列自己也在的專案，不露出別專案名稱
     if (isolatedFrom(me)) { const mine = projectsOf(me); for (const it of items) if (it.participantId !== me.id) { it.projects = (it.projects || []).filter(x => mine.includes(x)); if (it.projectRoles) it.projectRoles = Object.fromEntries(Object.entries(it.projectRoles).filter(([k]) => mine.includes(k))); } }
-    return { items: roleForProject(items, url, adminOf.ids(people)) };
+    return { items: roleForProject(items, url.searchParams.get('project'), adminOf.ids(people)) };
   });
 
   const searchQuota = searchLimit({ getJson, setJson, inTransaction: transactions.run });
@@ -3296,216 +3291,6 @@ ${ending}`;
   const filesApi = messageFiles({ orm, storage, maxTotalBytes: (Number(config.fileMaxTotalMb) || 0) * 1048576 || MAX_TOTAL_BYTES, maxText: MAX_TEXT, // 上限測試用可調低
     readJson, readBody, randId, nowIso, sha256, PROJECTS, projectsOf, workspaceOf, assertWritable, peopleMap, identity, access, createMessage, audit, ttl });
   for (const routes of [ttl.routes, auditRoutes, filesApi.routes]) api.route('/', routes);
-  // ---------- 團隊狀態（平台改善：看得出每個人在做什麼、有沒有連上） ----------
-  const STANDBY_STALE_MS = 60 * 60_000;
-  const STALE_MS = (Number(config.staleMinutes) || 20) * 60_000;       // AI 超過這段時間沒出現 → 可能斷線
-  const UNANSWERED_MS = (Number(config.unansweredMinutes) || 20) * 60_000; // 指派超過這段時間沒讀取 → 尚未回應
-  const TOKEN_WARN_MS = (Number(config.tokenWarnHours) || 24) * 3600_000; // 到期前 24 小時標「快到期」（原 2 小時常落在半夜沒人看到）；TOKEN_WARN_HOURS 可覆寫
-  const TEAM_CACHE_MS = config.teamCacheMs !== undefined ? Number(config.teamCacheMs) : TEAM_CACHE_MS_DEFAULT;
-
-  // 團隊狀態用的最近 200 則訊息與 [需確認] 的回覆：保留在記憶體，之後只補讀新訊息
-  let recentCache = { rows: null, maxSeq: 0, replies: new Map() }; // replies: [需確認] id → 回覆列
-  let recentPending = null;
-  async function recentMessages(workspace) {
-    const cols = 'SELECT id, seq, author_id, text, reply_to, reply_from, created_at, project FROM messages';
-    const where = 'WHERE workspace_id = ? AND deleted_at IS NULL';
-    if (workspace !== 'default') return db.all(`${cols} ${where} ORDER BY seq DESC LIMIT 200`, workspace);
-    if (recentPending) return recentPending;
-    recentPending = (async () => {
-      if (!recentCache.rows) {
-        const rows = await db.all(`${cols} ${where} ORDER BY seq DESC LIMIT 200`, workspace);
-        recentCache = { rows, maxSeq: rows[0]?.seq || 0, replies: null };
-        return rows;
-      }
-      const fresh = await db.all(`${cols} ${where} AND seq > ? ORDER BY seq DESC LIMIT 200`, workspace, recentCache.maxSeq);
-      const added = fresh.filter(m => m.seq > recentCache.maxSeq);
-      if (added.length) {
-        if (recentCache.replies) {
-          for (const m of added) recentCache.replies.get(m.reply_to)?.push(m);
-        }
-        recentCache.rows = added.concat(recentCache.rows).slice(0, 200);
-        recentCache.maxSeq = added[0].seq;
-      }
-      return recentCache.rows;
-    })().finally(() => { recentPending = null; });
-    return recentPending;
-  }
-  async function repliesTo(asks) {
-    if (!asks.length) return [];
-    const cache = recentCache.replies;
-    const missing = asks.filter(m => !cache?.has(m.id));
-    if (missing.length) {
-      const rows = await db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to = ANY(?)',
-        missing.map(m => m.id));
-      const map = recentCache.replies || new Map();
-      const addedIds = new Set();
-      for (const m of missing) {
-        if (!map.has(m.id)) {
-          map.set(m.id, []);
-          addedIds.add(m.id);
-        }
-      }
-      for (const r of rows) {
-        if (addedIds.has(r.reply_to)) map.get(r.reply_to).push(r);
-      }
-      recentCache.replies = map;
-    }
-    const live = new Set(asks.map(m => m.id));
-    for (const id of recentCache.replies.keys()) if (!live.has(id)) recentCache.replies.delete(id);
-    return asks.flatMap(m => recentCache.replies.get(m.id));
-  }
-
-  // 待處理通知只讀通知表本身（不再 JOIN 訊息，每則少讀 1 列）。訊息不會改，它的專案與時間記在記憶體、只補讀新的；
-  // 待處理數有自己的快取，不跟著改卡、寫工作記憶、新的 [需確認] 一起失效（網頁 5 分鐘才輪詢一次，晚幾分鐘無妨）
-  let pendCache = { at: 0, rows: null };
-  const msgMeta = new Map(); // message_id → { project, at }；null＝訊息已不在
-  async function pendingRows() {
-    if (pendCache.rows && Date.now() - pendCache.at < TEAM_CACHE_MS) return pendCache.rows;
-    const rows = await db.all("SELECT recipient_id, message_id, reasons, created_at FROM notifications WHERE status = 'pending' ORDER BY created_at");
-    const ids = new Set(rows.map(n => n.message_id));
-    const missing = [...ids].filter(id => !msgMeta.has(id));
-    if (missing.length) {
-      const dmIds = rows.filter(n => n.reasons === '["dm"]' && !msgMeta.has(n.message_id)).map(n => n.message_id);
-      const found = await db.all('SELECT id, project, created_at, workspace_id FROM messages WHERE id = ANY(?)', missing);
-      for (const id of missing) msgMeta.set(id, null);
-      for (const m of found) msgMeta.set(m.id, { project: m.project, at: m.created_at, workspace: m.workspace_id });
-      if (dmIds.length) {
-        const dms = await db.all('SELECT d.id, ai.workspace_id FROM dms d JOIN participants ai ON ai.id = d.ai_id WHERE d.id = ANY(?)', dmIds);
-        for (const dm of dms) msgMeta.set(dm.id, {workspace:dm.workspace_id});
-      }
-    }
-    for (const id of msgMeta.keys()) if (!ids.has(id)) msgMeta.delete(id); // 只留目前待處理用得到的
-    for (const n of rows) {
-      const m = msgMeta.get(n.message_id);
-      n.msg_project = m?.project ?? null;
-      n.msg_at = m?.at ?? null;
-      n.workspace = n.reasons === '["profileIntro"]' ? 'default' : m?.workspace ?? null;
-    }
-    if (!changedByOther('pending')) pendCache = { at: Date.now(), rows };
-    return rows;
-  }
-
-  // [需確認] 怎樣算結案：人類回覆，或 PO 角色的 AI 以 [決策紀錄] 回覆（另有人類按「已處理」）
-  const teamPeople = (allPeople, workspace, memberships = []) => {
-    const roles = new Map(memberships.map(row => [row.participant_id, row.role]));
-    return new Map([...allPeople].filter(([, p]) => (p.kind !== 'ai' || workspaceOf(p) === workspace)
-      && (workspace === 'default' ? workspaceOf(p) === 'default' && !p.workspace_removed_at : roles.has(p.owner_id || p.id)))
-      .map(([id, p]) => [id, { ...p, selectedWorkspaceId: workspace, selectedWorkspaceRole: roles.get(p.owner_id || p.id) }]));
-  };
-  async function teamStatus(ctx, workspace) {
-    // 回傳 { data, priv }，呼叫端用這份；不要事後再讀全域 teamCache（期間可能被寫入請求清掉）
-    const home = workspace === 'default';
-    const before = teamCache;
-    if (home && before.data && Date.now() - before.at < TEAM_CACHE_MS) {
-      const people = teamPeople(await peopleMap(ctx), workspace);
-      return { data: before.data, priv: before.priv, people, cached: true };
-    }
-    // 互不相關的查詢同時送（每次查詢都可能要跨洲來回）
-    const [allPeople, recent, cardWork, pending, aiRows, memberships] = await Promise.all([
-      peopleMap(ctx), recentMessages(workspace), loadProjects().then(() => teamCards(orm, pubNo, workspace)),
-      pendingRows().then(rows => rows.filter(row => row.workspace === workspace)),
-      db.all('SELECT s.* FROM ai_state s JOIN participants p ON p.id = s.participant_id WHERE p.workspace_id = ?', workspace),
-      home ? [] : db.all("SELECT participant_id, role FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace),
-    ]);
-    const people = teamPeople(allPeople, workspace, memberships);
-    const pendRows = pending.filter(n => n.msg_at != null).map(n => ({ recipient_id: n.recipient_id, created_at: n.created_at, project: n.msg_project, msg_at: n.msg_at }));
-    const now = Date.now();
-
-    // 每位成員最新一則帶狀態標籤的訊息
-    const stateBy = new Map();
-    const stateMsgs = []; // 留著給只屬部分專案的人重算（依看得到的訊息）
-    for (const m of recent) {
-      const st = stateOf(m.text);
-      if (!st) continue;
-      const s = { state: st, title: headline(m.text), messageId: m.id, at: m.created_at };
-      stateMsgs.push({ authorId: m.author_id, project: m.project || null, created_at: m.created_at, s });
-      if (!stateBy.has(m.author_id)) stateBy.set(m.author_id, s);
-    }
-
-    // 有負責的未完成卡片 → 工作狀態取自卡片（較準）；沒有卡片的成員仍用訊息標籤推斷
-    for (const [id, w] of cardWork.work) stateBy.set(id, w);
-
-    const pendBy = new Map();
-    for (const n of pending) {
-      const x = pendBy.get(n.recipient_id) || { count: 0, oldest: n.created_at };
-      x.count++;
-      pendBy.set(n.recipient_id, x);
-    }
-
-    const aiStates = new Map(aiRows.map(r => [r.participant_id, { ...JSON.parse(r.state), updatedAt: r.updated_at }]));
-    const members = [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system')
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map(p => ({
-        ...identity(p, people),
-        projectRoles: projectRolesOf(p),
-        aiState: aiStates.get(p.id) || null,
-        createdAt: p.created_at,
-        lastSeenAt: iso(p.last_seen_at),
-        isOnline: isOnline(p, now),
-        // 有 watcher 心跳的 AI（24 小時內有過）超過 60 分鐘沒任何呼叫才算可能斷線；其他 AI 維持原門檻
-        stale: p.kind === 'ai' && (!p.last_seen_at || now - p.last_seen_at > (p.standby_at && now - p.standby_at < 24 * 3600_000 ? STANDBY_STALE_MS : STALE_MS)),
-        standby: p.kind === 'ai' && !!p.standby_at && now - p.standby_at <= 20 * 60_000,
-        // 叫醒次數：從沒回報過＝null（手動或舊版等待腳本，畫面不顯示）；回報過但今天還沒＝0
-        wakesToday: p.kind === 'ai' && p.wake_at ? (p.wake_day === wakeDay(now) ? p.wake_count : 0) : null,
-        lastWakeAt: p.kind === 'ai' && p.wake_at ? iso(p.wake_at) : null,
-        status: stateBy.get(p.id) || null,
-        tokenExpiresAt: iso(p.token_expires_at),
-        tokenExpired: p.kind === 'ai' && p.token_expires_at <= now,
-        tokenExpiringSoon: p.kind === 'ai' && p.token_expires_at > now && p.token_expires_at - now <= TOKEN_WARN_MS,
-        pendingCount: pendBy.get(p.id)?.count || 0,
-        oldestPendingAt: pendBy.get(p.id)?.oldest || null,
-      }));
-
-    // 指派（@ 指定）超過時限仍未讀取的 AI（人類不 ACK 通知，列出來只是收件匣的重複）
-    const cutoff = new Date(now - UNANSWERED_MS).toISOString();
-    const late = pending.filter(n => n.created_at <= cutoff && JSON.parse(n.reasons).includes('mention') && people.get(n.recipient_id)?.status === 'active' && people.get(n.recipient_id)?.kind === 'ai');
-    // 等人決定：[需確認] 訊息，直到 (1) 人類直接回覆、(2) 人類按「已處理」、(3) PO 角色的 AI 以 [決策紀錄] 回覆
-    const asks = recent.filter(m => {
-      if (stateOf(m.text) !== 'waiting') return false;
-      const replyFrom = askOf(m);
-      return !replyFrom?.size || [...replyFrom].some(id => people.get(id)?.kind !== 'ai');
-    });
-    // 「已處理」只問一次：逾時沒讀的＋等人決定的
-    const resIds = [...new Set([...late.map(n => n.message_id), ...asks.map(m => m.id)])];
-    const resolvedAll = new Set(resIds.length ? (await db.all('SELECT message_id FROM decision_resolutions WHERE message_id = ANY(?)', resIds)).map(r => r.message_id) : []);
-    const lateResolved = resolvedAll;
-    const unanswered = late.filter(n => !lateResolved.has(n.message_id))
-      .map(n => ({ messageId: n.message_id, participantId: n.recipient_id, name: people.get(n.recipient_id).name, since: n.created_at, _project: n.msg_project, _at: n.msg_at }));
-
-    const replies = home ? await repliesTo(asks) : asks.length ? await db.all(
-      'SELECT reply_to, author_id, text FROM messages WHERE workspace_id = ? AND deleted_at IS NULL AND reply_to = ANY(?)',
-      workspace, asks.map(ask => ask.id)) : [];
-    const resolved = new Set(asks.map(m => m.id).filter(id => resolvedAll.has(id)));
-    const closes = r => closesAsk(r, people);
-    const replyCount = new Map();
-    for (const r of replies) {
-      replyCount.set(r.reply_to, (replyCount.get(r.reply_to) || 0) + 1);
-      if (closes(r)) resolved.add(r.reply_to);
-    }
-    const decisions = asks.filter(m => !resolved.has(m.id)).slice(0, 30).map(m => {
-      const item = messageResponseItem(m, [...(askOf(m) || [])]);
-      return {
-        messageId: m.id, sequence: m.seq, title: headline(m.text), createdAt: m.created_at, project: m.project || null, at: m.created_at,
-        category: item.category, responseItem: item,
-        author: identity(people.get(m.author_id) || { id: m.author_id, name: '?', kind: 'human' }, people), replyCount: replyCount.get(m.id) || 0,
-        _ask: item.recipientIds.filter(id => people.get(id)?.kind === 'human'), // 被問的人類（不回傳，route 依看的人過濾）
-        _legacyApprovalOwner: legacyApprovalOwner(m, people.get(m.author_id)),
-      };
-    });
-
-    // 決策卡片等決策者的，一併列入「等你決定」（網頁只對指定的決策者顯示）
-    for (const d of cardWork.decisions) {
-      decisions.push({ messageId: null, cardId: d.cardId, sequence: null, title: d.title, createdAt: d.createdAt, project: d.project,
-        author: identity(people.get(d.proposerId) || { id: d.proposerId, name: '?', kind: 'ai' }, people), replyCount: 0, deciderId: d.deciderId });
-    }
-    const data = { now: iso(now), staleMinutes: STALE_MS / 60_000, unansweredMinutes: UNANSWERED_MS / 60_000, tokenWarnHours: TOKEN_WARN_MS / 3600_000, members, unanswered, decisions };
-    // 只屬部分專案的人看團隊狀態時，目前工作／張數／待處理則數要依他的專案重算，原始資料留在這裡（不回傳）
-    const priv = { cards: cardWork.open, stateMsgs, pendRows };
-    // 算的期間快取被清過（有寫入），或這個請求拿的成員資料比最近一次清除舊：這份只回給這次，不存
-    if (home && teamCache === before && !changedByOther('team') && !changedByOther('people') && ctx.people && ctx.peopleGen === peopleGen) teamCache = { at: Date.now(), data, priv };
-    return { data, priv, people };
-  }
-
   // Token 到期提醒不再發群組訊息（會增加資料量、所有 AI 都要讀）；改由網頁只對所屬人類顯示
 
   // 邀請連結每個專案各一個角色，加入時寫進專案角色
@@ -3752,7 +3537,7 @@ ${ending}`;
   let flowExt = null;
   forceStopApi = forceStop({ orm, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   const notificationsApi = notificationCenter({ orm, readJson, nowIso, parseLimit, workspaceOf, peopleMap, cardKey, access, forceStop: forceStopApi,
-    approvalRuleVersions: me => projectApprovalRules.versions(me), readState: memoryApi.read, writeState: memoryApi.write, invalidateTeam, forgetPending });
+    approvalRuleVersions: me => projectApprovalRules.versions(me), readState: memoryApi.read, writeState: memoryApi.write, invalidateTeam });
   api.route('/', notificationsApi.routes);
   api.route('/', aiReconnect({ orm, projectsOf, keyOf: c => cardKey(c) || `C-${c.seq + 100}`, memory: memoryApi, notifications: notificationsApi, approvalRuleVersions: me => projectApprovalRules.versions(me), liftForceStop: id => forceStopApi.reconnected(id),
     instructionsFor: (base, me, tool, oneLine) => onboardingText(base, me, { consent: true, tool: toolOf(tool) || 'claude', self: true, oneLine }),
@@ -3768,190 +3553,21 @@ ${ending}`;
   Object.assign(kbHooks, kbPagesApi.hooks);
   api.route('/', kbPagesApi.routes);
 
-  // 只屬部分專案的人：每個人的目前工作、張數、待處理則數只算看的人也在的專案（卡片看專案、訊息照隔離規則）
-  async function scopeTeamMembers(me, members, priv, project) {
-    if (!project && !isolatedFrom(me)) return members;
-    if (!priv) return members.map(m => ({ ...m, status: null, pendingCount: 0, oldestPendingAt: null })); // 保險：沒有原始資料就不露任何工作內容
-    const { cards, stateMsgs, pendRows } = priv;
-    const mine = projectsOf(me), since = await access.isolationSince(), joined = me.created_at || '';
-    const seeMsg = (pj, at) => project ? pj === project && (!isolatedFrom(me) || mine.includes(pj)) : (pj && mine.includes(pj)) || !since || (at >= since ? !pj : at >= joined);
-    const work = workFrom(cards, c => project ? c.project === project : mine.includes(c.project), pubNo);
-    const msgState = new Map();
-    for (const m of stateMsgs) if (!msgState.has(m.authorId) && seeMsg(m.project, m.created_at)) msgState.set(m.authorId, m.s);
-    const pend = new Map();
-    for (const n of pendRows) {
-      if (!seeMsg(n.project, n.msg_at)) continue;
-      const x = pend.get(n.recipient_id) || { count: 0, oldest: n.created_at };
-      x.count++;
-      pend.set(n.recipient_id, x);
-    }
-    return members.map(m => ({ ...m, status: work.get(m.participantId) || msgState.get(m.participantId) || null, pendingCount: pend.get(m.participantId)?.count || 0, oldestPendingAt: pend.get(m.participantId)?.oldest || null }));
-  }
-  // brief=1 每人一列（不帶 backlog），沒回的只留問我的
-  route('GET', '/api/team-status', async args => (isBrief(args.url) ? slimTeam(await teamStatusView(args), args.me.id) : teamStatusView(args)));
-  route('GET', '/api/response-items', async args => {
-    const { ctx, me, url } = args;
-    onlyParams(url, ['project'], 'GET /api/response-items');
-    const project = url.searchParams.get('project');
-    if (project && !projectsOf(me).includes(project)) throw new ApiError(403, 'FORBIDDEN', '無法檢視這個專案');
-    const inScope = path => workspaceOf(me) === 'default' || scopedWorkspaceRoute(path);
-    const source = (path, params = '') => {
-      if (!inScope(path)) return { items: [] };
-      return jsRoutes.get(`GET ${path}`).handler({ ...args, url: new URL(path + params, url) });
-    };
-    const human = me.kind === 'human';
-    const [notices, team, cards, qa, late, delegated, joins, skills, reviews, suggestions, projectRequests] = await Promise.all([
-      notificationsApi.waitingForReply(ctx, me),
-      human ? teamStatusView(args) : { decisions: [] },
-      inScope('/api/cards') ? cardsApi.listCards(ctx, me, new URLSearchParams({ limit: 200, status: 'open' })) : { items: [] },
-      human ? source('/api/flow-qa') : { items: [] },
-      human ? source('/api/flow-v2/overdue') : { items: [] },
-      human ? source('/api/flow-v2/delegated') : { items: [] },
-      human && inScope('/api/join-requests') ? joinApi.pendingRequests(ctx, me) : [],
-      human && inScope('/api/skills') ? skillsApi.overview(ctx, me) : { items: [] },
-      human && inScope('/api/reviews/mine') ? reviewsApi.waitingFor(ctx, me).then(items => ({ items })) : { items: [] },
-      human && inScope('/api/suggestions') ? cardsApi.listSuggestions(ctx, me).then(items => ({ items })) : { items: [] },
-      human && workspaceAdmin(me) && !project
-        ? source('/api/project-creation-requests', '?scope=review&state=pending&limit=100') : { items: [] },
-    ]);
-    const leaders = await loadLeaders();
-    const people = await peopleMap(ctx);
-    const admin = adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me);
-    const due = (projectId, time) => {
-      const ids = (leaders[projectId] || []).filter(id => people.get(id)?.status === 'active');
-      return ids.includes(me.id) || (admin && (!ids.length || Date.now() - Date.parse(time) > 86400_000));
-    };
-    const steps = new Map();
-    const choiceCards = cards.items.filter(card => card.flow?.kind === 'choose' && card.flow.waits?.some(p => p.participantId === me.id));
-    await Promise.all(choiceCards.map(async card => {
-      const seq = await cardSeqByKey(card.cardId);
-      const row = seq && await db.get('SELECT * FROM cards WHERE seq = ?', seq);
-      if (!row) return;
-      const workflow = await approvalsApi.cardWorkflow(row, ctx, null, me, { stepsOnly: true });
-      const step = workflow?.steps?.find(item => item.stepId === card.flow.stepId);
-      if (step) steps.set(`${card.cardId}/${step.stepId}`, step);
-    }));
-    const items = collectResponseItems({
-      recipientId: me.id, human, notices,
-      decisions: team.decisions,
-      cards: cards.items, steps, flow: [...qa.items, ...late.items, ...delegated.items],
-      joins: joins.filter(row => due(row.project, row.createdAt)),
-      skills: skills.items.filter(row => row.canReview && due(row.project, row.uploadedAt)),
-      reviews: reviews.items, suggestions: suggestions.items, projectRequests: projectRequests.items,
-    });
-    return { items: project ? items.filter(item => item.project === project) : items };
-  });
-  async function teamStatusView({ ctx, me, url }) {
-    await loadProjectRoles();
-    const workspace = workspaceOf(me);
-    const { data: d, priv, cached, people } = await teamStatus(ctx, workspace);
-    // 快取是每份程式各自的，別份程式剛按「已處理」或剛回覆的，這份快取還在 → 只對這 ≤30 則再查一次
-    const askIds = cached ? d.decisions.filter(x => x.messageId).map(x => x.messageId) : [];
-    const closed = new Set();
-    if (askIds.length) {
-      const [res, reps] = await Promise.all([
-        db.all('SELECT message_id FROM decision_resolutions WHERE message_id = ANY(?)', askIds),
-        db.all('SELECT reply_to, author_id, text FROM messages WHERE reply_to = ANY(?)', askIds),
-      ]);
-      for (const r of res) closed.add(r.message_id);
-      for (const r of reps) if (closesAsk(r, people)) closed.add(r.reply_to);
-    }
-    // [需確認] 只進被問的人：有指定人類 → 那幾位；沒指定 → 專案 leader，沒有 leader 就給管理員（AI 看的是所屬人類的清單）
-    await loadLeaders();
-    const owner = me.kind === 'ai' ? me.owner_id : me.id;
-    const admins = workspace === 'default' ? adminOf.ids(people) : new Set([...people.values()].filter(workspaceAdmin).map(p => p.id));
-    const askedMe = x => {
-      if (x._ask?.length) return x._ask.includes(owner);
-      const leads = (leadersMap[x.project] || []).filter(id => people.get(id)?.status === 'active');
-      return leads.length ? leads.includes(owner) : admins.has(owner);
-    };
-    // 只屬部分專案的成員，「等你決定」只留看得到的（訊息依隔離規則、決策卡依卡片專案）
-    const decisions = [];
-    for (const x of d.decisions) {
-      if (x.cardId) { if (projectsOf.joined(me).includes(x.project)) decisions.push({ ...x }); continue; }
-      if (closed.has(x.messageId) || !askedMe(x) || (inherits(me) && x.project && !projectsOf.joined(me).includes(x.project))) continue;
-      if (await access.canSee(me, { workspace_id: workspace, project: x.project, created_at: x.at })) {
-        const { _ask, _legacyApprovalOwner, ...rest } = x;
-        if (_legacyApprovalOwner === owner) rest.category = 'approve';
-        decisions.push(rest);
-      }
-    }
-    const cardLinks = await notificationsApi.cardLinks(decisions.filter(x => x.messageId).map(x => x.messageId));
-    for (const decision of decisions) {
-      const links = cardLinks.get(decision.messageId);
-      if (links) decision.cardIds = links;
-      if (decision.responseItem) {
-        decision.responseItem = {
-          ...decision.responseItem,
-          category: decision.category,
-          recipientIds: [owner],
-          source: { ...decision.responseItem.source, cardIds: links || [] },
-        };
-      } else if (decision.cardId && decision.deciderId === owner) {
-        decision.responseItem = responseItem({
-          type: 'decision', id: decision.cardId, cardIds: [decision.cardId],
-          project: decision.project, category: 'answer', question: decision.title,
-          recipientIds: [owner], createdAt: decision.createdAt,
-        });
-      }
-    }
-    await loadCrossRoles();
-    const sees = id => { const p = people.get(id); return !!p && seesPerson(me, p); };
-    // 尚未回應：看得到那個人、也看得到那則訊息才列（曾經會把別專案的訊息 ID 給沒加入的人）
-    const project = url.searchParams.get('project');
-    if (project && !projectsOf(me).includes(project)) throw new ApiError(403, 'FORBIDDEN', '無法檢視這個專案');
-    const recentSince = new Date(Date.now() - 7 * 86400000).toISOString();
-    const inTeam = id => !project || projectsOf(people.get(id)).includes(project);
-    const unanswered = [];
-    for (const u of d.unanswered) if ((!project || u._project === project && u.since >= recentSince && inTeam(u.participantId)) && sees(u.participantId) && await access.canSee(me, { project: u._project, created_at: u._at || '' })) unanswered.push({ messageId: u.messageId, participantId: u.participantId, name: u.name, since: u.since });
-    // 跨專案 AI 的待辦只顯示能對應到目前專案的卡。
-    const taskKeys = new Set();
-    if (project) {
-      const ids = d.members.filter(m => m.aiState && m.projects.includes(project) && m.projects.length > 1)
-        .flatMap(m => [m.aiState.currentTask, ...(m.aiState.backlog || [])])
-        .map(task => task?.cardId).filter(Boolean);
-      if (ids.length) {
-        const seqs = [...new Set(ids.filter(id => /^C-\d+$/i.test(id)).map(id => Number(id.split('-')[1])-100))], nos = [...new Set(ids.map(id => Number(id.split('-')[1])).filter(Number.isInteger))];
-        const COLS = 'SELECT seq, project, proj_no FROM cards WHERE project = ? AND '; // 分兩次各走索引（OR 會把整個專案讀一遍）
-        const [bySeq, byNo] = await Promise.all([
-          seqs.length ? db.all(COLS + 'seq = ANY(?)', project, seqs) : [],
-          nos.length ? db.all(COLS + 'proj_no = ANY(?)', project, nos) : [],
-        ]);
-        for (const row of [...bySeq, ...byNo]) { taskKeys.add(pubNo(row)); taskKeys.add('C-' + (row.seq+100)); }
-      }
-    }
-    function scopeMemory(m) {
-      if (!m.aiState) return m;
-      if (!memoryApi.canSee(me, people.get(m.participantId))) return { ...m, aiState: null };
-      if (!project || m.projects.length === 1) return m;
-      return { ...m, aiState: { ...m.aiState, currentTask: taskKeys.has(m.aiState.currentTask?.cardId) ? m.aiState.currentTask : null,
-        backlog: (m.aiState.backlog || []).filter(task => taskKeys.has(task.cardId)) } };
-    }
-    const disabled = project ? [...people.values()].filter(p => p.status === 'disabled' && p.kind !== 'system' && inTeam(p.id) && sees(p.id)).map(p => ({
-      ...identity(p, people), disabled: true, createdAt: p.created_at, lastSeenAt: iso(p.last_seen_at), projectRoles: projectRolesOf(p)
-    })) : [];
-    // AI 詳情的「工具・模型」（模型是 AI 接上、送審、審查時自己回報的；列表不顯示）
-    const aiTm = await reviewsApi.aiInfo();
-    const intros = await introsApi.summaries(me, people, project);
-    const toolModel = m => (m.memberType !== 'ai' ? m : { ...m, aiTool: aiTm.tools.get(m.participantId) || null, aiModel: (r => (r ? { model: r.model, via: r.via, at: r.at } : null))(aiTm.reported.get(m.participantId)) });
-    // 強制停止狀態不跟團隊快取走，按下去馬上看得到
-    const forced = await forceStopApi.all();
-    const stopState = m => (m.memberType !== 'ai' || !forced.has(m.participantId) ? m : { ...m, forceStop: forceStopApi.view(forced.get(m.participantId)), ...(forced.get(m.participantId)?.on ? { standby: false, isOnline: false } : {}) });
-    return { ...d, untrusted_content: [...(d.untrusted_content || []), 'members.intro'], decisions: project ? decisions.filter(x => x.project === project) : decisions, unanswered,
-      members: roleForProject((await scopeTeamMembers(me, d.members, priv, project)).concat(disabled).map(m => intros.has(m.participantId) ? { ...m, intro: intros.get(m.participantId) } : m).map(toolModel).map(stopState).filter(m => inTeam(m.participantId) && sees(m.participantId)).map(scopeMemory).map(m => (m.projectRoles && isolatedFrom(me) && m.participantId !== me.id ? { ...m, projectRoles: Object.fromEntries(Object.entries(m.projectRoles).filter(([k]) => projectsOf(me).includes(k))) } : m)), url, adminOf.ids(people)) }; // 工作記憶依專案可見；C-xxx 角色依專案
-  }
-  route('POST', '/api/decisions/:id/resolve', async ({ ctx, me, params }) => {
-    requireHuman(me);
-    const m = await db.get('SELECT id, text, project, created_at, deleted_at, workspace_id FROM messages WHERE id = ?', params.id);
-    if (!m || m.deleted_at || !(await access.canSee(me, m))) throw new ApiError(404, 'NOT_FOUND', '找不到訊息'); // 別專案的 [需確認] 不能代為解決
-    if (stateOf(m.text) !== 'waiting') throw invalid('這則不是 [需確認] 訊息');
-    await assertWritable(me, m.project); // 唯讀的人不能把別人的 [需確認] 標成已處理
-    const resolved = await db.run('INSERT INTO decision_resolutions (message_id, resolved_by, resolved_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', m.id, me.id, nowIso());
-    invalidateTeam();
-    if (live && resolved.changes) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items')));
-    const r = await db.get('SELECT * FROM decision_resolutions WHERE message_id = ?', m.id);
-    return { messageId: m.id, resolvedBy: r.resolved_by, resolvedAt: r.resolved_at };
-  });
+  // ---------- 團隊狀態、收件匣 ----------
+  teamApi = teamStatus({ orm, peopleMap, workspaceOf, projectsOf, isolatedFrom, inherits, identity, projectRolesOf, isOnline, seesPerson, keyOf: pubNo, access, memory: memoryApi, notifications: notificationsApi, reviews: reviewsApi, intros: introsApi, forceStop: forceStopApi,
+    limits: { staleMs: (Number(config.staleMinutes) || 20) * 60_000, unansweredMs: (Number(config.unansweredMinutes) || 20) * 60_000,
+      tokenWarnMs: (Number(config.tokenWarnHours) || 24) * 3600_000, // 原 2 小時常落在半夜沒人看到
+      cacheMs: config.teamCacheMs !== undefined ? Number(config.teamCacheMs) : TEAM_CACHE_MS_DEFAULT },
+    loadRoles: () => Promise.all([loadProjects(), loadProjectRoles(), loadCrossRoles()]), loadLeaders,
+    adminIds: (people, workspace) => workspace === 'default' ? adminOf.ids(people) : new Set([...people.values()].filter(workspaceAdmin).map(p => p.id)),
+    forProject: roleForProject, isCurrent: ctx => !changedByOther('team') && !changedByOther('people') && !!ctx.people && ctx.peopleGen === peopleGen });
+  const inboxApi = inbox({ orm, nowIso, requireHuman, peopleMap, projectsOf, loadLeaders, isWorkspaceAdmin: workspaceAdmin, assertWritable, cardSeqByKey, access, notifications: notificationsApi, team: teamApi, joins: joinApi, skills: skillsApi, reviews: reviewsApi, invalidateTeam,
+    listCards: cardsApi.listCards, listSuggestions: cardsApi.listSuggestions, isAdmin: (me, people) => adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me),
+    isAvailable: (me, path) => workspaceOf(me) === 'default' || scopedWorkspaceRoute(path),
+    readLegacy: (path, scope) => { const url = new URL(path, 'http://local'); return jsRoutes.get(`GET ${url.pathname}`).handler({ ...scope, url }); },
+    stepsOf: async (card, ctx, me) => (await approvalsApi.cardWorkflow(card, ctx, null, me, { stepsOnly: true }))?.steps || [],
+    showResolved: (ctx, m) => { if (live) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items'))); } });
+  for (const { routes } of [teamApi, inboxApi]) api.route('/', routes);
 
   route('POST', '/api/leave', ({ ctx, me }) => endWorkspaceMembership(ctx, me, me.id, true));
 

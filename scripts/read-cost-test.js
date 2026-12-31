@@ -63,35 +63,18 @@ try {
   const seenPlan = await explain(raw, 'SELECT id FROM participants WHERE last_seen_at > ?', Date.now());
   assert.match(seenPlan, /idx_participants_seen/, '在線狀態用 participants(last_seen_at) 索引：' + seenPlan);
 
-  // 團隊狀態的待處理數不再把通知連同訊息整批讀（每則 2 列 → 1 列）；訊息的專案與時間記在記憶體只補讀新的；
-  // 待處理數有自己的快取，改卡等寫入讓團隊狀態重算時不跟著重讀通知
-  // 修正前：每次都 JOIN 訊息，改一張卡團隊狀態就整批重讀
-  const log = [];
-  const spy = { ...raw, all: (sql, ...a) => { const rows = raw.all(sql, ...a); const s = sql.replace(/\s+/g, ' ').trim(); if (/notifications|FROM messages WHERE id (IN|= ANY)/.test(s)) Promise.resolve(rows).then(r => log.push({ s, n: r.length })); return rows; } };
+  // 團隊狀態的待處理數：快取時間內不再讀通知，過了就重算
+  const reads = [];
+  const spy = { ...raw, query: (config, values = []) => { if (/from "notifications" .*"messages"/.test(config.text)) reads.push(config.text); return raw.query(config, values); } };
   const T = createApp({ db: spy, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '1000' } });
   const say = i => call(T, boss.token, '/api/messages', 'POST', { project: '預設專案', requestId: 'pend' + i, recipientIds: [C], text: '[通知] 給陳的第 ' + i + ' 則' });
-  const team = async () => { log.length = 0; const r = await call(T, boss.token, '/api/team-status'); await sleep(5); return r.body.members.find(m => m.participantId === C); };
-  const notifQ = () => log.filter(x => /FROM notifications/.test(x.s) && /status = 'pending'/.test(x.s) && !/recipient_id = \?/.test(x.s));
-  const msgQ = () => log.filter(x => /FROM messages WHERE id (IN|= ANY)/.test(x.s));
+  const pending = async () => { reads.length = 0; const r = await call(T, boss.token, '/api/team-status'); return [r.body.members.find(m => m.participantId === C).pendingCount, reads.length]; };
   for (let i = 1; i <= 5; i++) await say(i);
   await sleep(1100);
-  let mb = await team();
-  assert.equal(mb.pendingCount, 5, '待處理數照算');
-  assert.ok(!log.some(x => /notifications n LEFT JOIN messages/.test(x.s)), '不再 JOIN 訊息');
-  assert.deepEqual(notifQ().map(x => x.n), [5], '通知表讀 1 次、5 則');
-  assert.deepEqual(msgQ().map(x => x.n), [5], '第一次補讀 5 則訊息的專案與時間');
-  await sleep(1100);
-  mb = await team();
-  assert.equal(mb.pendingCount, 5);
-  assert.deepEqual(msgQ(), [], '訊息已記住：快取到期重算也不再讀訊息');
+  assert.deepEqual(await pending(), [5, 1], '5 則待處理，讀 1 次');
+  assert.deepEqual(await pending(), [5, 0], '快取時間內不再讀');
   await say(6); await sleep(1100);
-  mb = await team();
-  assert.equal(mb.pendingCount, 6, '新通知算進去');
-  assert.deepEqual(msgQ().map(x => x.n), [1], '只補讀新的那 1 則訊息');
-  await call(T, boss.token, '/api/cards', 'POST', { requestId: 'pendcard', project: '預設專案', title: '改卡讓團隊狀態重算' });
-  mb = await team();
-  assert.deepEqual(notifQ(), [], '改卡後團隊狀態重算，待處理數用自己的快取，不重讀通知');
-  assert.equal(mb.pendingCount, 6);
+  assert.deepEqual(await pending(), [6, 1], '過期重算，新通知算進去');
 
   // 卡片「可能過時」：很久沒更新、之後又有討論；新的討論算得到，已完成的不算
   const S = createApp({ db: spy, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', cardStaleHours: String(1 / 3600) } }); // 門檻 1 秒、快取約 17 毫秒
