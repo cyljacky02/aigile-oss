@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('recovery-contract');
-const { db, ok, fails, person, signIn, ai, pushed } = kit;
+const { db, ok, fails, note, person, signIn, ai, pushed } = kit;
 const A = '預設專案', B = '第二專案', DAY = 86_400_000, POLICY = '/api/workspace/delete-policy';
 try {
   const admin = await signIn(await person('Admin', [A, B]));
@@ -144,6 +144,32 @@ try {
   assert.deepEqual([wiped.messages, wiped.recoveryDays], [1, 0]);
   assert.equal((await db.get('SELECT text FROM messages WHERE clear_id = ?', wiped.clearId)).text, '');
   await ok(...policy({ recoveryDays: 7 }));
+
+  // 清掉內容時，附件一起刪；別的訊息還在用的附件、沒到期的訊息、別的工作區的附件都不動
+  const AT = '2026-01-01T00:00:00.000Z', LATER = new Date(Date.now() + 1e9).toISOString();
+  const file = (id, message_id = null) => db.run("INSERT INTO files (id, uploader_id, name, ext, mime, size, sha256, declared, message_id, created_at, expires_at) VALUES (?,?,'f','txt','text/plain',1,'x',1,?,?,?)", id, amy.id, message_id, AT, Date.now() + 1e9);
+  const reviewed = await post(amy, 'reviewed'), due = await post(amy, 'due'), waiting = await post(amy, 'waiting'), foreign = await post(amy, 'foreign'), live = await post(amy, 'live');
+  await db.run("INSERT INTO card_reviews (id, card_seq, project, ev, version, actor_id, at, message_id) VALUES ('rev_1', 1, ?, 'pass', '1', ?, ?, ?)", A, admin.id, AT, reviewed);
+  await fails(409, 'PROTECTED_EVIDENCE', ...remove(admin, reviewed));
+  await file('own', due); await file('linked'); await file('shared'); await file('waits', waiting); await file('lives', live); await file('foreign', foreign);
+  await db.run("UPDATE messages SET file_id = 'linked' WHERE id = ?", due); await db.run("UPDATE messages SET file_id = 'shared' WHERE id IN (?, ?)", waiting, live);
+  for (const id of [due, waiting, foreign]) await ok(...remove(amy, id));
+  await db.run('UPDATE messages SET purge_at = ? WHERE id IN (?, ?)', AT, due, foreign); await db.run('UPDATE messages SET purge_at = ? WHERE id = ?', LATER, waiting); await db.run("UPDATE messages SET workspace_id = 'other' WHERE id = ?", foreign);
+  const contents = async () => ({ texts: Object.fromEntries(await Promise.all(Object.entries({ reviewed, due, waiting, foreign, live }).map(async ([name, id]) => [name, (await message(id)).text]))), files: (await db.all('SELECT id FROM files WHERE deleted_at IS NULL ORDER BY id')).map(row => row.id) });
+  await kit.runScheduled();
+  assert.deepEqual(await contents(), { texts: { reviewed: 'reviewed', due: '', waiting: 'waiting', foreign: '', live: 'live' }, files: ['foreign', 'lives', 'shared', 'waits'] });
+  await db.run('UPDATE messages SET purge_at = ? WHERE id = ?', AT, waiting); await kit.runScheduled();
+  assert.deepEqual((await contents()).files, ['foreign', 'lives', 'shared'], '還有訊息在用的附件留著');
+  // 清空也一樣：別人用到的附件、證據都留著
+  await ok(...policy({ recoveryDays: 0 })); await file('cleared', live); await db.run("UPDATE messages SET file_id = NULL WHERE id = ?", live);
+  await ok(admin, CLEAR, 'POST', { confirmName: A }); assert.deepEqual((await contents()).files, ['foreign', 'shared']); assert.equal((await message(reviewed)).text, 'reviewed');
+  await ok(...policy({ recoveryDays: 7 }));
+  // 排程挑好之後、清掉之前被復原：不能清
+  const rescued = await post(amy, 'rescued'); await ok(...remove(amy, rescued)); await db.run('UPDATE messages SET purge_at = ? WHERE id = ?', AT, rescued);
+  const { batch: plain } = db; db.batch = async (...args) => { db.batch = plain; await db.run('UPDATE messages SET deleted_at = NULL, purge_at = NULL WHERE id = ?', rescued); return plain(...args); };
+  await kit.runScheduled(); db.batch = plain; assert.equal((await message(rescued)).text, 'rescued');
+  note('stored', { audit: await db.all('SELECT workspace_id, project, actor_id, action, CASE WHEN action <> \'message.purge\' THEN target_id END AS target_id, detail FROM audit_log ORDER BY seq'), messages: await db.all('SELECT text, deleted_at IS NOT NULL AS deleted, deleted_by, purge_at IS NOT NULL AS due, clear_id, purged_at IS NOT NULL AS purged FROM messages ORDER BY seq'),
+    workspace: await db.all("SELECT recovery_days, recovery_days_override, delete_own_messages FROM workspaces"), notices: await db.all('SELECT participant_id, kind, detail FROM account_notices ORDER BY rowid'), notifications: await db.all('SELECT status, COUNT(*) AS n FROM notifications GROUP BY 1 ORDER BY 1') });
 
   // 檢查完到寫入之間有變：整批取消
   const late = await post(amy, 'late'), batch = db.batch;
