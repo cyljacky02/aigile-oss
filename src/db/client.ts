@@ -1,5 +1,5 @@
 // Drizzle 的查詢入口。所有語句都經過 src/db-pg.js 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
-import { sql, type Column, type GetColumnData } from "drizzle-orm";
+import { sql, type Column, type GetColumnData, type SQL } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Statement } from "../api.ts";
@@ -43,4 +43,14 @@ export function asStatement(query: {
 }): Statement {
   const { sql: text, params } = query.toSQL();
   return [{ text }, params];
+}
+
+/** 還沒搬到 Drizzle 的模組給的條件：文字用 ? 放參數 */
+export function textCondition(text: string, args: unknown[]): SQL {
+  const parts = text.split("?");
+  return sql.join(
+    parts.flatMap((part, i) =>
+      i < args.length ? [sql.raw(part), sql.param(args[i])] : [sql.raw(part)],
+    ),
+  );
 }

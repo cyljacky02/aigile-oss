@@ -1,6 +1,6 @@
 import { workspaceAdminSql } from './access-policy.js';
 
-export function registerWorkspaceProjects({ event, route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
+export function registerWorkspaceProjects({ auditRecord, route, db, ApiError, invalid, readJson, requireHuman, requireReauth, isWorkspaceAdmin, canCreateWorkspace, secondarySelection,
   isPlatformAdmin, mustAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject, notify }) {
   const workspaceUrl = '/api/workspaces';
   const missing = () => new ApiError(404, 'NOT_FOUND', '找不到工作區或申請');
@@ -88,7 +88,7 @@ export function registerWorkspaceProjects({ event, route, db, ApiError, invalid,
     if (!existing) await db.batch([
       [`INSERT INTO workspace_members (workspace_id, participant_id, role) VALUES (?,?,'member')
         ON CONFLICT (workspace_id, participant_id) DO UPDATE SET role = 'member' WHERE workspace_members.role = 'removed'`, [params.id, target.id]],
-      event(me, 'workspace.member_add', target.id),
+      auditRecord(me, 'workspace.member_add', target.id),
     ]);
     return { ok: true, participantId: target.id, role: 'member' };
   });

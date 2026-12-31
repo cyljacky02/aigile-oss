@@ -13,6 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
+import type { AdminWrites } from "./admin-writes.ts";
 import { ApiError, type Statement } from "./api.ts";
 import { asStatement, type Orm } from "./db/client.ts";
 import {
@@ -42,8 +43,8 @@ import {
   skill_uses,
   skills,
 } from "./db/schema.ts";
+import { purgeMessages } from "./message-recovery.ts";
 import type { Project } from "./project-names.ts";
-import type { recovery as messageRecovery } from "./recovery.ts";
 
 /** 每次最多清幾個專案、幾份文件；剩的下一輪再清 */
 const PROJECTS_PER_RUN = 15;
@@ -67,10 +68,7 @@ interface Deps {
   nowIso(): string;
   /** 專案文件的本體；沒設定儲存空間是 null */
   docStorage: { delete(key: string): Promise<unknown> } | null | undefined;
-  recovery(): Pick<
-    ReturnType<typeof messageRecovery>,
-    "together" | "assertEvent" | "event" | "purgeMessages"
-  >;
+  writes: Pick<AdminWrites, "together" | "assertEvent" | "event">;
   /** 預設以外的工作區寫入前，要先確認能寫 */
   withWorkspaceWrite<Result>(
     workspace: string,
@@ -83,7 +81,7 @@ export function projectPurge({
   orm,
   nowIso,
   docStorage,
-  recovery,
+  writes,
   withWorkspaceWrite,
   invalidateProjects,
 }: Deps) {
@@ -252,14 +250,12 @@ export function projectPurge({
       .where(isDue);
     if (!due || !(await removeDocs(id, at))) return false;
 
-    const { together, assertEvent, event, purgeMessages } = recovery();
     try {
-      await together(workspace, [
+      await writes.together(workspace, [
         // 這段期間被復原了，就整批不算
-        assertEvent(
-          "EXISTS (SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at = ? AND purge_at <= ? AND purged_at IS NULL)",
-          [id, workspace, deleted_at, at],
-          event(null, "project.purge", id, id, {}, at, workspace),
+        writes.assertEvent(
+          exists(orm.select(one).from(projects).where(isDue)),
+          writes.event(null, "project.purge", id, id, {}, at, workspace),
         ),
         asStatement(
           orm
@@ -276,7 +272,9 @@ export function projectPurge({
               ),
             ),
         ),
-        ...purgeMessages(workspace, at, "project = ?", [id], false),
+        ...purgeMessages(orm, workspace, at, eq(messages.project, id), {
+          auditEach: false,
+        }),
         ...contentOf(id, at),
         asStatement(
           orm
