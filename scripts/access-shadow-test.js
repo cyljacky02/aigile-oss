@@ -24,6 +24,7 @@ assert.deepEqual(allows(human(grant('workspace', 'other', 'admin')), secret), no
 assert.deepEqual(allows(human(grant('project', 'p', 'admin')), secret), none, '離開工作區後，留下的專案授權不生效');
 const bot = { kind: 'ai', grants: [grant('workspace', 'w', 'member')], ownerGrants: wsAdmin.grants };
 assert.equal(projectAccess(bot, secret).read, false, 'AI 不繼承主人的管理權');
+assert.deepEqual(projectAccess({ kind: 'ai', grants: [grant('workspace', 'w', 'member'), grant('project', 'p', 'member')], ownerGrants: [grant('workspace', 'w', 'member')] }, secret).read, false, '主人不在專案，AI 也不行');
 assert.equal(roleOn([grant('project', 'p', 'admin', { expires_at: 5 }), grant('project', 'p', 'viewer')], 'project', 'p', 9), 'viewer', '過期的授權不算');
 assert.ok(touchesAccess('INSERT INTO app_settings (key, value) VALUES (?, ?)', ['project_leaders', '{}']));
 assert.ok(!touchesAccess('UPDATE participants SET last_seen_at = ? WHERE projects = ?', [1, '']));
@@ -72,6 +73,10 @@ try {
   assert.equal(await shadow.reconcile(), 1);
   await shadow.db.all("UPDATE participants SET platform_role = 'none' WHERE id = ? RETURNING id", humans[5].id);
   assert.equal(await shadow.reconcile(), 1);
+
+  const grantsOf = async id => (await db.get('SELECT COUNT(*) AS n FROM access_grants WHERE subject_id = ?', id)).n; assert.ok(await grantsOf(humans[5].id) > 0);
+  await shadow.db.run("UPDATE participants SET status = 'deleted' WHERE id = ?", humans[5].id); await shadow.reconcile(); assert.equal(await grantsOf(humans[5].id), 0, '刪除的人沒有授權');
+  await shadow.db.run("UPDATE participants SET status = 'active' WHERE id = ?", humans[5].id); await shadow.reconcile();
 
   let decisions = 0, apiChecks = 0;
   for (let round = 0; round < 40; round++) {
@@ -144,9 +149,11 @@ try {
 
   // 報告只給平台管理員；沒開啟時不寫任何授權列
   assert.equal((await send(app, humans[0].token, '/api/platform/access-shadow')).status, 403);
+  assert.deepEqual([(await send(app, humans[0].token, '/api/platform/access-shadow')).body.error.code, (await send(app, bot.token, '/api/platform/access-shadow')).body.error.code, (await send(app, null, '/api/platform/access-shadow')).status], ['NOT_ADMIN', 'FORBIDDEN', 401]);
   await db.run("UPDATE participants SET platform_role = 'admin' WHERE id = ?", rootId);
   const report = await send(open(), root.token, '/api/platform/access-shadow');
   assert.equal(report.status, 200);
+  assert.deepEqual([report.body.enabled, Object.keys(report.body), report.body.checks], [true, ['enabled', 'since', 'checks', 'decisions', 'reconciled', 'differences', 'samples'], 1]);
   await db.run('DELETE FROM access_grants');
   const off = createApp({ db, config: { rateLimitPerMin: '1000000' } });
   if (!globalThis[Symbol.for('aigile.accessShadow')]) { // 全套測試開著比對跑時，關不掉

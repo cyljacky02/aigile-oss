@@ -176,7 +176,7 @@ try {
   // 3a. 權限邊界：未登入(401)、非管理員人類(403)、AI token(403) 皆不可查詢且不觸發 fetch
   assert.equal((await check(null)).status, 401, '未登入應回 401');
   assert.equal((await check(member.token)).status, 403, '非管理員人類應回 403');
-  assert.equal((await check(botToken)).status, 403, 'AI token 應被 requireHuman 擋下');
+  assert.equal((await check(botToken)).body.error.code, 'FORBIDDEN', 'AI token 應被 requireHuman 擋下');
   assert.equal(calls, 0, '無權限請求絕不觸發 fetch');
 
   // 3b. 有新版本：name 截斷 120 字、html_url 僅允許 https://github.com/
