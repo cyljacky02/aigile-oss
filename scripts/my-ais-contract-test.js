@@ -49,7 +49,7 @@ try {
   await ok(asBot, '/api/me/runtime', 'POST', { transport: 'connected' }); await ok(asMate, '/api/me/runtime', 'POST', {});
   await db.run("UPDATE app_settings SET value = jsonb_set(value::jsonb, '{updatedAt}', '\"2026-01-01T00:00:00.000Z\"')::text WHERE key = ?", `runtime:${mate.participantId}`);
   await call({ ...asBot, headers: { 'x-aigile-source': 'watcher' } }, '/api/notifications/count?wake=1');
-  await db.run('INSERT INTO skill_syncs (ai_id, tool, updated_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', bot.participantId, 'codex', '2026-01-01T00:00:00.000Z').catch(() => {});
+  await db.run('INSERT INTO skill_syncs (ai_id, tool) VALUES (?, ?)', bot.participantId, 'codex');
   await list(lead);
   await ok(lead, `/api/my-ais/${mate.participantId}/force-stop`, 'POST'); await list(lead); await ok(lead, `/api/my-ais/${mate.participantId}/resume`, 'POST');
 
@@ -77,6 +77,8 @@ try {
   for (const url of ['onboarding', 'onboarding?autoStandby=1&convo=fresh&tool=codex', 'onboarding?tool=nope&convo=x']) { const { body } = await quiet(url); note(url, brief(body)); asBot.token = body.token; }
   for (const body of [{}, { autoStandby: true, convo: 'keep', tool: 'copilot' }]) { const { body: made } = await quiet('onboarding', 'POST', body); note(`onboarding ${JSON.stringify(body)}`, brief(made)); asBot.token = made.token; }
   note('onboarding with my token', brief((await quiet('onboarding', 'POST', { token: asBot.token })).body)); note('still valid', await works(asBot));
+  for (const until of ['none', '30d']) { await ok(...grant({ items: ['deploy'], until })); note(`onboarding with a grant until ${until}`, brief((await quiet('onboarding', 'POST', { token: asBot.token })).body)); }
+  await ok(...grant({}));
   for (const bad of ['wrong', 5, null]) await fails(400, 'TOKEN_MISMATCH', lead, `/api/my-ais/${bot.participantId}/onboarding`, 'POST', { token: bad });
   await db.run('UPDATE participants SET token_expires_at = 1 WHERE id = ?', bot.participantId);
   await fails(409, 'TOKEN_EXPIRED', lead, `/api/my-ais/${bot.participantId}/onboarding`, 'POST', { token: asBot.token });
