@@ -27,15 +27,15 @@ const hold = match => {
 };
 const wrap = fn => async (sql, ...args) => {
   const out = await fn(sql, ...args);
-  if (gate && String(sql).includes(gate.match)) { const g = gate; gate = null; g.hit(); await g.relP; }
+  if (gate && (sql.text ?? sql).includes(gate.match)) { const g = gate; gate = null; g.hit(); await g.relP; }
   return out;
 };
 // 寫入則是執行前卡住（模擬寫入還沒進資料庫）；網頁請求的寫入走 batch
 const wrapBatch = fn => async (statements, ...args) => {
-  if (gate && statements.some(([sql]) => String(sql).includes(gate.match))) { const g = gate; gate = null; g.hit(); await g.relP; }
+  if (gate && statements.some(([sql]) => (sql.text ?? sql).includes(gate.match))) { const g = gate; gate = null; g.hit(); await g.relP; }
   return fn(statements, ...args);
 };
-const db = new Proxy(raw, { get: (t, k) => (k === 'all' || k === 'get') ? wrap(t[k].bind(t)) : k === 'batch' ? wrapBatch(t[k].bind(t)) : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
+const db = new Proxy(raw, { get: (t, k) => ['all', 'get', 'query'].includes(k) ? wrap(t[k].bind(t)) : k === 'batch' ? wrapBatch(t[k].bind(t)) : typeof t[k] === 'function' ? t[k].bind(t) : t[k] });
 const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', peopleCheckMs: '1' } }); // 成員快取每次都檢查版本、補在線狀態（正式是 30 秒）
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }));
@@ -54,7 +54,7 @@ try {
 
   // 1. 團隊狀態算到一半（卡在讀 AI 狀態），別的請求寫入成員並清快取
   await touchPeople('清快取一');
-  const h1 = hold('FROM ai_state');
+  const h1 = hold('from "ai_state"');
   const slow = call(boss.token, '/api/team-status');
   await h1.hit;
   await setWakes(6); // 別份程式記的叫醒次數（直接寫資料庫）
