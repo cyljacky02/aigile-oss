@@ -14,12 +14,13 @@ import { dbStorage } from '../src/storage-db.js';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const sent = []; // 這一段送出的查詢
-const spy = { ...db, all: (sql, ...args) => { sent.push([sql, args]); return db.all(sql, ...args); }, get: (sql, ...args) => { sent.push([sql, args]); return db.get(sql, ...args); } };
+const spy = { ...db, all: (sql, ...args) => { sent.push([sql, args]); return db.all(sql, ...args); }, get: (sql, ...args) => { sent.push([sql, args]); return db.get(sql, ...args); }, query: (sql, args = []) => { sent.push([sql, args]); return db.query(sql, args); } }; // query：Drizzle 送出的，sql 是 { text }
 const app = createApp({ db: spy, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
 const call = async (token, p, method = 'GET', body, headers = {}) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
+const textOf = sql => sql.text ?? sql;
 const count = async (sql, ...a) => (await db.get(sql, ...a)).n;
 
 try {
@@ -53,13 +54,13 @@ try {
   sent.length = 0;
   const pv = await call(boss.token, '/api/projects');
   assert.equal(pv.status, 200);
-  const reads = sent.filter(([sql]) => /^\s*SELECT\b[\s\S]*\bFROM (app_settings|cards)\b/.test(sql));
-  assert.ok(reads.some(([sql]) => /FROM app_settings/.test(sql)) && reads.some(([sql]) => /FROM cards/.test(sql)), '有讀設定和卡片：\n' + sent.map(([sql]) => sql).join('\n'));
+  const reads = sent.filter(([sql]) => /^\s*SELECT\b[\s\S]*\bFROM "?(app_settings|cards)\b/i.test(textOf(sql)));
+  assert.ok(reads.some(([sql]) => /FROM "?app_settings/i.test(textOf(sql))) && reads.some(([sql]) => /FROM "?cards/i.test(textOf(sql))), '有讀設定和卡片：\n' + sent.map(([sql]) => textOf(sql)).join('\n'));
   let rows = 0;
   for (const [sql, args] of reads) {
     const plan = await explain(db, sql, ...args);
-    assert.deepEqual(fullReads(plan, ['app_settings', 'cards']), [], `不能把整張表讀完：${sql}\n${plan}`);
-    rows += (await db.all(sql, ...args)).length;
+    assert.deepEqual(fullReads(plan, ['app_settings', 'cards']), [], `不能把整張表讀完：${textOf(sql)}\n${plan}`);
+    rows += (await db.all(sql.text ? { text: sql.text } : sql, ...args)).length;
   }
   console.log(`  /api/projects：設定和卡片 ${reads.length} 句，回傳 ${rows} 列（兩張表共 ${settingsRows + cardRows} 列）`);
   assert.ok(rows <= (settingsRows + cardRows) * 0.2, `R3：回傳 ${rows} 列，太多`);
