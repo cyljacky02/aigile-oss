@@ -1,4 +1,5 @@
 // 新站第一次有人來時，自動建一個「預設專案」；之後管理員可以改名
+import { isNull } from "drizzle-orm";
 import type { Statement } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import { asStatement, type Orm } from "./db/client.ts";
@@ -17,6 +18,7 @@ interface Deps {
   /** 這個站已經開始登記代號和網址英文名 */
   mustClaim(): Promise<boolean>;
   withClaimWrite<Result>(work: () => Promise<Result>): Promise<Result>;
+  inTransaction<Result>(work: () => Promise<Result>): Promise<Result>;
 }
 
 export function firstProject({
@@ -27,8 +29,9 @@ export function firstProject({
   names,
   mustClaim,
   withClaimWrite,
+  inTransaction,
 }: Deps) {
-  return async function create() {
+  async function create() {
     const id = randId("prj");
     const at = nowIso();
     const changes = [
@@ -62,5 +65,11 @@ export function firstProject({
         asStatement(saveSetting(orm, `pcode:${id}`, code)),
       ]),
     );
-  };
+  }
+  /** 新站的第一批請求會同時發現沒有專案。交易一次只有一個，輪到時再看一次，才只建一個 */
+  return () =>
+    inTransaction(async () => {
+      const count = await orm.$count(projects, isNull(projects.deleted_at));
+      if (!count) await create();
+    });
 }

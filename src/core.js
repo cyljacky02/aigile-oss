@@ -699,7 +699,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const assertEvent = (text, args, entry) => writes.assertEvent(textCondition(text, args), entry); // 成員、登入還用 SQL 文字寫條件
   const policyApi = recoveryPolicy({ orm, readJson, nowIso, requireAdmin, requireReauth: me => login.requireReauth(me), workspaceOf, writes });
   api.route('/', policyApi.routes);
-  const createFirstProject = firstProject({ orm, db, randId, nowIso, names: { usedSlugs: (...a) => namesApi.usedSlugs(...a), newCode: (...a) => namesApi.newCode(...a), claim: (...a) => namesApi.claim(...a) }, withClaimWrite,
+  const createFirstProject = firstProject({ orm, db, randId, nowIso, names: { usedSlugs: (...a) => namesApi.usedSlugs(...a), newCode: (...a) => namesApi.newCode(...a), claim: (...a) => namesApi.claim(...a) }, withClaimWrite, inTransaction: transactions.run,
     mustClaim: () => workspaceActivationMatches(db, workspaceDeployment?.claimActivation) });
   const saveProject = (workspace, changes) => withClaimWrite(() => writes.together(workspace, changes));
   const namesApi = projectNames({ orm, readJson, nowIso, requireAdmin, loadProjects: () => loadProjects(true), invalidateProjects, rows: projectsCache.rows, codes: projectsCache.codes, workspaceOf,
