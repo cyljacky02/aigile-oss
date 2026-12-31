@@ -1,0 +1,58 @@
+// 帳號密碼、忘記密碼、登入碼、安全通知：格式、要先驗證什麼、猜錯幾次鎖住、改了之後哪些登入失效、同時改同一個帳號。
+// 用法：node scripts/password-contract-test.js
+import assert from 'node:assert/strict';
+import { contractKit } from './contract-kit.mjs';
+
+const A = '預設專案', MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, PASS = 'correct horse', NEXT = 'battery staple';
+const { now } = Date; let ahead = 0; Date.now = () => now() + ahead; const later = ms => { ahead += ms; };
+const kit = await contractKit('password'), { db, call, ok, person, ai, note } = kit;
+const said = ({ status, body }) => (status < 300 ? 'ok' : [status, body.error.code, body.error.field].filter(Boolean).join(' '));
+const get = async (who, url) => said(await call(who, url)), put = (who, body) => call(who, '/api/me/password', 'PUT', body), forgot = (who, body) => call(who, '/api/me/password/forgot', 'POST', body), signIn = async (username, password) => call(null, '/api/auth/password', 'POST', { username, password });
+/** 用帳號密碼登入，得到一台新裝置 */
+const device = async (who, username, password) => { const reply = await signIn(username, password); assert.equal(reply.status, 200, JSON.stringify(reply.body)); return { ...who, token: reply.body.token }; };
+const cred = ({ id }) => db.get('SELECT * FROM credentials WHERE participant_id = ?', id), fails = username => db.get('SELECT count, last_at, locked_until FROM login_fails WHERE username = ?', username);
+
+try {
+  const boss = await kit.signIn(await person('Boss', [A])), amy = await person('Amy', [A]), ben = await person('Ben', [A]), bot = await ai(amy, 'Bot', [A]), code = amy.token;
+
+  // ---------- 第一次設定 ----------
+  assert.deepEqual((await call(amy, '/api/me/password')).body, { set: false, username: null, updatedAt: null }); assert.equal(await get(bot, '/api/me/password'), '403 FORBIDDEN'); assert.equal(said(await put(bot, {})), '403 FORBIDDEN');
+  const bad = {}; for (const [what, body] of Object.entries({ nothing: {}, 'short name': { username: 'abc', newPassword: PASS }, 'long name': { username: 'a'.repeat(31), newPassword: PASS }, 'bad letters': { username: 'amy!x', newPassword: PASS }, 'no password': { username: 'amy1' }, 'empty password': { username: 'amy1', newPassword: '' }, 'short password': { username: 'amy1', newPassword: '1234567' }, 'long password': { username: 'amy1', newPassword: 'x'.repeat(129) }, 'number as password': { username: 'amy1', newPassword: 12345678 }, 'not the same': { username: 'amy1', newPassword: PASS, newPasswordAgain: NEXT }, taken: { username: (await cred(boss)).username.toUpperCase(), newPassword: PASS } })) bad[what] = said(await put(amy, body)); note('refused', bad);
+  assert.deepEqual([bad['short name'], bad['no password'], bad['short password'], bad['number as password'], bad['not the same']], ['400 INVALID_REQUEST username', '400 INVALID_REQUEST', '400 INVALID_REQUEST password', '400 INVALID_REQUEST password', '400 INVALID_REQUEST passwordAgain']); assert.equal(await cred(amy) ?? null, null);
+  const first = await put(amy, { username: '  AMY1 ', newPassword: PASS, newPasswordAgain: PASS }); assert.deepEqual([first.body.set, first.body.username, first.body.loggedOut], [true, 'amy1', 0]); assert.match((await cred(amy)).pwd_hash, /^pbkdf2-sha256\$100000\$/); assert.equal(said(await call(amy, '/api/me')), 'ok', '第一次設定不登出別的'); assert.equal(said(await put(ben, { username: 'AMY1', newPassword: PASS })), '409 USERNAME_TAKEN username');
+
+  // ---------- 改帳號或密碼：要目前的密碼 ----------
+  assert.deepEqual([said(await put(amy, { username: 'amy2' })), said(await put(amy, { username: 'amy2', currentPassword: 'wrong' })), said(await put(amy, { username: 'amy1', currentPassword: PASS })), said(await put(amy, { currentPassword: PASS }))], ['400 WRONG_PASSWORD', '400 WRONG_PASSWORD', '400 INVALID_REQUEST', '400 INVALID_REQUEST'], '沒有要改的內容');
+  assert.equal(await fails('amy1') ?? null, null, '對了就歸零'); const phone = await device(amy, 'amy1', PASS), laptop = await device(amy, 'AMY1 ', PASS), renamed = await put(phone, { username: 'amy2', currentPassword: PASS }); assert.deepEqual([renamed.body.username, renamed.body.loggedOut], ['amy2', 0]); assert.deepEqual([said(await call(laptop, '/api/me')), said(await call({ ...amy, token: code }, '/api/me')), said(await signIn('amy1', PASS)), said(await signIn('amy2', PASS))], ['ok', 'ok', '400 LOGIN_FAILED', 'ok'], '只改帳號不登出');
+  await call(phone, '/api/devices/pair-code', 'POST', {}); const changed = await put(phone, { currentPassword: PASS, newPassword: NEXT }); assert.equal(changed.body.loggedOut, 2); assert.deepEqual([said(await call(phone, '/api/me')), said(await call(laptop, '/api/me')), said(await call({ ...amy, token: code }, '/api/me')), said(await signIn('amy2', PASS)), said(await signIn('amy2', NEXT))], ['ok', '401 INVALID_TOKEN', '401 INVALID_TOKEN', '400 LOGIN_FAILED', 'ok'], '改密碼：這台留著，其他裝置和登入碼都失效'); assert.equal(Number((await db.get('SELECT COUNT(*) AS n FROM pair_codes WHERE participant_id = ?', amy.id)).n), 0, '沒用的配對碼作廢');
+
+  const again = await put(phone, { currentPassword: NEXT, newPassword: NEXT }); assert.equal(again.body.loggedOut, 1, '只算還登入著的那台');
+
+  // ---------- 猜錯 ----------
+  const guess = async () => said(await put(phone, { currentPassword: 'wrong', newPassword: PASS })); await db.run('DELETE FROM login_fails'); assert.deepEqual([await guess(), await guess(), await guess(), await guess(), await guess(), await guess()], ['400 WRONG_PASSWORD', '400 WRONG_PASSWORD', '400 WRONG_PASSWORD', '400 WRONG_PASSWORD', '429 ACCOUNT_LOCKED', '429 ACCOUNT_LOCKED']); assert.equal(said(await put(phone, { currentPassword: NEXT, newPassword: PASS })), '429 ACCOUNT_LOCKED', '對的也不行'); assert.equal(said(await signIn('amy2', NEXT)), '429 ACCOUNT_LOCKED', '登入也一起鎖');
+  later(14 * MINUTE); assert.equal(said(await signIn('amy2', NEXT)), '429 ACCOUNT_LOCKED'); later(2 * MINUTE); assert.equal(await guess(), '400 WRONG_PASSWORD'); assert.equal((await fails('amy2')).count, 1, '解鎖後重新算'); for (let i = 0; i < 3; i++) await guess(); later(16 * MINUTE); assert.equal(await guess(), '400 WRONG_PASSWORD', '隔太久的不算連錯'); assert.equal((await fails('amy2')).count, 1); await db.run('DELETE FROM login_fails');
+  // 同時猜很多次，不能多猜到
+  const burst = (await Promise.all(Array.from({ length: 12 }, guess))).toSorted(); assert.equal(burst.filter(reply => reply === '400 WRONG_PASSWORD').length, 4); assert.equal(burst.filter(reply => reply === '429 ACCOUNT_LOCKED').length, 8); await db.run('DELETE FROM login_fails');
+
+  const mixed = Array.from({ length: 6 }, guess), right = put(phone, { currentPassword: NEXT, newPassword: NEXT }); await Promise.all(mixed); assert.equal(said(await right), '429 ACCOUNT_LOCKED', '同時送的第七次，對的也不行'); await db.run('DELETE FROM login_fails');
+
+  // ---------- 忘記目前密碼 ----------
+  assert.deepEqual([said(await forgot(bot, {})), said(await forgot(ben, { newPassword: PASS })), said(await forgot({ ...boss }, { newPassword: 'short' }))], ['403 FORBIDDEN', '403 DEVICE_REQUIRED', '400 INVALID_REQUEST password'], '要用裝置登入'); assert.equal(said(await forgot(phone, { newPassword: PASS, newPasswordAgain: NEXT })), '400 INVALID_REQUEST passwordAgain');
+  const tablet = await device(amy, 'amy2', NEXT); for (let i = 0; i < 5; i++) await guess(); const reset = await forgot(phone, { newPassword: PASS }); assert.equal(reset.body.username, 'amy2'); assert.ok(reset.body.loggedOut >= 1); assert.deepEqual([said(await call(tablet, '/api/me')), said(await call(phone, '/api/me')), said(await signIn('amy2', PASS))], ['401 INVALID_TOKEN', 'ok', 'ok'], '被鎖的一起解開');
+  later(30 * MINUTE); assert.deepEqual([said(await forgot(phone, { newPassword: NEXT })), said(await forgot(phone, { newPassword: PASS })), said(await forgot(phone, { newPassword: NEXT }))], ['ok', 'ok', '429 TOO_MANY_RESETS']); later(29 * MINUTE); assert.equal(said(await forgot(phone, { newPassword: NEXT })), '429 TOO_MANY_RESETS'); later(2 * MINUTE); assert.equal(said(await forgot(phone, { newPassword: NEXT })), 'ok', '從第一次算起一小時');
+  // 還沒設過的人、救援登入的裝置
+  const { token: benDevice } = (await call(null, '/api/auth/code', 'POST', { code: ben.token })).body, benPhone = { ...ben, token: benDevice }; assert.equal(said(await forgot(benPhone, { newPassword: PASS })), '400 INVALID_REQUEST', '沒設過就直接設定');
+  const label = (value, at = Date.now()) => db.run('UPDATE devices SET label = ?, created_at = ? WHERE participant_id = ? AND revoked_at IS NULL', value, at, amy.id); await label('救援登入 · Chrome'); assert.equal(said(await put(phone, { newPassword: PASS })), 'ok', '救援登入不用舊密碼'); await label('救援登入 · Chrome', Date.now() - 31 * MINUTE); assert.equal(said(await put(phone, { newPassword: NEXT })), '400 WRONG_PASSWORD', '只有三十分鐘'); await label('救援登入'); assert.equal(said(await put(phone, { newPassword: NEXT })), '400 WRONG_PASSWORD'); await label('Chrome'); await db.run('DELETE FROM login_fails');
+  // 兩個人同時搶同一個帳號
+  const race = (await Promise.all([put(benPhone, { username: 'same-name', newPassword: PASS }), put(phone, { username: 'same-name', currentPassword: PASS })])).map(said).toSorted(); assert.deepEqual(race, ['409 USERNAME_TAKEN username', 'ok']);
+
+  // ---------- 登入碼 ----------
+  assert.deepEqual([await get(phone, '/api/me/login-code'), await get(bot, '/api/me/login-code'), said(await call(bot, '/api/me/login-code', 'POST', {}))], ['410 CODE_NOT_STORED', '403 FORBIDDEN', '403 FORBIDDEN']);
+  const fresh = async who => (await ok(who, '/api/me/login-code', 'POST', {})).code, one = await fresh(phone), two = await fresh(phone), three = (await ok(phone, '/api/me/rotate-code', 'POST', {})).code; assert.equal(new Set([one, two, three]).size, 3); assert.match((await db.get('SELECT token FROM participants WHERE id = ?', amy.id)).token, /^h:[0-9a-f]{64}$/, '只存雜湊'); assert.deepEqual([said(await call({ ...amy, token: one }, '/api/me')), said(await call({ ...amy, token: two }, '/api/me')), said(await call({ ...amy, token: three }, '/api/me')), said(await call(phone, '/api/me'))], ['401 INVALID_TOKEN', '401 INVALID_TOKEN', 'ok', 'ok'], '只有最新的能用，裝置不受影響');
+
+  // ---------- 安全通知：只給本人看 ----------
+  const notices = async who => (await ok(who, '/api/me/notices')).items, kinds = async who => (await notices(who)).map(({ kind, detail }) => `${kind} ${detail}`); const mine = await notices(phone); note('notices', await kinds(phone)); assert.equal(mine.filter(({ kind }) => kind === 'login_code_read').length, 1, '同一台一天只記一次'); assert.equal(mine.filter(({ kind }) => kind === 'password_reset').length, 4); assert.ok(!(await kinds(boss)).some(kind => /password_reset|login_code/.test(kind)), '別人看不到'); assert.deepEqual([await get(bot, '/api/me/notices'), said(await call(bot, '/api/me/notices/read', 'POST', { ids: [] }))], ['403 FORBIDDEN', '403 FORBIDDEN']);
+  await fresh({ ...amy, token: three }); assert.ok((await kinds(phone)).includes('login_code_read 用登入碼登入的裝置')); later(DAY); await fresh(phone); assert.equal((await notices(phone)).filter(({ kind }) => kind === 'login_code_read').length, 3, '隔天再記');
+  for (const ids of [undefined, 'x', Array(101).fill('x')]) assert.equal(said(await call(phone, '/api/me/notices/read', 'POST', { ids })), '400 INVALID_REQUEST'); const [newest] = await notices(phone); await ok(boss, '/api/me/notices/read', 'POST', { ids: [newest.id] }); assert.equal((await notices(phone))[0].id, newest.id, '別人不能替他標已讀'); await ok(phone, '/api/me/notices/read', 'POST', { ids: [newest.id, 'nope', 5] }); assert.ok(!(await notices(phone)).some(({ id }) => id === newest.id)); const left = (await notices(phone)).length; assert.ok(left > 0); later(31 * DAY); await db.run('UPDATE devices SET expires_at = ? WHERE participant_id = ?', Date.now() + DAY, amy.id); assert.deepEqual(await notices(phone), [], '三十天後不再顯示');
+  console.log('password-contract-test：全部通過');
+} finally { await kit.close(); }

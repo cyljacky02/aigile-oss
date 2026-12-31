@@ -150,6 +150,8 @@ test('專案有「待整理」欄時，拖到待處理會改狀態並落在放�
   await call(server, s.token, board, 'POST', { name: '排隊', category: '進行中' });
   await showBoard(page, server);
   await page.setViewportSize({ width: 2200, height: 900 });
+  // 專案自己的欄還沒讀到之前，待整理和待處理的卡都在同一欄
+  await expect(column(page, '待整理').locator(`[data-card="${raw.待分類}"]`)).toBeVisible();
   await tile(page, raw.待分類).dragTo(tile(page, id.甲), TOP);
   await expect.poll(() => titles(page)).toBe('乙待分類甲');
   expect((await call(server, s.token, `/api/cards/${raw.待分類}`)).status).toBe('待處理');

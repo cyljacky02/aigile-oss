@@ -26,6 +26,10 @@ import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
 import { authentication } from './authentication.ts';
 import { registerLogin } from './login.js';
+import { accountNotices } from './account-notices.ts';
+import { credentials } from './credentials.ts';
+import { loginAttempts } from './login-attempts.ts';
+import { loginCodes } from './login-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -666,7 +670,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       writes.event(actor || { id: admittedId }, action, id, null, {}, nowIso(), workspace)), ...statements]);
     if (!admin) lists.forget();
   }
-  login = registerLogin({ sessions: sessionsApi, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
+  const attempts = loginAttempts(orm), notices = accountNotices({ orm, readJson, randId, requireHuman });
+  const creds = credentials({ orm, readJson, nowIso, requireHuman, attempts, notices, newToken, tokenKey, invalidatePeople });
+  for (const { routes } of [creds, notices, loginCodes({ orm, nowIso, requireHuman, notices, newToken, tokenKey, invalidatePeople })]) api.route('/', routes);
+  login = registerLogin({ sessions: sessionsApi, creds, attempts, notices, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
     adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
     groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
@@ -680,7 +687,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     directoryEnabled: !!config.directory, directoryVerify: (...args) => directoryAccess.verify(...args),
     captcha: captchaApi });
   const newPeopleApi = newPeople({ orm, readJson, randId, nowIso, newToken, tokenKey, tokenTtlMs: HUMAN_TOKEN_TTL_MS, inTransaction: work => transactions.run(work), PROJECTS, joinRules: groupApi.joinRules, signupsPerHour: Number(config.joinLimitPerHour) || 20,
-    captcha: captchaApi, names: namesOfPeople, login, adminOf, peopleMap, publicView: publicParticipant, invalidatePeople });
+    captcha: captchaApi, names: namesOfPeople, creds, adminOf, peopleMap, publicView: publicParticipant, invalidatePeople });
   api.route('/', newPeopleApi.routes);
   const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
   api.route('/', projectBoard.routes);
