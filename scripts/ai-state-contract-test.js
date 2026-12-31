@@ -42,6 +42,8 @@ try {
   await patch({ currentTask: { title: 'First' } }, mate);
   await db.run("UPDATE ai_state SET state = 'null' WHERE participant_id = ?", mate.id);
   await patch({ backlog: [{ title: 'After null' }] }, mate);
+  await db.run("UPDATE ai_state SET state = '{' WHERE participant_id = ?", mate.id);
+  await patch({ currentTask: { title: 'After damage' } }, mate);
   await saved('state after patches');
 
   // ---------- 誰看得到 ----------
