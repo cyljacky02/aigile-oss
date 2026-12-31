@@ -134,9 +134,9 @@ try {
   seen.length = 0; recording = true;
   for (let i = 0; i < 6; i++) { await sleep(50); await call(P1, liu.token, '/api/projects'); await call(P2, ai.token, '/api/me'); }
   recording = false;
-  const projFull = () => seen.filter(x => /^SELECT \* FROM projects/.test(flat(x.sql))).length;
+  const projFull = () => seen.filter(x => /^select .* from "projects" where \(?"projects"\."deleted_at" is null/.test(flat(x.sql))).length;
   assert.equal(projFull(), 0, `沒改專案不整張重讀專案表（讀了 ${projFull()} 次）`);
-  assert.ok(seen.some(x => /key = 'projects_ver'/.test(x.sql)), '到期只讀版本記號');
+  assert.ok(seen.some(x => x.args.includes('projects_ver')), '到期只讀版本記號');
   const pid = (await call(P1, liu.token, '/api/projects')).body.items.find(p => p.id === '第二專案')?.id;
   assert.ok(pid, '有第二專案');
   const ren = await call(P1, liu.token, `/api/projects/${encodeURIComponent(pid)}`, 'PATCH', { name: '第二專案（改名）' });

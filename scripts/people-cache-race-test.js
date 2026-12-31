@@ -118,7 +118,7 @@ try {
   const archived = async () => !!(await call(boss.token, '/api/projects')).body.items.find(p => p.id === made.body.id).archived;
   assert.equal(await archived(), false);
   await raw.run("UPDATE app_settings SET value = 'changed' WHERE key = 'projects_ver'"); // 讓下一個請求整張重讀專案
-  const h5 = hold('SELECT * FROM projects WHERE deleted_at IS NULL');
+  const h5 = hold('from "projects" where ("projects"."deleted_at" is null)');
   const reading = call(boss.token, '/api/projects');
   await h5.hit;
   // 封存寫完、清了快取、還沒回應時，讓舊的那次讀取先做完（它結束時會順手把版本記號換新，舊清單看起來像最新的）
