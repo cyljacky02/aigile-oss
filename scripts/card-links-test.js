@@ -167,7 +167,7 @@ try {
   const pendingN = async () => Number((await db.get("SELECT COUNT(*) AS n FROM app_settings WHERE key > 'unblockq:' AND key < 'unblockq;'")).n);
   const realBatch = db.batch;
   let broke = 0;
-  db.batch = async (stmts, ...rest) => { if (stmts.some(([sql]) => /INSERT INTO messages/.test(sql))) { broke++; throw new Error('模擬寫訊息失敗'); } return realBatch.call(db, stmts, ...rest); };
+  db.batch = async (stmts, ...rest) => { if (stmts.some(([sql]) => /insert into "messages"/.test(sql.text))) { broke++; throw new Error('模擬寫訊息失敗'); } return realBatch.call(db, stmts, ...rest); };
   try { assert.equal((await setSt(p3.cardId, '已完成')).status, 200, '前置卡完成照樣成功'); } finally { db.batch = realBatch; }
   assert.ok(broke >= 1, '有模擬到寫訊息失敗');
   assert.equal(await unblockN(), 0, '失敗時還沒送到');
