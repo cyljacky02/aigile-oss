@@ -41,7 +41,11 @@ import { projectPurge } from './project-purge.ts';
 import { projectRepositories } from './project-repositories.ts';
 import { projectSettings, readProjectName } from './project-settings.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
+import { accounts } from './accounts.ts';
+import { adminConditions } from './admin-conditions.ts';
+import { adminRoles } from './admin-roles.ts';
 import { adminWrites } from './admin-writes.ts';
+import { workspaceLeave } from './workspace-leave.ts';
 import { messageRecovery } from './message-recovery.ts';
 import { recoveryPolicy } from './recovery-policy.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
@@ -1786,7 +1790,8 @@ ${ending}`;
     if (!adminOf.is(people, me) && !leaderProjectsOf(me.id).includes(id)) throw new ApiError(403, 'NOT_ADMIN', denied(row.name));
     return row;
   }
-  const writes = adminWrites({ orm, db, nowIso, workspaceOf });
+  const conditions = adminConditions(orm);
+  const writes = adminWrites({ orm, db, nowIso, workspaceOf, conditions });
   const assertEvent = (text, args, entry) => writes.assertEvent(textCondition(text, args), entry); // 成員、登入還用 SQL 文字寫條件
   const policyApi = recoveryPolicy({ orm, readJson, nowIso, requireAdmin, requireReauth: me => login.requireReauth(me), workspaceOf, writes });
   api.route('/', policyApi.routes);
@@ -1881,300 +1886,16 @@ ${ending}`;
   // 專案 leader 另外看得到「還沒有任何專案」的人類，才能把新成員加進自己的專案
   const seesPerson = (me, p) => !isolatedFrom(me) || p.id === me.id || crossRole(p) || projectsOf(p).some(x => projectsOf(me).includes(x))
     || (p.kind === 'human' && !projectsOf(p).length && leaderProjectsOf(me.id).length > 0);
-  // ---------- 停用／恢復成員、交出管理員（只有管理員） ----------
-  // 停用：所有裝置登出、登入碼與配對碼作廢、他的 AI 的 Token 全部換掉（恢復後要主人重發）；名單標「已停用」。資料、卡片、訊息都留著
-  async function humanTarget(ctx, me, id) {
-    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能停用或恢復成員');
-    const t = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human'", id);
-    if (!t || t.status === 'deleted') throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員');
-    if (t.id === me.id) throw new ApiError(400, 'SELF', '不能停用自己；要離開請先把管理員交給別人。');
-    return t;
-  }
-  route('GET', '/api/roster', async ({ ctx, me }) => {
-    await Promise.all([loadProjects('fresh'), loadLeaders(true), loadReadOnly(true), loadProjectRoles()]);
-    const people = await peopleMap(ctx), workspace = workspaceOf(me), viewer = me;
-    const peopleHere = workspace === 'default'
-      ? [...people.values()].filter(person => person.kind !== 'system' && workspaceOf(person) === workspace)
-      : (await db.all('SELECT participant_id, role, display_name FROM workspace_members WHERE workspace_id = ?', workspace)).flatMap(row => {
-        const person = people.get(row.participant_id);
-        return person ? [{ ...person, name: row.display_name || person.name, selectedWorkspaceId: workspace, selectedWorkspaceRole: row.role }] : [];
-      });
-    const ws = workspaceAdmin(viewer) || platformAdmin(viewer), platform = platformAdmin(viewer);
-    const visible = new Set(projectRows.filter(row => !row.archived && projectDiscoverable(row, viewer)).map(row => row.id));
-    const recoveryAdmin = ws || (workspace === 'default' && adminOf.is(people, viewer));
-    const [resettable, relogin] = recoveryAdmin ? await Promise.all([
-      login.resettableIds(viewer),
-      db.all("SELECT key FROM app_settings WHERE key >= 'relogin:' AND key < 'relogin;'")
-        .then(rows => new Set(rows.map(row => row.key.slice(8)))),
-    ]) : [new Set(), new Set()];
-    const removedFromWorkspace = person => workspace === 'default' ? !!person.workspace_removed_at : person.selectedWorkspaceRole === 'removed';
-    const members = peopleHere.filter(person => person.status === 'active' && !removedFromWorkspace(person)).map(person => {
-      const { projects, ...info } = identity(person, people);
-      return { ...info, status: 'active', workspaceRole: workspaceAdmin(person) ? 'admin' : 'member',
-        canResetLogin: resettable.has(person.id),
-        ...(person.kind === 'human' && relogin.has(person.id) ? { needsLogin: true } : {}),
-        platformRole: platformAdmin(person) ? 'admin' : 'none', isOnline: isOnline(person), joinedAt: person.created_at,
-        memberships: projects.filter(project => visible.has(project)).map(project => ({
-          project, projectName: nameOf(project), role: memberRole(person, project), title: memberTitle(person, project),
-        })) };
-    });
-    const can = { assignWorkspaceAdmin: ws, assignPlatformAdmin: platform, manageAccounts: platform, removeMember: ws };
-    const accounts = peopleHere.filter(person => person.kind === 'human' && person.status !== 'deleted').map(person => ({
-      participantId: person.id, name: person.name, accountStatus: person.status, workspaceStatus: removedFromWorkspace(person) ? 'removed' : person.status,
-      workspaceRole: workspaceAdmin(person) ? 'admin' : 'member', platformRole: platformAdmin(person) ? 'admin' : 'none',
-      joinedAt: person.created_at,
-    }));
-    return { members, can, ...(ws ? { removed: accounts.filter(person => person.workspaceStatus === 'removed') } : {}), ...(platform ? { accounts } : {}) };
-  });
-  async function endWorkspaceMembership(ctx, me, participantId, leaving = false) {
-    if (leaving) requireHuman(me);
-    else await requireAdmin(ctx, me, '把成員移出工作區');
-    const workspace = workspaceOf(me), home = workspace === 'default';
-    const person = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status <> 'deleted'", participantId);
-    const member = home ? null : await db.get('SELECT role FROM workspace_members WHERE workspace_id = ? AND participant_id = ?', workspace, participantId);
-    if (!person || (home ? workspaceOf(person) !== workspace : !member)) throw new ApiError(404, 'NOT_FOUND', '找不到這位工作區成員');
-    if (!leaving && person.id === me.id) throw new ApiError(400, 'SELF', '不能把自己移出工作區');
-    if (platformAdmin(person) && !platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能移出平台管理員');
-    if (home ? person.workspace_removed_at : member.role === 'removed') return { ok: true, participantId: person.id, alreadyRemoved: true };
-    const admin = home ? Number(person.is_admin) === 1 : member.role === 'admin';
-    if (admin) await login.requireReauth(me);
-    const activeAdmin = home
-      ? "SELECT 1 FROM participants WHERE id <> ? AND workspace_id = ? AND is_admin = 1 AND status = 'active' AND workspace_removed_at IS NULL"
-      : "SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE p.id <> ? AND m.workspace_id = ? AND m.role = 'admin' AND p.status = 'active'";
-    if (admin && !await db.get(activeAdmin, person.id, workspace)) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能移出最後一位工作區管理員');
-    const actor = !leaving ? workspaceAdminSql(workspace, me.id) : home
-      ? { sql: "EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'active' AND workspace_removed_at IS NULL)", args: [me.id] }
-      : { sql: `EXISTS (SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id WHERE p.id = ? AND m.workspace_id = ?
-        AND m.role <> 'removed' AND p.status = 'active')`, args: [me.id, workspace] };
-    const at = nowIso(), args = actor.args;
-    const primary = home ? "EXISTS (SELECT 1 FROM participants WHERE id = ? AND workspace_removed_at IS NULL AND is_admin = ?)"
-      : 'EXISTS (SELECT 1 FROM workspace_members WHERE participant_id = ? AND workspace_id = ? AND role = ?)';
-    const targetArgs = home ? [person.id, person.is_admin] : [person.id, workspace, member.role];
-    const projects = new Set((await db.all('SELECT id FROM projects WHERE workspace_id = ?', workspace)).map(project => project.id));
-    const workers = await db.all("SELECT id, projects FROM participants WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", person.id, person.id, workspace);
-    const reason = leaving ? '申請人已離開工作區' : '申請人已移出工作區';
-    // 清掉本人與其 AI 在這個工作區的待處理通知；移出主工作區時，只留其他工作區專案的那些
-    const ofProjects = where => `SELECT m.id FROM messages m JOIN projects p ON p.id = m.project WHERE p.workspace_id ${where}
-      UNION SELECT d.id FROM dms d JOIN projects p ON p.id = d.project WHERE p.workspace_id ${where}`;
-    const clearPending = [`UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending'
-      AND recipient_id = ANY(?) AND message_id ${home ? 'NOT IN' : 'IN'} (${ofProjects(home ? "<> ?" : '= ?')})`,
-    [at, workers.map(worker => worker.id), workspace, workspace]];
-    // 自己離開、又不屬於任何其他工作區：這個站已經沒有他能做的事，裝置一併登出
-    const signOut = leaving && home ? [[`UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND NOT EXISTS
-      (SELECT 1 FROM workspace_members WHERE participant_id = ? AND workspace_id <> 'default' AND role <> 'removed')`,
-    [Date.now(), person.id, person.id]]] : [];
-    await writes.together(workspace, [
-      assertEvent(`${actor.sql} AND ${primary} AND (? = 0 OR EXISTS (${activeAdmin}))`,
-        [...args, ...targetArgs, Number(admin), person.id, workspace],
-        writes.event(me, leaving ? 'workspace.member_leave' : 'workspace.member_remove', person.id)),
-      ...(!home ? [['DELETE FROM app_settings WHERE key = ?', [workspaceCrossKey(workspace, person.id)]]] : []),
-      home ? ["UPDATE participants SET workspace_removed_at = ?, is_admin = 0 WHERE id = ? OR (kind = 'ai' AND owner_id = ? AND workspace_id = ?)", [at, person.id, person.id, workspace]]
-        : ["UPDATE workspace_members SET role = 'removed' WHERE workspace_id = ? AND participant_id = ?", [workspace, person.id]],
-      [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = ?, decided_at = ?, decided_by = ?
-        WHERE workspace_id = ? AND requester_id = ? AND status = 'pending'`, [reason, at, me.id, workspace, person.id]],
-      [`UPDATE join_requests SET status = 'rejected', reason = ?, decided_at = ?, decided_by = ?
-        WHERE participant_id = ? AND status = 'pending' AND project IN (SELECT id FROM projects WHERE workspace_id = ?)`,
-      [reason, at, me.id, person.id, workspace]],
-      ...workers.map(worker => [
-        'UPDATE participants SET projects = ?, updated_at = ?, version = version + 1 WHERE id = ? AND projects = ?',
-        [listOf(worker).filter(project => !projects.has(project)).join(','), at, worker.id, worker.projects],
-      ]),
-      clearPending, ...signOut,
-    ]);
-    invalidatePeople();
-    ctx.people = null;
-    for (const worker of workers) live?.dropPerson(worker.id, workspace);
-    await notifyProjectRequests(ctx, me);
-    return { ok: true, participantId: person.id };
-  }
-  route('POST', '/api/participants/:id/remove', ({ ctx, me, params }) => endWorkspaceMembership(ctx, me, params.id));
-  // 被設為管理員／取消管理員：通知當事人（kind admin_granted／admin_revoked，detail 是動手的人名）
-  const adminRoleNotice = (targetId, granting, actor, guard = '') => [`INSERT INTO account_notices (id, participant_id, kind, detail, created_at)
-    SELECT ?, id, ?, ?, ? FROM participants WHERE id = ? ${guard}`,
-  [randId('ntc'), granting ? 'admin_granted' : 'admin_revoked', String(actor.name || '').slice(0, 200), Date.now(), targetId]];
-  async function changeAdminRole({ ctx, me, req, params }, level) {
-    requireHuman(me);
-    const { role } = await readJson(req), isPlatform = level === 'platform';
-    const demoted = isPlatform ? 'none' : 'member';
-    if (role !== 'admin' && role !== demoted) throw invalid(`角色只能是 admin 或 ${demoted}`);
-    const workspace = workspaceOf(me), granting = role === 'admin';
-    if (isPlatform) return changePlatformRole(ctx, me, params.id, granting);
-    if (workspace !== 'default') {
-      await requireAdmin(ctx, me, '任免工作區管理員');
-      const target = await db.get(`SELECT m.role FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-        WHERE m.workspace_id = ? AND p.id = ? AND p.kind = 'human' AND p.status = 'active' AND m.role <> 'removed'`, workspace, params.id);
-      if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的工作區成員');
-      if (target.role === role) return { participantId: params.id, role };
-      await login.requireReauth(me);
-      const authority = workspaceAdminSql(workspace, me.id);
-      const anotherAdmin = `SELECT 1 FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-        WHERE m.workspace_id = ? AND p.id <> ? AND m.role = 'admin' AND p.status = 'active'`;
-      if (!granting && !await db.get(anotherAdmin, workspace, params.id)) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能降級最後一位工作區管理員');
-      await writes.together(workspace, [
-        assertEvent(`${authority.sql}
-          AND EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ? AND participant_id = ? AND role = ?)
-          AND (? = 1 OR EXISTS (${anotherAdmin}))`,
-        [...authority.args, workspace, params.id, target.role, Number(granting), workspace, params.id],
-        writes.event(me, 'workspace.admin_role', params.id, null, { role })),
-        ['UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND participant_id = ?', [role, workspace, params.id]],
-        adminRoleNotice(params.id, granting, me),
-      ]);
-      invalidateTeam();
-      await notifyProjectRequests(ctx, me);
-      return { participantId: params.id, role };
-    }
-    const caller = await db.get('SELECT * FROM participants WHERE id = ?', me.id);
-    if (!workspaceAdmin(caller) && !platformAdmin(caller)) throw new ApiError(403, 'NOT_ADMIN', '你沒有任免這類管理員的權限');
-    const target = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND workspace_id = 'default' AND workspace_removed_at IS NULL", params.id);
-    if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的人類成員');
-    if (Number(granting) === Number(target.is_admin)) return { participantId: target.id, role };
-    await login.requireReauth(me);
-    const at = nowIso(), authority = workspaceAdminSql('default', me.id);
-    const [, count] = await db.batch([
-      ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
-      [`UPDATE participants SET is_admin = ?, updated_at = ?, version = version + 1 WHERE id = ? AND workspace_id = 'default'
-        AND kind = 'human' AND status = 'active' AND is_admin = ? AND ${authority.sql}
-        AND (? = 1 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND workspace_id = 'default' AND kind = 'human' AND status = 'active' AND is_admin = 1))`,
-      [Number(granting), at, target.id, target.is_admin, ...authority.args, Number(granting), target.id]],
-      [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
-        SELECT 'default', ?, 'workspace.admin_role', id, ?, ? FROM participants WHERE id = ? AND is_admin = ? AND updated_at = ?`,
-      [me.id, JSON.stringify({ role }), at, target.id, Number(granting), at]],
-      adminRoleNotice(target.id, granting, me, `AND updated_at = '${at}'`), // 只有這次真的改成功才寫
-    ]);
-    if (!count) throw new ApiError(409, 'LAST_WORKSPACE_ADMIN', '不能降級最後一位管理員，或權限已變更');
-    invalidatePeople();
-    ctx.people = null;
-    await notifyProjectRequests(ctx, me);
-    return { participantId: target.id, role };
-  }
-  // 平台管理員與工作區無關：對象的主要工作區、操作者目前在哪個工作區都不影響
-  async function changePlatformRole(ctx, me, id, granting) {
-    const role = granting ? 'admin' : 'none';
-    if (!platformAdmin(await db.get('SELECT * FROM participants WHERE id = ?', me.id))) throw new ApiError(403, 'NOT_ADMIN', '你沒有任免這類管理員的權限');
-    const target = await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", id);
-    if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到啟用中的人類成員');
-    if (target.platform_role === role) return { participantId: id, role };
-    await login.requireReauth(me);
-    const at = nowIso(), admin = "kind = 'human' AND status = 'active' AND platform_role = 'admin'";
-    const [, count] = await db.batch([
-      ["UPDATE workspaces SET revision = revision + 1 WHERE id = 'default'", []],
-      [`UPDATE participants SET platform_role = ?, updated_at = ?, version = version + 1 WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = ?
-        AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND ${admin}) AND (? = 1 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND ${admin}))`,
-      [role, at, id, target.platform_role, me.id, Number(granting), id]],
-      [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
-        SELECT 'default', ?, 'platform.admin_role', id, ?, ? FROM participants WHERE id = ? AND platform_role = ? AND updated_at = ?`,
-      [me.id, JSON.stringify({ role }), at, id, role, at]],
-    ]);
-    if (!count) throw new ApiError(409, 'LAST_PLATFORM_ADMIN', '不能降級最後一位管理員，或權限已變更');
-    invalidatePeople();
-    ctx.people = null;
-    return { participantId: id, role };
-  }
-  route('PUT', '/api/participants/:id/workspace-role', args => changeAdminRole(args, 'workspace'));
-  route('PUT', '/api/participants/:id/platform-role', args => changeAdminRole(args, 'platform'));
-  const platformAuthority = "EXISTS (SELECT 1 FROM participants WHERE id = ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin')";
-  route('POST', '/api/participants/:id/disable', async ({ ctx, me, params }) => {
-    const t = await humanTarget(ctx, me, params.id);
-    if (t.status === 'disabled') return { participant: publicParticipant(t, await peopleMap(ctx)), alreadyDisabled: true };
-    await login.requireReauth(me);
-    const now = Date.now(), at = nowIso(), ais = await db.all("SELECT id FROM participants WHERE owner_id = ? AND kind = 'ai' AND status != 'deleted'", t.id);
-    const memberships = await db.all("SELECT workspace_id FROM workspace_members WHERE participant_id = ? AND role <> 'removed'", t.id);
-    const scopes = [...new Set(['default', workspaceOf(t), ...memberships.map(row => row.workspace_id)])].sort();
-    const locks = scopes.map(workspace => ['UPDATE workspaces SET revision = revision + 1 WHERE id = ?', [workspace]]);
-    const changes = await db.batch([
-      ...locks,
-      [`UPDATE participants SET status = 'disabled', token = ?, is_admin = 0, updated_at = ?, version = version + 1
-        WHERE id = ? AND status = 'active' AND ${platformAuthority}
-        AND (is_admin = 0 OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND workspace_id = ? AND kind = 'human' AND status = 'active' AND is_admin = 1))
-        AND (platform_role <> 'admin' OR EXISTS (SELECT 1 FROM participants WHERE id <> ? AND kind = 'human' AND status = 'active' AND platform_role = 'admin'))
-        AND NOT EXISTS (SELECT 1 FROM workspace_members current WHERE current.participant_id = ? AND current.role = 'admin'
-          AND NOT EXISTS (SELECT 1 FROM workspace_members peer JOIN participants p ON p.id = peer.participant_id
-            WHERE peer.workspace_id = current.workspace_id AND peer.participant_id <> current.participant_id
-              AND peer.role = 'admin' AND p.status = 'active' AND p.kind = 'human'))`,
-      [await tokenKey(newToken()), at, t.id, me.id, t.id, workspaceOf(t), t.id, t.id]],
-      ["UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [now, t.id, t.id, at]],
-      ["DELETE FROM pair_codes WHERE participant_id = ? AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [t.id, t.id, at]],
-      [`UPDATE project_creation_requests SET status = 'cancelled', decided_reason = '申請人帳號已停用', decided_at = ?, decided_by = ?
-        WHERE requester_id = ? AND status = 'pending' AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)`,
-      [at, me.id, t.id, t.id, at]],
-      [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
-        SELECT 'default', ?, 'account.disable', id, '{}', ? FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?`, [me.id, at, t.id, at]],
-      ...await Promise.all(ais.map(async a => ["UPDATE participants SET token = ?, token_expires_at = 1, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled' AND updated_at = ?)", [await tokenKey(newToken()), at, a.id, t.id, at]])),
-    ]);
-    if (!changes[locks.length]) throw new ApiError(409, 'ADMIN_REQUIRED', '不能停用最後一位管理員，或權限已變更');
-    invalidatePeople();
-    ctx.people = null;
-    for (const id of [t.id, ...ais.map(ai => ai.id)]) live?.dropPerson(id);
-    for (const workspace of scopes) await notifyProjectRequests(ctx, { ...me, selectedWorkspaceId: workspace });
-    console.log(`成員已停用：${t.name}（${me.name} 操作）`);
-    return { participant: publicParticipant(await db.get('SELECT * FROM participants WHERE id = ?', t.id), await peopleMap(ctx)), revokedAiTokens: ais.length };
-  });
-  route('POST', '/api/participants/:id/enable', async ({ ctx, me, params }) => {
-    const t = await humanTarget(ctx, me, params.id);
-    if (t.status !== 'disabled') return { participant: publicParticipant(t, await peopleMap(ctx)), alreadyActive: true };
-    await assertNameFree(t.name, t.id).catch(() => { throw new ApiError(409, 'NAME_TAKEN', `已經有人叫「${t.name}」，先請對方改名再恢復。`); });
-    const at = nowIso();
-    await writes.together('default', [
-      assertEvent(`(${platformAuthority}) AND EXISTS (SELECT 1 FROM participants WHERE id = ? AND status = 'disabled')`,
-        [me.id, t.id], writes.event(me, 'account.enable', t.id, null, {}, at, 'default')),
-      ["UPDATE participants SET status = 'active', updated_at = ?, version = version + 1 WHERE id = ?", [at, t.id]],
-    ]);
-    invalidatePeople();
-    ctx.people = null;
-    return { participant: publicParticipant(await db.get('SELECT * FROM participants WHERE id = ?', t.id), await peopleMap(ctx)) };
-  });
-  // 已停用的人類（只有管理員看）：成員頁列出來、可以恢復
-  route('GET', '/api/participants/disabled', async ({ ctx, me }) => {
-    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能管理平台設定');
-    const people = await peopleMap(ctx);
-    return { items: (await db.all("SELECT * FROM participants WHERE kind = 'human' AND status = 'disabled' ORDER BY updated_at DESC")).map(p => publicParticipant(p, people)) };
-  });
-  // 把管理員交給另一位人類（立刻生效；交出去的人變一般成員）
-  route('POST', '/api/admin/transfer', async ({ ctx, me, req }) => {
-    requireHuman(me);
-    await requireAdmin(ctx, me, '交出管理員');
-    const toId = String((await readJson(req)).toId || '');
-    const workspace = workspaceOf(me);
-    const to = await db.get("SELECT * FROM participants WHERE id = ? AND workspace_id = ? AND kind = 'human' AND status = 'active'", toId, workspace);
-    if (!to) throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員（只能交給還在群組的人類）');
-    if (to.id === me.id) throw new ApiError(400, 'SAME_ADMIN', '你已經是管理員了。');
-    await login.requireReauth(me);
-    const at = nowIso(), workspaceRole = Number(me.is_admin), platformRole = me.platform_role;
-    const detail = JSON.stringify({ transferId: randId('transfer'), workspaceAdmin: !!workspaceRole, platformAdmin: platformRole === 'admin' });
-    // 與管理員任免共用工作區的寫鎖。只有這次交接的兩人與權限仍有效才留下稽核，並在同一交易移交持有的角色。
-    const [, recorded] = await db.batch([
-      ['UPDATE workspaces SET revision = revision + 1 WHERE id = ?', [workspace]],
-      [`INSERT INTO audit_log (workspace_id, actor_id, action, target_id, detail, at)
-        SELECT a.workspace_id, a.id, 'admin.transfer', b.id, ?, ? FROM participants a JOIN participants b ON b.workspace_id = a.workspace_id
-        WHERE a.id = ? AND a.workspace_id = ? AND b.id = ? AND a.kind = 'human' AND b.kind = 'human'
-        AND a.status = 'active' AND b.status = 'active' AND a.is_admin = ? AND a.platform_role = ?
-        AND (a.is_admin = 1 OR a.platform_role = 'admin')`, [detail, at, me.id, workspace, to.id, workspaceRole, platformRole]],
-      [`UPDATE participants SET is_admin = CASE WHEN id = ? THEN 0 WHEN ? = 1 THEN 1 ELSE is_admin END,
-          platform_role = CASE WHEN id = ? THEN 'none' WHEN ? = 'admin' THEN 'admin' ELSE platform_role END,
-          version = version + 1, updated_at = ?
-        WHERE id IN (?, ?) AND EXISTS (SELECT 1 FROM audit_log WHERE workspace_id = ? AND action = 'admin.transfer' AND detail = ?)`,
-      [me.id, workspaceRole, me.id, platformRole, at, me.id, to.id, workspace, detail]],
-    ]);
-    if (!recorded) throw new ApiError(409, 'ADMIN_CHANGED', '管理員或接任成員的狀態已變更，請重新整理');
-    invalidatePeople();
-    console.log(`群組管理員：${me.name} → ${to.name}`);
-    return { adminId: to.id, adminName: to.name };
-  });
-  route('GET', '/api/participants', async ({ ctx, me, url }) => {
-    await loadCrossRoles(); await loadLeaders(); await loadProjectRoles();
-    const people = await peopleMap(ctx);
-    const now = Date.now();
-    const items = [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && seesPerson(me, p))
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map(p => publicParticipant(p, people, now));
-    if (adminOf.is(people, me)) { // 管理員看得到誰匯入後還要重設登入
-      const relogin = new Set((await db.all("SELECT key FROM app_settings WHERE key >= 'relogin:' AND key < 'relogin;'")).map(r => r.key.slice(8)));
-      for (const it of items) if (relogin.has(it.participantId)) it.needsLogin = true;
-    }
-    // 補（UX）：不屬於全部專案的人，別人的 projects 只列自己也在的專案，不露出別專案名稱
-    if (isolatedFrom(me)) { const mine = projectsOf(me); for (const it of items) if (it.participantId !== me.id) { it.projects = (it.projects || []).filter(x => mine.includes(x)); if (it.projectRoles) it.projectRoles = Object.fromEntries(Object.entries(it.projectRoles).filter(([k]) => mine.includes(k))); } }
-    return { items: roleForProject(items, url.searchParams.get('project'), adminOf.ids(people)) };
-  });
+  // ---------- 帳號、管理員、離開工作區 ----------
+  const forgetPeople = ctx => { invalidatePeople(); ctx.people = null; };
+  const accountDeps = { orm, nowIso, requireHuman, requireAdmin, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, workspaceOf, conditions, writes, forgetPeople,
+    notifyRequests: (ctx, me) => notifyProjectRequests(ctx, me) };
+  const accountsApi = accounts({ ...accountDeps, adminOf, peopleMap, rows: () => projectRows, nameOf, canDiscover: projectDiscoverable, projectsOf, isIsolated: isolatedFrom, seesPerson, memberRole, memberTitle, isOnline, identity,
+    loadAccess: fresh => (fresh ? Promise.all([loadProjects('fresh'), loadLeaders(true), loadReadOnly(true), loadProjectRoles()]) : Promise.all([loadCrossRoles(), loadLeaders(), loadProjectRoles()])),
+    publicView: publicParticipant, forProject: roleForProject, resettableIds: me => login.resettableIds(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
+  const adminRolesApi = adminRoles({ ...accountDeps, readJson, randId, invalidateTeam });
+  const leaveApi = workspaceLeave({ ...accountDeps, joinedList, crossKey: workspaceCrossKey, dropPerson: (id, workspace) => live?.dropPerson(id, workspace) });
+  for (const { routes } of [accountsApi, adminRolesApi, leaveApi]) api.route('/', routes);
 
   const searchQuota = searchLimit({ getJson, setJson, inTransaction: transactions.run });
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
@@ -2465,7 +2186,6 @@ ${ending}`;
     showResolved: (ctx, m) => { if (live) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items'))); } });
   for (const { routes } of [teamApi, inboxApi]) api.route('/', routes);
 
-  route('POST', '/api/leave', ({ ctx, me }) => endWorkspaceMembership(ctx, me, me.id, true));
 
   // 對外：處理 /api/*；base 為對外網址（例如 https://team.example.com）
   handle.cleanupExpired = filesApi.cleanExpired;

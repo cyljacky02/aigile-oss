@@ -11,9 +11,9 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { workspaceAdminSql } from "./access-policy.js";
+import { HOME, type AdminConditions } from "./admin-conditions.ts";
 import { ApiError, type Db, type Person, type Statement } from "./api.ts";
-import { asStatement, textCondition, type Orm } from "./db/client.ts";
+import { asStatement, type Orm } from "./db/client.ts";
 import { audit_log, participants, workspaces } from "./db/schema.ts";
 
 export type AuditEntry = typeof audit_log.$inferInsert;
@@ -22,6 +22,7 @@ interface Deps {
   db: Pick<Db, "batch">;
   nowIso(): string;
   workspaceOf(me: Pick<Person, "id">): string;
+  conditions: AdminConditions;
 }
 interface AdminWriteOptions {
   /** 要平台管理員；沒有就是工作區管理員 */
@@ -34,10 +35,16 @@ export const changed = () =>
   new ApiError(409, "RECOVERY_CHANGED", "資料已變更，請重新讀取後再試");
 export const denied = () =>
   new ApiError(403, "NOT_ADMIN", "沒有管理這筆資料的權限");
-const isChanged = (error: unknown) =>
+export const isChanged = (error: unknown) =>
   error instanceof ApiError && error.code === "RECOVERY_CHANGED";
 
-export function adminWrites({ orm, db, nowIso, workspaceOf }: Deps) {
+export function adminWrites({
+  orm,
+  db,
+  nowIso,
+  workspaceOf,
+  conditions,
+}: Deps) {
   /** 稽核的一筆。me 是 null：系統做的 */
   const event = (
     me: Pick<Person, "id"> | null,
@@ -97,12 +104,9 @@ export function adminWrites({ orm, db, nowIso, workspaceOf }: Deps) {
           .where(and(isMe, condition)),
       );
     const isPlatformAdmin = eq(participants.platform_role, "admin");
-    if (isPlatform) return mine(isPlatformAdmin);
+    if (isPlatform) return conditions.platformAdmin(me.id);
     const workspace = workspaceOf(me);
-    if (workspace !== "default") {
-      const { sql: text, args } = workspaceAdminSql(workspace, me.id);
-      return textCondition(text, args);
-    }
+    if (workspace !== HOME) return conditions.workspaceAdmin(workspace, me.id);
     // 沒有人標成管理員時，最早加入的人類算管理員
     const other = alias(participants, "other");
     const isMember = and(
