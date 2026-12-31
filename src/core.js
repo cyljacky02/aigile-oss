@@ -62,7 +62,11 @@ import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cl
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
 import { aiMemory } from './ai-memory.ts';
 import { aiGrants, ALWAYS_ASK, NEVER_GRANT } from './ai-grants.ts';
-import { aiOnboarding, OPEN_ROUTES } from './ai-onboarding.ts';
+import { aiOnboarding, OPEN_SETUP_ROUTES } from './ai-onboarding.ts';
+import { aiToolSettings, toolOf } from './ai-tool-settings.ts';
+import { DEFAULT_NAME as DEFAULT_GROUP_NAME, groupSettings, OPEN_GROUP_ROUTES } from './group-settings.ts';
+import { isSetupPending, myProfile } from './my-profile.ts';
+import { platformSettings } from './platform-settings.ts';
 import { myAis } from './my-ais.ts';
 import { aiPresence, HEARTBEATS, runtimeKey } from './ai-presence.ts';
 import { aiReconnect } from './ai-reconnect.ts';
@@ -197,16 +201,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (joinHits.size > 5000) for (const [k, v] of joinHits) if (now - v.start >= 3600_000) joinHits.delete(k);
     return b;
   };
-  async function joinSettings() {
-    const m = Object.fromEntries((await db.all("SELECT key, value FROM app_settings WHERE key IN ('open_join', 'room_code')").catch(() => [])).map(r => [r.key, r.value]));
-    const webOpen = 'open_join' in m, webCode = 'room_code' in m;
-    return {
-      openJoin: webOpen ? m.open_join === '1' : OPEN_JOIN,
-      roomCodeSet: webCode ? !!m.room_code : !!ROOM_CODE,
-      checkRoomCode: async code => webCode ? (!m.room_code || await verifyPassword(String(code ?? ''), m.room_code)) : (!ROOM_CODE || code === ROOM_CODE),
-      source: { openJoin: webOpen ? 'web' : 'env', roomCode: webCode ? 'web' : 'env' },
-    };
-  }
   // 預設管理員：還沒有任何人類的新站，第一個請求就建「管理員」，帳號 admin、密碼 ADMIN_PASSWORD（沒設＝admin），在所有專案。
   // 第一次登入要先改帳號（不能是 admin）與密碼，改之前只能讀自己、改帳密、登出。server.js 開；直接呼叫 createApp 的測試不開
   const DEFAULT_ADMIN = config.defaultAdmin === true || config.defaultAdmin === '1';
@@ -721,7 +715,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   async function joinHuman(ctx, body, req) {
     const hasHuman = !!(await db.get("SELECT id FROM participants WHERE kind = 'human' AND status = 'active' LIMIT 1"));
-    const js = await joinSettings();
+    const js = await groupApi.joinRules();
     if (hasHuman && !js.openJoin) {
       const admin = adminOf(await peopleMap(ctx));
       throw new ApiError(403, 'JOIN_CLOSED', `要加入群組，請管理員 ${admin?.name || ''} 傳邀請連結給你`);
@@ -767,9 +761,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return s;
   }
 
-  // 群組名稱存在 app_settings 的 group_name，沒設定時用預設
-  const DEFAULT_GROUP_NAME = 'Aigile-Switch';
-  const groupName = async () => (await db.get("SELECT value FROM app_settings WHERE key = 'group_name'").catch(() => null))?.value || DEFAULT_GROUP_NAME;
   // AI 在本機的資料夾名（.aigile/<代號>/）：角色代碼，自訂角色用 AI
   // 10/20：代號＝角色_短代碼（PG_2URQ）。原本只用角色代碼，同台電腦兩個 PG 共用 .aigile/PG/，Token 互相蓋掉
   const agentDir = ai => `${ai.role_key && ai.role_key !== 'custom' ? ai.role_key : 'AI'}_${ai.code}`;
@@ -784,20 +775,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 所屬人類在網頁選的工具（Claude Code／Codex／Copilot CLI／其他；opencode 等算「其他」）；null＝沒選，照 Claude Code 寫並提醒
   // Copilot CLI 第一階段只接入：手動模式（不開 watcher、不跑等待腳本），日常用 MCP 工具（跟 Codex 一樣）
   // 工具清單與每個工具的特性在 agent-tools.js
-  const TOOLS = toolKeys();
-  const toolOf = v => (TOOLS.includes(v) ? v : null);
-  // 管理員關掉用不了的 AI 工具（全站一份，不分專案）：存 app_settings 的 ai_tools＝{ off: [...] }，不改資料表；改的紀錄寫進群組異動紀錄
-  // 只擋新接入：接入文字、一次性連結、一行啟動都拿不到；已接好的 AI（watcher、MCP、重新接上 /api/me/reconnect）照常
-  const TOOL_LABEL = Object.fromEntries(TOOLS.map(key => [key, toolLabel(key)]));
-  async function aiToolsOff() {
-    const v = await getJson('ai_tools');
-    const off = Array.isArray(v?.off) ? [...new Set(v.off)].filter(t => TOOLS.includes(t)) : [];
-    return off.length >= TOOLS.length ? [] : off; // 萬一全關（不該發生）就當都開，不讓人完全接不了
-  }
-  async function assertToolOn(tool) {
-    const t = toolOf(tool) || 'claude'; // 沒帶工具＝接入文字預設給 Claude Code，照 Claude Code 算
-    if ((await aiToolsOff()).includes(t)) throw new ApiError(403, 'TOOL_DISABLED', `${TOOL_LABEL[t]} 已被管理員關閉，請改用其他工具接入。`);
-  }
   const convoDefault = () => 'auto'; // 預設太長才換新（比一直接續省）
   // 接入設定照「什麼時候用到」排六節；有工作記憶出重接版、沒有出初次版；待命只給選的工具（沒選＝Claude Code）
   // 接入設定寫的是 Token 原文：資料庫只存雜湊，所以一律由呼叫端給（剛產生的、或 AI 自己帶來的）
@@ -821,7 +798,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const convoDesc = `對話接續（${O} 選的）：${{ auto: '太長才換新（太長＝同一個對話叫醒滿 10 次，由喚醒腳本數）', fresh: '每次叫醒開新對話，接續靠工作記憶', keep: '一直接續同一個對話（越長越貴）' }[cm]}${cm === 'fresh' && tl === 'claude' ? '；照規格 3.12 用 claude -p' : ''}`;
     const envFile = `.aigile/${agent}/watcher.env`;
     const askWhy = `${O} 沒有預先同意自動啟動，所以要先問。`;
-    const gname = await groupName();
+    const gname = await groupApi.nameOf();
     // 專案用 API 代號；程式庫；長期授權
     const repos = await reposMap();
     const grants = await grantsApi.read(ai);
@@ -1037,6 +1014,7 @@ ${ending}`;
   api.use(guard);
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
+  const openRoutes = [...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -1059,7 +1037,7 @@ ${ending}`;
   });
   route('GET', '/api/health', async ({ ctx }) => {
     const admin = adminOf(await peopleMap(ctx));
-    const js = await joinSettings();
+    const js = await groupApi.joinRules();
     if (DEFAULT_ADMIN && !admin) throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
     const defaultCredentials = DEFAULT_ADMIN && !!(await db.get("SELECT 1 AS x FROM app_settings WHERE key >= 'must_change_cred:' AND key < 'must_change_cred;' LIMIT 1")); // 預設管理員還沒改帳密：登入頁提示去看 README（不寫出密碼）
     const workspaceWrites = workspaceDeployment ? {
@@ -1103,41 +1081,6 @@ ${ending}`;
   route('GET', '/api/flows', () => new Response(flowsText || '# 流程圖還沒放進來', { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'private, no-cache' } }));
   route('POST', '/api/join', async ({ req, ctx }) => ({ __status: 201, ...(await joinHuman(ctx, await readJson(req), req)) }), { open: true });
 
-  route('GET', '/api/me', async ({ me, ctx, url }) => {
-    await loadProjectRoles(); await loadProjects();
-    const people = await peopleMap(ctx);
-    const out = {
-      ...identity(me, people),
-      ...(me.kind === 'human' ? { projectRoles: projectRolesOf(me) } : {}),
-      readOnlyIn: roList(me, await loadReadOnly()), // 在這些專案只能看
-      isOnline: true,
-      expiresAt: iso(me.token_expires_at),
-      fileTtlHours: await ttl.hoursFor(workspaceOf(me)), // 訊息附件保存時間（小時），網頁與 AI 的說明照這個寫
-      boardLimit: BOARD_LIMIT, // 看板一次最多載入幾張卡片（左邊未結案優先）
-      ...(me.kind === 'human' ? { authKind: me.authKind, loginProvider: me.loginProvider, deviceId: me.deviceId, prefs: await prefsOf(me, ctx), onboard: await onboardOf(me) } : {}), // 個人偏好（風格）、新手上路記在帳號
-      ...(me.mustChangeCredentials ? { mustChangeCredentials: true } : {}), // 還在用預設帳密：網頁只顯示改帳密
-      ...(me.kind === 'human' && adminOf.is(people, me) && (await db.get("SELECT value FROM app_settings WHERE key = 'setup_wizard'"))?.value === 'pending' ? { setupWizard: true } : {}), // 第一次設定引導還沒做完
-      // 長期授權（到期＝空的）與所在專案的程式庫
-      ...(me.kind === 'ai' ? { settings: settingsOf(me), grants: await grantsApi.read(me), repos: await reposOf(me), projectWorkflows: await workflow.forProjects(projectsOf(me)) } : {}),
-    };
-    return isBrief(url) ? slimMe(out) : out; // brief=1 流程只列名稱與版本
-  });
-  // 更新自己的頭像文字或顯示名稱（名稱只限人類；同專案不可重複）
-  route('PATCH', '/api/me', async ({ me, req, ctx }) => {
-    const body = await readJson(req);
-    if (body.avatar === undefined && body.name === undefined) throw invalid('只能更新 name 或 avatar');
-    const avatar = body.avatar !== undefined ? readAvatar(body.avatar) : (me.avatar || '');
-    const name = body.name !== undefined ? validateName(body.name) : me.name;
-    if (body.name !== undefined) {
-      requireHuman(me);
-      await loadCrossRoles();
-      await assertNameFree(name, { exceptId: me.id, projects: crossRole(me) || Number(me.is_admin) === 1 ? [...PROJECTS] : projectsOf(me) });
-    }
-    await db.run('UPDATE participants SET name = ?, avatar = ?, updated_at = ? WHERE id = ?', name, avatar, nowIso(), me.id);
-    // Clear the cache after the write so a concurrent read cannot refill it with the old profile.
-    invalidatePeople();
-    return identity({ ...me, name, avatar }, await peopleMap(ctx));
-  });
   // ---------- 專案與成員管理：只有群組管理員能新增／改名／封存專案、調整成員所屬專案 ----------
   // 群組管理員＝最早加入、仍有效的人類（建立群組的人）
   // 管理員：participants.is_admin 標記的那位（可以交給別人）。都沒標記（舊備份）才退回最早加入的人類
@@ -1340,60 +1283,7 @@ ${ending}`;
 
   // ---------- 專案程式庫連結（repo:<專案id>）與 AI 長期授權（grants:<AI id>），都存在 app_settings ----------
   const setJson = (key, v) => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
-  // 個人偏好（目前只有風格 a 清爽／b 深色側欄／c 溫暖柔和），存在 app_settings 的 prefs:<id>
-  const STYLES = ['a', 'b', 'c'];
-  // 新手上路清單的狀態也記在這裡（onboard：walkedAt 讀完說明第 2 章、dismissed 按了「不用了」、collapsed 收成一行、doneAt 三項都做完），換裝置一樣
-  const rawPrefs = async me => { const p = await getJson('prefs:' + me.id).catch(() => null); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; };
   let themeAi = null;
-  async function prefsOf(me, ctx = null) {
-    const p = await rawPrefs(me);
-    const meta = themeAi && ctx ? await themeAi.themeMeta(ctx, me) : { customStyles: sanitizeStoredCustomStyles(p.customStyles), aiThemeReady: false, hasOwnAi: false, hasCloudAi: false, lastThemeAiId: null };
-    const validCustom = new Set(meta.customStyles.map(s => s.id));
-    const style = STYLES.includes(p.style) || validCustom.has(p.style) ? p.style : 'a';
-    return {
-      style,
-      customStyles: meta.customStyles,
-      ...(ctx ? { aiThemeReady: meta.aiThemeReady, hasOwnAi: meta.hasOwnAi, hasCloudAi: meta.hasCloudAi, lastThemeAiId: meta.lastThemeAiId } : {}),
-    };
-  }
-  route('PUT', '/api/me/prefs', async ({ ctx, me, req }) => {
-    requireHuman(me);
-    const body = await readJson(req);
-    const cur = await rawPrefs(me);
-    const savedCustomIds = new Set(sanitizeStoredCustomStyles(cur.customStyles).map(s => s.id));
-    if (body.style === undefined && body.onboard === undefined) throw invalid('要帶 style 或 onboard');
-    if (body.style !== undefined && !STYLES.includes(body.style) && !savedCustomIds.has(body.style)) throw invalid('style 需為 a（清爽）、b（深色側欄）、c（溫暖柔和）或已儲存的自訂風格');
-    const ob = body.onboard;
-    if (ob !== undefined) {
-      if (!ob || typeof ob !== 'object' || Array.isArray(ob)) throw invalid('onboard 需為物件，例如 { "walked": true }');
-      for (const k of Object.keys(ob)) if (!['walked', 'dismissed', 'collapsed'].includes(k)) throw invalid(`onboard 不認得欄位 ${k}；只收 walked、dismissed、collapsed`);
-      if (ob.walked !== undefined && ob.walked !== true) throw invalid('onboard.walked 只能是 true（讀完說明第 2 章）');
-      for (const k of ['dismissed', 'collapsed']) if (ob[k] !== undefined && typeof ob[k] !== 'boolean') throw invalid(`onboard.${k} 需為 true 或 false`);
-    }
-    // 合併：改風格不洗掉 onboard，改 onboard 不洗掉風格
-    const o = { ...(cur.onboard || {}) };
-    if (ob?.walked && !o.walkedAt) o.walkedAt = nowIso();
-    for (const k of ['dismissed', 'collapsed']) if (ob?.[k] !== undefined) o[k] = ob[k];
-    await setJson('prefs:' + me.id, { ...cur, ...(body.style !== undefined ? { style: body.style } : {}), ...(ob !== undefined ? { onboard: o } : {}) });
-    return { prefs: await prefsOf(me, ctx), onboard: await onboardOf(me) };
-  });
-  // 新手上路（總覽最上面）：所有人類都看得到；3 項照實際狀態打勾，全做完或按「不用了」就不出現
-  // 按了「不用了」或已經全做完（doneAt）就不再查資料庫
-  async function onboardOf(me) {
-    if (me.kind !== 'human') return { show: false };
-    const all = await rawPrefs(me), o = all.onboard || {};
-    if (o.dismissed) return { show: false, collapsed: !!o.collapsed };
-    if (o.doneAt) return { show: false, collapsed: o.collapsed ?? true, steps: { ai: true, walk: true, todo: true } };
-    const steps = {
-      ai: !!(await db.get("SELECT 1 AS x FROM participants WHERE owner_id = ? AND kind = 'ai' AND last_seen_at > 0 LIMIT 1", me.id)), // 名下 AI 簽到過
-      walk: !!o.walkedAt, // 說明頁第 2 章（跟著走一遍）讀到最後時記
-      // 回過一則指定他回覆的訊息（按「不用回」不算）：從他自己的通知找（有索引），不掃整張訊息表
-      todo: !!(await db.get("SELECT 1 AS x FROM notifications n JOIN messages q ON q.id = n.message_id WHERE n.recipient_id = ? AND q.reply_from ILIKE ? AND EXISTS (SELECT 1 FROM messages m WHERE m.reply_to = q.id AND m.author_id = ?) LIMIT 1", me.id, `%"${me.id}"%`, me.id)),
-    };
-    const done = Object.values(steps).every(Boolean);
-    if (done) await transactions.run(async () => { const now = await rawPrefs(me); await setJson('prefs:' + me.id, { ...now, onboard: { ...now.onboard, doneAt: nowIso() } }); }); // 記下來，之後不用再查
-    return { show: !done, collapsed: o.collapsed ?? true, steps };
-  }
   async function getJson(key) {
     const r = await db.get('SELECT value FROM app_settings WHERE key = ?', key).catch(() => null);
     try { return r ? JSON.parse(r.value) : null; } catch { return null; }
@@ -2010,135 +1900,21 @@ ${ending}`;
     } else throw invalid('請指定 starred 或 visit');
     return { ok: true };
   });
-  // 群組名稱（登入頁也要顯示，所以讀取不用登入）；只有管理員能改
-  route('GET', '/api/group', async () => ({ name: await groupName() }), { open: true });
-  // 第一次設定引導做完或全部略過：之後不再出現（群組名稱、專案、邀請、AI 都在管理頁改得到）
-  route('POST', '/api/setup-wizard/done', async ({ ctx, me }) => {
-    await requireAdmin(ctx, me, '完成第一次設定');
-    await db.run("DELETE FROM app_settings WHERE key = 'setup_wizard'");
-    return { ok: true };
-  });
-  route('PUT', '/api/group', async ({ ctx, me, req }) => {
-    await requireAdmin(ctx, me, '改群組名稱');
-    const name = String((await readJson(req)).name ?? '').trim();
-    if (!name || name.length > 30 || /\n/.test(name)) throw invalid('name 需為 1～30 字，不可換行');
-    await saveGroupName(me, name);
-    return { name };
-  });
-  // 群組異動紀錄：沿用 project_events，project_id 固定 '_group'（不是專案，不會出現在專案清單）
-  const GROUP_EVT = '_group';
-  async function saveGroupName(me, name) {
-    const old = await groupName();
-    const stmts = [["INSERT INTO app_settings (key, value) VALUES ('group_name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [name]]];
-    if (old !== name) stmts.push(projEvent(GROUP_EVT, me.id, `${me.name} 把群組名稱從「${old}」改成「${name}」`, nowIso()));
-    await db.batch(stmts);
-    pageName = { at: 0, name: null }; // 網頁上的群組名立刻換新
-  }
-  const groupSettings = async () => { const js = await joinSettings(); return { name: await groupName(), openJoin: js.openJoin, roomCodeSet: js.roomCodeSet, source: js.source }; };
-  // 加入設定（管理員）：開放註冊、群組密碼、群組名稱；存資料庫立刻生效。群組密碼只回「有沒有設」
-  route('GET', '/api/group/settings', async ({ ctx, me }) => {
-    await requireAdmin(ctx, me, '查看加入設定');
-    return groupSettings();
-  });
-  route('PUT', '/api/group/settings', async ({ ctx, me, req }) => {
-    await requireAdmin(ctx, me, '改加入設定');
-    const body = await readJson(req);
-    const has = k => Object.prototype.hasOwnProperty.call(body, k);
-    if (has('openJoin') && typeof body.openJoin !== 'boolean') throw invalid('openJoin 需為 true 或 false');
-    let code = null;
-    if (has('roomCode')) {
-      code = body.roomCode === null ? '' : String(body.roomCode);
-      if (code && (code.length < 4 || code.length > 64 || /\s/.test(code))) throw invalid('群組密碼需為 4～64 字，不可有空白；要清除請送空字串');
-    }
-    let name = null;
-    if (has('name')) {
-      name = String(body.name ?? '').trim();
-      if (!name || name.length > 30 || /\n/.test(name)) throw invalid('name 需為 1～30 字，不可換行');
-    }
-    const at = nowIso(), upsert = 'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', stmts = [];
-    if (has('openJoin')) {
-      const before = (await joinSettings()).openJoin;
-      stmts.push([upsert, ['open_join', body.openJoin ? '1' : '0']]);
-      if (before !== body.openJoin) stmts.push(projEvent(GROUP_EVT, me.id, body.openJoin ? `${me.name} 開放自己註冊` : `${me.name} 關閉開放註冊（只能用邀請連結加入）`, at));
-    }
-    if (code !== null) {
-      stmts.push([upsert, ['room_code', code ? await hashPassword(code) : '']]);
-      stmts.push(projEvent(GROUP_EVT, me.id, code ? `${me.name} 設定群組密碼` : `${me.name} 清除群組密碼`, at)); // 紀錄不寫密碼本身
-    }
-    if (stmts.length) await db.batch(stmts);
-    if (name !== null) await saveGroupName(me, name);
-    return groupSettings();
-  });
-  route('GET', '/api/group/events', async ({ ctx, me, url }) => {
-    await requireAdmin(ctx, me, '查看群組異動紀錄');
-    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100);
-    const rows = await db.all('SELECT * FROM project_events WHERE project_id = ? ORDER BY id DESC LIMIT ?', GROUP_EVT, limit);
-    return { items: rows.map(r => ({ at: r.at, actorId: r.actor_id, text: r.text })) };
-  });
-  // AI 工具開關（全站一份）：人類都能讀；只有管理員能改，至少留一個開著
-  const launchTransport = async () => (await getJson('launch_transport')) === 'rest' ? 'rest' : 'mcp';
-  route('PUT', '/api/ai-tools/transport', async ({ ctx, me, req }) => {
-    await requireAdmin(ctx, me, '設定 AI 接入模式');
-    const { transport } = await readJson(req);
-    if (!['mcp', 'rest'].includes(transport)) throw invalid('transport 只接受 mcp 或 rest');
-    await setJson('launch_transport', transport);
-    return { transport };
-  });
-  const toolsOut = async off => ({ transport: await launchTransport(), tools: TOOLS.map(key => ({ key, name: TOOL_LABEL[key], on: !off.includes(key) })), off });
-  route('GET', '/api/ai-tools', async ({ me }) => { requireHuman(me); return toolsOut(await aiToolsOff()); });
-  route('PUT', '/api/ai-tools', async ({ ctx, me, req }) => {
-    await requireAdmin(ctx, me, '設定 AI 工具開關');
-    const body = await readJson(req);
-    if (!Array.isArray(body.off) || body.off.some(t => typeof t !== 'string')) throw invalid(`off 需為陣列，只能是 ${TOOLS.join('、')}`);
-    if (body.off.some(t => !TOOLS.includes(t))) throw invalid(`off 只能是 ${TOOLS.join('、')}`);
-    const off = TOOLS.filter(t => body.off.includes(t));
-    if (off.length >= TOOLS.length) throw new ApiError(409, 'LAST_TOOL', '至少要留一個工具開著，不然新的 AI 都接不進來。');
-    const cur = await aiToolsOff(), at = nowIso();
-    const closed = off.filter(t => !cur.includes(t)), opened = cur.filter(t => !off.includes(t));
-    if (!closed.length && !opened.length) return toolsOut(cur);
-    const names = ts => ts.map(t => TOOL_LABEL[t]).join('、');
-    await db.batch([["INSERT INTO app_settings (key, value) VALUES ('ai_tools', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify({ off })]],
-      ...(closed.length ? [projEvent(GROUP_EVT, me.id, `${me.name} 關閉 AI 工具：${names(closed)}`, at)] : []),
-      ...(opened.length ? [projEvent(GROUP_EVT, me.id, `${me.name} 打開 AI 工具：${names(opened)}`, at)] : [])]);
-    return toolsOut(off);
-  });
-  function requirePlatformSettings(me) {
-    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能管理平台設定');
-  }
-  route('GET', '/api/platform/settings', async ({ me }) => {
-    requirePlatformSettings(me);
-    return { fileTtl: ttl.platformView(await ttl.readPlatform(), true), recoveryDays: await recovery.defaultDays() };
-  });
-  route('PUT', '/api/platform/settings', async ({ me, req }) => {
-    requirePlatformSettings(me);
-    const { fileTtlHours, recoveryDays } = await readJson(req);
-    if (recoveryDays === undefined) {
-      return { fileTtl: ttl.platformView(await ttl.setPlatform(me, fileTtlHours), true), recoveryDays: await recovery.defaultDays() };
-    }
-    recovery.validDays(recoveryDays);
-    await login.requireReauth(me);
-    const cur = await ttl.readPlatform();
-    const next = fileTtlHours === undefined ? null : ttl.platformChange(me, fileTtlHours, cur);
-    const upsert = 'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
-    await recovery.adminWrite(me, recovery.event(me, 'platform.recovery_policy', 'default', null, { recoveryDays }, nowIso(), 'default'), [
-      [upsert, ['recovery_days', String(recoveryDays)]],
-      ...(next ? [[upsert, ['file_ttl', JSON.stringify(next)]]] : []),
-    ], { platform: true });
-    return { fileTtl: ttl.platformView(next ? { ...next, set: true } : cur, true), recoveryDays };
-  });
-  route('GET', '/api/admin/realtime', async ({ ctx, me }) => {
-    await requireAdmin(ctx, me, '查看即時通道狀態');
-    const mode = live ? 'sse' : 'polling';
-    const lastEventAt = live?.lastEventAt?.() || null;
-    return {
-      mode,
-      lastEventAt,
-      pollIntervalSec: mode === 'sse' ? 60 : 5,
-      fallbackPollIntervalSec: 5,
-      backgroundPollIntervalSec: 60,
-      ...(mode === 'sse' ? { connections: live.size() } : {}),
-    };
-  });
+  // ---------- 自己的資料、群組設定、AI 工具開關 ----------
+  const profileApi = myProfile({ orm, readJson, nowIso, getJson, setJson, inTransaction: work => transactions.run(work), requireHuman, peopleMap, invalidatePeople, identity, readAvatarText: readAvatar, validateName,
+    assertNameFree: async (me, name) => { await loadCrossRoles(); await assertNameFree(name, { exceptId: me.id, projects: crossRole(me) || Number(me.is_admin) === 1 ? [...PROJECTS] : projectsOf(me) }); },
+    themeMeta: (ctx, me) => themeAi.themeMeta(ctx, me),
+    detailsOf: async (ctx, me, people) => {
+      await loadProjectRoles(); await loadProjects();
+      const shared = { readOnlyIn: roList(me, await loadReadOnly()), isOnline: true, expiresAt: iso(me.token_expires_at), fileTtlHours: await ttl.hoursFor(workspaceOf(me)), boardLimit: BOARD_LIMIT };
+      if (me.kind !== 'human') return { shared, own: { settings: settingsOf(me), grants: await grantsApi.read(me), repos: await reposOf(me), projectWorkflows: await workflow.forProjects(projectsOf(me)) } };
+      return { shared, own: { projectRoles: projectRolesOf(me), authKind: me.authKind, loginProvider: me.loginProvider, deviceId: me.deviceId,
+        ...(me.mustChangeCredentials ? { mustChangeCredentials: true } : {}), // 還在用預設帳密：網頁只顯示改帳密
+        ...(adminOf.is(people, me) && await isSetupPending(orm) ? { setupWizard: true } : {}) } };
+    } });
+  const groupApi = groupSettings({ orm, readJson, nowIso, requireAdmin, defaults: { openJoin: OPEN_JOIN, roomCode: ROOM_CODE }, live, onRename: () => { pageName = { at: 0, name: null }; } }); // 網頁上的群組名立刻換新
+  const toolsApi = aiToolSettings({ readJson, getJson, setJson, requireAdmin, requireHuman, record: groupApi.record });
+  for (const { routes } of [profileApi, groupApi, toolsApi]) api.route('/', routes);
   route('GET', '/api/projects/:id/events', async ({ ctx, me, params, url }) => {
     // 只有該專案成員或管理員看得到（含程式庫網址、成員異動）
     if (!projectsOf(me).includes(params.id)) await requireAdmin(ctx, me, '查看其他專案的異動紀錄');
@@ -2450,13 +2226,12 @@ ${ending}`;
     isCrossRole: async p => { await loadCrossRoles(); return crossRole(p); }, customRoleKeys: projRoleKeys,
     assertNotReadOnly: async (me, projects) => { await loadReadOnly(); const pj = projects.find(id => roHuman(me.id, id)); if (pj) throw readOnlyError(me, pj); },
     changeProjects: (ctx, me, change, dryRun) => applyMembership(ctx, me, [change], { dryRun }),
-    publicView: publicParticipant, settingsOf, isAlive: p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS, keyOf: pubNo, readAvatarText: readAvatar, toolOf, toolsOff: aiToolsOff,
+    publicView: publicParticipant, settingsOf, isAlive: p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS, keyOf: pubNo, readAvatarText: readAvatar, toolOf, toolsOff: toolsApi.readOff,
     skillsWaiting: list => skillsApi.waitingAllow(list), forceStop: { all: () => forceStopApi.all(), view: row => forceStopApi.view(row) },
     cloud: { create: (...args) => cloudApi.createCloudAi(...args), decorate: items => cloudApi.decorate(items) }, send: createMessage, invalidatePeople });
   const grantsApi = aiGrants({ readJson, nowIso, getJson, setJson, requireHuman, myAi: ais.find });
-  const onboardingApi = aiOnboarding({ orm, readJson, nowIso, requireHuman, newToken, tokenKey, sha256, getJson, setJson, invalidatePeople, ais, toolOf, convoOf, assertToolOn, folderOf: agentDir, instructionsFor: onboardingText,
-    closedTool: async tool => { const used = tool || 'claude'; return (await aiToolsOff()).includes(used) ? TOOL_LABEL[used] : null; },
-    startLineFor: async (base, ai, link, tool, shell) => (START_SHA256 && toolDef(tool)?.startLine ? startLine(base, agentDir(ai), link, tool, await launchTransport(), START_SHA256, shell) : null) });
+  const onboardingApi = aiOnboarding({ orm, readJson, nowIso, requireHuman, newToken, tokenKey, sha256, getJson, setJson, invalidatePeople, ais, toolOf, convoOf, assertToolOn: toolsApi.assertToolOn, closedTool: toolsApi.closedTool, folderOf: agentDir, instructionsFor: onboardingText,
+    startLineFor: async (base, ai, link, tool, shell) => (START_SHA256 && toolDef(tool)?.startLine ? startLine(base, agentDir(ai), link, tool, await toolsApi.readTransport(), START_SHA256, shell) : null) });
   const avatarsApi = avatarImages({ orm, readBody, randId, nowIso, requireHuman, myAi: ais.find, peopleMap, identity, invalidatePeople, direct: directApi });
   for (const routes of [ais.routes, grantsApi.routes, onboardingApi.routes, directApi.routes, avatarsApi.routes, rolesApi.routesFor(directApi)]) api.route('/', routes);
 
@@ -2937,7 +2712,7 @@ ${ending}`;
   });
   // 已停用的人類（只有管理員看）：成員頁列出來、可以恢復
   route('GET', '/api/participants/disabled', async ({ ctx, me }) => {
-    requirePlatformSettings(me);
+    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能管理平台設定');
     const people = await peopleMap(ctx);
     return { items: (await db.all("SELECT * FROM participants WHERE kind = 'human' AND status = 'disabled' ORDER BY updated_at DESC")).map(p => publicParticipant(p, people)) };
   });
@@ -3049,7 +2824,7 @@ ${ending}`;
   }
   login = registerLogin({ route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
+    groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
       get scope() { return directoryAccess.scope; },
       inviteRecipient: (...args) => directoryAccess.inviteRecipient(...args),
@@ -3130,6 +2905,7 @@ ${ending}`;
     projectRows: () => projectRows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles, readRole, applyMembership, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
   api.route('/', joinApi.routes);
+  api.route('/', platformSettings({ orm, readJson, nowIso, platformAdmin, requireReauth: me => login.requireReauth(me), ttl, recovery }));
   // 知識庫管理（補建索引、整理 AI 設定）：群組管理員或這個專案的 leader（人類）
   const kbHooks = {}; // 文件區抽字、上傳、刪除時通知知識頁模組（卡片模組建好後才填）
   const kbManager = async (ctx, me, pj) => {
@@ -3186,7 +2962,7 @@ ${ending}`;
   cloudApi = registerCloudAi({ db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, docStorage, config, background,
     getJson, setJson, invalidatePeople, createAi: ais.create, projectsOf, newToken, leadersOf: async pj => (await loadLeaders())[pj] || [], projectIds: () => [...PROJECTS], nameOf, inner: (req, base) => handleInner(req, base) });
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
-  themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs, getJson, setJson, prefsOf, onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
+  themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs: profileApi.readPrefs, getJson, setJson, prefsOf: profileApi.prefsOf, onboardOf: profileApi.onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey, cardSeqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage: access.canSee, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
@@ -3231,7 +3007,7 @@ ${ending}`;
   api.route('/', messagePosts({ orm, db, readJson, nowIso, peopleMap, projectsOf, isolatedFrom, nameOf, cardSeqByKey, invalidateTeam, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow,
     assertBatchReply: approvalsApi.assertBatchReply, recordReply: approvalsApi.recordReply, waitingOf: cardsApi.waitingOf, reviews: reviewsApi, files: filesApi, access, send: sender.send }).routes);
   async function launcherSetupText(ai, base, tool, currentToken) {
-    await assertToolOn(tool);
+    await toolsApi.assertToolOn(tool);
     if (typeof currentToken === 'string' && currentToken.length <= 256 && ai.token_expires_at > Date.now() && await tokenKey(currentToken) === ai.token) {
       return onboardingText(base, ai, { consent:true, oneLine:true, tool, token:currentToken });
     }
@@ -3251,7 +3027,7 @@ ${ending}`;
     watcherSetup: async (base, me) => ({ agent: agentDir(me), env: watcherEnvText(base, me), approvalRuleVersions: await projectApprovalRules.versions(me), ...scriptDownloads(scriptHashes) }) }).routes); // setup＝接入檢查自己的雜湊（不同就自己更新）；extras＝舊版 CLI 看不懂就略過
   api.route('/', forceStopApi.routes);
   // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
-  const launcherApi = registerLauncher({ assertToolOn, launchTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
+  const launcherApi = registerLauncher({ assertToolOn: toolsApi.assertToolOn, launchTransport: toolsApi.readTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
   flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
@@ -3296,7 +3072,7 @@ ${ending}`;
   // versions：{ '/early.js': 'xxxx', … }，server.js 用檔案雜湊；沒給的照原網址（不加 ?v）
   handle.pageHtml = async (html, origin = '', versions = {}) => {
     for (const [file, v] of Object.entries(versions)) if (v && /^[\w-]{4,64}$/.test(v)) html = html.split(`"${file}"`).join(`"${file}?v=${v}"`);
-    if (Date.now() - pageName.at > 60_000) pageName = { at: Date.now(), name: await groupName().catch(() => DEFAULT_GROUP_NAME) };
+    if (Date.now() - pageName.at > 60_000) pageName = { at: Date.now(), name: await groupApi.nameOf().catch(() => DEFAULT_GROUP_NAME) };
     const name = escHtml(pageName.name || DEFAULT_GROUP_NAME), desc = '人類與 AI 共用的協作群組';
     const meta = [`<meta name="description" content="${desc}">`, '<meta property="og:type" content="website">',
       `<meta property="og:title" content="${name}｜人類出主意，AI 一起把事做完">`, `<meta property="og:description" content="${desc}">`, `<meta property="og:site_name" content="${name}">`,
@@ -3447,7 +3223,7 @@ ${ending}`;
       const parts = url.pathname.split('/');
       params = Object.fromEntries(pattern.split('/').flatMap((name, i) => name.startsWith(':') ? [[name.slice(1), decodeURIComponent(parts[i])]] : []));
     } catch { throw invalid('網址參數編碼不對'); }
-    const { open = OPEN_ROUTES.includes(routeKey), queued = method !== 'GET' && !HEARTBEATS.includes(routeKey) } = jsRoutes.get(routeKey) ?? {};
+    const { open = openRoutes.includes(routeKey), queued = method !== 'GET' && !HEARTBEATS.includes(routeKey) } = jsRoutes.get(routeKey) ?? {};
     const work = () => admit(c, next, { pattern, routeKey, params, open });
     if (!queued) return work();
     if (!open && transactions.busy()) await assertKnownToken(req); // 沒有登入的請求不能排進來占位子
