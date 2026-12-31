@@ -21,7 +21,7 @@ import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 // db 介面（皆回傳 Promise）：
 //   get(sql, ...args) → 單列或 null      all(sql, ...args) → 陣列
 //   run(sql, ...args) → { changes }       batch([[sql, args], ...]) → 原子執行
-import { ROLES, SETTING_FIELDS } from './roles.js';
+import { ROLES } from './roles.js';
 import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
 import { authentication } from './authentication.ts';
@@ -75,7 +75,7 @@ import { cardTimingReports } from './card-timing.ts';
 import { reviews } from './reviews.ts'; // 審查者
 import { registerCardTemplates } from './card-templates.js'; // 專案級卡片範本
 import { registerBackup } from './backup.js'; // 備份匯出與匯入
-import { registerUpdateCheck, UPDATE_REPO } from './update.js'; // 管理頁「有新版本」
+import { registerUpdateCheck } from './update.js'; // 管理頁「有新版本」
 import { registerDemo } from './demo.js'; // 示範資料
 import { dbBlockCounter } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
@@ -83,6 +83,10 @@ import { databaseError, openOrm, textCondition } from './db/client.ts';
 import { afterCommit, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { errorResponse, json, serverTiming } from './responses.ts';
 import { gate } from './gate.ts';
+import { doorbell } from './doorbell.ts';
+import { livePush } from './live-push.ts';
+import { pageHtml } from './page-html.ts';
+import { OPEN_SITE_ROUTES, siteInfo } from './site-info.ts';
 import { isInWorkspaces } from './gate-rules.ts';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi } from './theme-ai.js';
@@ -191,27 +195,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 不手寫：server.js 與測試用 scripts/script-hashes.mjs 從 public/ 現算
   const SETUP_SHA256 = scriptHashes['aigile-setup.mjs'] || '';
   const START_SHA256 = scriptHashes['aigile-start.mjs'] || ''; // 一行啟動
-  const bellPending = new Set(); // 門鈴送出中的清單，不擋回應
   const bgPending = new Set(); // 其他背景工作（知識庫抽字），不擋回應
   const background = work => { const q = transactions.background(work).catch(e => console.error('background failed:', e.message)).finally(() => bgPending.delete(q)); bgPending.add(q); };
   let cloudApi = null;
   let pushApi = null;
   let forceStopApi = null;
-  const ringDoorbell = (...args) => afterCommit(() => ringNow(...args));
-  function ringNow(ids, at, info = {}) {
-    const recipients = [...new Set(ids)];
-    if (!recipients.length) return;
-    const eligible = info.forceStop || !forceStopApi ? Promise.resolve(recipients)
-      : forceStopApi.all().then(stopped => recipients.filter(id => !stopped.get(id)?.on));
-    if (cloudApi && !info.forceStop) background(async () => { const targets = await eligible; if (targets.length) await cloudApi.wake(targets, info); });
-    const p = (async () => {
-      const ids = await eligible;
-      if (!ids.length) return;
-      if (live) live.toPeople(ids, 'doorbell', { at }, info.workspace);
-    })().catch(e => { console.error('doorbell failed:', e.message); }).finally(() => bellPending.delete(p));
-    bellPending.add(p);
-  }
-  const flushBells = () => Promise.allSettled([...bellPending]);
+  const { ring: ringDoorbell, flush: flushBells } = doorbell({ live, background, readStopped: () => forceStopApi.all(), wakeCloud: (...args) => cloudApi.wake(...args) });
   // 要你回覆的人類推播到他開了通知的裝置（背景送，不擋回應）
   function pushAsked({ ids, project, ...message }) {
     if (!pushApi || !ids.length) return;
@@ -219,37 +208,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const projectPath = project ? `/p/${encodeURIComponent(row?.slug || project)}` : '/cross';
     background(() => outsideTransaction(() => pushApi.notify(ids, pushContent({ ...message, projectName: row?.name || '', projectPath }))));
   }
-  // 內建即時通道：只推給「連著、而且看得到」的人，只帶 ID；內容照舊由 API 依專案隔離給
-  async function liveViewers(people, workspace) {
-    const ids = live?.connectedIds(workspace) || [];
-    if (!ids.length) return [];
-    const members = workspace === 'default' ? null : new Map((await db.all(
-      "SELECT participant_id, role FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace)).map(row => [row.participant_id, row.role]));
-    return ids.map(id => people.get(id)).filter(p => p?.status === 'active' && (p.kind !== 'ai' || workspaceOf(p) === workspace)
-        && (platformAdmin(p) || (members ? members.has(p.owner_id || p.id) : workspaceOf(p) === 'default' && !p.workspace_removed_at)))
-      .map(p => ({ ...p, isViewer: true, selectedWorkspaceId: workspace, ...(members ? { selectedWorkspaceRole: members.get(p.owner_id || p.id) || 'member' } : {}) }));
-  }
-  async function liveMessage(people, m, recipients, kind = 'message') {
-    const workspace = workspaceOf(m);
-    const see = [];
-    for (const p of await liveViewers(people, workspace)) if (await access.canSee(p, m)) see.push(p.id);
-    live.toPeople(see, kind, { id: m.id, project: m.project || null }, workspace);
-    const rec = recipients.filter(id => see.includes(id));
-    if (rec.length) live.toPeople(rec, 'notify', { messageId: m.id }, workspace);
-  }
-  async function liveCard(ctx, cardId, project) {
-    const row = projectsCache.find(project);
-    if (!row) return;
-    const workspace = workspaceOf(row);
-    const people = await peopleMap(ctx);
-    const viewers = await liveViewers(people, workspace);
-    live.toPeople(viewers.filter(p => projectDiscoverable(row, p) && projectsOf(p).includes(project)).map(p => p.id), 'card', { cardId }, workspace);
-  }
-  async function liveTeam(ctx, me) {
-    const workspace = workspaceOf(me);
-    const viewers = await liveViewers(await peopleMap(ctx), workspace);
-    live.toPeople(viewers.filter(p => p.kind === 'human').map(p => p.id), 'projects', {}, workspace);
-  }
+  const pushed = livePush({ orm, live, peopleMap: ctx => peopleMap(ctx), workspaceOf: item => workspaceOf(item), isPlatformAdmin: p => platformAdmin(p), findProject: id => projectsCache.find(id),
+    canDiscover: (...args) => projectDiscoverable(...args), projectsOf: p => projectsOf(p), canSee: (...args) => access.canSee(...args) });
   const AI_TOKEN_TTL_MS = (Number(config.aiTokenTtlHours) || 168) * 3600_000; // 預設 7 天
   const HUMAN_TOKEN_TTL_MS = (Number(config.humanTokenTtlHours) || 720) * 3600_000;
   const BOARD_LIMIT = (() => { const n = Number(config.boardLimit); return config.boardLimit !== undefined && config.boardLimit !== '' && Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 200; })();
@@ -369,7 +329,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     findProject: (name, me) => projectsCache.rows().find(row => projectDiscoverable(row, me) && (row.name === name || row.id === name)),
     isolatedFrom, assertWritable: (...args) => assertWritable(...args), memberReady: () => memberReady(), roIn: (...args) => roIn(...args), roleNamesIn: (...args) => roleNamesIn(...args),
     deliveriesFor: (...args) => flowExt.messageStatements(...args), access, view: messageView, ring: ringDoorbell, push: pushAsked, invalidateTeam,
-    showLive: async (...args) => { if (live) await liveMessage(...args).catch(e => console.error('live push failed:', e.message)); } });
+    showLive: (...args) => pushed.message(...args).catch(e => console.error('live push failed:', e.message)) });
   // 前面的模組建立時就要拿到，所以用函式宣告
   function createMessage(...args) { return sender.send(...args); }
 
@@ -436,10 +396,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     projects: { loadLatest: () => loadProjects('fresh'), find: projectsCache.find, assertVisible: requireDiscoverable, joined: me => listOf(me), of: projectsOf, isPartial: isolatedFrom },
     seqOf: numbers.seqOf, assertNotReadOnly: (...args) => readOnly.assertRoute(...args), hasDefaultAdmin: DEFAULT_ADMIN,
     publishChanges: async () => { await peopleApi.publish(); await projectsCache.publish(); },
-    live: live && { card: liveCard, projects: liveTeam } }));
+    live: live && pushed }));
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
-  const openRoutes = [...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
+  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -451,59 +411,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       return c.json(out, status);
     });
   };
-
-  // 只有未啟用預設管理員的空群組才會顯示「建立群組」。
-  // 內建即時通道：一條長連線，有新訊息、通知、私訊、卡片變動、門鈴就推一行（只有 ID）；LIVE=0 時回 404，用戶端退回輪詢
-  route('GET', '/api/live', async ({ me, req }) => {
-    if (!live) throw new ApiError(404, 'LIVE_DISABLED', '這個環境沒有內建即時通道，請用輪詢');
-    const r = live.open(me, { signal: req.signal });
-    if (r.error) throw new ApiError(503, 'LIVE_FULL', '即時連線數已滿，先用輪詢，稍後再連');
-    return r.response;
-  });
-  route('GET', '/api/health', async ({ ctx }) => {
-    const admin = adminOf(await peopleMap(ctx));
-    const js = await groupApi.joinRules();
-    if (DEFAULT_ADMIN && !admin) throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
-    const defaultCredentials = DEFAULT_ADMIN && !!(await db.get("SELECT 1 AS x FROM app_settings WHERE key >= 'must_change_cred:' AND key < 'must_change_cred;' LIMIT 1")); // 預設管理員還沒改帳密：登入頁提示去看 README（不寫出密碼）
-    const workspaceWrites = workspaceDeployment ? {
-      selection: workspaceDeployment.selection,
-      claimActivation: await workspaceActivationMatches(db, workspaceDeployment.claimActivation) ? 'active' : 'inactive',
-    } : undefined;
-    return { ok: true, launcherVersions: { min: '1.1.0', max: '1.4.9' }, roomCodeRequired: js.roomCodeSet, setup: !admin, openJoin: js.openJoin, ...(defaultCredentials ? { defaultCredentials: true } : {}), loginMethods: [...login.methods, ...(directoryAccess.enabled ? ['directory'] : [])], directorySignIn: directoryAccess.enabled, ...(directoryAccess.autoAdmission ? { directoryAutoJoin: true } : {}), ...(config.directory?.allowInsecureHttp ? { directoryAllowHttp: true } : {}), live: !!live, workspaceWrites, ...(captchaApi.on ? { turnstileSiteKey: captchaApi.siteKey, captchaAfterFails: captchaApi.after } : {}) }; // site key 本來就公開 // 公開端點不回管理員姓名
-  }, { open: true });
-  route('GET', '/api/roles', () => ({ items: ROLES, fields: SETTING_FIELDS }), { open: true });
-  const feedbackRepo = String(config.feedbackRepo ?? UPDATE_REPO).trim();
-  const validFeedbackRepo = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(feedbackRepo);
-  // This fork has Issues enabled but no Discussions. Preserve custom repositories' existing links.
-  route('GET', '/api/feedback-config', () => ({
-    repo: validFeedbackRepo ? feedbackRepo : null,
-    ...(feedbackRepo.toLowerCase() === UPDATE_REPO.toLowerCase() ? { questions: 'issues' } : {}),
-  }), { open: true });
-  // 版本紀錄與 3 張關鍵流程圖：啟動時讀好的內容，不讀資料庫；要登入（人類、AI 都能讀，寫影響範圍用）
-  route('GET', '/api/releases', () => { if (!releases) throw new ApiError(404, 'NOT_FOUND', '版本紀錄還沒產生（執行 npm run releases）'); return releasesView(); });
-  // commit 標題寫的卡號（舊的 C-xxx）換成專案卡號；不是卡號的（例如 UTF-8）拿掉。卡片移專案會換號，結果只留 5 分鐘
-  let relView = null, relAt = 0;
-  async function releasesView() {
-    if (relView && Date.now() - relAt < 300_000) return relView;
-    const ids = new Set();
-    for (const r of releases.items || []) { (r.cards || []).forEach(c => ids.add(c)); (r.causes || []).forEach(c => ids.add(c.fix)); (r.fixes || []).forEach(f => ids.add(f.cause)); }
-    for (const i of releases.incidents || []) { ids.add(i.fix); ids.add(i.cause); }
-    const m = await numbers.infosOf([...ids]);
-    const tr = id => m.get(id)?.cardId || id;
-    relView = {
-      ...releases,
-      incidents: (releases.incidents || []).map(i => ({ ...i, fix: tr(i.fix), cause: tr(i.cause) })),
-      items: (releases.items || []).map(r => ({
-        ...r,
-        cards: [...new Set((r.cards || []).map(c => m.get(c)?.cardId || (/^C-/.test(c) ? c : null)).filter(Boolean))],
-        causes: (r.causes || []).map(c => ({ ...c, fix: tr(c.fix) })),
-        fixes: (r.fixes || []).map(f => ({ ...f, cause: tr(f.cause) })),
-      })),
-    };
-    relAt = Date.now();
-    return relView;
-  }
-  route('GET', '/api/flows', () => new Response(flowsText || '# 流程圖還沒放進來', { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'private, no-cache' } }));
 
   // ---------- 專案與成員管理：只有群組管理員能新增／改名／封存專案、調整成員所屬專案 ----------
   // 群組管理員＝最早加入、仍有效的人類（建立群組的人）
@@ -657,7 +564,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
         ...(me.mustChangeCredentials ? { mustChangeCredentials: true } : {}), // 還在用預設帳密：網頁只顯示改帳密
         ...(adminOf.is(people, me) && await isSetupPending(orm) ? { setupWizard: true } : {}) } };
     } });
-  const groupApi = groupSettings({ orm, readJson, nowIso, requireAdmin, defaults: { openJoin: OPEN_JOIN, roomCode: ROOM_CODE }, live, onRename: () => { pageName = { at: 0, name: null }; } }); // 網頁上的群組名立刻換新
+  const page = pageHtml({ defaultName: DEFAULT_GROUP_NAME, readName: () => groupApi.nameOf() });
+  const groupApi = groupSettings({ orm, readJson, nowIso, requireAdmin, defaults: { openJoin: OPEN_JOIN, roomCode: ROOM_CODE }, live, onRename: page.forgetName }); // 網頁上的群組名立刻換新
   const toolsApi = aiToolSettings({ readJson, getJson, setJson, requireAdmin, requireHuman, record: groupApi.record });
   for (const { routes } of [profileApi, groupApi, toolsApi]) api.route('/', routes);
   // ---------- 專案的一生 ----------
@@ -732,7 +640,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', projectMembersApi.routes);
   // ---------- 帳號、管理員、離開工作區 ----------
   const accountDeps = { orm, nowIso, requireHuman, requireAdmin, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, workspaceOf, conditions, writes, forgetPeople,
-    notifyRequests: (ctx, me) => notifyProjectRequests(ctx, me) };
+    notifyRequests: pushed.creationRequests };
   const accountsApi = accounts({ ...accountDeps, adminOf, peopleMap, rows: projectsCache.rows, nameOf, canDiscover: projectDiscoverable, projectsOf, isIsolated: isolatedFrom, seesPerson, memberRole, memberTitle: lists.titleOf, isOnline, identity,
     loadAccess: fresh => (fresh ? Promise.all([loadProjects('fresh'), loadLeaders(true), loadReadOnly(true), loadProjectRoles()]) : Promise.all([loadCrossRoles(), loadLeaders(), loadProjectRoles()])),
     publicView: publicParticipant, forProject: roleForProject, resettableIds: me => login.resettableIds(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
@@ -781,17 +689,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', newPeopleApi.routes);
   const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
   api.route('/', projectBoard.routes);
-  async function notifyProjectRequests(ctx, me) {
-    if (!live) return;
-    const workspace = workspaceOf(me), viewers = await liveViewers(await peopleMap(ctx), workspace);
-    live.toPeople(viewers.map(p => p.id), 'project-creation-requests', {}, workspace);
-  }
   const workspaceApi = registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, isWorkspaceAdmin: workspaceAdmin,
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
     auditRecord: (...args) => writes.record(writes.event(...args)), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject: lifecycleApi.create,
-    notify: notifyProjectRequests });
+    notify: pushed.creationRequests });
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recoveryApi = messageRecovery({ orm, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage: access.canSee, serializeMessage: messageView.view, randId, nowIso, refresh: invalidateTeam,
@@ -801,12 +704,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       const caller = (await peopleMap(ctx)).get(me.id);
       return workspaceAdmin(caller) || platformAdmin(caller);
     },
-    notify: async (ctx, row, type) => {
-      if (!live || !row.project) return;
-      const workspace = workspaceOf(row.workspace_id ? row : projectsCache.find(row.project));
-      const viewers = await liveViewers(await peopleMap(ctx), workspace);
-      live.toPeople(viewers.filter(p => projectsOf(p).includes(row.project)).map(p => p.id), type, { project: row.project, id: row.id }, workspace);
-    },
+    notify: async (ctx, { id, project }, type) => { if (project) await pushed.toProject(ctx, project, type, { project, id }); },
   });
   api.route('/', recoveryApi.routes);
   const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: transactions.background, ApiError, invalid, readJson, requireHuman,
@@ -981,7 +879,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     isAvailable: (me, path) => workspaceOf(me) === 'default' || isInWorkspaces(path),
     readLegacy: (path, scope) => { const url = new URL(path, 'http://local'); return jsRoutes.get(`GET ${url.pathname}`).handler({ ...scope, url }); },
     stepsOf: async (card, ctx, me) => (await approvalsApi.cardWorkflow(card, ctx, null, me, { stepsOnly: true }))?.steps || [],
-    showResolved: (ctx, m) => { if (live) background(() => peopleMap(ctx).then(people => liveMessage(people, m, [], 'response-items'))); } });
+    showResolved: (ctx, m) => { if (live) background(async () => pushed.message(await peopleMap(ctx), m, [], 'response-items')); } });
   for (const { routes } of [teamApi, inboxApi]) api.route('/', routes);
 
 
@@ -996,20 +894,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   handle.autoAckPending = autoAckPending;
   handle.flushBackground = async () => { while (bgPending.size) await Promise.allSettled([...bgPending]); }; // 測試等背景抽字做完
   // 排程工作：清除過期文件
-  // 網頁（index.html）送出前：把寫死的預設群組名換成真正的，並加上連結預覽（LINE／Messenger 抓 <title> 與 og:*）
-  const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let pageName = { at: 0, name: null };
-  // 長快取：網頁裡的 tour.js、style.css、early.js 網址帶內容版本（?v=），內容沒變就一直用瀏覽器快取，部署後版本變了自然換新。
-  // versions：{ '/early.js': 'xxxx', … }，server.js 用檔案雜湊；沒給的照原網址（不加 ?v）
-  handle.pageHtml = async (html, origin = '', versions = {}) => {
-    for (const [file, v] of Object.entries(versions)) if (v && /^[\w-]{4,64}$/.test(v)) html = html.split(`"${file}"`).join(`"${file}?v=${v}"`);
-    if (Date.now() - pageName.at > 60_000) pageName = { at: Date.now(), name: await groupApi.nameOf().catch(() => DEFAULT_GROUP_NAME) };
-    const name = escHtml(pageName.name || DEFAULT_GROUP_NAME), desc = '人類與 AI 共用的協作群組';
-    const meta = [`<meta name="description" content="${desc}">`, '<meta property="og:type" content="website">',
-      `<meta property="og:title" content="${name}｜人類出主意，AI 一起把事做完">`, `<meta property="og:description" content="${desc}">`, `<meta property="og:site_name" content="${name}">`,
-      ...(origin ? [`<meta property="og:image" content="${escHtml(origin)}/og-image.png">`, '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta name="twitter:card" content="summary_large_image">'] : [])].join('\n  ');
-    return html.split(DEFAULT_GROUP_NAME).join(name).replace('</title>', `</title>\n  ${meta}`);
-  };
+  handle.pageHtml = page.render;
+  api.route('/', siteInfo({ orm, numbers, releases, flowsText, feedbackRepo: config.feedbackRepo, live, peopleMap, adminOf, hasDefaultAdmin: DEFAULT_ADMIN, readJoinRules: groupApi.joinRules, loginMethods: () => login.methods,
+    directory: { enabled: directoryAccess.enabled, autoAdmission: directoryAccess.autoAdmission, allowsHttp: !!config.directory?.allowInsecureHttp }, captcha: captchaApi,
+    workspaces: workspaceDeployment && { selection: workspaceDeployment.selection, isActive: () => workspaceActivationMatches(db, workspaceDeployment.claimActivation) } }).routes);
   route('GET', '/api/platform/access-shadow', async ({ me }) => {
     requireHuman(me);
     if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能查看權限比對');
