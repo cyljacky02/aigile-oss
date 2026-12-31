@@ -122,7 +122,7 @@ try {
   const reading = call(boss.token, '/api/projects');
   await h5.hit;
   // 封存寫完、清了快取、還沒回應時，讓舊的那次讀取先做完（它結束時會順手把版本記號換新，舊清單看起來像最新的）
-  const h6 = hold('FROM join_requests WHERE');
+  const h6 = hold('from "join_requests" where');
   const archiving = call(admin.token, `/api/projects/${encodeURIComponent(made.body.id)}/archive`, 'POST', {});
   await h6.hit;
   h5.release();
