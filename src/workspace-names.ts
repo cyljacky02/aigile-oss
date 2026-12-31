@@ -1,5 +1,14 @@
 // 工作區裡的名稱不能重複。同一個人在不同工作區可以用不同的名稱
-import { and, eq, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNotNull,
+  ne,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { ApiError } from "./api.ts";
 import type { Orm } from "./db/client.ts";
 import { participants, workspace_members } from "./db/schema.ts";
@@ -13,13 +22,13 @@ export function workspaceNames(orm: Orm) {
   const isActive = eq(participants.status, "active");
 
   /** except：這個人自己不算 */
-  async function isTaken(name: string, workspace: string, except: string) {
+  function holders(name: string, workspace: string, except: string) {
     const isMember = and(
       eq(workspace_members.workspace_id, workspace),
       eq(workspace_members.participant_id, participants.id),
     );
     const isShown = and(ne(role, "removed"), isSame(display_name, name));
-    const [row] = await orm
+    return orm
       .select({ id: participants.id })
       .from(participants)
       .leftJoin(workspace_members, isMember)
@@ -32,8 +41,9 @@ export function workspaceNames(orm: Orm) {
         ),
       )
       .limit(1);
-    return !!row;
   }
+  const isTaken = async (name: string, workspace: string, except: string) =>
+    (await holders(name, workspace, except)).length > 0;
   async function suggest(name: string, workspace: string, except: string) {
     for (let number = 2; number <= 99; number++) {
       const suffix = `-${number}`;
@@ -43,6 +53,9 @@ export function workspaceNames(orm: Orm) {
     return undefined;
   }
   return {
+    /** 跟寫入放在同一句再查一次用的條件 */
+    isFree: (name: string, workspace: string, except: string) =>
+      notExists(holders(name, workspace, except)),
     async assertFree(name: string, workspace: string, except = "") {
       if (!(await isTaken(name, workspace, except))) return;
       const suggestion = await suggest(name, workspace, except);

@@ -1,9 +1,10 @@
 // 邀請裡設好的負責人、唯讀、角色，在他加入時寫進名單
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Statement } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import { asStatement, type Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
+import type { Preset } from "./invite-records.ts";
 import {
   LEADERS,
   type PeopleByProject,
@@ -13,11 +14,6 @@ import {
   type RolesByPerson,
 } from "./permission-lists.ts";
 
-interface Preset {
-  project: string;
-  role: "member" | "viewer" | "admin";
-  title: string;
-}
 interface Deps {
   orm: Orm;
   lists: PermissionLists;
@@ -50,9 +46,16 @@ export function inviteAccess({ orm, lists, PROJECTS }: Deps) {
     await saveSetting(orm, READ_ONLY, JSON.stringify(next));
     await lists.readOnly.load(true);
   }
-  /** 跟加入一起存的。conditions：名單還是剛才讀到的才存，免得蓋掉別人的 */
+  const isStill = (key: string, value: string) => {
+    const now = orm
+      .select({ value: app_settings.value })
+      .from(app_settings)
+      .where(eq(app_settings.key, key));
+    return sql`coalesce((${now}), '') = ${value}`;
+  };
+  /** 跟加入一起存的。isUnchanged：名單還是剛才讀到的才存，免得蓋掉別人的 */
   async function plan(id: string, presets: Preset[]) {
-    if (!presets.length) return { statements: [], conditions: [], args: [] };
+    if (!presets.length) return { statements: [], isUnchanged: undefined };
     const keys = [LEADERS, READ_ONLY, ROLES];
     const rows = await orm
       .select()
@@ -82,13 +85,9 @@ export function inviteAccess({ orm, lists, PROJECTS }: Deps) {
       statements: keys.map((key, i): Statement =>
         asStatement(saveSetting(orm, key, JSON.stringify(next[i]))),
       ),
-      // 登入還用 SQL 文字寫條件
-      conditions: keys.map(
-        () =>
-          "COALESCE((SELECT value FROM app_settings WHERE key = ?), '') = ?",
-      ),
-      args: keys.flatMap((key, i) => [key, saved[i] ?? ""]),
+      isUnchanged: and(...keys.map((key, i) => isStill(key, saved[i] ?? ""))),
     };
   }
   return { addRoles, addReadOnly, plan };
 }
+export type InviteAccess = ReturnType<typeof inviteAccess>;

@@ -3,6 +3,7 @@ import {
   and,
   desc,
   eq,
+  exists,
   gt,
   isNull,
   notExists,
@@ -474,6 +475,16 @@ export function invitations({
       const latest = { mark: ctx.mark };
       return c.json(await show(latest, c.env.base, id, token));
     });
-  return { routes, findUsable, claim };
+  /** 跟寫入放在同一句再查一次用的條件：連結沒換過、還能用 */
+  const isStillUsable = ({ id, token_hash }: Invite) =>
+    exists(
+      orm
+        .select({ id: saved.id })
+        .from(saved)
+        .where(
+          and(eq(saved.id, id), eq(saved.token_hash, token_hash), isUsable()),
+        ),
+    );
+  return { routes, findUsable, claim, isStillUsable };
 }
 export type Invitations = ReturnType<typeof invitations>;
