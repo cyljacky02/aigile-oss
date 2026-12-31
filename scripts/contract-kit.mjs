@@ -65,6 +65,9 @@ export async function contractKit(name, config = {}) {
   const takePushed = type => pushed.splice(0).filter(item => !type || item.type === type);
   async function close() {
     if (process.env.CONTRACT_LOG) fs.writeFileSync(process.env.CONTRACT_LOG, log.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    // run-all 會清掉整輪的 schema；單獨執行時自己清，不然測試資料庫會一直變大
+    const { name } = await db.get('SELECT quote_ident(current_schema()) AS name');
+    await db.run(`DROP SCHEMA ${name} CASCADE`);
     await db.close?.();
     fs.rmSync(dir, { recursive: true, force: true });
   }
