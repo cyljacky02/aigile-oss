@@ -180,7 +180,7 @@ export function columnOfCard(columns: BoardColumn[], card: Card) {
 }
 
 const seqOf = (c: Card) => Number(/^C-(\d+)$/.exec(c.legacyId || '')?.[1] ?? 0);
-/** 欄內由上到下：順序值大的在上面，同值時新的在上面（跟 src/card-order.js 一致） */
+/** 欄內由上到下：順序值大的在上面，同值時新的在上面（跟 src/card-order.ts 一致） */
 export const byCardOrder = (a: Card, b: Card) =>
   (b.boardOrder ?? 0) - (a.boardOrder ?? 0) || seqOf(b) - seqOf(a);
 

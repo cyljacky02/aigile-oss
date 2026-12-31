@@ -12,7 +12,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
-import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.js';
+import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.ts';
 
 const KEY = 'ghp_fakeReadKeyXAAAAAAAAAAAAAAAAAAAA', KEY2 = 'github_pat_fakeKeySecondKeyBBBBBBBB', WRONG = 'ghp_wrongKeyX';
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', HEAD = '0123456789abcdef0123456789abcdef01234567';

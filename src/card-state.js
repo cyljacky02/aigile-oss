@@ -3,8 +3,8 @@
 // 這裡也不檢查能不能從 A 換到 B；權限與條件由呼叫端決定。
 // 測試會擋下繞過這個模組的寫入（scripts/card-state-guard.mjs）。
 
-// 進到新的一欄就放最上面：board_order 記當下時間（src/card-order.js）。
-import { orderAt } from './card-order.js';
+// 進到新的一欄就放最上面：board_order 記當下時間（src/card-order.ts）。
+import { orderAt } from './card-order.ts';
 
 // 沒換欄就不動：狀態相同，或待確認改成已完成（還沒驗收，畫面上仍在「等確認」）。
 const staysPut = (from, to) => from === to || (from === '待確認' && to === '已完成');

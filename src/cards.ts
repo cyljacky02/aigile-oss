@@ -23,7 +23,7 @@ import {
 } from "./card-fields.ts";
 import { cardLinks } from "./card-links.ts";
 import { cardList } from "./card-list.ts";
-import { createCardOrder } from "./card-order.js";
+import { createCardOrder } from "./card-order.ts";
 import { cardParents } from "./card-parents.ts";
 import { cardReleases } from "./card-releases.ts";
 import { cardStats } from "./card-stats.ts";
@@ -237,7 +237,7 @@ export function registerCards(deps: Deps) {
   const create = cardCreate(shared);
   const board = cardBoard({
     ...shared,
-    order: createCardOrder({ db, nowIso }),
+    order: createCardOrder({ orm, db, nowIso }),
   });
 
   return {

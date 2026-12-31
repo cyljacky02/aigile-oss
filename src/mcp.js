@@ -1,6 +1,6 @@
 // 平台 MCP 伺服器（第一版，評估定案）：POST /api/mcp，JSON-RPC 2.0、無狀態、只回 JSON（不開 SSE）。
 import { ROLES } from './roles.js';
-import { slimMe, slimCard, slimCardList, slimTeam } from './slim.js';
+import { slimMe, slimCard, slimCardList, slimTeam } from './slim.ts';
 // 12 個工具都轉呼叫現有的 REST API（同一個 Token、同一套權限、專案隔離、限流、untrusted_content 標記），不另寫一套規則。
 // AI 端用 public/aigile-mcp.mjs 轉接：它每次請求都重讀 .aigile/<代號>/.token，換 Token 不用改 MCP 設定。
 // 叫醒不歸 MCP 管（照舊 watcher＋等待腳本）；上傳文件、技能安裝、管理類刻意不做。

@@ -1,6 +1,6 @@
 import { descendants, PROTECT_ACTIONS } from './flow-rules.ts';
 import { protectSha, resetsOf } from './flow-progress.ts';
-import { includesCommit } from './review-manifest.js';
+import { includesCommit } from './review-manifest.ts';
 import { outsideTransaction } from './request-transaction.js';
 
 const OPEN = "status NOT IN ('已完成','已封存','已取消')";

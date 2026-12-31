@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { fetchReviewChanges, includesCommit, localSnapshot, testGitHubRepo } from '../src/review-manifest.js';
+import { localSnapshot } from '../src/review-local.ts';
+import { fetchReviewChanges, includesCommit, testGitHubRepo } from '../src/review-manifest.ts';
 const repo = { url:'https://github.com/example/demo.git' };
 const version = '1'.repeat(40);
 const files = [{ filename:'example.js', status:'modified', additions:600, deletions:0, patch:'@@ -0,0 +1,600 @@\n' + '+fixture\n'.repeat(600) }];

@@ -6,7 +6,7 @@ import { changeTracker } from "./change-tracker.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings, projects } from "./db/schema.ts";
 import type { Project } from "./project-names.ts";
-import { projectCodes } from "./workspace-activation.js";
+import { projectCodes } from "./workspace-activation.ts";
 
 const VERSION = "projects_ver";
 /** 沒換記號也要整張重讀，以防有人直接改資料庫 */

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.js';
+import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
 import { bindWorkspaceWrites } from '../src/workspace-write-node.js';
 import { openTestDb } from './test-db.js';
 
@@ -73,7 +73,7 @@ try {
 
   const batch = db.batch;
   db.batch = async (statements, options) => {
-    if (statements.some(([sql]) => sql.includes('UPDATE workspaces SET create_projects ='))) {
+    if (statements.some(([sql]) => (sql.text ?? sql).replaceAll('"', '').toLowerCase().includes('update workspaces set create_projects ='))) {
       await db.run('DELETE FROM app_settings WHERE key = ?', CLAIM_ACTIVATION_KEY);
     }
     return batch(statements, options);

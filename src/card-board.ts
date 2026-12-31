@@ -8,7 +8,7 @@ import {
   type ReadJson,
   type Viewer,
 } from "./api.ts";
-import type { createCardOrder } from "./card-order.js";
+import type { createCardOrder } from "./card-order.ts";
 import { conflict, notFound, type CardStore } from "./card-store.ts";
 import type { CardTools } from "./card-tools.ts";
 import { CLOSED, NOTE, type CardViews } from "./card-view.ts";

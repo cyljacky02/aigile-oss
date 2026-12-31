@@ -1,7 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { ApiError, invalid } from './api.ts';
 import { auditLog } from './audit-log.ts';
-import { createAccessShadow } from './access-grants.js';
+import { accessReport, createAccessShadow } from './access-shadow.ts';
 import { toolDef } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { flowSettings } from './flow-settings.ts';
@@ -41,12 +42,12 @@ import { loginReset } from './login-reset.ts';
 import { workspaceNames } from './workspace-names.ts';
 import { pairCodes } from './pair-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
-import { workspaceActivationMatches } from './workspace-activation.js';
+import { workspaceActivationMatches } from './workspace-activation.ts';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
 import { skillLibrary } from './skills.ts'; // 角色技能庫
 import { joinRequests } from './join.ts'; // 申請加入專案
-import { projectBoard as openProjectBoard, readColumns } from './project-board.ts';
+import { projectBoard as openProjectBoard } from './project-board.ts';
 import { adminNotices } from './admin-notices.ts';
 import { projectLifecycle } from './project-lifecycle.ts';
 import { firstProject } from './first-project.ts';
@@ -64,8 +65,8 @@ import { projectNames } from './project-names.ts';
 import { projectRows as projectRowsCache } from './project-rows.ts';
 import { projectPurge } from './project-purge.ts';
 import { projectRepositories } from './project-repositories.ts';
-import { projectSettings, readProjectName } from './project-settings.ts';
-import { projectTemplates, readVisibility } from './project-templates.ts';
+import { projectSettings } from './project-settings.ts';
+import { projectTemplates } from './project-templates.ts';
 import { accounts } from './accounts.ts';
 import { captcha } from './captcha.ts';
 import { newPeople, OPEN_JOIN_ROUTES } from './new-people.ts';
@@ -81,7 +82,8 @@ import { adminWrites } from './admin-writes.ts';
 import { workspaceLeave } from './workspace-leave.ts';
 import { messageRecovery } from './message-recovery.ts';
 import { recoveryPolicy } from './recovery-policy.ts';
-import { registerWorkspaceProjects } from './workspace-projects.js';
+import { projectRequests } from './project-requests.ts';
+import { workspaceList } from './workspaces.ts';
 import { projectDocs } from './docs.ts'; // 專案文件區
 import { kbPages } from './kb-pages.ts'; // 知識頁、整理卡
 import { launcherDevices, OPEN_LAUNCHER_ROUTES } from './launcher-devices.ts';
@@ -101,12 +103,13 @@ import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
 import { reviews } from './reviews.ts'; // 審查者
 import { cardTemplates } from './card-templates.ts'; // 專案級卡片範本
-import { registerBackup } from './backup.js'; // 備份匯出與匯入
-import { registerUpdateCheck } from './update.js'; // 管理頁「有新版本」
-import { registerDemo } from './demo.js'; // 示範資料
-import { dbBlockCounter } from './post-format.js';
+import { siteBackup } from './backup.ts'; // 備份匯出與匯入
+import { updateCheck } from './update.ts'; // 管理頁「有新版本」
+import { demoData } from './demo.ts'; // 示範資料
+import { blockCounter } from './post-format.ts';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { databaseError, openOrm } from './db/client.ts';
+import { participants } from './db/schema.ts';
 import { afterCommit, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { errorResponse, json, serverTiming } from './responses.ts';
 import { gate } from './gate.ts';
@@ -192,10 +195,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   docStorage = resolveDocStorage(db, rawDocStorage);
   const vault = masterKey({ given: config.masterKey, storage: docStorage }); // 金鑰、雲端 AI 的 Token 都用主密鑰加密
   const secondaryWritesReady = async () => !workspaceDeployment ||
-    (workspaceDeployment.selection && await workspaceActivationMatches(db, workspaceDeployment.claimActivation));
+    (workspaceDeployment.selection && await workspaceActivationMatches(orm, workspaceDeployment.claimActivation));
   async function withClaimWrite(callback) {
     if (!workspaceDeployment?.claimActivation) return callback();
-    if (!await workspaceActivationMatches(db, workspaceDeployment.claimActivation)) {
+    if (!await workspaceActivationMatches(orm, workspaceDeployment.claimActivation)) {
       throw new ApiError(503, 'CLAIMS_REACTIVATION_REQUIRED', '次工作區寫入需重新啟用');
     }
     return workspaceDeployment.withinWorkspaceWrite(callback);
@@ -244,7 +247,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const AI_TOKEN_TTL_MS = (Number(config.aiTokenTtlHours) || 168) * 3600_000; // 預設 7 天
   const HUMAN_TOKEN_TTL_MS = (Number(config.humanTokenTtlHours) || 720) * 3600_000;
   const BOARD_LIMIT = (() => { const n = Number(config.boardLimit); return config.boardLimit !== undefined && config.boardLimit !== '' && Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 200; })();
-  const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存資料庫，多份程式共用）
+  const countBlocked = blockCounter(orm); // 同一草稿被擋幾次（存資料庫，多份程式共用）
 
   // ---------- 成員、團隊狀態、權限的快取 ----------
   const peopleApi = peopleCache({ orm, checkEveryMs: Number(config.peopleCheckMs) || 30_000, onForget: () => forget.team() }); // 測試可調短
@@ -355,7 +358,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const secretsApi = secrets({ orm, tokenKey, sha256 });
 
   // ---------- 訊息 ----------
-  const sender = messageSender({ orm, db, randId, nowIso, sha256, assertNoSecret: secretsApi.assertNone, countBlocked: postBlocks.hit, peopleMap, workspaceOf: item => workspaceOf(item), PROJECTS, projectsOf, nameOf: id => nameOf(id),
+  const sender = messageSender({ orm, db, randId, nowIso, sha256, assertNoSecret: secretsApi.assertNone, countBlocked, peopleMap, workspaceOf: item => workspaceOf(item), PROJECTS, projectsOf, nameOf: id => nameOf(id),
     findProject: (name, me) => projectsCache.rows().find(row => projectDiscoverable(row, me) && (row.name === name || row.id === name)),
     isolatedFrom, assertWritable: (...args) => assertWritable(...args), memberReady: () => memberReady(), roIn: (...args) => roIn(...args), roleNamesIn: (...args) => roleNamesIn(...args),
     deliveriesFor: (...args) => flowExt.messageStatements(...args), access, view: messageView, ring: ringDoorbell, push: pushAsked, invalidateTeam,
@@ -480,7 +483,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     try {
       await accessShadow.compare(async fresh => {
         await Promise.all([loadProjects(fresh ? 'fresh' : false), loadLeaders(fresh), loadReadOnly(fresh)]);
-        const actor = fresh ? { ...me, ...await db.get('SELECT * FROM participants WHERE id = ?', me.id),
+        const actor = fresh ? { ...me, ...(await orm.select().from(participants).where(eq(participants.id, me.id)))[0],
           ...(me.selectedWorkspaceId ? { selectedWorkspaceId: me.selectedWorkspaceId, selectedWorkspaceRole: me.selectedWorkspaceRole } : {}) } : me;
         const workspace = workspaceOf(actor);
         return { me: actor, projects: projectsCache.rows().filter(row => workspaceOf(row) === workspace).map(row => ({ id: row.id, workspace, visibility: row.visibility })),
@@ -559,7 +562,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const policyApi = recoveryPolicy({ orm, readJson, nowIso, requireAdmin, requireReauth: me => reauth.assertRecent(me), workspaceOf, writes });
   api.route('/', policyApi.routes);
   const createFirstProject = firstProject({ orm, db, randId, nowIso, names: { usedSlugs: (...a) => namesApi.usedSlugs(...a), newCode: (...a) => namesApi.newCode(...a), claim: (...a) => namesApi.claim(...a) }, withClaimWrite, inTransaction: transactions.run,
-    mustClaim: () => workspaceActivationMatches(db, workspaceDeployment?.claimActivation) });
+    mustClaim: () => workspaceActivationMatches(orm, workspaceDeployment?.claimActivation) });
   const saveProject = (workspace, changes) => withClaimWrite(() => writes.together(workspace, changes));
   const namesApi = projectNames({ orm, readJson, nowIso, requireAdmin, loadProjects: () => loadProjects(true), invalidateProjects, rows: projectsCache.rows, codes: projectsCache.codes, workspaceOf,
     mustFixCodes: !!workspaceDeployment?.claimActivation, saveAll: saveProject, respond: ctx => projectsApi.respond(ctx) });
@@ -590,7 +593,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // ---------- 專案的一生 ----------
   const noticesFor = adminNotices({ orm, randId, workspaceOf, canDiscover: (project, person, workspace) => projectDiscoverable(project, { ...person, selectedWorkspaceId: workspace }) });
   const purgeApi = projectPurge({ orm, nowIso, docStorage, writes, withWorkspaceWrite, invalidateProjects });
-  const lifecycleApi = projectLifecycle({ orm, readJson, randId, nowIso, requireCreate: (...args) => workspaceApi.requireCreate(...args), requireAdmin, requireAdminOrLeader, requireReauth: me => reauth.assertRecent(me), isWorkspaceAdmin: workspaceAdmin,
+  const lifecycleApi = projectLifecycle({ orm, readJson, randId, nowIso, requireCreate: (...args) => requestsApi.requireCreate(...args), requireAdmin, requireAdminOrLeader, requireReauth: me => reauth.assertRecent(me), isWorkspaceAdmin: workspaceAdmin,
     requireDiscoverable, canDiscover: projectDiscoverable, loadProjects: () => loadProjects(true), invalidateProjects, invalidatePeople, rows: projectsCache.rows, peopleMap, workspaceOf, listOf, joinedList,
     crossMembers: async workspace => {
       await loadCrossRoles();
@@ -702,12 +705,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', newPeopleApi.routes);
   const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
   api.route('/', projectBoard.routes);
-  const workspaceApi = registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, isWorkspaceAdmin: workspaceAdmin,
-    requireReauth: reauth.assertRecent,
-    secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
-    canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    auditRecord: (...args) => writes.record(writes.event(...args)), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject: lifecycleApi.create,
-    notify: pushed.creationRequests });
+  const workspaceApi = workspaceList({ orm, db, readJson, randId, requireHuman, requireAdmin, requireReauth: reauth.assertRecent, isPlatformAdmin: platformAdmin, workspaceOf, hasOthers: !workspaceDeployment || !!workspaceDeployment.selection,
+    canCreate: async me => platformAdmin(me) && await secondaryWritesReady(), writes });
+  const requestsApi = projectRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireAdmin, isWorkspaceAdmin: workspaceAdmin, workspaceOf, conditions, readCode: namesApi.readCode, createProject: lifecycleApi.create, inWorkspace: workspaceApi.select, notify: pushed.creationRequests });
+  for (const { routes } of [workspaceApi, requestsApi]) api.route('/', routes);
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recoveryApi = messageRecovery({ orm, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: reauth.assertRecent, projectAccess, canSeeMessage: access.canSee, serializeMessage: messageView.view, randId, nowIso, refresh: invalidateTeam,
@@ -747,19 +748,19 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectsCache.find(pj), me) });
   api.route('/', skillsApi.routes);
   const assertWholeSite = backupAccess({ orm, isPlatformAdmin: platformAdmin, accessList: listOf });
-  const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
+  const backup = siteBackup({ orm, db, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
     await requireAdmin(ctx, me, what);
     await assertWholeSite(me);
-  }, requireHuman, peopleMap, adminOf, storage, docStorage, rawDocStorage,
+  }, requireHuman, peopleMap, adminOf, docStorage, rawDocStorage,
     afterRestore: async () => {
       invalidatePeople();
       docsApi.invalidateUsage();
       await peopleApi.publish(true);
       await Promise.all([loadProjects(true), loadLeaders(true), loadReadOnly(true), loadProjectRoles(true)]);
     } });
-  registerUpdateCheck({ route, db, requireAdmin, requireHuman, config });
-  registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin, requireHuman, newCode, newToken, docStorage, sha256,
+  const demoApi = demoData({ orm, db, randId, nowIso, requireAdmin, requireHuman, newCode, newToken, docStorage, sha256,
     afterChange: async () => { invalidatePeople(); await peopleApi.publish(true); await loadProjects(true); } });
+  for (const routes of [backup.routes, updateCheck({ orm, requireAdmin, requireHuman, config }), demoApi.routes]) api.route('/', routes);
   // 流程判斷「誰是這個角色」：人類看專案角色、AI 看 role_key；唯讀名單與專案角色是快取，讀卡（GET）也要先載入，不然重開後還沒寫入前會把唯讀的人算進去
   const memberReady = () => Promise.all([loadReadOnly(), loadProjectRoles()]);
   const workflow = flowSettings({ orm, db, readJson, nowIso, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roIn, roleNamesIn, memberReady, roleDefsMap, reposMap: reposApi.readAll, nameOf, createMessage, cardKey: numbers.keyOf,
@@ -861,7 +862,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     loadRoles: () => Promise.all([loadProjects(), loadProjectRoles(), loadCrossRoles()]), loadLeaders,
     adminIds: (people, workspace) => workspace === 'default' ? adminOf.ids(people) : new Set([...people.values()].filter(workspaceAdmin).map(p => p.id)),
     forProject: roleForProject, isCurrent: ctx => !changes.team.byOther() && peopleApi.isCurrent(ctx) });
-  const inboxApi = inbox({ orm, nowIso, requireHuman, peopleMap, projectsOf, loadLeaders, isWorkspaceAdmin: workspaceAdmin, assertWritable, cardSeqByKey: numbers.seqByKey, access, notifications: notificationsApi, team: teamApi, joins: joinApi, skills: skillsApi, reviews: reviewsApi, invalidateTeam,
+  const inboxApi = inbox({ orm, nowIso, requireHuman, peopleMap, projectsOf, loadLeaders, isWorkspaceAdmin: workspaceAdmin, assertWritable, cardSeqByKey: numbers.seqByKey, access, notifications: notificationsApi, team: teamApi, joins: joinApi, skills: skillsApi, reviews: reviewsApi, projectRequests: requestsApi, invalidateTeam,
     listCards: cardsApi.listCards, listSuggestions: cardsApi.listSuggestions, isAdmin: (me, people) => adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me),
     isAvailable: (me, path) => workspaceOf(me) === 'default' || isInWorkspaces(path),
     readLegacy: (path, scope) => { const url = new URL(path, 'http://local'); return jsRoutes.get(`GET ${url.pathname}`).handler({ ...scope, url }); },
@@ -878,12 +879,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   handle.pageHtml = page.render;
   api.route('/', siteInfo({ orm, numbers, releases, flowsText, feedbackRepo: config.feedbackRepo, live, peopleMap, adminOf, hasDefaultAdmin: DEFAULT_ADMIN, readJoinRules: groupApi.joinRules, loginMethods: () => LOGIN_METHODS,
     directory: { enabled: directoryAccess.enabled, autoAdmission: directoryAccess.autoAdmission, allowsHttp: !!config.directory?.allowInsecureHttp }, captcha: captchaApi,
-    workspaces: workspaceDeployment && { selection: workspaceDeployment.selection, isActive: () => workspaceActivationMatches(db, workspaceDeployment.claimActivation) } }).routes);
-  route('GET', '/api/platform/access-shadow', async ({ me }) => {
-    requireHuman(me);
-    if (!platformAdmin(me)) throw new ApiError(403, 'NOT_ADMIN', '只有平台管理員能查看權限比對');
-    return accessShadow ? { enabled: true, ...accessShadow.stats } : { enabled: false };
-  });
+    workspaces: workspaceDeployment && { selection: workspaceDeployment.selection, isActive: () => workspaceActivationMatches(orm, workspaceDeployment.claimActivation) } }).routes);
+  api.route('/', accessReport({ shadow: accessShadow, requireHuman, isPlatformAdmin: platformAdmin }));
   handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
   handle.refreshDirectory = directoryAccess.refresh;
   const scheduled = schedule({ orm, heavyEvery: config.scheduleHeavyMs, inTransaction: transactions.run, isSecondaryReady: secondaryWritesReady,

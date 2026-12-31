@@ -36,7 +36,7 @@ import {
 import { evaluateTemplateChecks } from "./card-template-checks.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { card_msgs, cards, messages } from "./db/schema.ts";
-import { typoWarnings } from "./post-format.js";
+import { typoWarnings } from "./post-format.ts";
 
 const MAX_REQUEST_ID = 128;
 const MAX_MESSAGES = 10;

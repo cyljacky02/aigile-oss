@@ -27,7 +27,7 @@ import {
 } from "./api.ts";
 import type { cardActions } from "./card-actions.ts";
 import type { cardLinks } from "./card-links.ts";
-import { topOfColumnsFirst } from "./card-order.js";
+import { topOfColumnsFirst } from "./card-order.ts";
 import type { cardParents } from "./card-parents.ts";
 import type { CardTools } from "./card-tools.ts";
 import {
@@ -44,7 +44,7 @@ import { anyOf, type Orm } from "./db/client.ts";
 import { card_flows, card_log, cards, projects } from "./db/schema.ts";
 import { likeArg } from "./kb-search.ts";
 import type { projectBoard } from "./project-board.ts";
-import { isBrief, slimCardList } from "./slim.js";
+import { isBrief, slimCardList } from "./slim.ts";
 
 const NOT_ARCHIVED = [...UNFINISHED, "已完成"];
 const MAX_OFFSET = 100_000;

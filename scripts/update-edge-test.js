@@ -1,4 +1,4 @@
-// 獨立單元測試：src/update.js 邊界案例（版本檢查、快取／節流、錯誤處理、無可用更新、權限與設定）
+// 獨立單元測試：src/update.ts 邊界案例（版本檢查、快取／節流、錯誤處理、無可用更新、權限與設定）
 // 嚴格隔離：
 // - 不連網：使用 config.updateFetch 注入假回應，並鎖死 globalThis.fetch 確保絕不打網路
 // - 不讀寫真的 ~/.aigile 或 ~/.codex：所有資料與暫存目錄建於 os.tmpdir()，於 finally 清除
@@ -19,7 +19,9 @@ process.env.COPILOT_HOME = path.join(isolatedHome, '.copilot');
 const { createApp } = await import('../src/core.js');
 const { openTestDb } = await import('./test-db.js');
 const { dbStorage } = await import('../src/storage-db.js');
-const { registerUpdateCheck, UPDATE_REPO } = await import('../src/update.js');
+const { updateCheck, UPDATE_REPO } = await import('../src/update.ts');
+const { openOrm } = await import('../src/db/client.ts');
+const { Hono } = await import('hono');
 const { APP_VERSION, cmpVersion } = await import('../src/version.js');
 
 const DAY_MS = 24 * 3600_000;
@@ -41,7 +43,7 @@ try {
   assert.equal(cmpVersion(undefined, '0.0.0'), 0, 'undefined 視為 0.0.0');
   assert.ok(cmpVersion('1.0.0', '1.0.1') < 0, '較舊版回負數');
 
-  // 2. 純單元測試 registerUpdateCheck：config.updateCheck 各種開關值
+  // 2. 純單元測試 updateCheck：config.updateCheck 各種開關值
   for (const [val, expected] of [
     [false, false],
     ['0', false],
@@ -51,19 +53,10 @@ try {
     ['', true],
     [undefined, true],
   ]) {
-    let handler = null;
     let fetchCalls = 0;
     let dbCalls = 0;
-    registerUpdateCheck({
-      route: (m, p, fn) => {
-        assert.equal(m, 'GET');
-        assert.equal(p, '/api/admin/update-check');
-        handler = fn;
-      },
-      db: {
-        async get() { dbCalls++; return null; },
-        async run() { dbCalls++; return { changes: 0 }; },
-      },
+    const routes = updateCheck({
+      orm: openOrm({ async query() { dbCalls++; return { rows: [], rowCount: 0 }; } }),
       requireHuman: () => {},
       requireAdmin: async () => {},
       config: {
@@ -74,7 +67,8 @@ try {
         },
       },
     });
-    const res = await handler({ ctx: {}, me: { id: 'u1' } });
+    const app = new Hono().use(async (c, next) => { c.set('me', { id: 'u1' }); c.set('ctx', {}); await next(); }).route('/', routes);
+    const res = await (await app.request('/api/admin/update-check')).json();
     assert.equal(res.enabled, expected, `updateCheck=${String(val)} 應為 ${expected}`);
     assert.equal(res.current, APP_VERSION);
     if (!expected) {

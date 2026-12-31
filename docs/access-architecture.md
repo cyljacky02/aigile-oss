@@ -162,7 +162,7 @@ CREATE TABLE access_grants (
 - `projection`：授權列沒跟上舊資料，已自動修回。多實例時會有少量，因為別的實例寫入後，這個實例要到比對時才知道。
 - `staleLegacy`：舊快取過期，也就是缺陷 2 在線上發生的次數。
 
-`src/access-policy.js` 是規則，`src/access-grants.js` 是投影與比對。寫入方式還沒改，所以多實例時缺陷 1 仍然存在。
+`src/access-policy.ts` 是規則，`src/access-grants.ts` 是投影，`src/access-shadow.ts` 是比對。寫入方式還沒改，所以多實例時缺陷 1 仍然存在。
 
 ## 5. 尚未驗證
 

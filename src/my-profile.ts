@@ -18,7 +18,7 @@ import {
   notifications,
   participants,
 } from "./db/schema.ts";
-import { isBrief, slimMe } from "./slim.js";
+import { isBrief, slimMe } from "./slim.ts";
 import { sanitizeStoredCustomStyles } from "./theme-check.ts";
 
 /** a 清爽、b 深色側欄、c 溫暖柔和 */

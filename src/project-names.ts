@@ -19,7 +19,7 @@ import {
   project_events,
   project_identity_claims as claims,
 } from "./db/schema.ts";
-import { CODE_RE, LEGACY_SLUGS, projectCodes } from "./workspace-activation.js";
+import { CODE_RE, LEGACY_SLUGS, projectCodes } from "./workspace-activation.ts";
 
 const MAX_SLUG = 40;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;

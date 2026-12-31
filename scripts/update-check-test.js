@@ -12,7 +12,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { APP_VERSION, cmpVersion } from '../src/version.js';
-import { isNewer } from '../src/update.js';
+import { isNewer } from '../src/update.ts';
 const databases = [];
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-upd-'));
