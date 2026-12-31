@@ -1,5 +1,5 @@
 // app_settings：一個 key 一個值的設定
-import { and, gte, lt, or } from "drizzle-orm";
+import { and, eq, exists, gte, lt, or } from "drizzle-orm";
 import type { Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 
@@ -9,6 +9,19 @@ export const saveSetting = (orm: Orm, key: string, value: string) =>
     .insert(app_settings)
     .values({ key, value })
     .onConflictDoUpdate({ target: app_settings.key, set: { value } });
+
+/** 這筆設定現在就是這個值。改之前確認沒被別人先改，或同一批裡確認前一句存成了 */
+export const isSetting = (key: string, value: string) =>
+  and(eq(app_settings.key, key), eq(app_settings.value, value));
+
+/** 同上，給別張表的寫入當條件 */
+export const hasSetting = (orm: Orm, key: string, value: string) =>
+  exists(
+    orm
+      .select({ key: app_settings.key })
+      .from(app_settings)
+      .where(isSetting(key, value)),
+  );
 
 /** 每個東西一筆的設定，例如 repo:<專案>。一次讀好幾種，每種是 id → 值 */
 export async function readKindsOf<Kind extends string>(

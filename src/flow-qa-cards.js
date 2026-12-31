@@ -1,6 +1,6 @@
 // 先問問題、收件整理的 API。做的人出題／整理（AI 可以）；回答、確認、說不對、開新版、找負責人之後的處理只收有帳號的人。
 // 人寫的字只當資料：存表、顯示、放進 card_get 的 actions；通知只寫平台的固定句子，不帶題目和答案。
-import { descendants, isV2 } from './flow-v2.js';
+import { descendants, isV2 } from './flow-rules.ts';
 import { cleanAnswers, cleanPoints, cleanQuestions, ESCALATE_MS, OPENERS, qaId, REMIND_MS, valueOf } from './flow-qa.js';
 
 const OPEN = "('待整理','待處理','進行中','待確認','受阻')";

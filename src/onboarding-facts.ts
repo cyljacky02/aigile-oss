@@ -5,6 +5,7 @@ import { ApiError, type Person } from "./api.ts";
 import type { aiGrants } from "./ai-grants.ts";
 import type { Orm } from "./db/client.ts";
 import { participants } from "./db/schema.ts";
+import type { FlowDefinition } from "./flow-types.ts";
 import {
   onboardingText,
   type ConvoMode,
@@ -23,10 +24,6 @@ interface Options {
   /** Token 原文；AI 自己來拿的是 null */
   token: string | null;
 }
-interface Workflow {
-  mode: string;
-  revision: number;
-}
 interface Deps {
   orm: Orm;
   nowIso(): string;
@@ -40,7 +37,9 @@ interface Deps {
   grants: Pick<ReturnType<typeof aiGrants>, "read">;
   readWorkflows(
     projects: string[],
-  ): Promise<Record<string, Workflow | undefined>>;
+  ): Promise<
+    Record<string, Pick<FlowDefinition, "mode" | "revision"> | undefined>
+  >;
   /** AI 存在平台的工作記憶 */
   readMemory(id: string): Promise<{ state?: unknown } | null>;
   live: boolean;

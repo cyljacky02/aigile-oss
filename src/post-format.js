@@ -1,6 +1,6 @@
 // AI 發文的格式檢查。只擋 AI 一看就會改的錯（回 400 附正確範例），判斷模糊的只警告。
 // 同一位作者、同一草稿（同 requestId 或第一行相同）最多擋 2 次，第 3 次照送並在 warnings 說明。
-import { optionWarnings, NO_BUTTONS } from './questions.js';
+import { optionWarnings, NO_BUTTONS } from './questions.ts';
 export const TAGS = ['接單', '進度', '完成', '需確認', '受阻', '交接', '通知', '回覆', '決策紀錄', '簽到', 'AI 簽到', '文件', '退回', '回報', '已 push', '已發布', '已部署'];
 export const MAX_BLOCKS = 2;
 const TAG_LIST = '[接單]、[進度]、[完成]、[需確認]、[受阻]、[交接]、[通知]、[回覆]、[決策紀錄]';

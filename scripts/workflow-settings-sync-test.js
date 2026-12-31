@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { startKit } from './browser-kit.js';
-import { compatibleFlowSettings } from '../src/workflow.js';
+import { compatibleFlowSettings } from '../src/flow-select.ts';
 
 const kit = await startKit('workflow-settings-sync');
 try {

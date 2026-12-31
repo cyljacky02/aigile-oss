@@ -58,7 +58,7 @@ import {
   projects,
   skills,
 } from "./db/schema.ts";
-import { FLOW_TEMPLATE_IDS, buildSet } from "./flow-templates.js";
+import { FLOW_TEMPLATE_IDS, buildSet } from "./flow-templates.ts";
 import { defaultColumns, insertColumns, readColumns } from "./project-board.ts";
 import {
   autoSlug,

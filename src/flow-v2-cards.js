@@ -1,15 +1,21 @@
-import { manualStatus } from './flow-status.js';
+import { manualStatus } from './flow-status.ts';
 // 流程新版的卡片 API：交東西、點頭／退回、超過上限、換流程版本、卡片大小
 // 只有開關打開、卡片鎖了新版流程時才能用；開關關著回 409 FLOW_V2_OFF，舊的 API 照舊。
 // 人寫的字（退回原因、回報內容）只當資料：存表、記卡片紀錄、放進通知，不組成給 AI 照做的指令。
 import { registerFlowQa } from './flow-qa-cards.js';
-import { JUDGE_WAIT_MS, judgeVote } from './flow-judge.js';
-import { notReadyText } from './flow-guide.js';
+import { JUDGE_WAIT_MS } from './flow-judge-calls.ts';
+import { judgeVote } from './flow-judge.ts';
+import { notReadyText } from './flow-guide.ts';
 import { delegationPrincipals } from './flow-delegation.js';
 const PROTECT_LABEL = { commit: 'commit', pushMain: 'push', deploy: '部署', migrate: '正式庫遷移' };
-import { backTarget, choicesOf, countReportImages, deadOf, descendants, evalDecisionRules, hasV2, isDecision, isReportImage, isV2, pathState, routeTo, runsFor, resetsOf, sheetOf, DEFAULT_BACK, MAX_REPORT_DOCS, REMIND_MAX } from './flow-v2.js';
+import { backTarget, DEFAULT_BACK } from './flow-back.ts';
+import { choicesOf, deadOf, resetsOf, REMIND_MAX } from './flow-progress.ts';
+import { countReportImages, isReportImage, MAX_REPORT_DOCS } from './flow-report-images.ts';
+import { descendants, hasV2, isDecision, isV2, pathState, routeTo, runs } from './flow-rules.ts';
+import { evalDecisionRules } from './flow-decision-rules.ts';
+import { sheetOf } from './flow-sheet.ts';
 import { dbAncestors } from './card-db.js';
-import { skillUse, skillUseWrites } from './flow-skills.js';
+import { skillUse, skillUseWrites } from './flow-skills.ts';
 
 const SHA40 = /^[0-9a-f]{40}$/;
 const PROTECT_ACTIONS = new Set(['commit', 'pushMain', 'migrate', 'deploy']);
@@ -25,7 +31,7 @@ function ancestorsOf(flow, id) {
   return seen;
 }
 
-export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFor, except, v2On, v2Projects, ready, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName, createMessage, checkDocs = async () => {}, ApiError, invalid, readJson, nowIso }) {
+export function registerFlowV2Cards({ route, orm, db, approvals, workflowRead, flowFor, except, v2On, v2Projects, ready, cardSeqByKey, cardKey, projectsOf, isManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName, createMessage, checkDocs = async () => {}, ApiError, invalid, readJson, nowIso }) {
   const off = () => new ApiError(409, 'FLOW_V2_OFF', '這張卡沒用流程新版（開關關著，或流程沒有新版步驟）');
   async function cardOf(id, me) {
     const seq = await cardSeqByKey(id);
@@ -96,7 +102,7 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
 
   // 退回：寫一筆 back（range＝要作廢重來的步驟），叫醒卡片負責人
   async function applyBack(ctx, me, c, loaded, step, back, reason, round, skip = [], before = []) {
-    const walks = runsFor(loaded.v2.size), dead = deadOf(loaded.flow, choicesOf(loaded.flow, loaded.v2.events), loaded.v2.size);
+    const walks = runs(loaded.v2.size), dead = deadOf(loaded.flow, choicesOf(loaded.flow, loaded.v2.events), loaded.v2.size);
     const t = backTarget(loaded.flow, step.id, back, s => walks(s) && !dead.has(s.id));
     const name = id => loaded.flow.steps.find(s => s.id === id)?.name || id;
     const at = nowIso();
@@ -311,8 +317,8 @@ export function registerFlowV2Cards({ route, db, approvals, workflowRead, flowFo
     await assertWritable(me, c.project);
     const { loaded, step, cur, steps } = await stepOf(c, params.stepId, me, ctx);
     const cond = (cur.conditions || []).find(x => x.id === body?.conditionId);
-    const receipt = async at => skillUseWrites(c, step, me, at,
-      await skillUse(db, c.project, step.skills, me, body.skills, ApiError),
+    const receipt = async at => skillUseWrites(orm, c, step, me, at,
+      await skillUse(orm, c.project, step.skills, me, body.skills),
       loaded.v2.events, resetsOf(loaded.v2.events).seq.get(step.id) || 0);
     // 沒有「要交 版本」的保護步驟，版本直接交在平台保護上
     if (cond?.type === 'protect') {

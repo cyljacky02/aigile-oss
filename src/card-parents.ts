@@ -24,6 +24,7 @@ import {
   messages,
   notifications,
 } from "./db/schema.ts";
+import type { Flow } from "./flow-types.ts";
 
 /** 舊資料可能有「已取消」 */
 const CLOSED = ["已完成", "已封存", "已取消"];
@@ -42,13 +43,14 @@ interface CloseSelection {
   flowOnly?: boolean;
 }
 /** 流程的「之後」設定；next、collection 是舊的寫法 */
-interface Flow {
+interface LegacyFlow extends Pick<Flow, "after"> {
   next?: { join?: boolean; flowId?: string; title?: string };
   collection?: unknown;
-  after?: { flowId: string; title?: string };
 }
 /** 舊流程的 next 換成 after */
-export function parentFlow<Any extends Flow | null | undefined>(flow: Any) {
+export function parentFlow<Any extends LegacyFlow | null | undefined>(
+  flow: Any,
+) {
   if (!flow || (!flow.next && !flow.collection)) return flow;
   const { next, ...rest } = flow;
   delete rest.collection;

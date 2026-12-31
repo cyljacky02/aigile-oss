@@ -1,5 +1,5 @@
 // [需確認] 的授權與快速回覆規則（訊息頁與收件匣共用），送出的字句是 AI 要讀的協定原文，不翻譯
-import { parseQuestions, type Question } from '../../../../src/questions.js';
+import { parseQuestions, type Question } from '../../../../src/questions.ts';
 import { recommendedOptionIndex } from '../inline-answer/logic.ts';
 
 export { parseQuestions, type Question };

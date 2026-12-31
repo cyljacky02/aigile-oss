@@ -27,7 +27,7 @@ import {
   passWarning,
   typoWarnings,
 } from "./post-format.js";
-import { optionWarnings } from "./questions.js";
+import { optionWarnings } from "./questions.ts";
 import { handoffWarning, wakeHintWarnings } from "./wake-hint.js";
 
 export const MAX_TEXT = 2000;

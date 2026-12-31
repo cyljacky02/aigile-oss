@@ -11,7 +11,7 @@ import { dbStorage } from '../src/storage-db.js';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-sched-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));
 let queries = 0;
-const db = new Proxy(raw, { get(t, k) { const v = t[k]; if (typeof v !== 'function') return v; return (...a) => { if (['all', 'get', 'run'].includes(k)) queries++; return v.apply(t, a); }; } });
+const db = new Proxy(raw, { get(t, k) { const v = t[k]; if (typeof v !== 'function') return v; return (...a) => { if (['all', 'get', 'run', 'query'].includes(k)) queries++; return v.apply(t, a); }; } });
 const make = config => createApp({ db, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '10000', teamCacheMs: '0', ...config } });
 const app = make({});
 const measure = async opts => { queries = 0; const r = await app.runScheduled(opts); return { r, queries }; };

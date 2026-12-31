@@ -5,9 +5,9 @@
 // 人寫的字（步驟名、標題、對方回的一句話）只當資料，不組成給 AI 照做的指令
 import { classifyHost } from './model-addresses.ts';
 import { ModelError } from './model-client.ts';
-import { autoState, resetsOf } from './flow-v2.js';
+import { autoState, resetsOf } from './flow-progress.ts';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
-import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
+import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.ts';
 import { CARD_TYPES } from './card-fields.ts';
 import { NOTE } from './card-view.ts';
 import { outsideTransaction } from './request-transaction.js';
