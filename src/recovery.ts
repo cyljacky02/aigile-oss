@@ -2,6 +2,7 @@
 // Adapted from the governance behaviour in cyljacky02/aigile-oss (MIT).
 import { Hono } from "hono";
 import { workspaceAdminSql } from "./access-policy.js";
+import type { adminNotices } from "./admin-notices.ts";
 import {
   ApiError,
   invalid,
@@ -68,12 +69,7 @@ interface Deps {
     row: { id: string; project: string | null; workspace_id?: string },
     type: string,
   ): Promise<void>;
-  adminRecoveryNotice(
-    me: Viewer,
-    project: string,
-    kind: string,
-    at: string,
-  ): Promise<Statement>;
+  noticesFor: ReturnType<typeof adminNotices>;
   /** 清掉跟著這些訊息的檔案 */
   expireRecoveryFiles(
     workspace: string,
@@ -114,7 +110,7 @@ export function recovery({
   workspaceOf,
   refresh,
   notify,
-  adminRecoveryNotice,
+  noticesFor,
   expireRecoveryFiles,
 }: Deps) {
   // ---------- 復原政策 ----------
@@ -514,12 +510,7 @@ export function recovery({
             [at, me.id, info.purgeAt, clearId, workspace, project],
           ],
           acknowledge("clear_id", clearId, at),
-          await adminRecoveryNotice(
-            me,
-            project,
-            "project_messages_cleared",
-            at,
-          ),
+          ...(await noticesFor(me, project, "project_messages_cleared", at)),
           ...(info.recoveryDays === 0
             ? purgeMessages(workspace, at, "clear_id = ?", [clearId])
             : []),

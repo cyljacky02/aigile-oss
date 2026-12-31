@@ -4,11 +4,10 @@ import { ApiError, invalid } from './api.ts';
 import { auditLog } from './audit-log.ts';
 import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
-import { toolDef, toolKeys, toolLabel } from './agent-tools.js';
+import { toolDef } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
 import { registerWorkflow } from './workflow.js';
 import { startLine } from './start-line.js';
-import { FLOW_TEMPLATE_IDS, buildSet } from './flow-templates.js';
 import { forceStop } from './force-stop.ts';
 import * as cardState from './card-state.js';
 import { registerProjectApprovalRules } from './project-approval-rules.js';
@@ -28,14 +27,17 @@ import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
 import { registerLogin } from './login.js';
-import { CODE_RE, LEGACY_SLUGS, projectCodes, workspaceActivationMatches } from './workspace-activation.js';
+import { projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
 import { KEYISH } from './skill-package.ts';
 import { skillLibrary } from './skills.ts'; // 角色技能庫
-import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
-import { defaultColumns, insertColumns, projectBoard as openProjectBoard, readColumns } from './project-board.ts';
-import { autoSlug, freeSlug, projectNames, readSlug, slugTaken } from './project-names.ts';
+import { joinRequests } from './join.ts'; // 申請加入專案
+import { projectBoard as openProjectBoard, readColumns } from './project-board.ts';
+import { adminNotices } from './admin-notices.ts';
+import { projectLifecycle } from './project-lifecycle.ts';
+import { freeSlug, projectNames } from './project-names.ts';
+import { projectPurge } from './project-purge.ts';
 import { projectRepositories } from './project-repositories.ts';
 import { projectSettings, readProjectName } from './project-settings.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
@@ -56,22 +58,21 @@ import { registerUpdateCheck, UPDATE_REPO } from './update.js'; // 管理頁「�
 import { registerDemo } from './demo.js'; // 示範資料
 import { dbBlockCounter } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
-import { isBrief, slimMe } from './slim.js';
-import { hashPassword, verifyPassword, normUsername } from './password.js';
+import { hashPassword, normUsername } from './password.js';
 import { databaseError, openOrm } from './db/client.ts';
 import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
-import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
+import { registerThemeAi } from './theme-ai.js';
 import { aiMemory } from './ai-memory.ts';
-import { aiGrants, ALWAYS_ASK, NEVER_GRANT } from './ai-grants.ts';
+import { aiGrants, NEVER_GRANT } from './ai-grants.ts';
 import { aiOnboarding, OPEN_SETUP_ROUTES } from './ai-onboarding.ts';
 import { aiToolSettings, toolOf } from './ai-tool-settings.ts';
 import { DEFAULT_NAME as DEFAULT_GROUP_NAME, groupSettings, OPEN_GROUP_ROUTES } from './group-settings.ts';
 import { isSetupPending, myProfile } from './my-profile.ts';
 import { platformSettings } from './platform-settings.ts';
 import { myAis } from './my-ais.ts';
-import { aiPresence, HEARTBEATS, runtimeKey } from './ai-presence.ts';
+import { aiPresence, HEARTBEATS } from './ai-presence.ts';
 import { aiReconnect } from './ai-reconnect.ts';
 import { inbox } from './inbox.ts';
 import { teamStatus } from './team-status.ts';
@@ -406,8 +407,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
         ['INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', [id, at, 'system', '新站第一次啟動，系統自動建立']]];
       if (await workspaceActivationMatches(db, workspaceDeployment?.claimActivation)) {
         const slug = freeSlug('main', await namesApi.usedSlugs(null));
-        const held = await db.all("SELECT value FROM project_identity_claims WHERE kind = 'code'");
-        const code = projectCodes([{ id }], {}, { [id]: slug }, Object.fromEntries(held.map(({ value }) => [value, true])))[id];
+        const code = await namesApi.newCode(id, slug);
         initial.push(namesApi.claim('slug', slug, id), namesApi.claim('slug', id.toLowerCase(), id), namesApi.claim('code', code, id),
           ['INSERT INTO app_settings (key, value) VALUES (?, ?), (?, ?)', ['slug:' + id, slug, 'pcode:' + id, code]]);
         await withClaimWrite(() => db.batch(initial));
@@ -1240,7 +1240,6 @@ ${ending}`;
   }
   const leaderProjectsOf = (id, map = leadersMap) => Object.keys(map).filter(pj => (map[pj] || []).includes(id) && PROJECTS.includes(pj));
   // 人類在每個專案各自的角色（AI 角色、跨專案角色不變）。沒有紀錄＝「未設定」
-  const ROLE_CHOICES = ['PO', 'PG', 'UX', 'QA', 'BA', 'SM', 'Sponsor', 'BU'];
   let projRoles = {}, projRolesAt = 0;
   async function loadProjectRoles(force = false) {
     if (!force && (Date.now() - projRolesAt < 10_000 || (projRolesAt && changedByOther('access')))) return projRoles;
@@ -1785,8 +1784,9 @@ ${ending}`;
     if (!adminOf.is(people, me) && !leaderProjectsOf(me.id).includes(id)) throw new ApiError(403, 'NOT_ADMIN', denied(row.name));
     return row;
   }
+  const saveProject = (workspace, changes) => withClaimWrite(() => recovery.together(workspace, changes));
   const namesApi = projectNames({ orm, readJson, nowIso, requireAdmin, loadProjects: () => loadProjects(true), invalidateProjects, rows: () => projectRows, codes: () => ({ current: projCodes, former: oldCodes }), workspaceOf,
-    saveAll: (workspace, changes) => withClaimWrite(() => recovery.together(workspace, changes)), respond: ctx => projectsApi.respond(ctx) });
+    mustFixCodes: !!workspaceDeployment?.claimActivation, saveAll: saveProject, respond: ctx => projectsApi.respond(ctx) });
   const reposApi = projectRepositories({ orm, readJson, nowIso, getJson, setJson, openForLead, projectsOf, record: (...args) => projectsApi.record(...args),
     encrypt: text => cloudApi.encryptSecret(text), decrypt: text => cloudApi.decryptSecret(text), respond: ctx => projectsApi.respond(ctx) });
   const projectsApi = projectSettings({ orm, readJson, nowIso, setJson, requireHuman, requireAdmin, requireAdminOrLeader, openToManage: (ctx, me, id) => projectAccess(ctx, me, id, true), openForLead, canManage: canManageProject,
@@ -1810,73 +1810,19 @@ ${ending}`;
   const groupApi = groupSettings({ orm, readJson, nowIso, requireAdmin, defaults: { openJoin: OPEN_JOIN, roomCode: ROOM_CODE }, live, onRename: () => { pageName = { at: 0, name: null }; } }); // 網頁上的群組名立刻換新
   const toolsApi = aiToolSettings({ readJson, getJson, setJson, requireAdmin, requireHuman, record: groupApi.record });
   for (const { routes } of [profileApi, groupApi, toolsApi]) api.route('/', routes);
-  async function createProject(ctx, me, body, approval = null) {
-    if (!approval) await workspaceApi.requireCreate(ctx, me);
-    const name = readProjectName(body.name);
-    const visibility = readVisibility(body.visibility ?? 'review');
-    const columns = body.statuses === undefined ? defaultColumns : readColumns(body.statuses);
-    await loadProjects(true);
-    if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceOf(me) && r.name === name)) throw new ApiError(409, 'NAME_TAKEN', '已有同名的專案');
-    let code = body.code ? namesApi.readCode(body.code, null) : null;
-    const used = await namesApi.usedSlugs(null), rawSlug = String(body.slug ?? '').trim();
-    const slug = rawSlug ? readSlug(rawSlug, name, used) : autoSlug(name, used); // 網址英文名選填，跟引導同一套規則
-    if (used.has(slug)) throw slugTaken(slug, used);
-    const id = randId('prj'), at = nowIso();
-    if (!code && workspaceDeployment?.claimActivation) {
-      const held = await db.all("SELECT value FROM project_identity_claims WHERE kind = 'code'");
-      const reserved = Object.fromEntries(held.map(({ value }) => [value, true]));
-      code = projectCodes([{ id }], {}, { [id]: slug }, reserved)[id];
-    }
-    await loadCrossRoles();
-    const stmts = [['INSERT INTO projects (id, name, archived, created_by, created_at, workspace_id, visibility) VALUES (?,?,0,?,?,?,?)', [id, name, me.id, at, workspaceOf(me), visibility]], projEvent(id, me.id, `${me.name} 建立專案`, at),
-      ...insertColumns(id, columns),
-      ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['slug:' + id, slug]]];
-    if (code) stmts.push(["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['pcode:' + id, code]]);
-    // PLAT-662：畫面建專案時帶 flowTemplates，就直接套新版流程（開關打開、流程存好），不用再開試用開關；API 不帶就維持原樣
-    if (body.flowTemplates !== undefined) {
-      if (!Array.isArray(body.flowTemplates) || !body.flowTemplates.every(x => FLOW_TEMPLATE_IDS.includes(x))) throw invalid('flowTemplates 要選 ' + FLOW_TEMPLATE_IDS.join('、'));
-      const { flows } = buildSet(body.flowTemplates, { roles: new Set(ROLES.map(r => r.key)) });
-      if (flows.length) {
-        const definition = { project: id, revision: 1, mode: 'configured', flows, repositories: [], reviewUpgraded: true };
-        const upsert = 'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
-        stmts.push([upsert, ['workflow:' + id, JSON.stringify({ definition, retired: [], changeId: randId('wf') })]],
-          [upsert, ['flowV2:' + id, JSON.stringify({ on: true, by: me.id, at })]]);
-      }
-    }
-    stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('slug', ?, ?)", [slug, id]]);
-    if (code) stmts.push(["INSERT INTO project_identity_claims (kind, value, project_id) VALUES ('code', ?, ?)", [code, id]]);
-    // 新專案只含建立者＋目前的跨專案角色（不一定是 PO、SM，可在成員與權限開關）；其他人由管理員在專案成員勾選加入
-    const workspace = workspaceOf(me);
-    const scopedCross = workspace === 'default' ? null : await workspaceCrossIds(workspace);
-    for (const p of (await peopleMap(ctx)).values()) {
-      const autoJoin = visibility !== 'private' && (scopedCross ? scopedCross.has(p.id)
-        : workspaceOf(p) === workspace && !p.workspace_removed_at && crossRole(p));
-      if (p.kind === 'system' || p.status !== 'active' || !(p.id === me.id || autoJoin)) continue;
-      stmts.push(['UPDATE participants SET projects = ?, updated_at = ? WHERE id = ?', [[...listOf(p), id].join(','), at, p.id]]);
-    }
-    if (approval || !workspaceAdmin(me)) {
-      const leaders = await loadLeaders(true);
-      stmts.push(["INSERT INTO app_settings (key, value) VALUES ('project_leaders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [JSON.stringify({ ...leaders, [id]: [me.id] })]]);
-    }
-    if (approval) {
-      const { request, reviewer, authority } = approval, ws = workspaceOf(reviewer);
-      const condition = "id = ? AND workspace_id = ? AND requester_id = ? AND status = 'pending'";
-      const args = [request.id, ws, me.id];
-      stmts.unshift(recovery.assertEvent(`EXISTS (SELECT 1 FROM project_creation_requests WHERE ${condition}) AND ${authority.condition}`, [...args, ...authority.args],
-        recovery.event(reviewer, 'project.creation_approve', request.id, id, {}, at)));
-      stmts.push([`UPDATE project_creation_requests SET status = 'approved', decided_by = ?, decided_at = ?, project_id = ? WHERE ${condition}`, [reviewer.id, at, id, ...args]]);
-    }
-    try { await withClaimWrite(() => recovery.together(workspaceOf(me), stmts)); }
-    catch (error) {
-      if (error.code === '23505' || /unique constraint/i.test(error.message)) throw new ApiError(409, 'PROJECT_IDENTITY_TAKEN', '專案代號或網址已有人使用');
-      throw error;
-    }
-    leadersAt = 0;
-    invalidatePeople(); invalidateProjects();
-    return { __status: 201, ...await projectsApi.respond({ ...ctx, viewer: { ...me, projects: [...joinedList(me), id].join(',') } }), id };
-  }
-  route('POST', '/api/projects', async ({ ctx, me, req }) => createProject(ctx, me, await readJson(req)));
+  // ---------- 專案的一生 ----------
+  const noticesFor = adminNotices({ orm, randId, workspaceOf, canDiscover: (project, person, workspace) => projectDiscoverable(project, { ...person, selectedWorkspaceId: workspace }) });
+  const purgeApi = projectPurge({ orm, nowIso, docStorage, recovery: () => recovery, withWorkspaceWrite, invalidateProjects });
+  const lifecycleApi = projectLifecycle({ orm, readJson, randId, nowIso, requireCreate: (...args) => workspaceApi.requireCreate(...args), requireAdmin, requireAdminOrLeader, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin,
+    requireDiscoverable, canDiscover: projectDiscoverable, loadProjects: () => loadProjects(true), invalidateProjects, invalidatePeople, rows: () => projectRows, peopleMap, workspaceOf, listOf, joinedList,
+    crossMembers: async workspace => {
+      await loadCrossRoles();
+      const scoped = workspace === 'default' ? null : await workspaceCrossIds(workspace);
+      return p => (scoped ? scoped.has(p.id) : workspaceOf(p) === workspace && !p.workspace_removed_at && crossRole(p));
+    },
+    readLeaders: () => loadLeaders(true), forgetLeaders: () => { leadersAt = 0; }, names: namesApi, saveAll: saveProject, recovery: () => recovery, noticesFor, purgeNow: purgeApi.purgeNow,
+    removeFiles: (workspace, id) => filesApi.cleanPurged(workspace, 'project', id), respond: ctx => projectsApi.respond(ctx) });
+  api.route('/', lifecycleApi.routes);
 
   // ---------- 私訊自己的 AI、頭像、專案自訂角色 ----------
   // 誰能管理專案的角色：群組管理員、該專案 leader
@@ -1920,218 +1866,6 @@ ${ending}`;
     return new Map([...bySeq].filter(([, seq]) => rows.has(seq)).map(([id, seq]) => [id, { status: rows.get(seq).status, cardId: pubNo(rows.get(seq)) }]));
   }
 
-  route('POST', '/api/projects/:id/archive', async ({ ctx, me, params }) => {
-    await requireAdminOrLeader(ctx, me, params.id, '封存專案');
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    if (row.archived) return projectsApi.respond(ctx);
-    if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
-    const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
-    if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
-    await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
-    invalidateProjects();
-    return projectsApi.respond(ctx);
-  });
-  route('POST', '/api/projects/:id/unarchive', async ({ ctx, me, params }) => {
-    await requireAdminOrLeader(ctx, me, params.id, '還原專案');
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    if (row.archived) {
-      await db.batch([['UPDATE projects SET archived = 0 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 還原專案`, nowIso())]);
-      invalidateProjects();
-    }
-    return projectsApi.respond(ctx);
-  });
-  // 封存專案先進復原區，期滿後排程清除內容並保留流程引用。
-  const DEL_LOG = 'pdel:'; // 全站紀錄：app_settings 的 pdel:<時間>:<專案 id>（專案事件會跟著刪掉，所以另外記）
-  async function deletableProject(ctx, me, id) {
-    await requireAdmin(ctx, me);
-    await loadProjects(true);
-    const row = requireDiscoverable(projectRows.find(r => r.id === id), me);
-    if (!row.archived) throw new ApiError(409, 'NOT_ARCHIVED', '要先封存才能永久刪除');
-    const blockers = [];
-    const people = [...(await peopleMap(ctx)).values()].filter(p => p.kind !== 'system');
-    const onlyHere = people.filter(p => p.kind === 'ai' && p.status !== 'deleted' && listOf(p).length === 1 && listOf(p)[0] === row.id);
-    return { row, people, blockers, onlyHere };
-  }
-  async function projectFootprint(id) {
-    const n = async (sql, ...a) => (await db.get(sql, ...a))?.n || 0;
-    return {
-      messages: await n('SELECT COUNT(*) AS n FROM messages WHERE project = ?', id),
-      cards: await n('SELECT COUNT(*) AS n FROM cards WHERE project = ?', id),
-      docs: await n('SELECT COUNT(*) AS n FROM docs WHERE project = ? AND deleted_at IS NULL', id),
-      files: await n('SELECT COUNT(*) AS n FROM files WHERE deleted_at IS NULL AND (message_id IN (SELECT id FROM messages WHERE project = ?) OR id IN (SELECT file_id FROM messages WHERE project = ? AND file_id IS NOT NULL))', id, id),
-      skills: await n("SELECT COUNT(DISTINCT name) AS n FROM skills WHERE project = ? AND status != 'removed'", id),
-    };
-  }
-  async function adminRecoveryNotice(me, projectId, kind, at) {
-    const workspace = workspaceOf(me);
-    const project = await db.get('SELECT * FROM projects WHERE id = ? AND workspace_id = ?', projectId, workspace);
-    const active = "p.kind = 'human' AND p.status = 'active' AND p.id <> ?";
-    const admins = workspace === 'default'
-      ? await db.all(`SELECT p.* FROM participants p WHERE ${active} AND p.workspace_id = 'default' AND p.workspace_removed_at IS NULL
-        AND (p.is_admin = 1 OR p.platform_role = 'admin')`, me.id)
-      : await db.all(`SELECT p.* FROM participants p JOIN workspace_members m ON m.participant_id = p.id
-        WHERE ${active} AND m.workspace_id = ? AND m.role = 'admin'`, me.id, workspace);
-    const recipients = admins.filter(person => projectDiscoverable(project, { ...person, selectedWorkspaceId: workspace })).map(person => person.id);
-    return [`INSERT INTO account_notices (id, participant_id, kind, detail, created_at)
-      SELECT ? || p.id, p.id, ?, ?, ? FROM participants p WHERE p.id = ANY(?)`,
-    [randId('ntc') + '_', kind, project?.name.slice(0, 200) || '', Date.parse(at), recipients]];
-  }
-  route('GET', '/api/projects/:id/delete-preview', async ({ ctx, me, params }) => {
-    const { row, people, blockers, onlyHere } = await deletableProject(ctx, me, params.id);
-    const members = people.filter(p => p.status === 'active' && listOf(p).includes(row.id) && !onlyHere.includes(p)).length;
-    const { days, purgeAt } = await recovery.timing(workspaceOf(me));
-    return { projectId: row.id, name: row.name, counts: { ...(await projectFootprint(row.id)), members },
-      aisToDelete: onlyHere.map(p => p.name), blockers, recoveryDays: days, purgeAt };
-  });
-  route('POST', '/api/projects/:id/delete', async ({ ctx, me, req, params }) => {
-    const { row, blockers, onlyHere } = await deletableProject(ctx, me, params.id);
-    const body = await readJson(req);
-    if (String(body.confirmName ?? '').trim() !== row.name) throw invalid(`請輸入專案名稱「${row.name}」確認`);
-    if (blockers.length) throw new ApiError(409, 'DELETE_BLOCKED', blockers.join('、'));
-    await login.requireReauth(me);
-    const workspace = workspaceOf(row), { at, days, purgeAt } = await recovery.timing(workspace);
-    const paused = onlyHere.filter(p => p.status === 'active').map(p => p.id), id = row.id;
-    const counts = await projectFootprint(id);
-    await recovery.adminWrite(me, recovery.event(me, 'project.delete', id, id, { days, purgeAt, counts }, at), [
-      ['UPDATE projects SET deleted_at = ?, deleted_by = ?, purge_at = ?, paused_ais = ? WHERE id = ? AND deleted_at IS NULL',
-        [at, me.id, purgeAt, JSON.stringify(paused), id]],
-      ["UPDATE participants SET status = 'paused', updated_at = ? WHERE status = 'active' AND id = ANY(?)",
-        [at, paused]],
-      ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND message_id IN (SELECT id FROM messages WHERE project = ?)",
-        [at, id]],
-      await adminRecoveryNotice(me, id, 'project_deleted', at),
-      projEvent(id, me.id, `${me.name} 將封存專案移入復原區`, at),
-    ], { condition: 'EXISTS (SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND archived = 1 AND deleted_at IS NULL)',
-      args: [id, workspace] });
-    invalidatePeople(); invalidateProjects();
-    const purged = days === 0 && !!await purgeExpiredProject({ ...row, deleted_at: at, purge_at: purgeAt }).catch(logProjectPurgeError);
-    if (purged) await filesApi.cleanPurged(workspace, 'project', id);
-    return { ok: true, projectId: id, purgeAt, recoveryDays: days, counts, purged };
-  });
-  function logProjectPurgeError(error) {
-    console.error('project purge failed:', error.code || error.name);
-    return 0;
-  }
-  async function purgeExpiredProject(row) {
-    const at = nowIso(), id = row.id, workspace = workspaceOf(row);
-    const due = 'id = ? AND workspace_id = ? AND deleted_at = ? AND purge_at <= ? AND purged_at IS NULL';
-    const values = [id, workspace, row.deleted_at, at];
-    if (!await db.get(`SELECT 1 FROM projects WHERE ${due}`, ...values)) return 0;
-    // The recovery deadline has passed. Keep metadata until object deletion succeeds so maintenance can retry.
-    const docs = await db.all('SELECT id FROM docs WHERE project = ? AND deleted_at IS NULL ORDER BY id LIMIT 100', id);
-    if (docs.length && !docStorage) throw new Error('project document storage unavailable');
-    for (const doc of docs) {
-      await docStorage.delete(`docs/${doc.id}`);
-      await db.run('UPDATE docs SET deleted_at = ? WHERE project = ? AND id = ? AND deleted_at IS NULL', at, id, doc.id);
-    }
-    if (docs.length === 100) return 0;
-
-    try {
-      await recovery.together(workspace, [
-        recovery.assertEvent(`EXISTS (SELECT 1 FROM projects WHERE ${due})`, values,
-          recovery.event(null, 'project.purge', id, id, {}, at, workspace)),
-        [`UPDATE messages SET deleted_at = COALESCE(deleted_at, ?), purge_at = ?
-          WHERE workspace_id = ? AND project = ? AND purged_at IS NULL`, [at, at, workspace, id]],
-        ...recovery.purgeMessages(workspace, at, 'project = ?', [id], false),
-        // Keep IDs used by replies, approvals, decisions, reviews, board history and parent/child relationships.
-        [`UPDATE cards SET title = '已刪除', reason = '', next = '', blocker = '', criteria = '', question = '', recommendation = '',
-          options = '', impact = '', after_next = '', decision_note = ''
-          WHERE project = ? AND parent_seq IS NULL AND NOT EXISTS (SELECT 1 FROM cards child WHERE child.parent_seq = cards.seq)
-          AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.project = cards.project
-            AND EXISTS (SELECT 1 FROM json_array_elements_text(b.content::json -> 'cards') AS j(value) WHERE value ILIKE '%-' || CAST(cards.proj_no AS TEXT)))
-          AND NOT EXISTS (SELECT 1 FROM batch_versions v JOIN batches b ON b.id = v.batch_id WHERE b.project = cards.project
-            AND EXISTS (SELECT 1 FROM json_array_elements_text(v.content::json -> 'cards') AS j(value) WHERE value ILIKE '%-' || CAST(cards.proj_no AS TEXT)))
-          AND NOT EXISTS (SELECT 1 FROM card_msgs cm JOIN approvals a ON a.message_id = cm.message_id WHERE cm.card_seq = cards.seq)
-          AND NOT EXISTS (SELECT 1 FROM card_reviews r WHERE r.card_seq = cards.seq)
-          AND NOT EXISTS (SELECT 1 FROM card_flows f WHERE f.card_seq = cards.seq)
-          AND decision_at IS NULL`, [id]],
-        [`UPDATE docs SET folder_id = NULL, name = '已刪除', sha256 = '', size = 0, deleted_at = COALESCE(deleted_at, ?)
-          WHERE project = ? AND EXISTS (SELECT 1 FROM card_attachments a WHERE a.doc_id = docs.id)`, [at, id]],
-        ['DELETE FROM docs WHERE project = ? AND NOT EXISTS (SELECT 1 FROM card_attachments a WHERE a.doc_id = docs.id)', [id]],
-        ['DELETE FROM skill_allows WHERE skill_id IN (SELECT id FROM skills WHERE project = ?)', [id]],
-        ['DELETE FROM skill_installs WHERE skill_id IN (SELECT id FROM skills WHERE project = ?)', [id]],
-        ["UPDATE notifications SET status = 'acked', acked_at = ? WHERE status = 'pending' AND message_id IN (SELECT id FROM dms WHERE project = ?)", [at, id]],
-        ...['kb_chunks', 'kb_pages', 'doc_folders', 'skills', 'skill_uses', 'project_preferences', 'project_descriptions', 'dms', 'join_requests']
-          .map(table => [`DELETE FROM ${table} WHERE project = ?`, [id]]),
-        ['DELETE FROM project_events WHERE project_id = ?', [id]],
-        ['DELETE FROM project_identity_claims WHERE project_id = ?', [id]],
-        [`UPDATE projects SET purged_at = ?, paused_ais = NULL WHERE ${due}`, [at, ...values]],
-      ]);
-    } catch (error) {
-      if (error.code === 'RECOVERY_CHANGED' && (await db.get('SELECT purged_at FROM projects WHERE id = ?', id))?.purged_at) return 0;
-      throw error;
-    }
-    invalidateProjects();
-    return 1;
-  }
-  async function expireProjects(includeSecondary) {
-    const rows = await db.all(`SELECT * FROM projects WHERE deleted_at IS NOT NULL AND purged_at IS NULL AND purge_at <= ?
-      ${includeSecondary ? '' : "AND workspace_id = 'default'"}
-      ORDER BY purge_at, id LIMIT 15`, nowIso());
-    let count = 0;
-    for (const row of rows) count += await withWorkspaceWrite(workspaceOf(row), () => purgeExpiredProject(row)).catch(logProjectPurgeError);
-    return count;
-  }
-  route('GET', '/api/projects/deleted', async ({ ctx, me, url }) => {
-    await requireAdmin(ctx, me, '查看可復原專案');
-    const expired = url.searchParams.get('expired') === '1';
-    const window = expired ? 'purge_at <= ?' : 'purge_at > ?';
-    const items = (await db.all(`SELECT * FROM projects WHERE workspace_id = ? AND deleted_at IS NOT NULL
-      AND purged_at IS NULL AND ${window} ORDER BY deleted_at DESC`, workspaceOf(me), nowIso()))
-      .filter(row => projectDiscoverable(row, me)).map(row => ({
-        id: row.id, projectId: row.id, name: row.name, deletedAt: row.deleted_at, deletedBy: row.deleted_by, purgeAt: row.purge_at, canRestore: !expired,
-      }));
-    return { items };
-  });
-  route('GET', '/api/projects/:id/purge-preview', async ({ ctx, me, params }) => {
-    await requireAdmin(ctx, me, '預覽已到期的專案');
-    const project = requireDiscoverable(await db.get('SELECT * FROM projects WHERE id = ?', params.id), me);
-    if (project.purged_at) throw new ApiError(410, 'PROJECT_PURGED', '專案已清除');
-    if (!project.deleted_at || !project.purge_at || project.purge_at > nowIso()) {
-      throw new ApiError(409, 'RECOVERY_ACTIVE', '專案尚未超過復原期限');
-    }
-    const id = project.id;
-    const counts = await projectFootprint(id);
-    const evidence = await db.get(`SELECT
-      (SELECT COUNT(*) FROM batches WHERE project = ?) AS batches,
-      (SELECT COUNT(*) FROM approvals WHERE project = ?) AS approvals,
-      (SELECT COUNT(*) FROM card_reviews WHERE project = ?) AS reviews,
-      (SELECT COUNT(*) FROM decision_resolutions d JOIN messages m ON m.id = d.message_id WHERE m.project = ?) AS decisions,
-      (SELECT COUNT(*) FROM cards WHERE project = ? AND parent_seq IS NOT NULL) AS child_cards,
-      (SELECT COUNT(*) FROM audit_log WHERE workspace_id = ? AND project = ?) AS audit_events`,
-    id, id, id, id, id, workspaceOf(me), id);
-    const { child_cards: childCards, audit_events: auditEvents, ...records } = evidence;
-    return { projectId: id, name: project.name, expiredAt: project.purge_at, retentionMode: 'scheduled', counts,
-      evidence: { ...records, childCards, auditEvents } };
-  });
-  route('POST', '/api/projects/:id/restore', async ({ ctx, me, params }) => {
-    await requireAdmin(ctx, me, '復原專案');
-    const row = requireDiscoverable(await db.get('SELECT * FROM projects WHERE id = ?', params.id), me);
-    if (!row.deleted_at) throw new ApiError(409, 'NOT_DELETED', '專案沒有被移入復原區');
-    const at = nowIso();
-    if (!row.purge_at || row.purge_at <= at) throw new ApiError(409, 'RECOVERY_EXPIRED', '專案復原期限已過');
-    const ids = JSON.parse(row.paused_ais || '[]');
-    const condition = 'id = ? AND deleted_at = ? AND purge_at > ?';
-    const args = [row.id, row.deleted_at, at];
-    await recovery.adminWrite(me, recovery.event(me, 'project.restore', row.id, row.id, {}, at), [
-      [`UPDATE projects SET deleted_at = NULL, deleted_by = NULL, purge_at = NULL, paused_ais = NULL, archived = 1 WHERE ${condition}`, args],
-      ["UPDATE participants SET status = 'active', updated_at = ? WHERE status = 'paused' AND id = ANY(?)", [at, ids]],
-      projEvent(row.id, me.id, `${me.name} 復原專案至封存`, at),
-    ], { condition: `EXISTS (SELECT 1 FROM projects WHERE ${condition})`, args });
-    invalidateProjects(); invalidatePeople();
-    return { ok: true, projectId: row.id, archived: true };
-  });
-  route('GET', '/api/project-deletions', async ({ ctx, me }) => {
-    await requireAdmin(ctx, me);
-    if (workspaceOf(me) !== 'default') return { items: [] };
-    const rows = await db.all("SELECT value FROM app_settings WHERE key >= ? AND key < ? ORDER BY key DESC LIMIT 50", DEL_LOG, 'pdel;');
-    const items = rows.map(r => { try { return JSON.parse(r.value); } catch { return null; } }).filter(Boolean);
-    return { items };
-  });
   // ---------- AI 的工作記憶和上線狀態 ----------
   const memoryApi = aiMemory({ orm, readBody, nowIso, peopleMap, projectsOf, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), invalidateTeam });
   const presenceApi = aiPresence({ orm, readJson, nowIso, getJson, setJson, peopleMap, projectsOf, PROJECTS, direct: directApi, invalidateTeam,
@@ -2519,12 +2253,12 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject,
+    event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject: lifecycleApi.create,
     notify: notifyProjectRequests });
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
     requireReauth: login.requireReauth, projectAccess, canSeeMessage: access.canSee, serializeMessage: messageView.view, randId, nowIso, refresh: invalidateTeam,
-    adminRecoveryNotice, expireRecoveryFiles: filesApi.cleanPurged,
+    noticesFor, expireRecoveryFiles: filesApi.cleanPurged,
     isAdmin: async (ctx, me) => {
       if (workspaceOf(me) !== 'default') return workspaceAdmin(me);
       const caller = (await peopleMap(ctx)).get(me.id);
@@ -2777,7 +2511,7 @@ ${ending}`;
       const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
       const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
       const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
-      return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(filesApi.cleanExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
+      return { projectsPurged: await step(() => purgeApi.purgeExpired(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(filesApi.cleanExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
     proposalsExpired: await avatarsApi.expireProposals().catch(() => 0),
     pendingAutoAcked: await step(autoAckPending).catch(() => 0),
     flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),

@@ -110,6 +110,13 @@ try {
   const { delete: erase } = docs; docs.delete = async () => { throw new Error('storage down'); };
   await kit.runScheduled(); await inventory('storage down'); docs.delete = erase;
   await kit.runScheduled(); await inventory('purged'); await saved('purged');
+  // 清掉就救不回來，所以留下什麼要寫死：有紀錄用到的卡片、別的專案的東西
+  const titles = new Map((await db.all('SELECT seq, title FROM cards')).map(row => [row.seq, row.title]));
+  assert.equal(titles.get(plain), '已刪除');
+  for (const [what, seq] of Object.entries({ parent, child, reviewed, flowed, decided, linked, batched, oldBatch, kept })) assert.notEqual(titles.get(seq), '已刪除', `卡片要留著：${what}`);
+  assert.deepEqual((await db.all('SELECT id, name FROM docs ORDER BY id')).map(row => [row.id, row.name]), [['doc_attached', '已刪除'], ['doc_kept', 'kept']]);
+  assert.deepEqual([...docs.map.keys()], ['docs/doc_kept']);
+  for (const table of ['kb_chunks', 'kb_pages', 'doc_folders', 'skills', 'dms', 'join_requests']) assert.deepEqual((await db.all(`SELECT DISTINCT project FROM ${table}`)).map(row => row.project), [A], `${table} 只清這個專案的`);
   await kit.runScheduled(); await inventory('purged again');
   await preview(target, 'purge-preview'); await act(target, 'restore'); await call(admin, '/api/projects/deleted?expired=1');
   await create({ name: 'Plain', slug: 'plain' }); // 名稱和網址可以再用
@@ -119,6 +126,15 @@ try {
   await db.run("INSERT INTO docs (id, project, name, ext, mime, size, sha256, uploader_id, created_at, updated_at) SELECT 'doc_many' || g, ?, 'd' || g, 'md', 'text/markdown', 1, 'x', ?, ?, ? FROM generate_series(1, 100) g", id.Open, admin.id, AT, AT);
   await ok(admin, `/api/projects/${id.Open}/delete`, 'POST', { confirmName: 'Open' }); await db.run('UPDATE projects SET purge_at = ? WHERE id = ?', AT, id.Open);
   for (const round of [1, 2]) { await kit.runScheduled(); note(`many docs, round ${round}`, { projects: await projects(), docs: await db.all('SELECT deleted_at IS NOT NULL AS deleted, COUNT(*) AS n FROM docs WHERE project = ? GROUP BY 1', id.Open) }); }
+
+  // 清前一個專案時，後一個剛好復原又重新刪除：期限重算，文件不能清
+  const doc = (name, project) => add('docs', { id: `doc_${name}`, project, name, ext: 'md', mime: 'text/markdown', size: 1, sha256: 'x', uploader_id: admin.id, created_at: AT, updated_at: AT }).then(() => docs.put(`docs/doc_${name}`, new Uint8Array([1])));
+  const first = id['中文專案'], later = id['Flow 2'], NEXT = new Date(Date.now() + 1e9).toISOString();
+  for (const [project, confirmName, name] of [[first, '中文專案', 'first'], [later, 'Flow 2', 'later']]) { await ok(admin, `/api/projects/${project}/archive`, 'POST'); await doc(name, project); await ok(admin, `/api/projects/${project}/delete`, 'POST', { confirmName }); }
+  await db.run('UPDATE projects SET purge_at = ? WHERE id = ?', AT, first); await db.run('UPDATE projects SET purge_at = ? WHERE id = ?', '2026-01-02T00:00:00.000Z', later);
+  docs.delete = async key => { await erase(key); if (key === 'docs/doc_first') await db.run('UPDATE projects SET deleted_at = ?, purge_at = ? WHERE id = ?', new Date().toISOString(), NEXT, later); };
+  await kit.runScheduled(); docs.delete = erase;
+  assert.deepEqual([...docs.map.keys()], ['docs/doc_kept', 'docs/doc_later']); note('deleted again while purging', await projects());
 
   // 復原期 0 天：刪除當下就清掉。私人專案的通知不發給看不到的管理員
   await ok(admin, '/api/platform/settings', 'PUT', { recoveryDays: 0 });
