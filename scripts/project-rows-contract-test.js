@@ -12,13 +12,14 @@ import { openTestDb } from './test-db.js';
 
 const A = '預設專案', B = '第二專案', config = { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' };
 const textOf = sql => String(sql.text ?? sql).replaceAll('"', '');
-/** 另一台伺服器，並數它讀了幾次專案表、幾次版本記號 */
+/** 另一台伺服器，並數它讀了幾次專案表、幾次版本記號。after：每一句查詢做完之後要做的事 */
 function server(db) {
   const reads = { rows: 0, version: 0 };
-  const count = (sql, args) => { const text = textOf(sql); if (/^\s*select .* from projects where (projects\.)?deleted_at is null\b/i.test(text)) reads.rows++; if (/^\s*select/i.test(text) && (/'projects_ver'/.test(text) || JSON.stringify(args).includes('projects_ver'))) reads.version++; };
-  const spy = { ...db, get: (sql, ...args) => { count(sql, args); return db.get(sql, ...args); }, all: (sql, ...args) => { count(sql, args); return db.all(sql, ...args); }, query: (sql, args) => { count(sql, args ?? []); return db.query(sql, args); } };
+  const count = (sql, args) => { const text = textOf(sql); if (/^\s*select .* from projects where \(?(projects\.)?deleted_at is null\b/i.test(text)) reads.rows++; if (/^\s*select/i.test(text) && (/'projects_ver'/.test(text) || JSON.stringify(args).includes('projects_ver'))) reads.version++; };
+  const hook = { after: null }, spied = method => async (sql, ...args) => { count(sql, args); const result = await db[method](sql, ...args); await hook.after?.(textOf(sql)); return result; };
+  const spy = { ...db, get: spied('get'), all: spied('all'), query: spied('query') };
   const call = appCaller(createApp({ db: spy, storage: dbStorage(db), docText: '', config }));
-  return { call, async reads(work) { Object.assign(reads, { rows: 0, version: 0 }); await work(); return [reads.rows, reads.version]; } };
+  return { call, hook, async reads(work) { Object.assign(reads, { rows: 0, version: 0 }); await work(); return [reads.rows, reads.version]; } };
 }
 const { now } = Date; let ahead = 0; Date.now = () => now() + ahead; const later = ms => { ahead += ms; };
 
@@ -62,6 +63,19 @@ try {
   const moved = await call(boss, `/api/cards/${second.legacyId}`, 'PATCH', { project: B, version: (await read(second.legacyId)).body.version }); assert.equal(moved.status, 200); await found([second.cardId, second.cardId.replace(code, 'NEWA'), second.legacyId, (await read(second.legacyId)).body.cardId], 'Second Second Second Second');
   // 沒有設代號的專案，代號從網址英文名來；重複時往後排
   for (const [name, slug] of [['Mobile', 'mobile-app'], ['Mobile 2', 'mobile-api'], ['Short', 'x1'], ['Digits', '12345']]) await ok(boss, '/api/projects', 'POST', { name, slug }); assert.deepEqual((await ok(boss, '/api/projects')).items.map(({ code: own, slug }) => `${own} ${slug}`), ['NEWA other-name', 'GONE second', 'MOBI mobile-app', 'MOBIA mobile-api', 'PJE x1', 'PJF 12345']);
+  // ---------- 同一台伺服器，讀和改交錯 ----------
+  const { call: here, hook } = server(db), seen = async id => (await here(boss.token, `/api/cards/${first.cardId.replace(code, id)}?brief=1`)).body.title ?? '-', setCode = name => here(boss.token, encodeURI(`/api/projects/${A}/code`), 'PUT', { code: name }), list = () => here(boss.token, '/api/projects');
+  /** 卡住第一句符合的查詢：hit 是它跑到了，release 才把結果交回去 */
+  const hold = pattern => { let hit, release; const waiting = new Promise(done => { release = done; }), reached = new Promise(done => { hit = done; }); hook.after = async text => { if (!pattern.test(text)) return; hook.after = null; hit(); await waiting; }; return { hit: reached, release }; };
+  await list();
+  // 讀到一半（卡在最後讀代號那句）被改掉：讀到的是舊的，不能當成最新的留下來
+  later(61_000); await db.run("UPDATE app_settings SET value = 'again' WHERE key = 'projects_ver'"); const slow = hold(/from app_settings where .* or /i), reading = seen('NEWA'); await slow.hit; const changed = await setCode('MIDA'); assert.equal(changed.body.items[0].code, 'MIDA', '回應是改完的'); slow.release(); await reading; assert.equal(await seen('MIDA'), 'First');
+  // 改完還沒提交時別人也來讀：提交之後一定看到新的
+  const writing = hold(/from project_descriptions/i), changing = setCode('MIDB'); await writing.hit; assert.equal(await seen('MIDA'), 'First'); writing.release(); assert.equal((await changing).status, 200); assert.equal(await seen('MIDB'), 'First');
+  // 改完、自己也讀過新的，最後卻失敗：整個回復，別人不能看到沒存成的
+  hook.after = text => { if (/from project_descriptions/i.test(text)) { hook.after = null; throw new Error('disk full'); } };
+  assert.equal((await setCode('LOST')).status, 500); assert.equal(hook.after, null); assert.equal(await seen('LOST'), '-'); assert.equal(await seen('MIDB'), 'First'); assert.equal((await setCode('NEWA')).status, 200);
+  later(61_000);
   await call(boss, `/api/cards?q=${first.cardId}`); await call(boss, '/api/cards?q=C-101'); await fails(404, 'NOT_FOUND', boss, '/api/cards/ZZZ-1/log');
   outcomes('ok×2 INTERNAL ok×10 NOT_FOUND×10 ok×11 NOT_FOUND ok×18 NOT_FOUND');
 } finally { await kit.close(); }

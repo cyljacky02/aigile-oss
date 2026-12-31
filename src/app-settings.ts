@@ -1,5 +1,5 @@
 // app_settings：一個 key 一個值的設定
-import { and, gte, lt } from "drizzle-orm";
+import { and, gte, lt, or } from "drizzle-orm";
 import type { Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 
@@ -10,19 +10,38 @@ export const saveSetting = (orm: Orm, key: string, value: string) =>
     .values({ key, value })
     .onConflictDoUpdate({ target: app_settings.key, set: { value } });
 
-/** 每個東西一筆的設定，例如 repo:<專案>。回傳 id → 值 */
-export async function readSettingsOf(orm: Orm, kind: string) {
+/** 每個東西一筆的設定，例如 repo:<專案>。一次讀好幾種，每種是 id → 值 */
+export async function readKindsOf<Kind extends string>(
+  orm: Orm,
+  kinds: Kind[],
+) {
+  // 「;」是「:」的下一個字，這樣用得到索引
   const rows = await orm
     .select()
     .from(app_settings)
-    // 「;」是「:」的下一個字，這樣用得到索引
     .where(
-      and(gte(app_settings.key, `${kind}:`), lt(app_settings.key, `${kind};`)),
+      or(
+        ...kinds.map((kind) =>
+          and(
+            gte(app_settings.key, `${kind}:`),
+            lt(app_settings.key, `${kind};`),
+          ),
+        ),
+      ),
     );
-  return new Map(
-    rows.map(({ key, value }) => [key.slice(kind.length + 1), value]),
-  );
+  const idsOf = (kind: Kind) =>
+    new Map(
+      rows
+        .filter(({ key }) => key.startsWith(`${kind}:`))
+        .map(({ key, value }) => [key.slice(kind.length + 1), value]),
+    );
+  return Object.fromEntries(kinds.map((kind) => [kind, idsOf(kind)])) as Record<
+    Kind,
+    Map<string, string>
+  >;
 }
+export const readSettingsOf = async (orm: Orm, kind: string) =>
+  (await readKindsOf(orm, [kind]))[kind];
 /** 同上，值是 JSON；壞掉的略過 */
 export async function readJsonOf<Value>(orm: Orm, kind: string) {
   const found = new Map<string, Value>();
