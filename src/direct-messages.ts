@@ -208,13 +208,17 @@ export function directMessages({
   }
 
   /** 同一個 requestId 送過的私訊 */
-  async function findSent(from: Person, requestId: string) {
+  async function findBy(fromId: string, requestId: string) {
     const [sent] = await orm
       .select()
       .from(dms)
-      .where(and(eq(dms.from_id, from.id), eq(dms.request_id, requestId)));
+      .where(and(eq(dms.from_id, fromId), eq(dms.request_id, requestId)));
     return sent as DirectMessage | undefined;
   }
+  const findSent = (from: Person, requestId: string) =>
+    findBy(from.id, requestId);
+  /** 平台發的 */
+  const findNotice = (requestId: string) => findBy("system", requestId);
 
   const routes = new Hono<ApiEnv>()
     // 每個 AI 的最後一則
@@ -366,6 +370,6 @@ export function directMessages({
       const [saved] = await orm.select().from(dms).where(eq(dms.id, id));
       return c.json(messageView(saved, people), 201);
     });
-  return { routes, pairOf, openProjects, write, findSent };
+  return { routes, pairOf, openProjects, write, findSent, findNotice };
 }
 export type DirectMessages = ReturnType<typeof directMessages>;
