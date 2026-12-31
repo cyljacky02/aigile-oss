@@ -1,5 +1,14 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Larger pull requests and fewer full test runs for #62
+
+The owner asked for bigger steps, because too much time went into full test runs and CI.
+
+- Move a whole feature in one pull request, for example all of login, instead of splitting it into parts.
+- Run only the related tests locally. The full suite runs once, in CI.
+
+The conditions for merging without asking stay the same: every CI check passes, no migration, no change to stored data, and the same API. Reopen if problems start reaching `main` that a local full run would have caught.
+
 ## 2026-12-31 — Merge the oversized request fix once CI passes
 
 The owner approved merging the fix for oversized card requests as soon as the full test run and every CI check pass. Without it, one request over the size limit that does not declare its length blocks every write for about 30 seconds.
