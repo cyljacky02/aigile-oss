@@ -1,6 +1,6 @@
 // 不是專案負責人、但被指定能改某條流程的人：只能改那條的名稱和步驟內容
 import { SYSTEM_ACTIONS } from "./flow-select.ts";
-import type { Flow, FlowSettings } from "./flow-types.ts";
+import type { Flow, FlowSettings, NewStep } from "./flow-types.ts";
 
 /** 只有專案負責人能改 */
 const LEAD_ONLY = [
@@ -26,11 +26,11 @@ const guarded = ({ steps }: Flow) => [
   ...steps
     .filter(({ action }) => SYSTEM_ACTIONS.has(action))
     .map(({ id, action, approval }) => [id, action, approval]),
-  ...steps.flatMap((step) =>
-    step.version === 2 && (step.auto || step.hooks?.length)
-      ? [[step.id, step.auto ?? null, step.hooks ?? null]]
-      : [],
-  ),
+  // 舊格式不該有這兩個，有的話也不能放過
+  ...steps.flatMap((step) => {
+    const { id, auto, hooks } = step as NewStep;
+    return auto || hooks?.length ? [[id, auto ?? null, hooks ?? null]] : [];
+  }),
 ];
 
 /** 回傳不能存的原因；null 是可以 */

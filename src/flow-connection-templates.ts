@@ -90,12 +90,12 @@ export const templateSlots = (url: string): string[] => [
   ...new Set([...url.matchAll(SLOT)].map((match) => match[1])),
 ];
 
-export function expandTemplateUrl(
-  url: string,
-  values: Record<string, unknown> | null | undefined,
-): string {
+export function expandTemplateUrl(url: string, values: unknown): string {
   return url.replace(SLOT, (_slot, name: string) => {
-    const given = values && Object.hasOwn(values, name) ? values[name] : "";
+    const given =
+      values && Object.hasOwn(values, name)
+        ? (values as Record<string, unknown>)[name]
+        : "";
     const value = typeof given === "string" ? given.trim() : "";
     // 只能填一段路徑或一個查詢值；. 和 .. 會換到別的路徑
     if (!value || value.length > 500 || value === "." || value === "..")
