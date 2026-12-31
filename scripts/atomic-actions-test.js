@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('atomic-actions');
-const { app, db, call, ok, person } = kit, { run, batch, get, all } = db;
+const { app, db, call, ok, person } = kit, { run, batch, get, all, query } = db;
 const error = console.error;
 let left = Infinity, count = 0;
 /** 第 left 次寫入開始，資料庫什麼都不回應 */
@@ -62,9 +62,9 @@ try {
   // 查完訊息、還沒回應時又有人發了一則（以前游標會直接跳過它）
   const { nextCursor } = await ok(amy, '/api/messages?limit=1');
   let between = true;
-  db.all = async (sql, ...args) => {
-    const rows = await all(sql, ...args);
-    if (between && /FROM messages WHERE seq > \?/.test(sql)) { between = false; await ok(admin, '/api/messages', 'POST', { requestId: id(), project: a, text: '夾在中間' }); }
+  db.query = async (config, ...args) => {
+    const rows = await query(config, ...args);
+    if (between && /from "messages" where \(+"messages"\."seq" > /.test(config.text)) { between = false; await ok(admin, '/api/messages', 'POST', { requestId: id(), project: a, text: '夾在中間' }); }
     return rows;
   };
   const page = await ok(amy, `/api/messages?limit=100&after=${nextCursor}`);

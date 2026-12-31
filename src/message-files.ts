@@ -13,7 +13,6 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -25,7 +24,7 @@ import {
   type RequestScope,
   type Viewer,
 } from "./api.ts";
-import { anyOf, fromText, type Orm } from "./db/client.ts";
+import { anyOf, type Orm } from "./db/client.ts";
 import {
   files,
   messages,
@@ -34,6 +33,7 @@ import {
 } from "./db/schema.ts";
 import type { Audit } from "./file-audit.ts";
 import type { FileTtl } from "./file-ttl.ts";
+import type { MessageAccess } from "./message-access.ts";
 import {
   cleanFileName,
   FileRejected,
@@ -86,15 +86,7 @@ interface Deps {
   peopleMap(ctx: RequestScope): Promise<People>;
   /** 成員在畫面上的樣子 */
   identity(person: Person, people: People): object;
-  canSeeMessage(
-    me: Person,
-    message: typeof messages.$inferSelect,
-  ): Promise<boolean>;
-  /** 看得到的訊息：SQL 條件，表的別名是 as */
-  messageScope(
-    me: Person,
-    as: string,
-  ): Promise<{ sql: string; args: unknown[] }>;
+  access: Pick<MessageAccess, "scope" | "canSee">;
   createMessage(
     ctx: RequestScope,
     me: Viewer,
@@ -184,8 +176,7 @@ export function messageFiles({
   assertWritable,
   peopleMap,
   identity,
-  canSeeMessage,
-  messageScope,
+  access,
   createMessage,
   audit,
   ttl,
@@ -511,19 +502,17 @@ export function messageFiles({
     .get("/api/files", async (c) => {
       const me = c.get("me");
       const people = await peopleMap(c.get("ctx"));
-      const m = alias(messages, "m");
-      const scope = await messageScope(me, "m");
       const rows = await orm
-        .select({ file: files, project: m.project })
+        .select({ file: files, project: messages.project })
         .from(files)
-        .innerJoin(m, eq(m.id, files.message_id))
+        .innerJoin(messages, eq(messages.id, files.message_id))
         .where(
           and(
             eq(files.workspace_id, workspaceOf(me)),
-            isNull(m.deleted_at),
+            isNull(messages.deleted_at),
             isNull(files.deleted_at),
             gt(files.expires_at, Date.now()),
-            fromText(scope.sql, scope.args),
+            await access.scope(me),
           ),
         )
         .orderBy(desc(files.created_at));
@@ -583,7 +572,7 @@ export function messageFiles({
             .from(messages)
             .where(eq(messages.id, file.message_id))
         : [];
-      if (!message || message.deleted_at || !(await canSeeMessage(me, message)))
+      if (!message || message.deleted_at || !(await access.canSee(me, message)))
         throw notFound("找不到檔案");
       const bytes = await disk.get(file.id);
       if (!bytes) throw notFound("檔案內容不存在");
