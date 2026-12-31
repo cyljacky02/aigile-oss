@@ -38,6 +38,7 @@ export interface MoveDeps
       | "peopleMap"
       | "projectsOf"
       | "PROJECTS"
+      | "isNear"
       | "invalidatePeople"
     > {
   db: Pick<Db, "batch">;
@@ -56,6 +57,7 @@ export function connectionMoves({
   peopleMap,
   projectsOf,
   PROJECTS,
+  isNear,
   nameOf,
   invalidatePeople,
   store,
@@ -179,7 +181,7 @@ export function connectionMoves({
   }
 
   // ---------- 系統設定：各專案的模型設定總覽。只能看，不能新增、貼金鑰 ----------
-  async function overview() {
+  async function overview(me: Person) {
     const connections = await orm
       .select()
       .from(saved)
@@ -192,17 +194,19 @@ export function connectionMoves({
     const { today } = await store.usage();
     const moved = await readMoved();
     return {
-      projects: PROJECTS.map((project) => {
-        const own = connections.filter((each) => each.project === project);
-        const tokens = own.map(({ id }) => today.get(id)?.tokens ?? 0);
-        return {
-          project,
-          name: nameOf(project),
-          connections: own.length,
-          cloudAis: agents.filter((each) => each.project === project).length,
-          tokensToday: tokens.reduce((sum, count) => sum + count, 0),
-        };
-      }),
+      projects: PROJECTS.filter((project) => isNear(me, project)).map(
+        (project) => {
+          const own = connections.filter((each) => each.project === project);
+          const tokens = own.map(({ id }) => today.get(id)?.tokens ?? 0);
+          return {
+            project,
+            name: nameOf(project),
+            connections: own.length,
+            cloudAis: agents.filter((each) => each.project === project).length,
+            tokensToday: tokens.reduce((sum, count) => sum + count, 0),
+          };
+        },
+      ),
       unassigned: connections
         .filter(({ project }) => !project)
         .map(({ id, name, kind, key_last4, status }) => ({
@@ -214,11 +218,13 @@ export function connectionMoves({
         })),
       moved:
         moved && !moved.seen
-          ? moved.items.map(({ name, project }) => ({
-              name,
-              project,
-              projectName: nameOf(project),
-            }))
+          ? moved.items
+              .filter(({ project }) => isNear(me, project))
+              .map(({ name, project }) => ({
+                name,
+                project,
+                projectName: nameOf(project),
+              }))
           : [],
     };
   }
@@ -229,7 +235,7 @@ export function connectionMoves({
       const ctx = c.get("ctx");
       await requireAdmin(ctx, c.get("me"), "看各專案的模型設定");
       await moveOld(ctx);
-      return c.json(await overview());
+      return c.json(await overview(c.get("me")));
     })
     .post(`${path}/moved-seen`, async (c) => {
       await requireAdmin(c.get("ctx"), c.get("me"), "看各專案的模型設定");

@@ -69,6 +69,7 @@ export function cloudAgents({
   adminOf,
   projectsOf,
   leadersOf,
+  isNear,
   nameOf,
   newToken,
   createAi,
@@ -270,7 +271,9 @@ export function cloudAgents({
     requireHuman(me);
     const people = await peopleMap(c.get("ctx"));
     const ai = people.get(c.req.param("id") as string);
-    const asAdmin = adminOf.is(people, me);
+    const isNearby =
+      !!ai && projectsOf(ai).some((project) => isNear(me, project));
+    const asAdmin = isNearby && adminOf.is(people, me);
     if (ai?.kind !== "ai" || (ai.owner_id !== me.id && !asAdmin))
       throw new ApiError(404, "NOT_FOUND", "找不到這位 AI");
     const agent = await queue.agentOf(ai.id);

@@ -13,16 +13,20 @@ function readIpv4(host: string) {
   const numbers = parts?.slice(1).map(Number);
   return numbers?.every((number) => number <= 255) ? numbers : null;
 }
-/** ::ffff: 開頭的是 IPv4 寫成 IPv6，照 IPv4 判斷。URL 會把後半換成十六進位 */
+/** 包著 IPv4 的 IPv6，照裡面的 IPv4 判斷。URL 會把後半換成十六進位 */
 function unwrapIpv4(host: string) {
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  const hex =
+    /^(?:::|::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host) ??
+    /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4}):/.exec(host);
   if (hex)
     return hex
       .slice(1)
       .map((part) => parseInt(part, 16))
       .flatMap((pair) => [pair >> 8, pair & 255])
       .join(".");
-  return /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host)?.[1] ?? host;
+  return (
+    /^(?:::|::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(host)?.[1] ?? host
+  );
 }
 const isMetadataIp = ([a, b, c, d]: number[]) =>
   (a === 169 && b === 254) ||
@@ -48,12 +52,11 @@ const isPrivateIpv6 = (host: string) =>
 
 /** 主機名稱或 IP 是哪一類。meta：雲端 metadata；privateNet：本機、內網 */
 export function classifyHost(hostname: unknown) {
-  const host = unwrapIpv4(
-    String(hostname || "")
-      .toLowerCase()
-      .replace(/^\[|\]$/g, "")
-      .replace(/\.$/, ""),
-  );
+  const given = String(hostname || "")
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  const host = unwrapIpv4(given);
   const ipv4 = readIpv4(host);
   const isPlainName = !host.includes(".") && !host.includes(":");
   return {
@@ -62,7 +65,7 @@ export function classifyHost(hostname: unknown) {
     privateNet:
       isPlainName ||
       PRIVATE_ENDINGS.some((ending) => host.endsWith(ending)) ||
-      isPrivateIpv6(host) ||
+      isPrivateIpv6(given) ||
       (!!ipv4 && isPrivateIp(ipv4)),
     ip: !!ipv4 || host.includes(":"),
   };

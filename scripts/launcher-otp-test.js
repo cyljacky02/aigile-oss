@@ -124,6 +124,8 @@ try {
   assert.equal(openAgain.job.status, 'pending');
 
   // 開機後才寫的紀錄檔、程序還活著 → 不能被當成已關
+  await call(cfg.token, '/api/launcher/jobs/' + relaunch.job.id + '/approval/claim', 'POST');
+  await call(cfg.token, '/api/launcher/jobs/' + relaunch.job.id + '/approval/accept', 'POST', { generation: state.launchers[0].folderUsage.find(f => f.folder === work).generation });
   await call(cfg.token, '/api/launcher/jobs/' + relaunch.job.id + '/ack', 'POST', { status: 'opened' });
   kit.sql('UPDATE launcher_jobs SET setup_claimed_at = ? WHERE id = ?', Date.now(), relaunch.job.id);
   fs.writeFileSync(path.join(windows, relaunch.job.id), String(process.pid));

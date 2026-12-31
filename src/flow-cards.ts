@@ -240,6 +240,7 @@ export function flowCards(deps: Deps) {
   const { closeFlow } = flowClose({ ...deps, ...shared, dismissSteps });
   const control = flowControl({
     ...shared,
+    projectsOf: deps.projectsOf,
     createMessage,
     cardWorkflow,
     syncFlow,

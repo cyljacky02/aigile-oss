@@ -8,6 +8,7 @@ import {
   inArray,
   isNull,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import { Hono } from "hono";
@@ -68,6 +69,8 @@ export function launcherJobSteps({
   const isJob = (id: string, launcher: string) =>
     and(eq(jobs.id, id), eq(jobs.launcher_id, launcher));
   const isPending = eq(jobs.status, "pending");
+  /** 主人在電腦上按了同意，還沒回報開好 */
+  const isConfirmed = and(isPending, eq(jobs.detail, "local_confirmed"));
   /** AI 還啟用著，也還是同一個主人的 */
   const isAiActive = exists(
     orm
@@ -193,7 +196,7 @@ export function launcherJobSteps({
           isJob(id, launcher.id),
           eq(jobs.owner_id, launcher.owner_id),
           eq(jobs.folder, folder),
-          inArray(jobs.status, ["pending", "opened"]),
+          or(isConfirmed, eq(jobs.status, "opened")),
           isNull(jobs.setup_claimed_at),
           gt(jobs.created_at, now - SETUP_MS),
           isRegistered,
@@ -276,6 +279,13 @@ export function launcherJobSteps({
       const { status } = body;
       if (status !== "opened" && status !== "refused")
         throw invalid("status 必須是 opened 或 refused");
+      const mustConfirm = status === "opened" && and(isThis, isPending);
+      if (
+        mustConfirm &&
+        (await orm.$count(jobs, mustConfirm)) &&
+        !(await orm.$count(jobs, and(isThis, isConfirmed)))
+      )
+        throw expired();
       const now = Date.now();
       await orm
         .update(jobs)

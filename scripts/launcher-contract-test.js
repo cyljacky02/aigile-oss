@@ -140,7 +140,7 @@ try {
   const revoked = await pair(amy); await ok(amy, `/api/launchers/${revoked.id}/disable`, 'POST'); await poll(pc); await poll(benPc);
   const id = await launched(amy, bot, pc), unknown = { name: 'unknown', token: 'lk_unknown' }, unregister = (folder, generation, more = {}) => ({ folder, generation, confirmedAiIds: [], ...more });
   // 停用的人：用真的停用流程
-  const carlPc = await pair(carl); await poll(carlPc);
+  const carlPc = await pair(carl), carlOtp = await newOtp(carl); await poll(carlPc); const carlJob = await launched(carl, carls, carlPc); await claim(carlPc, carlJob); await accept(carlPc, carlJob);
   await kit.signIn(boss); await ok(boss, `/api/participants/${carl.id}/disable`, 'POST', {}); await refresh();
   const web = { // 路徑 → 別人（包括管理員）會看到什麼
     'GET /api/launcher': ['ok'], 'POST /api/launcher/otp': ['ok'], 'POST /api/launcher/otp/status': ['404 NOT_FOUND', { otp: good }],
@@ -164,6 +164,12 @@ try {
   const other = { folder: HOME, generation: pc.generation, key: KEY('e'), status: 'opened' }; for (const [route, answer] of Object.entries(device)) if (answer) assert.equal(said(await ask(benPc, route, other)), answer, `別台電腦：${route}`);
   assert.deepEqual((await poll(benPc)).jobs, []); assert.equal((await row(id)).detail, 'local_consent_required');
   const binding = (who, body) => call(who, '/api/me/launcher-binding', 'POST', body); assert.deepEqual(await all([() => binding(null, {}), () => binding(pc, {}), () => binding(amy, {}), () => binding(bot, {}), () => binding(bot, { jobId: 'x', folder: 5 })]), ['401 INVALID_TOKEN', '401 INVALID_TOKEN', '403 FORBIDDEN', '400 INVALID_REQUEST', '400 INVALID_REQUEST']);
+
+  // 主人停用後，他的電腦和還沒用的配對碼都不能用；恢復後照舊，不用重新配對
+  const tokenOf = async () => (await db.get('SELECT token FROM participants WHERE id = ?', carls.id)).token, oldToken = await tokenOf(), computers = await count('launchers');
+  assert.deepEqual(await all([() => call(carlPc, '/api/launcher/me'), () => call(carlPc, '/api/launcher/poll'), () => setup(carlPc, carlJob), () => usePair({ otp: carlOtp })]), ['401 LAUNCHER_DISABLED', '401 LAUNCHER_DISABLED', '401 LAUNCHER_DISABLED', '400 INVALID_PAIR_CODE']);
+  assert.deepEqual([await tokenOf(), await count('launchers')], [oldToken, computers]);
+  await ok(boss, `/api/participants/${carl.id}/enable`, 'POST', {}); await refresh(); assert.equal((await poll(carlPc)).launcherId, carlPc.id); await ok(boss, `/api/participants/${carl.id}/disable`, 'POST', {}); await refresh();
 
   // 金鑰的標頭：Bearer 大小寫都可以；十五秒內不重寫連線時間；電腦識別格式對才收
   const raw = headers => kit.app(new Request('http://localhost/api/launcher/me', { headers }), 'http://localhost').then(response => response.status); assert.deepEqual([await raw({ authorization: `bearer ${pc.token}` }), await raw({ authorization: pc.token })], [200, 401]);
@@ -217,8 +223,11 @@ try {
   assert.deepEqual((await call(amy, `/api/my-ais/${bot.id}/launcher`, 'DELETE')).body, { removed: true }); assert.deepEqual([(await row(next)).status, (await row(second)).status, await count('launcher_regs', 'ai_id = ?', bot.id)], ['refused', 'pending', 0]); await cancel(amy, bot2, second);
   // AI 在電腦上按同意之前被停用
   next = await launched(amy, bot2, pc); await claim(pc, next); await ok(amy, `/api/my-ais/${bot2.id}/disable`, 'POST', {}); assert.equal(said(await accept(pc, next)), '409 REQUEST_EXPIRED'); await ok(amy, `/api/my-ais/${bot2.id}/enable`, 'POST', {}); await cancel(amy, bot2, next);
+  // 主人在電腦上按同意之前，拿不到設定，也不能說開好了；拒絕可以
+  await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); assert.deepEqual([said(await setup(pc, next)), said(await ack(pc, next)), (await row(next)).status], ['410 SETUP_UNAVAILABLE', '409 REQUEST_EXPIRED', 'pending']);
+  await claim(pc, next); assert.deepEqual([said(await setup(pc, next)), said(await ack(pc, next)), said(await ack(pc, next, 'refused', 'consent_denied')), (await row(next)).status], ['410 SETUP_UNAVAILABLE', '409 REQUEST_EXPIRED', 'ok', 'refused']); await db.run('UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL', clock);
   // 現況：領走之後工具被關掉，這次就用掉了，打開也不能再拿
-  await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); await ok(boss, '/api/ai-tools', 'PUT', { off: ['codex'] }); const burnt = said(await setup(pc, next)); assert.match(burnt, /^4\d\d TOOL/); await ok(boss, '/api/ai-tools', 'PUT', { off: [] }); assert.deepEqual([said(await setup(pc, next)), (await row(next)).setup_claimed_at], ['410 SETUP_UNAVAILABLE', clock]); await db.run("UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL", clock); await ack(pc, next, 'refused');
+  await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ok(boss, '/api/ai-tools', 'PUT', { off: ['codex'] }); const burnt = said(await setup(pc, next)); assert.match(burnt, /^4\d\d TOOL/); await ok(boss, '/api/ai-tools', 'PUT', { off: [] }); assert.deepEqual([said(await setup(pc, next)), (await row(next)).setup_claimed_at], ['410 SETUP_UNAVAILABLE', clock]); await db.run("UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL", clock); await ack(pc, next, 'refused');
 
   // ---------- 過期 ----------
   // 沒人領：三十秒整還沒過期，再多一點就過期。電腦的輪詢給到六十秒，但三十秒後就領不到

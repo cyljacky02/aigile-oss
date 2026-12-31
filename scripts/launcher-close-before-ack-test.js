@@ -11,7 +11,7 @@ try {
   const otp = ok(await kit.call(owner.token, '/api/launcher/otp', 'POST'));
   const pc = ok(await kit.call(null, '/api/launcher/pair', 'POST', { otp: otp.otp, name: 'PC', platform: 'win32', workspace: 'D:/test' }));
   const now = Date.now();
-  kit.sql("INSERT INTO launcher_jobs (id, owner_id, ai_id, launcher_id, agent, folder, tool, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'PG_TEST', 'D:/test', 'codex', 'pending', ?, ?)", 'ljob_early', owner.participant.participantId, ai.participantId, pc.launcherId, now, now);
+  kit.sql("INSERT INTO launcher_jobs (id, owner_id, ai_id, launcher_id, agent, folder, tool, status, detail, created_at, updated_at) VALUES (?, ?, ?, ?, 'PG_TEST', 'D:/test', 'codex', 'pending', 'local_confirmed', ?, ?)", 'ljob_early', owner.participant.participantId, ai.participantId, pc.launcherId, now, now);
   ok(await kit.call(pc.token, '/api/launcher/jobs/ljob_early/closed', 'POST'));
   ok(await kit.call(pc.token, '/api/launcher/jobs/ljob_early/ack', 'POST', { status: 'opened' }));
   const state = ok(await kit.call(owner.token, '/api/launcher')).ais[ai.participantId];

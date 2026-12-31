@@ -55,14 +55,14 @@ export function liveMark(
   const since = resetAt.get(stepId);
   return mark && (since === undefined || mark.at > since) ? mark : null;
 }
-/** 推主分支、部署這一步交的版本；其他動作不比對 */
+/** 提交、推主分支、部署這一步交的版本；沒交、其他動作不比對 */
 export const reportedSha = (
   flow: Pick<Flow, "steps">,
   step: Step,
   events: StepEvent[],
   resets: Resets,
 ) =>
-  ["pushMain", "deploy"].includes(step.action)
+  ["commit", "pushMain", "deploy"].includes(step.action)
     ? protectSha(flow, step, events, resets.seq)
     : null;
 
