@@ -1,6 +1,6 @@
 // 排程工作，伺服器每十分鐘叫一次：清除過期的、封存完成的卡、提醒流程、推進自動步驟
 import { sql } from "drizzle-orm";
-import type { Orm } from "./db/client.ts";
+import { failureOf, type Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 
 const HOUR_MS = 60 * 60_000;
@@ -68,8 +68,8 @@ export function schedule({
     force || isNight() ? jobs.ackStale() : 0;
   /** 失敗只記下來，其他照做 */
   const quietly = (name: string, work: Work<unknown>) =>
-    inTransaction(work).catch((error: Error) => {
-      console.error(`${name} failed:`, error.message);
+    inTransaction(work).catch((error: unknown) => {
+      console.error(`${name} failed:`, failureOf(error));
       return 0;
     });
 

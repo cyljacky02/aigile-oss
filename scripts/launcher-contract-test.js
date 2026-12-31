@@ -1,6 +1,6 @@
 // 本機啟動器（src/launcher-*.ts）：誰能叫哪一支、配對碼、猜錯的限制、每一筆啟動從建立到結束、資料夾登記和取消、選資料夾、停止視窗、
 // 輪詢和即時通道、多久過期、清掉什麼、哪些東西只存雜湊。只測伺服器，不開瀏覽器也不跑啟動器程式。
-// 標「現況」的是看起來怪、但搬的時候要先照舊的行為。腳本工作的領取和回報在 flow-ext.js，這裡只測輪詢有沒有帶到。
+// 標「現況」的是看起來怪、但搬的時候要先照舊的行為。腳本工作的領取和回報在 flow-scripts.ts，這裡只測輪詢有沒有帶到。
 // 用法：node scripts/launcher-contract-test.js
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

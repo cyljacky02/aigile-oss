@@ -95,7 +95,7 @@ import { launcherPolling } from './launcher-polling.ts';
 import { launcherState } from './launcher-state.ts';
 import { launcherUnregister } from './launcher-unregister.ts';
 import { launcherWindows } from './launcher-windows.ts';
-import { registerFlowExt } from './flow-ext.js';
+import { flowOutside, OPEN_FLOW_ROUTES } from './flow-outside.ts';
 import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
@@ -429,7 +429,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     live: live && pushed }));
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
-  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES, ...OPEN_LAUNCHER_ROUTES]; // TypeScript 模組裡不用登入的
+  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES, ...OPEN_LAUNCHER_ROUTES, ...OPEN_FLOW_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -844,8 +844,9 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   for (const { routes } of [launcherDevicesApi, pairLimits, launcherPairing({ ...launcherDeps, newToken, limits: pairLimits, folders: launcherFoldersApi }), launcherStateApi, launcherFoldersApi, launcherUnregister({ ...launcherDeps, state: launcherStateApi, folders: launcherFoldersApi }), folderPicker,
     launcherJobs({ ...launcherDeps, assertToolOn: toolsApi.assertToolOn, state: launcherStateApi }), launcherJobSteps({ ...launcherDeps, writeSetup: instructions.forLauncher }), launcherWindowsApi,
     launcherPolling({ ...launcherDeps, folders: launcherFoldersApi, picker: folderPicker, readTransport: toolsApi.readTransport, readScripts: launcher => flowExt.runsFor(launcher) })]) api.route('/', routes);
-  flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: vault.encrypt, decrypt: vault.decrypt, sign: vault.sign, extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
-    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
+  flowExt = flowOutside({ orm, readJson, getJson, setJson, randId, nowIso, newToken, sha256, encrypt: vault.encrypt, decrypt: vault.decrypt, sign: vault.sign, fetchOutside: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
+    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), isReadOnly: roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, isKnownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), refreshFlow: (c, ctx, me) => flowV2Api.after(c, ctx, me) });
+  for (const routes of flowExt.routes) api.route('/', routes);
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
   const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret: secretsApi.find, getJson, setJson, createMessage, cardKey: numbers.keyOf, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });

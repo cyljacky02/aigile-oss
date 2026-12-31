@@ -1,47 +1,32 @@
 import './test-home.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createHmac } from 'node:crypto';
 import path from 'node:path';
 import { findBrowser, startKit, until } from './browser-kit.js';
-import { registerFlowExt } from '../src/flow-ext.js';
+import { contractKit } from './contract-kit.mjs';
 
 async function testUpgrade() {
-  const data = new Map(), routes = new Map(), outgoing = [];
-  const invalid = message => Object.assign(new Error(message), { status: 400 });
-  let id = 0;
-  const pj = 'fixture';
-  registerFlowExt({
-    route: (method, url, handle) => routes.set(method + ' ' + url, handle),
-    db: { run: async () => {}, all: async () => [] },
-    getJson: async key => structuredClone(data.get(key)), setJson: async (key, value) => data.set(key, structuredClone(value)),
-    encrypt: async s => Buffer.from(s).toString('base64'), decrypt: async s => Buffer.from(s, 'base64').toString(),
-    sign: async s => createHmac('sha256', 'fixture-key').update(s).digest('hex'),
-    sha256: async s => s, extFetch: async (url, req) => { outgoing.push([url, JSON.parse(req.body)]); return new Response('{}'); },
-    peopleMap: async () => new Map(), projectsOf: () => [pj], knownProject: x => x === pj,
-    isManager: async () => true, roIn: () => false, ready: async () => {},
-    randId: prefix => prefix + ++id, invalid, readJson: async req => req, nowIso: () => new Date().toISOString(),
-    ApiError: class extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } },
-  });
-  const base = '/api/projects/:id/flow-ext';
-  const call = (method, tail, req, params = {}) => routes.get(method + ' ' + base + tail)({
-    me: { id: 'admin', kind: 'human', name: '管理員' }, params: { id: pj, ...params }, req, base: 'https://platform.example.com',
-  });
-  const spec = { name: '建置', kind: 'act', url: 'https://ci.example.com/{工作}/run', auth: 'none', body: { mode: 'fields', fields: ['card'] } };
-  const tpl = await call('POST', '/templates', spec);
-  const config = { name: '建置機', templateId: tpl.id, templateRevision: 1, templateValues: { 工作: '工作 A' } };
-  const { created } = await call('POST', '/connections', config);
-  await call('PUT', '/templates/:templateId', { ...spec, revision: 1, url: 'https://ci.example.com/{工作}/new' }, { templateId: tpl.id });
-  const draft = { ...config, connId: created, templateRevision: 2 };
-  const tested = await call('POST', '/test', draft);
-  assert.equal(tested.ok, true);
-  assert.equal(outgoing[0][0], 'https://ci.example.com/%E5%B7%A5%E4%BD%9C%20A/new');
-  const save = body => call('PUT', '/connections/:connId', body, { connId: created });
-  await assert.rejects(save({ ...draft, templateValues: { 工作: '不同工作' }, templateTest: tested.templateTest }), { code: 'TEMPLATE_TEST_REQUIRED' });
-  const updated = await save({ ...draft, templateTest: tested.templateTest });
-  assert.equal(updated.connections[0].template.revision, 2);
-  assert.equal(updated.connections[0].templateUpdated, false);
-  assert.equal(outgoing.length, 1, '更新只在按測試時發送');
+  const outgoing = [];
+  const kit = await contractKit('conn-tpl-upgrade', { masterKey: 'fixture-key', flowFetch: async (url, req) => { outgoing.push([url, JSON.parse(req.body)]); return new Response('{}'); } });
+  try {
+    const pj = '預設專案', base = `/api/projects/${pj}/flow-ext`;
+    const admin = await kit.signIn(await kit.person('管理員', [pj]));
+    const call = (method, tail, body) => kit.ok(admin, base + tail, method, body);
+    const spec = { name: '建置', kind: 'act', url: 'https://ci.example.com/{工作}/run', auth: 'none', body: { mode: 'fields', fields: ['card'] } };
+    const tpl = await call('POST', '/templates', spec);
+    const config = { name: '建置機', templateId: tpl.id, templateRevision: 1, templateValues: { 工作: '工作 A' } };
+    const { created } = await call('POST', '/connections', config);
+    await call('PUT', `/templates/${tpl.id}`, { ...spec, revision: 1, url: 'https://ci.example.com/{工作}/new' });
+    const draft = { ...config, connId: created, templateRevision: 2 };
+    const tested = await call('POST', '/test', draft);
+    assert.equal(tested.ok, true);
+    assert.equal(outgoing[0][0], 'https://ci.example.com/%E5%B7%A5%E4%BD%9C%20A/new');
+    await kit.fails(409, 'TEMPLATE_TEST_REQUIRED', admin, `${base}/connections/${created}`, 'PUT', { ...draft, templateValues: { 工作: '不同工作' }, templateTest: tested.templateTest });
+    const updated = await call('PUT', `/connections/${created}`, { ...draft, templateTest: tested.templateTest });
+    assert.equal(updated.connections[0].template.revision, 2);
+    assert.equal(updated.connections[0].templateUpdated, false);
+    assert.equal(outgoing.length, 1, '更新只在按測試時發送');
+  } finally { await kit.close(); }
 }
 
 await testUpgrade();
