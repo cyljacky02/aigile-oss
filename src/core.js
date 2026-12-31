@@ -61,7 +61,10 @@ import { afterCommit, afterSettled, currentTransaction, outsideTransaction, requ
 import { API_HEADERS } from './security-headers.js';
 import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
 import { registerThemeAi, sanitizeStoredCustomStyles } from './theme-ai.js';
+import { avatarImages, avatarProposals } from './avatars.ts';
 import { decodeCursor, encodeCursor } from './cursor.ts';
+import { customRoles, MAX_SETTING, settingLabel } from './custom-roles.ts';
+import { directMessages } from './direct-messages.ts';
 import { fileAudit } from './file-audit.ts';
 import { fileTtl } from './file-ttl.ts';
 import { MAX_TOTAL_BYTES } from './files.js';
@@ -80,7 +83,6 @@ const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
 const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻對齊輪詢間隔才不會閃離線
 const RATE_LIMIT_PER_MIN = 120;
 
-const MAX_SETTING = 1000;
 const SYSTEM_NAME = '平台通知';
 
 
@@ -110,7 +112,6 @@ const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 
 // 頭像整列換掉
-const AVATAR_UPSERT = 'INSERT INTO avatars (participant_id, mime, data, updated_at) VALUES (?,?,?,?) ON CONFLICT(participant_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at';
 
 // 開頁計時：Server-Timing 標頭（階段名;dur=毫秒，最後一段 total）。mark(name)＝從上一段結束到現在算一段。
 export function serverTiming(now = () => performance.now()) {
@@ -785,7 +786,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const avatar = body.avatar !== undefined ? readAvatar(body.avatar) : current?.avatar ?? '';
     const out = { role, roleKey, avatar };
     for (const f of SETTING_FIELDS) {
-      const label = f.label.replace(/^\d\.\s*/, '').replace(/（.*$/, '');
+      const label = settingLabel(f.label);
       const v = body[f.key] !== undefined ? String(body[f.key]).trim() : current?.[f.key] ?? '';
       if (!v) throw invalid(`「${label}」為必填`);
       if (v.length > MAX_SETTING) throw invalid(`「${label}」上限 ${MAX_SETTING} 字`);
@@ -1217,44 +1218,6 @@ ${ending}`;
     };
     return isBrief(url) ? slimMe(out) : out; // brief=1 流程只列名稱與版本
   });
-  // 頭像圖片：網頁先裁成 256×256 再上傳；只收 png／jpeg／webp，200 KB 以內
-  const AVATAR_MAX = 200 * 1024;
-  function avatarMime(b) {
-    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
-    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
-    return null;
-  }
-  async function putAvatar(ctx, target, req) {
-    const bytes = await readBody(req, AVATAR_MAX, '頭像圖片超過 200 KB，請先縮小');
-    if (!bytes.length) throw invalid('沒有收到圖片');
-    const mime = avatarMime(bytes);
-    if (!mime) throw invalid('頭像只接受 png、jpg、webp 圖片');
-    const ts = nowIso();
-    await db.run(AVATAR_UPSERT, target.id, mime, bytes, ts);
-    await db.run('UPDATE participants SET avatar_v = ?, updated_at = ? WHERE id = ?', Date.now(), ts, target.id);
-    invalidatePeople();
-    return identity(await db.get('SELECT * FROM participants WHERE id = ?', target.id), await peopleMap(ctx));
-  }
-  async function deleteAvatar(ctx, target) {
-    await db.run('DELETE FROM avatars WHERE participant_id = ?', target.id);
-    await db.run('UPDATE participants SET avatar_v = 0, updated_at = ? WHERE id = ?', nowIso(), target.id);
-    invalidatePeople();
-    return identity(await db.get('SELECT * FROM participants WHERE id = ?', target.id), await peopleMap(ctx));
-  }
-  // 退回②：AI 不能直接換自己的頭像圖片，要走提案（?for=self）由所屬人類套用
-  const noAiImg = me => { if (me.kind === 'ai') throw new ApiError(403, 'FORBIDDEN', 'AI 不能直接換頭像圖片；請用 POST /api/avatar-proposals?for=self 提案，所屬人類套用才換。'); };
-  route('PUT', '/api/me/avatar', ({ me, req, ctx }) => { noAiImg(me); return putAvatar(ctx, me, req); });
-  route('DELETE', '/api/me/avatar', ({ me, ctx }) => { noAiImg(me); return deleteAvatar(ctx, me); });
-  route('PUT', '/api/my-ais/:id/avatar', async ({ me, req, params, ctx }) => { requireHuman(me); return putAvatar(ctx, await myAi(me, params.id), req); });
-  route('DELETE', '/api/my-ais/:id/avatar', async ({ me, params, ctx }) => { requireHuman(me); return deleteAvatar(ctx, await myAi(me, params.id)); });
-  // 讀圖：網址帶版本號（?v=），瀏覽器可長期快取，不會每次輪詢都讀資料庫
-  route('GET', '/api/avatars/:id', async ({ params }) => {
-    const a = await db.get('SELECT mime, data FROM avatars WHERE participant_id = ?', params.id);
-    if (!a) throw new ApiError(404, 'NOT_FOUND', '沒有頭像圖片');
-    return new Response(a.data, { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
-  });
-
   // 更新自己的頭像文字或顯示名稱（名稱只限人類；同專案不可重複）
   route('PATCH', '/api/me', async ({ me, req, ctx }) => {
     const body = await readJson(req);
@@ -2590,99 +2553,25 @@ ${ending}`;
     return projectsResponse(ctx);
   });
 
-  // ---------- 私訊自己的 AI ----------
-  // 只有人類與他名下的 AI 兩方；不進群組訊息、團隊狀態、卡片紀錄；通知 reasons=["dm"]
-  const DM_MAX = 2000;
-  // 這對人類／AI 共同、而且開了私訊的專案
-  async function dmProjects(human, ai) {
-    const dms = await dmMap();
-    return projectsOf(ai).filter(pj => projectsOf(human).includes(pj) && dms[pj]?.on);
+  // ---------- 私訊自己的 AI、頭像、專案自訂角色 ----------
+  // 誰能管理專案的角色：群組管理員、該專案 leader
+  async function roleManagerOf(ctx, me) {
+    const isAdmin = adminOf.is(await peopleMap(ctx), me);
+    await loadLeaders();
+    const lead = leaderProjectsOf(me.id);
+    return pj => isAdmin || lead.includes(pj);
   }
-  // 解析對話的兩方：人類要帶 aiId（只能是自己名下的 AI）；AI 一律跟所屬人類
-  async function dmPair(ctx, me, aiId) {
-    const people = await peopleMap(ctx, [me.kind === 'human' ? String(aiId || '') : me.owner_id].filter(Boolean)); // AI 一律只跟所屬人類，帶的 aiId 忽略
-    if (me.kind === 'human') {
-      const ai = aiId && people.get(String(aiId));
-      if (!ai || ai.kind !== 'ai' || ai.owner_id !== me.id || ai.status !== 'active' || workspaceOf(ai) !== workspaceOf(me)) throw new ApiError(403, 'DM_NOT_YOUR_AI', '只能私訊自己名下的 AI。');
-      return { human: me, ai };
-    }
-    if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有人類與 AI 能私訊。');
-    const human = people.get(me.owner_id);
-    if (!human || human.status !== 'active') throw new ApiError(404, 'NOT_FOUND', '找不到所屬人類。');
-    return { human: await workspaceApi.select(human, workspaceOf(me)), ai: me };
-  }
-  const dmView = (d, people) => ({ dmId: d.id, seq: d.seq, from: { participantId: d.from_id, name: d.from_id === 'system' ? '平台通知' : people.get(d.from_id)?.name || '?' }, text: d.text, project: d.project || null, createdAt: d.created_at });
-  // 改版：私訊清單的最後一句（每個 AI 只取最後一則；開頁一次、有私訊通知或打開時才再查）
-  route('GET', '/api/dm/summary', async ({ me }) => {
-    requireHuman(me);
-    const rows = await db.all(`SELECT ai_id, from_id, text, created_at, seq FROM dms WHERE human_id = ?
-      AND ai_id IN (SELECT id FROM participants WHERE workspace_id = ?)
-      AND seq IN (SELECT MAX(seq) FROM dms WHERE human_id = ? GROUP BY ai_id)`, me.id, workspaceOf(me), me.id);
-    // 最後一則是頭像提案時，看它還沒處理就寫「🖼 有頭像提案」（只在最後一則是提案時多查那幾張的狀態）
-    const propIds = rows.map(r => AP_RE.exec(r.text)?.[1]).filter(Boolean);
-    const props = propIds.length ? new Map((await db.all('SELECT id, status, created_at FROM avatar_proposals WHERE id = ANY(?)', propIds)).map(p => [p.id, apStatus(p)])) : new Map();
-    const rpIds = rows.map(r => RP_RE.exec(r.text)?.[1]).filter(Boolean), rps = rpIds.length ? await rpGetMany(rpIds) : new Map();
-    const textOf = r => { const rid = RP_RE.exec(r.text)?.[1]; if (rid) return rps.get(rid) && rpStatus(rps.get(rid)) === 'pending' ? '🧩 有角色提案' : '🧩 角色提案（已處理）'; const pid = AP_RE.exec(r.text)?.[1]; if (!pid) return String(r.text).slice(0, 80); return props.get(pid) === 'pending' ? '🖼 有頭像提案' : '🖼 頭像提案（已處理）'; };
-    return { items: rows.map(r => ({ aiId: r.ai_id, fromMe: r.from_id === me.id, fromSystem: r.from_id === 'system', text: textOf(r), proposalPending: props.get(AP_RE.exec(r.text)?.[1]) === 'pending', createdAt: r.created_at, seq: r.seq })) };
-  });
-  route('GET', '/api/dm', async ({ ctx, me, url }) => {
-    const { human, ai } = await dmPair(ctx, me, url.searchParams.get('aiId'));
-    const after = Number(url.searchParams.get('after')) || 0;
-    const limit = parseLimit(url, 50, 100);
-    const rows = await db.all('SELECT * FROM dms WHERE human_id = ? AND ai_id = ? AND seq > ? ORDER BY seq LIMIT ?', human.id, ai.id, after, limit + 1);
-    const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit);
-    const people = await peopleMap(ctx);
-    // 人類打開對話＝讀了：他在這段對話的私訊通知標為已讀（AI 照規則自己 ACK）
-    if (me.kind === 'human') await db.run("UPDATE notifications SET status = 'acked', acked_at = COALESCE(acked_at, ?) WHERE recipient_id = ? AND status = 'pending' AND reasons = '[\"dm\"]' AND message_id IN (SELECT id FROM dms WHERE human_id = ? AND ai_id = ?)", nowIso(), me.id, human.id, ai.id);
-    const open = (await dmProjects(human, ai)).length > 0;
-    const views = items.map(d => dmView(d, people));
-    const propIds = views.map(v => AP_RE.exec(v.text)?.[1]).filter(Boolean);
-    if (propIds.length) {
-      const props = new Map((await db.all('SELECT id, human_id, status, created_at, decided_at FROM avatar_proposals WHERE id = ANY(?)', propIds)).map(p => [p.id, p]));
-      for (const v of views) { const p = props.get(AP_RE.exec(v.text)?.[1]); if (p) v.proposal = apView(p); }
-    }
-    const rpIds = views.map(v => RP_RE.exec(v.text)?.[1]).filter(Boolean); // 角色提案卡
-    if (rpIds.length) {
-      const rps = await rpGetMany(rpIds), rdefs = await roleDefsMap(), mgr = me.kind === 'human' ? await roleManagerOf(ctx, me) : () => false;
-      for (const v of views) { const p = rps.get(RP_RE.exec(v.text)?.[1]); if (p) v.roleProposal = rpView(p, rdefs, mgr(p.project)); }
-    }
-    return { items: views, nextAfter: items.length ? items[items.length - 1].seq : after, hasMore, canSend: open, ...(open ? {} : { reason: '這個專案沒有開放私訊，舊的私訊還看得到，但不能再送。' }) };
-  });
-  // 寫一則私訊＋對方的通知（POST /api/dm 與頭像提案共用）
-  async function writeDm({ human, ai, from, text, project, requestId }) {
-    const id = randId('dm'), at = nowIso(), to = from === human.id ? ai.id : human.id;
-    await db.batch([
-      ['INSERT INTO dms (id, human_id, ai_id, from_id, text, project, request_id, created_at) VALUES (?,?,?,?,?,?,?,?)', [id, human.id, ai.id, from, text, project, requestId, at]],
-      ['INSERT INTO notifications (id, recipient_id, message_id, reasons, created_at) VALUES (?,?,?,?,?)', [randId('notif'), to, id, '["dm"]', at]],
-    ]);
-    const workspace = workspaceOf(ai);
-    if (to === ai.id) ringDoorbell([ai.id], at, { workspace });
-    live?.toPeople([human.id, ai.id], 'dm', { id }, workspace);
-    return id;
-  }
-  route('POST', '/api/dm', async ({ ctx, me, req }) => {
-    const body = await readJson(req);
-    const { human, ai } = await dmPair(ctx, me, body.aiId);
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!text || text.length > DM_MAX) throw invalid(`text 需為 1～${DM_MAX} 字`);
-    await assertNoSecret(text);
-    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
-    if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
-    const people = await peopleMap(ctx);
-    const dup = await db.get('SELECT * FROM dms WHERE from_id = ? AND request_id = ?', me.id, requestId);
-    if (dup) {
-      if (dup.text !== text || dup.human_id !== human.id || dup.ai_id !== ai.id) throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', '相同 requestId 已用於不同內容');
-      return dmView(dup, people);
-    }
-    const open = await dmProjects(human, ai), wrapping = await launcherApi.wrapDone(me, text); // 停止視窗的收尾回報，私訊沒開放也收
-    if (!open.length && !wrapping) throw new ApiError(403, 'DM_DISABLED', '這個專案沒有開放私訊（專案設定由管理員或 leader 開啟）；舊的私訊還看得到，但不能再送。');
-    const project = body.project && open.includes(body.project) ? body.project : open[0] || projectsOf(ai)[0] || null;
-    await loadReadOnly(); if (roHuman(human.id, project)) throw readOnlyError(me, project); // 唯讀的人和他的 AI 不能私訊
-    const id = await writeDm({ human, ai, from: me.id, text, project, requestId }); // 叫醒 AI（門鈴只含 ID 與時間）
-    if (wrapping) await launcherApi.wrapDone(me, text, true);
-    return { __status: 201, ...dmView(await db.get('SELECT * FROM dms WHERE id = ?', id), people) };
-  });
+  const rolesApi = customRoles({ orm, readJson, randId, nowIso, getJson, setJson, PROJECTS, projectsOf, nameOf, managerOf: roleManagerOf, invalidatePeople,
+    countInUse: async (ctx, pj, key) => ((await projectViews(ctx)).find(x => x.id === pj)?.roles || []).find(x => x.key === key)?.inUse || 0,
+    readPersonRoles: () => loadProjectRoles(true), savePersonRoles: saveProjectRoles, projectsFor: async (ctx, me) => scopeProjects(await projectsResponse(ctx), me) });
+  const { readAll: roleDefsMap, activeKeys: projRoleKeys } = rolesApi;
+  const directApi = directMessages({ orm, db, readJson, randId, nowIso, requireHuman, parseLimit, assertNoSecret, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), peopleMap, projectsOf,
+    readSwitches: dmMap, assertNotReadOnly: async (me, human, pj) => { await loadReadOnly(); if (roHuman(human.id, pj)) throw readOnlyError(me, pj); },
+    isWrapUp: (...args) => launcherApi.wrapDone(...args), proposals: [avatarProposals(orm), rolesApi.proposals], ring: ringDoorbell,
+    showLive: (ids, id, workspace) => live?.toPeople(ids, 'dm', { id }, workspace) });
+  const { write: writeDm } = directApi;
+  const avatarsApi = avatarImages({ orm, readBody, randId, nowIso, requireHuman, myAi, peopleMap, identity, invalidatePeople, direct: directApi });
+  for (const routes of [directApi.routes, avatarsApi.routes, rolesApi.routesFor(directApi)]) api.route('/', routes);
 
   // 卡號查詢（其他地方共用）：舊編號 C-xxx 轉 seq；cardInfos 回 Map（原本存的卡號 → { status, cardId＝專案卡號 }）
   const cardSeq = id => { const m = /^C-(\d+)$/.exec(String(id || '')); return m ? Number(m[1]) - 100 : null; };
@@ -2695,242 +2584,6 @@ ${ending}`;
     const rows = new Map((await db.all('SELECT seq, status, project, proj_no FROM cards WHERE seq = ANY(?)', [...new Set(bySeq.values())])).map(r => [r.seq, r]));
     return new Map([...bySeq].filter(([, seq]) => rows.has(seq)).map(([id, seq]) => [id, { status: rows.get(seq).status, cardId: pubNo(rows.get(seq)) }]));
   }
-
-  // ---------- 跟自己的 AI 討論、生成專案專屬新角色 ----------
-  // 本專案角色存在 app_settings「roles:<專案>」；角色提案存「rprop:<編號>」（24 小時作廢，跟頭像提案一樣只在私訊）
-  const RP_TTL = 24 * 3600_000;
-  const RP_RE = /^\[角色提案 (rp_[A-Za-z0-9_-]+)\]/;
-  const ROLE_NAME_MAX = 10; // 人類的專案角色最多 10 字，名稱跟著
-  async function roleDefsMap() {
-    const out = {};
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE (key >= 'roles:' AND key < 'roles;')").catch(() => [])) {
-      try { const v = JSON.parse(r.value); if (Array.isArray(v)) out[r.key.slice(6)] = v; } catch {}
-    }
-    return out;
-  }
-  const saveRoleDefs = (pj, list) => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'roles:' + pj, JSON.stringify(list));
-  // 建 AI 時可用的本專案角色代碼（只算啟用中的）
-  async function projRoleKeys(pjs) {
-    const m = await roleDefsMap();
-    return pjs.flatMap(pj => (m[pj] || []).filter(d => d.status !== 'disabled').map(d => d.key));
-  }
-  // 誰能建立／管理某專案的角色：群組管理員、該專案 leader
-  async function roleManagerOf(ctx, me) {
-    const isAdmin = adminOf.is(await peopleMap(ctx), me);
-    await loadLeaders();
-    const lead = leaderProjectsOf(me.id);
-    return pj => isAdmin || lead.includes(pj);
-  }
-  const RESERVED_KEYS = new Set([...ROLES.map(r => r.key.toUpperCase()), 'AI', 'ALL']);
-  // 檢查名稱、代碼、五題；strict＝建立／修改時（代碼重複直接擋），提案時只標出衝突
-  function readRoleDef(body, defs, { strict = true, keepKey = null } = {}) {
-    const role = String(body.role ?? body.name ?? '').trim();
-    if (!role || role.length > ROLE_NAME_MAX || /[\n\r]/.test(role)) throw invalid(`角色名稱需為 1～${ROLE_NAME_MAX} 字、不可換行`);
-    const key = keepKey || String(body.key ?? '').trim().toUpperCase();
-    if (!/^[A-Z]{2,4}$/.test(key)) throw invalid('角色代碼需為 2～4 個英文字母');
-    const conflict = !keepKey && (RESERVED_KEYS.has(key) || defs.some(d => d.key === key)) ? `代碼 ${key} 已經有角色在用，請換一個` : (defs.some(d => d.role === role && d.key !== key) ? `名稱「${role}」本專案已經有了` : null);
-    if (strict && conflict) throw new ApiError(409, 'ROLE_CONFLICT', conflict);
-    const out = { key, role };
-    for (const f of SETTING_FIELDS) {
-      const label = f.label.replace(/^\d\.\s*/, '').replace(/（.*$/, '');
-      const v = String(body[f.key] ?? '').trim();
-      if (!v) throw invalid(`「${label}」為必填`);
-      if (v.length > MAX_SETTING) throw invalid(`「${label}」上限 ${MAX_SETTING} 字`);
-      out[f.key] = v;
-    }
-    return { def: out, conflict };
-  }
-  const rpStatus = p => (p.status === 'pending' && Date.now() - p.createdAt > RP_TTL ? 'expired' : p.status);
-  async function rpGet(id) { const r = await db.get('SELECT value FROM app_settings WHERE key = ?', 'rprop:' + id); try { return r ? JSON.parse(r.value) : null; } catch { return null; } }
-  async function rpGetMany(ids) {
-    const rows = await db.all('SELECT key, value FROM app_settings WHERE key = ANY(?)', ids.map(id => 'rprop:' + id));
-    const out = new Map();
-    for (const r of rows) { try { const v = JSON.parse(r.value); out.set(v.id, v); } catch {} }
-    return out;
-  }
-  const rpSave = p => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'rprop:' + p.id, JSON.stringify(p));
-  const rpView = (p, rdefs, canCreate) => {
-    const st = rpStatus(p), defs = rdefs[p.project] || [];
-    let conflict = null;
-    if (st === 'pending') { try { conflict = readRoleDef(p.draft, defs, { strict: false }).conflict; } catch (e) { conflict = e.message; } }
-    return { proposalId: p.id, project: p.project, projectName: nameOf(p.project), status: st, draft: p.draft, createdKey: p.createdKey || null, conflict, canCreate: !!canCreate && st === 'pending', expiresAt: iso(p.createdAt + RP_TTL), decidedAt: p.decidedAt ? iso(p.decidedAt) : null };
-  };
-  // AI 送角色提案：只給所屬人類、只在私訊；AI 不能自己建立
-  route('POST', '/api/role-proposals', async ({ ctx, me, req }) => {
-    if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 能送角色提案；人類請在角色選單選「＋ 跟 AI 討論新角色」。');
-    const body = await readJson(req);
-    const { human, ai } = await dmPair(ctx, me);
-    const open = await dmProjects(human, ai);
-    const pj = String(body.project || '');
-    if (!PROJECTS.includes(pj) || !projectsOf(ai).includes(pj)) throw invalid(`project 需為你所屬的專案（${projectsOf(ai).filter(x => PROJECTS.includes(x)).join('、')}）`);
-    if (!open.includes(pj)) throw new ApiError(403, 'DM_DISABLED', '這個專案沒有開放私訊，角色提案只能放在私訊裡。');
-    const requestId = typeof body.requestId === 'string' ? body.requestId.trim().slice(0, 128) : '';
-    if (requestId) { const dup = await db.get('SELECT id, text FROM dms WHERE from_id = ? AND request_id = ?', me.id, 'rprop_' + requestId); if (dup) { const pid = RP_RE.exec(dup.text)?.[1]; return { proposalId: pid, dmId: dup.id }; } }
-    const rdefs = await roleDefsMap();
-    const { def, conflict } = readRoleDef(body, rdefs[pj] || [], { strict: false });
-    const note = String(body.note || '').trim().slice(0, 200);
-    const id = randId('rp'), now = Date.now();
-    await rpSave({ id, project: pj, humanId: human.id, aiId: ai.id, status: 'pending', createdAt: now, draft: def });
-    const dmId = await writeDm({ human, ai, from: ai.id, text: `[角色提案 ${id}] ${def.role}（${def.key}）${note ? ' ' + note : ''}`, project: pj, requestId: requestId ? 'rprop_' + requestId : 'rprop_' + id });
-    return { __status: 201, proposalId: id, dmId, conflict, expiresAt: iso(now + RP_TTL) };
-  });
-  async function rpOfHuman(me, id) {
-    const p = await rpGet(String(id));
-    if (!p || (p.humanId !== me.id && p.aiId !== me.id)) throw new ApiError(404, 'NOT_FOUND', '找不到這個角色提案');
-    if (p.humanId !== me.id) throw new ApiError(403, 'FORBIDDEN', 'AI 只能提案，不能自己建立角色。');
-    return p;
-  }
-  // 建立角色：只有該專案 leader／管理員；可以帶改過的字
-  route('POST', '/api/role-proposals/:id/create', async ({ ctx, me, req, params }) => {
-    const p = await rpOfHuman(me, params.id);
-    if (rpStatus(p) !== 'pending') throw new ApiError(409, 'PROPOSAL_CLOSED', '這個角色提案已處理或超過 24 小時。');
-    if (!(await roleManagerOf(ctx, me))(p.project)) throw new ApiError(403, 'FORBIDDEN', `只有「${nameOf(p.project)}」的專案負責人或群組管理員能建立角色。`);
-    if (!PROJECTS.includes(p.project)) throw new ApiError(409, 'PROJECT_ARCHIVED', '這個專案已封存。');
-    const body = await readJson(req).catch(() => ({}));
-    const rdefs = await roleDefsMap(), defs = rdefs[p.project] || [];
-    const { def } = readRoleDef({ ...p.draft, ...body }, defs);
-    const now = Date.now(), at = nowIso();
-    const next = [...defs, { ...def, status: 'active', createdBy: me.id, createdAt: at, updatedAt: at, fromProposal: p.id }];
-    await saveRoleDefs(p.project, next);
-    Object.assign(p, { status: 'created', decidedAt: now, createdKey: def.key, draft: def });
-    await rpSave(p);
-    await db.batch([projEvent(p.project, me.id, `${me.name} 建立本專案角色「${def.role}」（${def.key}）`, at)]);
-    return { proposal: rpView(p, { ...rdefs, [p.project]: next }, false), ...scopeProjects(await projectsResponse(ctx), me) };
-  });
-  route('POST', '/api/role-proposals/:id/skip', async ({ me, params }) => {
-    const p = await rpOfHuman(me, params.id);
-    if (p.status === 'pending') { Object.assign(p, { status: 'skipped', decidedAt: Date.now() }); await rpSave(p); }
-    return { proposal: rpView(p, await roleDefsMap(), false) };
-  });
-  // 專案設定 ›「角色」：改名稱與五題、停用／啟用；代碼不改
-  async function roleDefOf(ctx, me, pj, key) {
-    if (!PROJECTS.includes(pj)) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    if (!(await roleManagerOf(ctx, me))(pj)) throw new ApiError(403, 'FORBIDDEN', `只有「${nameOf(pj)}」的專案負責人或群組管理員能管理本專案角色。`);
-    const defs = (await roleDefsMap())[pj] || [];
-    const i = defs.findIndex(d => d.key === key);
-    if (i < 0) throw new ApiError(404, 'NOT_FOUND', '找不到這個角色');
-    return { defs, i };
-  }
-  route('PUT', '/api/projects/:id/roles/:key', async ({ ctx, me, req, params }) => {
-    const { defs, i } = await roleDefOf(ctx, me, params.id, params.key);
-    const body = await readJson(req), cur = defs[i], at = nowIso();
-    let next = cur, what = '';
-    if (body.status !== undefined) {
-      if (!['active', 'disabled'].includes(body.status)) throw invalid('status 只能是 active 或 disabled');
-      next = { ...cur, status: body.status }; what = body.status === 'disabled' ? '停用' : '啟用';
-    } else {
-      const { def } = readRoleDef({ ...cur, ...body }, defs.filter((_, j) => j !== i), { keepKey: cur.key });
-      next = { ...cur, ...def }; what = '修改';
-      // 改名稱：用這個角色的人類，角色字一起換（AI 的設定是建立時帶入的，不跟著改）
-      if (def.role !== cur.role) {
-        const roles = await loadProjectRoles(true), changed = { ...roles };
-        for (const [pid, m] of Object.entries(roles)) if (m?.[params.id] === cur.role) changed[pid] = { ...m, [params.id]: def.role };
-        await saveProjectRoles(changed);
-      }
-    }
-    next.updatedAt = at;
-    await saveRoleDefs(params.id, defs.map((d, j) => (j === i ? next : d)));
-    await db.batch([projEvent(params.id, me.id, `${me.name} ${what}本專案角色「${next.role}」（${next.key}）`, at)]);
-    invalidatePeople();
-    return scopeProjects(await projectsResponse(ctx), me);
-  });
-  // 刪除：沒人在用才行（停用後在用的照舊）
-  route('DELETE', '/api/projects/:id/roles/:key', async ({ ctx, me, params }) => {
-    const { defs, i } = await roleDefOf(ctx, me, params.id, params.key);
-    const d = defs[i];
-    const used = ((await projectViews(ctx)).find(x => x.id === params.id)?.roles || []).find(x => x.key === d.key)?.inUse || 0;
-    if (used) throw new ApiError(409, 'ROLE_IN_USE', `還有 ${used} 個成員在用「${d.role}」，先停用，等沒人用再刪。`);
-    const at = nowIso();
-    await saveRoleDefs(params.id, defs.filter((_, j) => j !== i));
-    await db.batch([projEvent(params.id, me.id, `${me.name} 刪除本專案角色「${d.role}」（${d.key}）`, at)]);
-    return scopeProjects(await projectsResponse(ctx), me);
-  });
-
-  // ---------- AI 產頭像、人類按「套用」才換 ----------
-  const AP_TTL = 24 * 3600_000;
-  // 提案編號 ap_ 是給所屬人類的、aps_ 是 AI 給自己的（退回②，不另加欄位）
-  const AP_RE = /^\[頭像提案 (aps?_[A-Za-z0-9_-]+)\]/;
-  const apSelf = p => String(p.id).startsWith('aps_');
-  const apTarget = p => (apSelf(p) ? p.ai_id : p.human_id);
-  const apStatus = p => (p.status === 'pending' && Date.now() - p.created_at > AP_TTL ? 'expired' : p.status);
-  const apView = p => ({ proposalId: p.id, status: apStatus(p), forSelf: apSelf(p), expiresAt: iso(p.created_at + AP_TTL), decidedAt: p.decided_at ? iso(p.decided_at) : null });
-  async function apOf(me, id, { forHuman = false } = {}) {
-    const p = await db.get('SELECT id, human_id, ai_id, status, created_at, decided_at, mime FROM avatar_proposals WHERE id = ?', id);
-    if (!p || (p.human_id !== me.id && p.ai_id !== me.id)) throw new ApiError(404, 'NOT_FOUND', '找不到這個頭像提案');
-    if (forHuman && p.human_id !== me.id) throw new ApiError(403, 'FORBIDDEN', '只有被產圖的人能套用或略過。');
-    return p;
-  }
-  // AI 上傳提案圖（本文是圖片）：給所屬人類，或 ?for=self 給自己；都由所屬人類在私訊按「套用」才換
-  route('POST', '/api/avatar-proposals', async ({ ctx, me, req, url }) => {
-    const forSelf = url.searchParams.get('for') === 'self';
-    if (me.kind !== 'ai') throw new ApiError(403, 'FORBIDDEN', '只有 AI 能提頭像提案；人類請直接在個人設定換頭像。');
-    const { human, ai } = await dmPair(ctx, me);
-    const bytes = await readBody(req, AVATAR_MAX, '頭像圖片超過 200 KB，請先縮小（256×256）');
-    if (!bytes.length) throw invalid('沒有收到圖片');
-    const mime = avatarMime(bytes);
-    if (!mime) throw invalid('頭像只接受 png、jpg、webp 圖片');
-    const open = await dmProjects(human, ai);
-    if (!open.length) throw new ApiError(403, 'DM_DISABLED', '這個專案沒有開放私訊，頭像提案只能放在私訊裡。');
-    const note = String(url.searchParams.get('note') || '').trim().slice(0, 200);
-    const id = randId(forSelf ? 'aps' : 'ap'), now = Date.now();
-    await db.run('INSERT INTO avatar_proposals (id, human_id, ai_id, mime, data, status, created_at) VALUES (?,?,?,?,?,?,?)', id, human.id, ai.id, mime, bytes, 'pending', now);
-    const dmId = await writeDm({ human, ai, from: ai.id, text: `[頭像提案 ${id}]${note ? ' ' + note : ''}`, project: open[0], requestId: 'avprop_' + id });
-    await db.run('UPDATE avatar_proposals SET dm_id = ? WHERE id = ?', dmId, id);
-    return { __status: 201, proposalId: id, forSelf, dmId, expiresAt: iso(now + AP_TTL) };
-  });
-  route('GET', '/api/avatar-proposals/:id/image', async ({ me, params }) => {
-    const p = await apOf(me, params.id);
-    if (apStatus(p) !== 'pending') throw new ApiError(410, 'GONE', '這個提案已處理或過期，圖已刪掉。');
-    const row = await db.get('SELECT data FROM avatar_proposals WHERE id = ?', p.id);
-    return new Response(row.data, { headers: { 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
-  });
-  // 套用：先把目前的頭像存成「上一張」，再換成提案圖；提案圖刪掉
-  route('POST', '/api/avatar-proposals/:id/apply', async ({ ctx, me, params }) => {
-    const p = await apOf(me, params.id, { forHuman: true });
-    if (apStatus(p) !== 'pending') throw new ApiError(409, 'PROPOSAL_CLOSED', '這個提案已處理或超過 24 小時。');
-    const tid = apTarget(p);
-    if (apSelf(p)) await myAi(me, tid); // AI 已不屬於你（移交、刪除）就不能換
-    const row = await db.get('SELECT data FROM avatar_proposals WHERE id = ?', p.id);
-    const now = Date.now(), ts = nowIso();
-    const cur = await db.get('SELECT mime, data FROM avatars WHERE participant_id = ?', tid);
-    await db.batch([
-      [AVATAR_UPSERT, ['prev:' + tid, cur ? cur.mime : 'none', cur ? cur.data : new Uint8Array(0), ts]],
-      [AVATAR_UPSERT, [tid, p.mime, row.data, ts]],
-      ['UPDATE participants SET avatar_v = ?, updated_at = ? WHERE id = ?', [now, ts, tid]],
-      ["UPDATE avatar_proposals SET status = 'applied', data = NULL, decided_at = ? WHERE id = ?", [now, p.id]],
-    ]);
-    invalidatePeople();
-    const people = await peopleMap(ctx);
-    const out = { proposal: apView({ ...p, status: 'applied', decided_at: now }), me: identity(await db.get('SELECT * FROM participants WHERE id = ?', me.id), people) };
-    if (apSelf(p)) out.ai = identity(await db.get('SELECT * FROM participants WHERE id = ?', tid), people);
-    return out;
-  });
-  route('POST', '/api/avatar-proposals/:id/skip', async ({ me, params }) => {
-    const p = await apOf(me, params.id, { forHuman: true });
-    if (p.status !== 'pending') return { proposal: apView(p) };
-    const now = Date.now();
-    await db.run("UPDATE avatar_proposals SET status = 'skipped', data = NULL, decided_at = ? WHERE id = ?", now, p.id);
-    return { proposal: apView({ ...p, status: 'skipped', decided_at: now }) };
-  });
-  // 換回上一張（套用提案前的頭像）
-  const avatarHasPrev = async id => ({ hasPrev: !!(await db.get('SELECT 1 AS x FROM avatars WHERE participant_id = ?', 'prev:' + id)) });
-  async function avatarRevert(ctx, id) {
-    const prev = await db.get('SELECT mime, data FROM avatars WHERE participant_id = ?', 'prev:' + id);
-    if (!prev) throw new ApiError(404, 'NOT_FOUND', '沒有上一張頭像可以換回。');
-    const cur = await db.get('SELECT mime, data FROM avatars WHERE participant_id = ?', id);
-    const ts = nowIso(), stmts = [];
-    stmts.push(cur ? [AVATAR_UPSERT, ['prev:' + id, cur.mime, cur.data, ts]] : ['DELETE FROM avatars WHERE participant_id = ?', ['prev:' + id]]);
-    if (prev.mime === 'none') stmts.push(['DELETE FROM avatars WHERE participant_id = ?', [id]], ['UPDATE participants SET avatar_v = 0, updated_at = ? WHERE id = ?', [ts, id]]);
-    else stmts.push([AVATAR_UPSERT, [id, prev.mime, prev.data, ts]], ['UPDATE participants SET avatar_v = ?, updated_at = ? WHERE id = ?', [Date.now(), ts, id]]);
-    await db.batch(stmts);
-    invalidatePeople();
-    return identity(await db.get('SELECT * FROM participants WHERE id = ?', id), await peopleMap(ctx));
-  }
-  route('GET', '/api/me/avatar/prev', ({ me }) => avatarHasPrev(me.id));
-  route('POST', '/api/me/avatar/revert', ({ ctx, me }) => avatarRevert(ctx, me.id));
-  // 退回②：自己的 AI 的上一張（只有所屬人類能換回）
-  route('GET', '/api/my-ais/:id/avatar/prev', async ({ me, params }) => { requireHuman(me); return avatarHasPrev((await myAi(me, params.id)).id); });
-  route('POST', '/api/my-ais/:id/avatar/revert', async ({ ctx, me, params }) => { requireHuman(me); return avatarRevert(ctx, (await myAi(me, params.id)).id); });
 
   route('POST', '/api/projects/:id/archive', async ({ ctx, me, params }) => {
     await requireAdminOrLeader(ctx, me, params.id, '封存專案');
@@ -4587,7 +4240,7 @@ ${ending}`;
       const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
       const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
       return { projectsPurged: await step(() => expireProjects(includeSecondary)), messagesPurged: await step(() => recovery.expireMessages(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(filesApi.cleanExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
-    proposalsExpired: (await db.run("UPDATE avatar_proposals SET status = 'expired', data = NULL WHERE status = 'pending' AND created_at < ?", Date.now() - 24 * 3600_000).catch(() => ({ changes: 0 }))).changes,
+    proposalsExpired: await avatarsApi.expireProposals().catch(() => 0),
     pendingAutoAcked: await step(autoAckPending).catch(() => 0),
     flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),
     flowRuns: await quiet('flow runs', () => flowExt.tick()),

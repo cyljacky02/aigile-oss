@@ -18,7 +18,7 @@ try {
   const saved = async what => note(what, {
     dms: await db.all('SELECT human_id, ai_id, from_id, text, project FROM dms ORDER BY seq'),
     notifications: await db.all("SELECT recipient_id, reasons, status, acked_at IS NOT NULL AS acked FROM notifications WHERE reasons = '[\"dm\"]' ORDER BY rowid"),
-    avatars: await db.all('SELECT participant_id, mime, length(data) AS size FROM avatars ORDER BY updated_at, participant_id'),
+    avatars: await db.all("SELECT a.participant_id, a.mime, length(a.data) AS size FROM avatars a JOIN participants p ON p.id = replace(a.participant_id, 'prev:', '') ORDER BY p.rowid, a.participant_id LIKE 'prev:%'"),
     versions: await db.all('SELECT name, avatar_v > 0 AS has_image FROM participants ORDER BY rowid'),
     proposals: await db.all('SELECT id, human_id, ai_id, dm_id, mime, status, data IS NULL AS cleared, decided_at IS NOT NULL AS decided FROM avatar_proposals ORDER BY created_at, id'),
     settings: (await db.all("SELECT key, value FROM app_settings WHERE key LIKE 'roles:%' OR key LIKE 'rprop:%' ORDER BY (value::jsonb->>'createdAt')::bigint NULLS FIRST, key")).map(({ key, value }) => [key.split(':')[0], JSON.parse(value)]),
