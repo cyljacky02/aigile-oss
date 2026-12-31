@@ -114,6 +114,7 @@ try {
     job = await open(); offline(); await go();
     assert.equal(await main(), '停止', `5 ${w}`); await status('電腦斷線 · 視窗可能還開著', '1', `5 ${w} 電腦斷線和 AI 心跳分開顯示`);
     await click(q('.ma-row [data-act="stop"]'), '停止…');
+    await until(() => js("!!document.querySelector('.confirm-root [data-ok]')"), 8000, '確認視窗');
     assert.match(await js("document.querySelector('.confirm-root').textContent"), /「小明的筆電」離線.*停止會等它連上才送到/);
     await fits(`5 ${w}`); await shot(`${w}-5離線`);
     await click("document.querySelector('.confirm-root [data-ok]')", '連上就停止');
