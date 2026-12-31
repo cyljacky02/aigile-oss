@@ -63,7 +63,13 @@ try {
   interrupt(() => db.run("UPDATE participants SET is_admin = 0, platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'LAST_WORKSPACE_ADMIN', ...role(boss, lead.id, 'workspace', { role: 'admin' }));
   await set(boss, { is_admin: 1, platform_role: 'admin' });
   interrupt(() => db.run("UPDATE participants SET is_admin = 0, platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'LAST_PLATFORM_ADMIN', ...role(boss, lead.id, 'platform', { role: 'admin' }));
-  await set(boss, { is_admin: 1, platform_role: 'admin' }); await saved('raced');
+  await set(boss, { is_admin: 1, platform_role: 'admin' });
+  // 對象剛好被別人改了；別的管理員其實已經停用
+  interrupt(() => db.run('UPDATE participants SET is_admin = 1 WHERE id = ?', lead.id)); await fails(409, 'LAST_WORKSPACE_ADMIN', ...role(boss, lead.id, 'workspace', { role: 'admin' }));
+  interrupt(() => db.run("UPDATE participants SET platform_role = 'admin' WHERE id = ?", lead.id)); await fails(409, 'LAST_PLATFORM_ADMIN', ...role(boss, lead.id, 'platform', { role: 'admin' })); await set(lead, { is_admin: 0, platform_role: 'none' });
+  await set(second, { is_admin: 1, platform_role: 'admin', status: 'disabled' });
+  await fails(409, 'LAST_WORKSPACE_ADMIN', ...role(boss, boss.id, 'workspace', { role: 'member' })); await fails(409, 'LAST_PLATFORM_ADMIN', ...role(boss, boss.id, 'platform', { role: 'none' }));
+  await set(second, { is_admin: 0, platform_role: 'none', status: 'active' }); await saved('raced');
 
   // ---------- 停用、恢復 ----------
   await signIn(amy); await signIn(guest);
@@ -71,12 +77,15 @@ try {
   await add('project_creation_requests', { id: 'pcr_1', workspace_id: 'default', requester_id: amy.id, request_id: 'r1', name: 'Wanted', spec: '{}', created_at: AT });
   for (const id of ['nope', bot.id, boss.id]) for (const action of ['disable', 'enable']) await call(...act(boss, id, action));
   await call(...act(boss, amy.id, 'enable')); pushed();
+  await set(second, { platform_role: 'admin' }); interrupt(() => db.run("UPDATE participants SET platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'ADMIN_REQUIRED', ...act(boss, amy.id, 'disable'));
+  await set(boss, { platform_role: 'admin' }); await set(second, { platform_role: 'none' }); pushed();
   await ok(...act(boss, amy.id, 'disable')); note('pushed', pushed()); await call(...act(boss, amy.id, 'disable'));
   for (const who of [amy, bot, spare]) await call(who, '/api/me?brief=1');
   await saved('disabled'); await lists();
   const twin = await person('Amy', [A]); await set(twin, { is_admin: 1 }); await call(...act(boss, amy.id, 'enable')); // 名字被用掉
   await set(twin, { name: 'Twin', is_admin: 0 });
   interrupt(() => db.run("UPDATE participants SET platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'RECOVERY_CHANGED', ...act(boss, amy.id, 'enable')); await set(boss, { platform_role: 'admin' });
+  interrupt(() => db.run("UPDATE participants SET status = 'active' WHERE id = ?", amy.id)); await fails(409, 'RECOVERY_CHANGED', ...act(boss, amy.id, 'enable')); await set(amy, { status: 'disabled' });
   await ok(...act(boss, amy.id, 'enable')); await saved('enabled'); await call(amy, '/api/me?brief=1');
   await db.run('UPDATE devices SET revoked_at = NULL WHERE participant_id = ?', amy.id); // 當作他重新登入了
   // 不能停用最後一位管理員
@@ -87,6 +96,7 @@ try {
   // ---------- 交接 ----------
   for (const toId of [undefined, 'nope', bot.id, boss.id]) await call(boss, '/api/admin/transfer', 'POST', { toId });
   interrupt(() => db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", second.id)); await fails(409, 'ADMIN_CHANGED', boss, '/api/admin/transfer', 'POST', { toId: second.id }); await set(second, { status: 'active' });
+  interrupt(() => db.run("UPDATE participants SET is_admin = 0, platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'ADMIN_CHANGED', boss, '/api/admin/transfer', 'POST', { toId: second.id }); await set(boss, { is_admin: 1, platform_role: 'admin' });
   await ok(boss, '/api/admin/transfer', 'POST', { toId: second.id }); await saved('handed over'); await call(boss, '/api/roster');
   await set(second, { platform_role: 'none' }); await signIn(second); await ok(second, '/api/admin/transfer', 'POST', { toId: boss.id }); // 只有工作區管理員
   await set(boss, { platform_role: 'admin' }); await saved('handed back');
@@ -103,6 +113,12 @@ try {
   for (const id of ['nope', lead.id]) { await call(...role(chief, id, 'workspace', { role: 'admin' })); await call(...act(chief, id, 'remove')); }
   await call(...act(chief, boss.id, 'remove')); await call(chief, '/api/leave', 'POST'); await call(...role(chief, boss.id, 'workspace', { role: 'member' })); // 自己、最後一位
   for (const to of ['member', 'admin', 'admin']) await call(...role(chief, second.id, 'workspace', { role: to }));
+  // 操作的人剛好被降級，或對象剛好被移出
+  const member = (who, to) => db.run('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND participant_id = ?', to, team, who.id), platformOff = () => db.run("UPDATE participants SET platform_role = 'none' WHERE id = ?", boss.id);
+  const demoted = async () => { await platformOff(); await member(boss, 'member'); }, restored = async () => { await member(boss, 'admin'); await set(boss, { platform_role: 'admin' }); };
+  interrupt(demoted); await fails(409, 'RECOVERY_CHANGED', ...role(chief, guest.id, 'workspace', { role: 'admin' })); await restored();
+  interrupt(demoted); await fails(409, 'RECOVERY_CHANGED', ...act(chief, guest.id, 'remove')); await restored();
+  interrupt(() => member(guest, 'removed')); await fails(409, 'RECOVERY_CHANGED', ...role(chief, guest.id, 'workspace', { role: 'admin' })); await member(guest, 'member');
   await call(...act(boss, boss.id, 'disable')); await set(lead, { platform_role: 'admin' }); await signIn(lead);
   interrupt(() => db.run("UPDATE workspace_members SET role = 'member' WHERE workspace_id = ? AND participant_id = ?", team, second.id)); await fails(409, 'RECOVERY_CHANGED', ...role(chief, boss.id, 'workspace', { role: 'member' }));
   await set(second, { is_admin: 1 }); await fails(409, 'ADMIN_REQUIRED', ...act(lead, boss.id, 'disable')); // 另一個工作區只剩他一位管理員
@@ -118,7 +134,14 @@ try {
   await ok(...act(chief, amy.id, 'remove')); await ok(...act(chief, amy.id, 'remove')); note('pushed', pushed()); await saved('removed from the team'); await call(chief, '/api/roster'); await call(inTeam(amy), '/api/me?brief=1');
   await ok(chief, `/api/workspaces/${team}/members`, 'POST', { participantId: amy.id });
   await call(...act(boss, amy.id, 'remove')); await call(...act(boss, amy.id, 'remove')); await saved('removed from home'); await call(boss, '/api/roster'); await call(amy, '/api/me?brief=1'); await call(inTeam(amy), '/api/me?brief=1');
-  await signIn(guest); await ok(inTeam(guest), '/api/leave', 'POST'); await ok(guest, '/api/leave', 'POST'); await call(guest, '/api/me?brief=1'); // 不屬於任何工作區：裝置登出
+  // 操作的人剛好不是管理員了；離開的人剛好被停用
+  await set(second, { is_admin: 1 }); interrupt(() => db.run("UPDATE participants SET is_admin = 0, platform_role = 'none' WHERE id = ?", boss.id)); await fails(409, 'RECOVERY_CHANGED', ...act(boss, viewer.id, 'remove'));
+  await set(boss, { is_admin: 1, platform_role: 'admin' }); await set(second, { is_admin: 0 }); await signIn(guest);
+  interrupt(() => db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", guest.id)); await fails(409, 'RECOVERY_CHANGED', guest, '/api/leave', 'POST'); await set(guest, { status: 'active' });
+  // 還屬於別的工作區就不登出
+  const signedIn = async who => Number((await db.get('SELECT COUNT(*) AS n FROM devices WHERE participant_id = ? AND revoked_at IS NULL', who.id)).n);
+  const staying = await person('Staying', []); await signIn(staying); await ok(chief, `/api/workspaces/${team}/members`, 'POST', { participantId: staying.id }); await ok(staying, '/api/leave', 'POST'); assert.ok(await signedIn(staying));
+  await ok(inTeam(guest), '/api/leave', 'POST'); await ok(guest, '/api/leave', 'POST'); assert.equal(await signedIn(guest), 0); await call(guest, '/api/me?brief=1'); // 不屬於任何工作區：裝置登出
   await call(boss, '/api/leave', 'POST'); await set(boss, { is_admin: 1 }); await call(...act(second, boss.id, 'remove'));
   await set(second, { is_admin: 1 }); interrupt(() => db.run('UPDATE participants SET is_admin = 0 WHERE id = ?', second.id)); await fails(409, 'RECOVERY_CHANGED', boss, '/api/leave', 'POST');
   await set(second, { is_admin: 1 }); await ok(boss, '/api/leave', 'POST'); await saved('left'); await lists();
