@@ -19,7 +19,7 @@ import {
   project_events,
   project_identity_claims as claims,
 } from "./db/schema.ts";
-import { CODE_RE, LEGACY_SLUGS } from "./workspace-activation.js";
+import { CODE_RE, LEGACY_SLUGS, projectCodes } from "./workspace-activation.js";
 
 const MAX_SLUG = 40;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
@@ -40,6 +40,8 @@ interface Deps {
   /** current：專案 → 代號；former：舊代號 → 專案 */
   codes(): { current: ByText; former: ByText };
   workspaceOf(project: Project): string;
+  /** 開了多工作區的站，代號一建立就登記，跨工作區不重複 */
+  mustFixCodes: boolean;
   /** 一起寫入；工作區正在還原，或名字同時被搶走，就都不算 */
   saveAll(workspace: string, changes: Statement[]): Promise<unknown>;
   /** 專案頁的完整內容 */
@@ -111,6 +113,7 @@ export function projectNames({
   rows,
   codes,
   workspaceOf,
+  mustFixCodes,
   saveAll,
   respond,
 }: Deps) {
@@ -155,6 +158,19 @@ export function projectNames({
       );
     return code;
   }
+  /** 沒用過的代號，從網址英文名來 */
+  async function newCode(project: string, slug: string): Promise<string> {
+    const claimed = await orm
+      .select({ value: claims.value })
+      .from(claims)
+      .where(eq(claims.kind, "code"));
+    const used = Object.fromEntries(claimed.map(({ value }) => [value, true]));
+    const slugs = { [project]: slug };
+    return projectCodes([{ id: project }], {}, slugs, used)[project];
+  }
+  /** 建立專案時就要定下來的代號；多數的站不用，代號從網址英文名算 */
+  const fixedCode = async (project: string, slug: string) =>
+    mustFixCodes ? newCode(project, slug) : null;
   /** 登記給這個專案。別的專案登記過就寫成 null，讓整批失敗 */
   const claim = (kind: "slug" | "code", value: string, project: string) =>
     asStatement(
@@ -248,5 +264,13 @@ export function projectNames({
       }
       return c.json(await respond(c.get("ctx")));
     });
-  return { routes, readSlugs, usedSlugs, readCode, claim };
+  return {
+    routes,
+    readSlugs,
+    usedSlugs,
+    readCode,
+    newCode,
+    fixedCode,
+    claim,
+  };
 }

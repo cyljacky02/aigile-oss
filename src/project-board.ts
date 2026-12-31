@@ -13,7 +13,7 @@ import {
   type Viewer,
 } from "./api.ts";
 import * as cardState from "./card-state.js";
-import { anyOf, type Orm } from "./db/client.ts";
+import { anyOf, asStatement, type Orm } from "./db/client.ts";
 import {
   cards,
   project_events,
@@ -91,15 +91,27 @@ export function readColumns(raw: unknown): BoardColumn[] {
     throw invalid("看板需保留待處理、進行中及已完成類別");
   return columns;
 }
-/** 建立專案時跟其他寫入同一批，所以是 SQL 文字；core.js 的專案搬到 Drizzle 時一起換掉 */
+/** 已經有的欄位不動。建立專案時跟其他寫入同一批 */
 export const insertColumns = (
+  orm: Orm,
   project: string,
   columns: BoardColumn[],
-): Statement[] =>
-  columns.map(({ name, category, color }, position) => [
-    "INSERT INTO project_statuses (project, name, category, position, color) VALUES (?,?,?,?,?) ON CONFLICT (project, name) DO NOTHING",
-    [project, name, category, position, color],
-  ]);
+): Statement[] => [
+  asStatement(
+    orm
+      .insert(statuses)
+      .values(
+        columns.map(({ name, category, color }, position) => ({
+          project,
+          name,
+          category,
+          position,
+          color,
+        })),
+      )
+      .onConflictDoNothing({ target: [statuses.project, statuses.name] }),
+  ),
+];
 
 const isDefault = (columns: Column[]) =>
   columns.length === defaultColumns.length &&
@@ -158,7 +170,7 @@ export function projectBoard({
   async function columnsOf(project: string) {
     const columns = await columnsIn([project]);
     if (columns.length) return columns;
-    await db.batch(insertColumns(project, defaultColumns));
+    await db.batch(insertColumns(orm, project, defaultColumns));
     return columnsIn([project]);
   }
   async function view(project: string) {

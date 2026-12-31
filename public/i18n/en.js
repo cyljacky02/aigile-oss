@@ -5530,6 +5530,7 @@ window.AIGILE_EN = {
     "{0} 已被管理員關閉，請改用其他工具接入。": "{0} has been turned off by the admin. Please connect with another tool.",
     "off 需為陣列，只能是 {0}": "off must be an array of {0}",
     "off 只能是 {0}": "off may only contain {0}",
+    "flowTemplates 要選 {0}": "flowTemplates may only contain {0}",
     "至少要留一個工具開著，不然新的 AI 都接不進來。": "At least one tool must stay on, or no new AI can connect.",
     "成員、角色、技能": "members, roles, skills",
     "管理員設定{0}": "Admin settings{0}",
