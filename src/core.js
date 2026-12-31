@@ -35,6 +35,9 @@ import { KEYISH } from './skill-package.ts';
 import { skillLibrary } from './skills.ts'; // 角色技能庫
 import { joinRequests, joinOpen } from './join.ts'; // 申請加入專案
 import { defaultColumns, insertColumns, projectBoard as openProjectBoard, readColumns } from './project-board.ts';
+import { autoSlug, freeSlug, projectNames, readSlug, slugTaken } from './project-names.ts';
+import { projectRepositories } from './project-repositories.ts';
+import { projectSettings, readProjectName } from './project-settings.ts';
 import { projectTemplates, readVisibility } from './project-templates.ts';
 import { recovery as messageRecovery } from './recovery.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
@@ -402,10 +405,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       const initial = [['INSERT INTO projects (id, name, archived, created_by, created_at) VALUES (?,?,0,?,?) ON CONFLICT DO NOTHING', [id, '預設專案', 'system', at]],
         ['INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', [id, at, 'system', '新站第一次啟動，系統自動建立']]];
       if (await workspaceActivationMatches(db, workspaceDeployment?.claimActivation)) {
-        const slug = slugFree('main', await usedSlugs(null));
+        const slug = freeSlug('main', await namesApi.usedSlugs(null));
         const held = await db.all("SELECT value FROM project_identity_claims WHERE kind = 'code'");
         const code = projectCodes([{ id }], {}, { [id]: slug }, Object.fromEntries(held.map(({ value }) => [value, true])))[id];
-        initial.push(reserveProjectIdentity('slug', slug, id), reserveProjectIdentity('slug', id.toLowerCase(), id), reserveProjectIdentity('code', code, id),
+        initial.push(namesApi.claim('slug', slug, id), namesApi.claim('slug', id.toLowerCase(), id), namesApi.claim('code', code, id),
           ['INSERT INTO app_settings (key, value) VALUES (?, ?), (?, ?)', ['slug:' + id, slug, 'pcode:' + id, code]]);
         await withClaimWrite(() => db.batch(initial));
       } else await db.batch(initial);
@@ -419,7 +422,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     projectsVerSeen = ver;
   }
   // 專案代號（2～5 個英文大寫，卡片顯示 MAIN-12）。設定存 app_settings 的 pcode:<專案>；沒設就取網址英文名的字母
-  const SLUG_DEFAULT = LEGACY_SLUGS;
   let projCodes = {}, oldCodes = {}; // oldCodes＝改代號前的舊代號 → 專案（舊的 PLAT-xxx 照樣查得到）
   async function loadCodes() {
     const set = {}, slugs = {}, olds = {};
@@ -800,7 +802,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const askWhy = `${O} 沒有預先同意自動啟動，所以要先問。`;
     const gname = await groupApi.nameOf();
     // 專案用 API 代號；程式庫；長期授權
-    const repos = await reposMap();
+    const repos = await reposApi.readAll();
     const grants = await grantsApi.read(ai);
     const hasGrant = grants.items.length > 0;
     const projectFlows = await workflow.forProjects(aiProj);
@@ -1288,109 +1290,7 @@ ${ending}`;
     const r = await db.get('SELECT value FROM app_settings WHERE key = ?', key).catch(() => null);
     try { return r ? JSON.parse(r.value) : null; } catch { return null; }
   }
-  // 各專案是否允許成員私訊自己的 AI（預設關）
-  async function dmMap() {
-    const out = {};
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE (key >= 'dm:' AND key < 'dm;')").catch(() => [])) {
-      try { const v = JSON.parse(r.value); out[r.key.slice(3)] = { on: !!v.on, by: v.by || null, at: v.at || null }; } catch {}
-    }
-    return out;
-  }
-  async function reposMap() {
-    const out = {};
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE (key >= 'repo:' AND key < 'repo;')").catch(() => [])) {
-      try {
-        const saved = JSON.parse(r.value);
-        const items = saved.items || (saved.url ? [{ name: '', url: saved.url, branch: saved.branch || '', primary: true }] : []);
-        if (items.length) out[r.key.slice(5)] = { ...items.find(item => item.primary), items };
-      } catch {}
-    }
-    return out;
-  }
-  // 程式庫讀取金鑰（唯讀 Token）。另存在 repokeys:<專案>＝{ 正規化網址: { enc, at, by } }，跟 repo:<專案> 分開，
-  // 專案清單、/api/me、訊息、紀錄都只給「有沒有設定」；只有伺服器對 api.github.com 發請求時才解開
-  const repoCanon = u => String(u || '').trim().replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
-  const repoKeysOf = async pj => { const v = await getJson('repokeys:' + pj); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
-  async function repoKeysMap() {
-    const out = {};
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE (key >= 'repokeys:' AND key < 'repokeys;')").catch(() => [])) {
-      try { out[r.key.slice(9)] = new Set(Object.keys(JSON.parse(r.value) || {})); } catch {}
-    }
-    return out;
-  }
-  async function repoKeyOf(pj, url) {
-    const hit = (await repoKeysOf(pj))[repoCanon(url)];
-    if (!hit?.enc) return '';
-    try { return await cloudApi.decryptSecret(hit.enc); } catch { throw new Error('讀取金鑰解不開（主密鑰換過或遺失），請到程式庫設定重填'); }
-  }
-  const readKeyOf = item => {
-    if (item.readKey === undefined || item.readKey === null || item.readKey === '') return '';
-    const k = typeof item.readKey === 'string' ? item.readKey.trim() : '';
-    if (!k || k.length > 255 || !/^[!-~]+$/.test(k)) throw invalid('讀取金鑰格式不對（不能有空白或中文，最多 255 字）');
-    return k;
-  };
-  const reposOf = async p => {
-    const all = await reposMap();
-    return Object.fromEntries(projectsOf(p).filter(pj => all[pj]).map(pj => [pj, all[pj]]));
-  };
-  const REPO_SECRET = '連結裡不要放帳號密碼或 Token，只放網址；私有庫的唯讀金鑰請填在「讀取金鑰」欄';
-  function readRepo(body) {
-    const url = String(body.url ?? '').trim(), branch = String(body.branch ?? '').trim();
-    if (!url) { if (branch) throw invalid('有分支就要填程式庫連結'); return { url: '', branch: '' }; }
-    if (url.length > 300) throw invalid('程式庫連結最多 300 字');
-    let u;
-    try { u = new URL(url); } catch { throw invalid('程式庫連結要是完整網址，例如 https://github.com/帳號/專案'); }
-    if (!['https:', 'http:'].includes(u.protocol)) throw invalid('程式庫連結要用 https:// 開頭');
-    if (u.username || u.password || url.includes('@')) throw invalid(REPO_SECRET);
-    if (/(token|key|secret|pass(word|wd)?|auth|sig)=/i.test(u.search) || /(ghp_|gho_|ghs_|ghu_|github_pat_|glpat-)/i.test(url)) throw invalid(REPO_SECRET);
-    if (branch && !/^[\w.\/-]{1,100}$/.test(branch)) throw invalid('分支只能用英文、數字、. _ / -（最多 100 字）');
-    return { url, branch };
-  }
   const twDate = isoStr => new Date(Date.parse(isoStr) + 8 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '/');
-
-  async function projectViews(ctx) {
-    await loadProjects('fresh'); // 讀取成本：專案頁原本每次都整張重讀（還會讓別份程式也重讀），改成先比版本記號
-    // 開頁速度：下面這些互不相干，同時問資料庫（原本一個等一個，正式站每個約 50～100 毫秒）
-    const [people, countRows, repos, dms, rdefs, slugs, repoKeys, , descRows] = await Promise.all([
-      peopleMap(ctx), db.all("SELECT project FROM cards WHERE status IN ('待整理','待處理','進行中','待確認','受阻')"), reposMap(), dmMap(), roleDefsMap(), slugMap(), repoKeysMap(),
-      loadProjectRoles(), db.all('SELECT project, description FROM project_descriptions')]);
-    const counts = new Map(); // 在這裡數（GROUP BY 要排序，會再算一次讀取）
-    for (const r of countRows) counts.set(r.project, (counts.get(r.project) || 0) + 1);
-    const inUse = (pj, d) => [...people.values()].filter(p => p.status === 'active' && listOf(p).includes(pj) && (p.kind === 'ai' ? p.role_key === d.key : projRoles[p.id]?.[pj] === d.role)).length;
-    const descriptions = new Map(descRows.map(r => [r.project, r.description]));
-    return projectRows.map(r => ({ id: r.id, name: r.name, workspaceId: workspaceOf(r), visibility: r.visibility, description: descriptions.get(r.id) || '', slug: slugs[r.id], code: projCodes[r.id] || null, archived: !!r.archived, createdAt: r.created_at, repo: repos[r.id] ? { url: repos[r.id].url, branch: repos[r.id].branch } : null, repositories: (repos[r.id]?.items || []).map(item => ({ ...item, hasReadKey: !!repoKeys[r.id]?.has(repoCanon(item.url)) })), // ；C-xxx 網址英文名；只帶有沒有讀取金鑰
-      roles: (rdefs[r.id] || []).map(d => ({ ...d, createdByName: people.get(d.createdBy)?.name || null, inUse: inUse(r.id, d) })), // 本專案角色
-      dm: dms[r.id] ? { ...dms[r.id], byName: people.get(dms[r.id].by)?.name || null } : { on: false, by: null, at: null, byName: null },
-      memberCount: [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && listOf(p).includes(r.id)).length,
-      openCards: counts.get(r.id) || 0 }));
-  }
-  async function projectsResponse(ctx, extra = {}) {
-    const mark = n => ctx?.mark?.(n); // 開頁計時：Server-Timing 分段
-    // 開頁速度：設定類互不相干，同時讀；成員要等跨專案角色讀完（它可能清掉成員快取），專案列表再接著讀
-    const [, , , js, pend] = await Promise.all([loadCrossRoles(), loadLeaders(), loadReadOnly(), joinApi.joinSettings(),
-      db.all("SELECT project, COUNT(*) AS n FROM join_requests WHERE status = 'pending' GROUP BY project").catch(() => [])]); // 開放申請設定與待審數
-    mark('settings');
-    const people = await peopleMap(ctx);
-    mark('people');
-    const workspace = workspaceOf(ctx.viewer);
-    const admins = workspace === 'default' ? adminsOf(people) : await db.all(`SELECT p.id, COALESCE(NULLIF(m.display_name, ''), p.name) AS name
-      FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-      WHERE m.workspace_id = ? AND m.role = 'admin' AND p.kind = 'human' AND p.status = 'active'
-      ORDER BY p.created_at, p.id`, workspace);
-    const admin = admins[0];
-    const crossRoleIds = workspace === 'default'
-      ? [...people.values()].filter(p => crossRole(p) && workspaceOf(p) === workspace && !p.workspace_removed_at).map(p => p.id)
-      : [...await workspaceCrossIds(workspace)];
-    const leaders = Object.fromEntries(PROJECTS.map(pj => [pj, (leadersMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
-    const readOnly = Object.fromEntries(PROJECTS.map(pj => [pj, (roMap[pj] || []).filter(id => people.get(id)?.status === 'active')]));
-    const join = Object.fromEntries(PROJECTS.map(pj => [pj, { open: projectRows.find(row => row.id === pj)?.visibility !== 'private' && joinOpen(js, pj), note: js[pj]?.note || '', pending: pend.find(x => x.project === pj)?.n || 0 }]));
-    const items = await projectViews(ctx);
-    mark('views');
-    const archivedLeaders = Object.fromEntries(items.filter(p => p.archived).map(p => [p.id, (leadersMap[p.id] || []).filter(id => people.get(id)?.status === 'active')])); // leader 要能還原自己封存的專案
-    const result = { items, adminId: admin?.id || null, adminIds: admins.map(p => p.id), ...(inherits(ctx?.viewer) ? { viewerAdminId: ctx.viewer.id } : {}), adminName: admin?.name || null, crossRoleIds, leaders, archivedLeaders, readOnly, join, ...extra };
-    if (ctx.viewer) return scopeProjects(result, ctx.viewer);
-    return result;
-  }
 
   // 改成員所屬專案（單人或批次）。移出某專案時，他在該專案負責的未結案卡片退回「待處理」、改為未指派。
   // changes: [{ id, projects: [...] }]；dryRun 只回影響，不寫入
@@ -1555,7 +1455,7 @@ ${ending}`;
       changes.push({ id: p.id, projects: next });
     }
     const impact = await applyMembership(ctx, me, changes, { dryRun: body.dryRun === true });
-    return projectsResponse(ctx, { dryRun: body.dryRun === true, impact });
+    return projectsApi.respond(ctx, { dryRun: body.dryRun === true, impact });
   });
 
   // 「成員與權限」一次儲存所有專案。changes: [{ id, projects?, crossRole? }]；跨專案角色打開＝自動在所有專案
@@ -1747,7 +1647,7 @@ ${ending}`;
         }
       }
     }
-    return scopeProjects(await projectsResponse(ctx, { dryRun, impact, crossChanges, leaderChanges, roleChanges, roChanges: roChanges.map(({ seqs, ...c }) => c) }), me);
+    return projectsApi.only(await projectsApi.respond(ctx, { dryRun, impact, crossChanges, leaderChanges, roleChanges, roChanges: roChanges.map(({ seqs, ...c }) => c) }), me);
   }
   // 次工作區只接受帳號管理頁的跨專案開關，不能將整份成員矩陣套用到其他工作區。
   async function changeWorkspaceCrossRoles(ctx, me, body) {
@@ -1781,7 +1681,7 @@ ${ending}`;
     await recovery.together(workspace, stmts);
     invalidatePeople();
     ctx.people = null;
-    return projectsResponse(ctx);
+    return projectsApi.respond(ctx);
   }
   route('PUT', '/api/members/matrix', async ({ ctx, me, req }) => {
     const update = workspaceOf(me) === 'default' ? changeMemberMatrix : changeWorkspaceCrossRoles;
@@ -1874,32 +1774,27 @@ ${ending}`;
     return { project: params.id, participantId: params.pid, removed: !dryRun, dryRun,
       returnedCards: impact.flatMap(change => change.returnedCards), ais: impact.filter(change => change.participantId !== params.pid) };
   });
-  // UX ：不屬於全部專案的人，專案清單只回自己所屬的專案（不露出別專案名稱）
-  // 被隔離的成員也列出自己所屬、已封存的專案（leader 才能還原）
-  const scopeProjects = (result, me) => {
-    const items = result.items.filter(project => project.workspaceId === workspaceOf(me) && listOf(me).includes(project.id));
-    const shown = new Set(items.map(project => project.id));
-    const visible = values => Object.fromEntries(Object.entries(values || {}).filter(([id]) => shown.has(id)));
-    return { ...result, items, leaders: visible(result.leaders), archivedLeaders: visible(result.archivedLeaders),
-      readOnly: visible(result.readOnly), join: visible(result.join) };
-  };
-  route('GET', '/api/projects', async ({ ctx, me }) => {
-    const [full, prefRows] = await Promise.all([projectsResponse(ctx), db.all('SELECT * FROM project_preferences WHERE participant_id = ?', me.id)]); // 偏好跟專案一起讀
-    const result = scopeProjects(full, me), prefs = new Map(prefRows.map(p => [p.project, p]));
-    return { ...result, items: result.items.map(p => ({ ...p, canManage: !p.archived && canManageProject(me, p.id), ...(joinedList(me).includes(p.id) ? {} : { joined: false }), starred: !!prefs.get(p.id)?.starred, visitedAt: prefs.get(p.id)?.visited_at || null })) };
-  });
-  route('PUT', '/api/projects/:id/preference', async ({ me, params, req }) => {
+  // ---------- 專案頁、代號與網址、程式庫 ----------
+  async function openForLead(ctx, me, id, denied) {
     requireHuman(me);
-    await loadProjects();
-    if (!projectsOf(me).includes(params.id)) throw new ApiError(403, 'FORBIDDEN', '只能設定自己加入的專案');
-    const body = await readJson(req);
-    if (typeof body.starred === 'boolean') {
-      await db.run('INSERT INTO project_preferences(participant_id,project,starred) VALUES(?,?,?) ON CONFLICT(participant_id,project) DO UPDATE SET starred=excluded.starred', me.id, params.id, Number(body.starred));
-    } else if (body.visit === true) {
-      await db.run('INSERT INTO project_preferences(participant_id,project,visited_at) VALUES(?,?,?) ON CONFLICT(participant_id,project) DO UPDATE SET visited_at=excluded.visited_at', me.id, params.id, nowIso());
-    } else throw invalid('請指定 starred 或 visit');
-    return { ok: true };
-  });
+    await loadProjects(true);
+    const row = projectRows.find(r => r.id === id);
+    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
+    const people = await peopleMap(ctx);
+    await loadLeaders(true);
+    if (!adminOf.is(people, me) && !leaderProjectsOf(me.id).includes(id)) throw new ApiError(403, 'NOT_ADMIN', denied(row.name));
+    return row;
+  }
+  const namesApi = projectNames({ orm, readJson, nowIso, requireAdmin, loadProjects: () => loadProjects(true), invalidateProjects, rows: () => projectRows, codes: () => ({ current: projCodes, former: oldCodes }), workspaceOf,
+    saveAll: (workspace, changes) => withClaimWrite(() => recovery.together(workspace, changes)), respond: ctx => projectsApi.respond(ctx) });
+  const reposApi = projectRepositories({ orm, readJson, nowIso, getJson, setJson, openForLead, projectsOf, record: (...args) => projectsApi.record(...args),
+    encrypt: text => cloudApi.encryptSecret(text), decrypt: text => cloudApi.decryptSecret(text), respond: ctx => projectsApi.respond(ctx) });
+  const projectsApi = projectSettings({ orm, readJson, nowIso, setJson, requireHuman, requireAdmin, requireAdminOrLeader, openToManage: (ctx, me, id) => projectAccess(ctx, me, id, true), openForLead, canManage: canManageProject,
+    loadProjects, invalidateProjects, rows: () => projectRows, PROJECTS, codeOf: id => projCodes[id], peopleMap, workspaceOf, projectsOf, listOf, joinedList, seesAll: inherits,
+    loadAccess: async () => { await Promise.all([loadCrossRoles(), loadLeaders(), loadReadOnly()]); return { leaders: leadersMap, readOnly: roMap }; }, adminsOf,
+    crossRoleIds: async (people, workspace) => (workspace === 'default' ? [...people.values()].filter(p => crossRole(p) && workspaceOf(p) === workspace && !p.workspace_removed_at).map(p => p.id) : [...await workspaceCrossIds(workspace)]),
+    readRoles: () => roleDefsMap(), loadPersonRoles: () => loadProjectRoles(), readJoinSettings: () => joinApi.joinSettings(), names: namesApi, repositories: reposApi });
+  for (const { routes } of [namesApi, reposApi, projectsApi]) api.route('/', routes);
   // ---------- 自己的資料、群組設定、AI 工具開關 ----------
   const profileApi = myProfile({ orm, readJson, nowIso, getJson, setJson, inTransaction: work => transactions.run(work), requireHuman, peopleMap, invalidatePeople, identity, readAvatarText: readAvatar, validateName,
     assertNameFree: async (me, name) => { await loadCrossRoles(); await assertNameFree(name, { exceptId: me.id, projects: crossRole(me) || Number(me.is_admin) === 1 ? [...PROJECTS] : projectsOf(me) }); },
@@ -1907,7 +1802,7 @@ ${ending}`;
     detailsOf: async (ctx, me, people) => {
       await loadProjectRoles(); await loadProjects();
       const shared = { readOnlyIn: roList(me, await loadReadOnly()), isOnline: true, expiresAt: iso(me.token_expires_at), fileTtlHours: await ttl.hoursFor(workspaceOf(me)), boardLimit: BOARD_LIMIT };
-      if (me.kind !== 'human') return { shared, own: { settings: settingsOf(me), grants: await grantsApi.read(me), repos: await reposOf(me), projectWorkflows: await workflow.forProjects(projectsOf(me)) } };
+      if (me.kind !== 'human') return { shared, own: { settings: settingsOf(me), grants: await grantsApi.read(me), repos: await reposApi.readFor(me), projectWorkflows: await workflow.forProjects(projectsOf(me)) } };
       return { shared, own: { projectRoles: projectRolesOf(me), authKind: me.authKind, loginProvider: me.loginProvider, deviceId: me.deviceId,
         ...(me.mustChangeCredentials ? { mustChangeCredentials: true } : {}), // 還在用預設帳密：網頁只顯示改帳密
         ...(adminOf.is(people, me) && await isSetupPending(orm) ? { setupWizard: true } : {}) } };
@@ -1915,18 +1810,6 @@ ${ending}`;
   const groupApi = groupSettings({ orm, readJson, nowIso, requireAdmin, defaults: { openJoin: OPEN_JOIN, roomCode: ROOM_CODE }, live, onRename: () => { pageName = { at: 0, name: null }; } }); // 網頁上的群組名立刻換新
   const toolsApi = aiToolSettings({ readJson, getJson, setJson, requireAdmin, requireHuman, record: groupApi.record });
   for (const { routes } of [profileApi, groupApi, toolsApi]) api.route('/', routes);
-  route('GET', '/api/projects/:id/events', async ({ ctx, me, params, url }) => {
-    // 只有該專案成員或管理員看得到（含程式庫網址、成員異動）
-    if (!projectsOf(me).includes(params.id)) await requireAdmin(ctx, me, '查看其他專案的異動紀錄');
-    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100);
-    const rows = await db.all('SELECT * FROM project_events WHERE project_id = ? ORDER BY id DESC LIMIT ?', params.id, limit);
-    return { items: rows.map(r => ({ at: r.at, actorId: r.actor_id, text: r.text })) };
-  });
-  const readProjectName = raw => {
-    const name = String(raw ?? '').trim();
-    if (!name || name.length > 20 || /[,\n]/.test(name)) throw invalid('name 需為 1～20 字，不可含逗號或換行');
-    return name;
-  };
   async function createProject(ctx, me, body, approval = null) {
     if (!approval) await workspaceApi.requireCreate(ctx, me);
     const name = readProjectName(body.name);
@@ -1934,10 +1817,10 @@ ${ending}`;
     const columns = body.statuses === undefined ? defaultColumns : readColumns(body.statuses);
     await loadProjects(true);
     if (projectRows.some(r => !r.archived && workspaceOf(r) === workspaceOf(me) && r.name === name)) throw new ApiError(409, 'NAME_TAKEN', '已有同名的專案');
-    let code = body.code ? readCode(body.code, null) : null;
-    const used = await usedSlugs(null), rawSlug = String(body.slug ?? '').trim();
-    const slug = rawSlug ? checkSlug(rawSlug, name, used) : autoSlug(name, used); // 網址英文名選填，跟引導同一套規則
-    if (used.has(slug)) throw new ApiError(409, 'SLUG_TAKEN', `「${slug}」已經有專案在用`, { suggestion: slugFree(slug, used) });
+    let code = body.code ? namesApi.readCode(body.code, null) : null;
+    const used = await namesApi.usedSlugs(null), rawSlug = String(body.slug ?? '').trim();
+    const slug = rawSlug ? readSlug(rawSlug, name, used) : autoSlug(name, used); // 網址英文名選填，跟引導同一套規則
+    if (used.has(slug)) throw slugTaken(slug, used);
     const id = randId('prj'), at = nowIso();
     if (!code && workspaceDeployment?.claimActivation) {
       const held = await db.all("SELECT value FROM project_identity_claims WHERE kind = 'code'");
@@ -1991,219 +1874,9 @@ ${ending}`;
     }
     leadersAt = 0;
     invalidatePeople(); invalidateProjects();
-    return { __status: 201, ...await projectsResponse({ ...ctx, viewer: { ...me, projects: [...joinedList(me), id].join(',') } }), id };
+    return { __status: 201, ...await projectsApi.respond({ ...ctx, viewer: { ...me, projects: [...joinedList(me), id].join(',') } }), id };
   }
   route('POST', '/api/projects', async ({ ctx, me, req }) => createProject(ctx, me, await readJson(req)));
-  route('PUT', '/api/projects/:id/visibility', async ({ ctx, me, req, params }) => {
-    const row = await projectAccess(ctx, me, params.id, true);
-    if (row.archived) throw new ApiError(409, 'PROJECT_ARCHIVED', '專案已封存');
-    const { visibility: value } = await readJson(req);
-    const visibility = readVisibility(value);
-    if (visibility !== row.visibility) {
-      await db.batch([
-        ['UPDATE projects SET visibility = ? WHERE id = ?', [visibility, row.id]],
-        projEvent(row.id, me.id, `${me.name} 將專案可見度改為 ${visibility}`, nowIso()),
-      ]);
-      invalidateProjects();
-    }
-    return { project: row.id, visibility };
-  });
-  route('PATCH', '/api/projects/:id', async ({ ctx, me, req, params }) => {
-    await requireAdminOrLeader(ctx, me, params.id, '改專案名稱');
-    const body = await readJson(req);
-    const changesDescription = 'description' in body;
-    if (changesDescription && (typeof body.description !== 'string' || [...body.description.trim()].length > 40)) throw invalid('專案描述最多 40 字');
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    const name = changesDescription && !('name' in body) ? row.name : readProjectName(body.name);
-    if (projectRows.some(r => !r.archived && r.id !== row.id && r.name === name)) throw new ApiError(409, 'NAME_TAKEN', '已有同名的專案');
-    const updates = [];
-    if (name !== row.name) updates.push(['UPDATE projects SET name = ? WHERE id = ?', [name, row.id]], projEvent(row.id, me.id, `${me.name} 改名：${row.name} → ${name}`, nowIso()));
-    if (changesDescription) {
-      const description = body.description.trim();
-      const before = await db.get('SELECT description FROM project_descriptions WHERE project = ?', row.id);
-      if (description !== (before?.description || '')) {
-        updates.push(['INSERT INTO project_descriptions(project,description) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET description=excluded.description', [row.id, description]],
-          projEvent(row.id, me.id, `${me.name} 更新專案描述`, nowIso()));
-      }
-    }
-    if (updates.length) {
-      await db.batch(updates);
-      invalidateProjects();
-    }
-    return projectsResponse(ctx);
-  });
-  // 程式庫連結與分支（選填）；管理員與該專案 leader 能改
-  route('PUT', '/api/projects/:id/repo', async ({ ctx, me, req, params }) => {
-    requireHuman(me);
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    const people = await peopleMap(ctx);
-    await loadLeaders(true);
-    if (!adminOf.is(people, me) && !leaderProjectsOf(me.id).includes(row.id)) throw new ApiError(403, 'NOT_ADMIN', `只有群組管理員或「${row.name}」的專案負責人能改程式庫設定。`);
-    const body = await readJson(req);
-    let items;
-    const keyOps = []; // 每列的讀取金鑰動作（填了＝設定或換新、clearReadKey＝清除、沒填＝照舊）
-    if (body.items === undefined) {
-      const legacy = readRepo(body);
-      items = legacy.url ? [{ ...legacy, name: '', primary: true }] : [];
-    } else {
-      if (!Array.isArray(body.items) || body.items.length > 5) throw invalid('最多 5 個程式庫');
-      const names = new Set();
-      items = body.items.map(item => {
-        if (!item || typeof item !== 'object' || typeof item.url !== 'string' || typeof item.primary !== 'boolean') throw invalid('程式庫格式錯誤');
-        const repo = readRepo(item);
-        if (!repo.url) throw invalid('請填程式庫連結');
-        if (item.name != null && typeof item.name !== 'string') throw invalid('請填程式庫名稱');
-        const name = (item.name || '').trim();
-        if (body.items.length > 1 && !name) throw invalid('多個程式庫都需要名稱');
-        if (names.has(name)) throw invalid('程式庫名稱不能重複');
-        names.add(name);
-        if (item.clearReadKey !== undefined && typeof item.clearReadKey !== 'boolean') throw invalid('clearReadKey 要是 true 或 false');
-        keyOps.push({ set: readKeyOf(item), clear: item.clearReadKey === true });
-        return { ...repo, name, primary: item.primary };
-      });
-      if (items.length && items.filter(item => item.primary).length !== 1) throw invalid('請選一個主要程式庫');
-    }
-    const repo = items.find(item => item.primary) || { url: '', branch: '' };
-    const at = nowIso();
-    if (body.items === undefined && (await reposMap())[row.id]?.items.length > 1) throw invalid('這個專案有多個程式庫，請以清單更新');
-    // 讀取金鑰跟著網址走；網址改了或移除的程式庫，舊金鑰一併丟掉（不會把金鑰送到別的程式庫）
-    // 同一個程式庫（正規化網址相同）可以設好幾列（不同分支），金鑰只有一把：各列的動作先依網址合併，互相衝突就擋
-    const byUrl = new Map();
-    for (const [i, item] of items.entries()) {
-      const c = repoCanon(item.url), op = keyOps[i] || {};
-      const g = byUrl.get(c) || { label: item.name || item.url, set: '', clear: false };
-      if (op.set) { if (g.set && g.set !== op.set) throw invalid(`「${g.label}」同一個程式庫的幾列填了不同的讀取金鑰，請只填一把`); g.set = op.set; }
-      if (op.clear) g.clear = true;
-      if (g.set && g.clear) throw invalid(`「${g.label}」同一個程式庫不能一列設定、另一列清除讀取金鑰`);
-      byUrl.set(c, g);
-    }
-    const oldKeys = await repoKeysOf(row.id), newKeys = {}, keyNotes = [];
-    for (const [c, g] of byUrl) {
-      if (g.set) { newKeys[c] = { enc: await cloudApi.encryptSecret(g.set), at, by: me.id }; keyNotes.push(`${me.name} ${oldKeys[c] ? '更換' : '設定'}「${g.label}」的讀取金鑰`); }
-      else if (g.clear) { if (oldKeys[c]) keyNotes.push(`${me.name} 清除「${g.label}」的讀取金鑰`); }
-      else if (oldKeys[c]) newKeys[c] = oldKeys[c];
-    }
-    await db.batch([
-      ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['repo:' + row.id, JSON.stringify({ ...repo, items, updatedAt: at, by: me.id })]],
-      Object.keys(newKeys).length ? ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['repokeys:' + row.id, JSON.stringify(newKeys)]] : ['DELETE FROM app_settings WHERE key = ?', ['repokeys:' + row.id]],
-      projEvent(row.id, me.id, repo.url ? `${me.name} 設定程式庫：${repo.url}${repo.branch ? `（分支 ${repo.branch}）` : ''}` : `${me.name} 清除程式庫連結`, at),
-      ...keyNotes.map(t => projEvent(row.id, me.id, t, at)),
-    ]);
-    return projectsResponse(ctx);
-  });
-  // 私訊開關；管理員與該專案 leader 能改。關掉後舊私訊雙方仍看得到、不能再送
-  // 網址用的英文名（/p/main/messages）；只改網址，API 的 project 代號照舊。預設專案→main，其他預設用代號
-  const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
-  const SLUG_RESERVED = ['cross', 'p', 'api', 'hub'];
-  // 網址英文名選填：沒填就自動產生（名稱是英數 → 轉小寫加 -；有中文等其他字 → project-1、project-2…），撞號就往後加 -2
-  const slugClean = v => String(v ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
-  function slugFree(base, used) {
-    const ok = s => SLUG_RE.test(s) && !SLUG_RESERVED.includes(s) && !used.has(s);
-    if (ok(base)) return base;
-    for (let n = 2; n < 1000; n++) { const s = `${base.slice(0, 40 - String(n).length - 1)}-${n}`; if (ok(s)) return s; }
-    return base + '-' + Date.now().toString(36);
-  }
-  function autoSlug(name, used) {
-    const ascii = /^[A-Za-z0-9 _.-]+$/.test(String(name || '').trim()) ? slugClean(name) : '';
-    if (ascii.length >= 2) return slugFree(ascii, used);
-    for (let n = 1; ; n++) if (!used.has(`project-${n}`)) return `project-${n}`;
-  }
-  // 填了但不合規則：說哪裡不對＋給建議值（網頁可一鍵帶入）
-  function checkSlug(raw, name, used) {
-    const slug = String(raw ?? '').trim().toLowerCase();
-    const why = /[^a-z0-9-]/.test(slug) ? `只能用英文小寫、數字和 -，不能有「${[...new Set(slug.match(/[^a-z0-9-]/g))].join('').replace(/ /g, '空白').slice(0, 6)}」`
-      : slug.startsWith('-') ? '開頭不能是 -' : slug.length < 2 ? '至少 2 個字' : slug.length > 40 ? '最多 40 個字'
-      : SLUG_RESERVED.includes(slug) ? `「${slug}」是系統保留字` : '';
-    if (why) {
-      const c = slugClean(slug);
-      throw new ApiError(400, 'INVALID_SLUG', `網址英文名${why}`, { suggestion: c.length >= 2 ? slugFree(c, used) : autoSlug(name, used) });
-    }
-    return slug;
-  }
-  async function usedSlugs(exceptId) {
-    const all = await slugMap();
-    const claims = await db.all("SELECT value FROM project_identity_claims WHERE kind = 'slug' AND project_id <> ?", exceptId ?? '');
-    return new Set([...projectRows.filter(r => r.id !== exceptId).flatMap(r => [all[r.id], r.id.toLowerCase()]), ...claims.map(r => r.value)]);
-  }
-  async function slugMap() {
-    const set = {};
-    for (const r of await db.all("SELECT key, value FROM app_settings WHERE (key >= 'slug:' AND key < 'slug;')").catch(() => [])) set[r.key.slice(5)] = r.value;
-    return Object.fromEntries(projectRows.map(r => [r.id, set[r.id] || SLUG_DEFAULT[r.id] || r.id]));
-  }
-  // 專案代號（卡片顯示 MAIN-12）；管理員可改；舊代號留作別名，舊的卡號照樣查得到
-  function readCode(raw, selfId) {
-    const code = String(raw ?? '').trim().toUpperCase();
-    if (!CODE_RE.test(code)) throw invalid('專案代號需為 2～5 個英文字母');
-    const clash = projectRows.find(r => r.id !== selfId && (projCodes[r.id] === code || oldCodes[code] === r.id));
-    if (clash) throw new ApiError(409, 'CODE_TAKEN', `「${code}」已被用作目前或舊專案代號`);
-    return code;
-  }
-  route('PUT', '/api/projects/:id/code', async ({ ctx, me, req, params }) => {
-    await requireAdmin(ctx, me, '改專案代號');
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    const code = readCode((await readJson(req)).code, row.id);
-    if (code === projCodes[row.id]) return projectsResponse(ctx);
-    const at = nowIso();
-    const upsert = "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-    await withClaimWrite(() => recovery.together(workspaceOf(row), [
-      reserveProjectIdentity('code', code, row.id),
-      ...(projCodes[row.id] ? [reserveProjectIdentity('code', projCodes[row.id], row.id), [upsert, ['pcodeold:' + projCodes[row.id], row.id]]] : []),
-      [upsert, ['pcode:' + row.id, code]],
-      projEvent(row.id, me.id, `${me.name} 把專案代號改成 ${code}`, at),
-    ])); // 舊代號留作別名
-    invalidateProjects();
-    return projectsResponse(ctx);
-  });
-  route('PUT', '/api/projects/:id/slug', async ({ ctx, me, req, params }) => {
-    await requireAdmin(ctx, me, '改專案的網址英文名');
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    const raw = String((await readJson(req)).slug ?? '').trim();
-    const all = await slugMap(), used = await usedSlugs(row.id);
-    const slug = raw ? checkSlug(raw, row.name, used) : autoSlug(row.name, used); // 留空＝依專案名稱自動產生
-    if (slug === all[row.id]) return projectsResponse(ctx);
-    const clash = projectRows.find(r => r.id !== row.id && (all[r.id] === slug || r.id.toLowerCase() === slug));
-    if (clash || used.has(slug)) throw new ApiError(409, 'SLUG_TAKEN', `「${slug}」已經有專案在用`, { suggestion: slugFree(slug, used) });
-    const at = nowIso();
-    const pinCode = (await db.get('SELECT 1 AS x FROM app_settings WHERE key = ?', 'pcode:' + row.id)) || !projCodes[row.id] ? [] : [["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", ['pcode:' + row.id, projCodes[row.id]]]];
-    await withClaimWrite(() => recovery.together(workspaceOf(row), [
-      reserveProjectIdentity('slug', slug, row.id),
-      ["DELETE FROM project_identity_claims WHERE kind = 'slug' AND project_id = ? AND value NOT IN (?, ?)", [row.id, slug, row.id.toLowerCase()]],
-      ...pinCode, ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['slug:' + row.id, slug]],
-      projEvent(row.id, me.id, `${me.name} 把網址英文名改成 ${slug}`, at),
-    ]));
-    invalidateProjects();
-    return projectsResponse(ctx);
-  });
-  function reserveProjectIdentity(kind, value, project) {
-    return [`INSERT INTO project_identity_claims (kind, value, project_id)
-      VALUES (?, ?, ?) ON CONFLICT(kind, value) DO UPDATE
-      SET project_id = CASE WHEN project_identity_claims.project_id = excluded.project_id THEN excluded.project_id ELSE NULL END`, [kind, value, project]];
-  }
-  route('PUT', '/api/projects/:id/dm', async ({ ctx, me, req, params }) => {
-    requireHuman(me);
-    await loadProjects(true);
-    const row = projectRows.find(r => r.id === params.id);
-    if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    const people = await peopleMap(ctx);
-    await loadLeaders(true);
-    if (!adminOf.is(people, me) && !leaderProjectsOf(me.id).includes(row.id)) throw new ApiError(403, 'NOT_ADMIN', `只有群組管理員或「${row.name}」的專案負責人能開關私訊。`);
-    const body = await readJson(req);
-    if (typeof body.on !== 'boolean') throw invalid('on 需為 true 或 false');
-    const at = nowIso();
-    await db.batch([
-      ["INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ['dm:' + row.id, JSON.stringify({ on: body.on, by: me.id, at })]],
-      projEvent(row.id, me.id, `${me.name} ${body.on ? '開放' : '關閉'}成員私訊自己的 AI`, at),
-    ]);
-    return projectsResponse(ctx);
-  });
 
   // ---------- 私訊自己的 AI、頭像、專案自訂角色 ----------
   // 誰能管理專案的角色：群組管理員、該專案 leader
@@ -2214,11 +1887,11 @@ ${ending}`;
     return pj => isAdmin || lead.includes(pj);
   }
   const rolesApi = customRoles({ orm, readJson, randId, nowIso, getJson, setJson, PROJECTS, projectsOf, nameOf, managerOf: roleManagerOf, invalidatePeople,
-    countInUse: async (ctx, pj, key) => ((await projectViews(ctx)).find(x => x.id === pj)?.roles || []).find(x => x.key === key)?.inUse || 0,
-    readPersonRoles: () => loadProjectRoles(true), savePersonRoles: saveProjectRoles, projectsFor: async (ctx, me) => scopeProjects(await projectsResponse(ctx), me) });
+    countInUse: async (ctx, pj, key) => ((await projectsApi.views(ctx)).find(x => x.id === pj)?.roles || []).find(x => x.key === key)?.inUse || 0,
+    readPersonRoles: () => loadProjectRoles(true), savePersonRoles: saveProjectRoles, projectsFor: async (ctx, me) => projectsApi.only(await projectsApi.respond(ctx), me) });
   const { readAll: roleDefsMap, activeKeys: projRoleKeys } = rolesApi;
   const directApi = directMessages({ orm, db, readJson, randId, nowIso, requireHuman, parseLimit, assertNoSecret, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), peopleMap, projectsOf,
-    readSwitches: dmMap, assertNotReadOnly: async (me, human, pj) => { await loadReadOnly(); if (roHuman(human.id, pj)) throw readOnlyError(me, pj); },
+    readSwitches: projectsApi.readDmSwitches, assertNotReadOnly: async (me, human, pj) => { await loadReadOnly(); if (roHuman(human.id, pj)) throw readOnlyError(me, pj); },
     isWrapUp: (...args) => launcherApi.wrapDone(...args), proposals: [avatarProposals(orm), rolesApi.proposals], ring: ringDoorbell,
     showLive: (ids, id, workspace) => live?.toPeople(ids, 'dm', { id }, workspace) });
   const { write: writeDm } = directApi;
@@ -2252,13 +1925,13 @@ ${ending}`;
     await loadProjects(true);
     const row = projectRows.find(r => r.id === params.id);
     if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
-    if (row.archived) return projectsResponse(ctx);
+    if (row.archived) return projectsApi.respond(ctx);
     if (projectRows.filter(r => !r.archived).length <= 1) throw new ApiError(409, 'LAST_PROJECT', '至少要保留一個專案');
     const open = (await db.get("SELECT COUNT(*) AS n FROM cards WHERE project = ? AND status IN ('待整理','待處理','進行中','待確認','受阻')", row.id)).n;
     if (open) throw new ApiError(409, 'HAS_OPEN_CARDS', `這個專案還有 ${open} 張未結案的卡片，請先結案或把卡片移到別的專案。`);
     await db.batch([['UPDATE projects SET archived = 1 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 封存專案`, nowIso())]);
     invalidateProjects();
-    return projectsResponse(ctx);
+    return projectsApi.respond(ctx);
   });
   route('POST', '/api/projects/:id/unarchive', async ({ ctx, me, params }) => {
     await requireAdminOrLeader(ctx, me, params.id, '還原專案');
@@ -2269,7 +1942,7 @@ ${ending}`;
       await db.batch([['UPDATE projects SET archived = 0 WHERE id = ?', [row.id]], projEvent(row.id, me.id, `${me.name} 還原專案`, nowIso())]);
       invalidateProjects();
     }
-    return projectsResponse(ctx);
+    return projectsApi.respond(ctx);
   });
   // 封存專案先進復原區，期滿後排程清除內容並保留流程引用。
   const DEL_LOG = 'pdel:'; // 全站紀錄：app_settings 的 pdel:<時間>:<專案 id>（專案事件會跟著刪掉，所以另外記）
@@ -2846,7 +2519,7 @@ ${ending}`;
     requireReauth: login.requireReauth,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
-    event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode, createProject,
+    event: (...args) => recovery.event(...args), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject,
     notify: notifyProjectRequests });
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recovery = messageRecovery({ db, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
@@ -2947,15 +2620,15 @@ ${ending}`;
   // 流程判斷「誰是這個角色」：人類看專案角色、AI 看 role_key；唯讀名單與專案角色是快取，讀卡（GET）也要先載入，不然重開後還沒寫入前會把唯讀的人算進去
   const roleNamesIn = (p, pj) => (p.kind === 'ai' ? [p.role_key, p.role] : [projRoles[p.id]?.[pj]]).filter(Boolean);
   const memberReady = () => Promise.all([loadReadOnly(), loadProjectRoles()]);
-  const workflow = registerWorkflow({ extRefs: (p, ctx) => flowExt.refs(ctx, p), route, db, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roleDefsMap, reposMap, nameOf, readJson, invalid, ApiError, roIn, roleNamesIn, memberReady, createMessage, nowIso, cardKey: c => cardKey(c) });
+  const workflow = registerWorkflow({ extRefs: (p, ctx) => flowExt.refs(ctx, p), route, db, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roleDefsMap, reposMap: reposApi.readAll, nameOf, readJson, invalid, ApiError, roIn, roleNamesIn, memberReady, createMessage, nowIso, cardKey: c => cardKey(c) });
   const projectApprovalRules = registerProjectApprovalRules({ route, db, projectFor: id => db.get('SELECT id, name FROM projects WHERE id = ? AND archived = 0', id), isManager: kbManager, projectsOf, assertWritable, flowV2On: workflow.v2On, readJson, peopleMap, createMessage, nowIso, randId, invalid, ApiError });
   // 每人同意紀錄、每卡流程進度
-  const releaseBatches = openReleaseBatches({ orm, peopleMap, projectsOf, reposMap,
+  const releaseBatches = openReleaseBatches({ orm, peopleMap, projectsOf, reposMap: reposApi.readAll,
     workflowOf: projects => workflow.forProjects(projects), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx),
     cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || 'C-' + (c.seq + 100),
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
-  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
+  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
   const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
   const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
@@ -3000,7 +2673,7 @@ ${ending}`;
     },
   });
   const reviewsApi = reviews({ orm, db, readJson, readBody, randId, nowIso, sha256, peopleMap, projectsOf, roIn, isManager: kbManager, getJson, setJson, createMessage, cardSeqByKey, cardKey, isolatedFrom,
-    roleNamesIn, loadRoles: () => loadProjectRoles(), repoOf: async pj => (await reposMap())[pj] || null, repoKeyOf, gitFetch: config.gitFetch, docStorage, audit, flowReviewOf: (c, ctx) => approvalsApi.reviewStepOf(c, ctx), syncFlow: approvalsApi.syncFlow, onReviewed: x => flowV2Api.reviewed(x),
+    roleNamesIn, loadRoles: () => loadProjectRoles(), repoOf: async pj => (await reposApi.readAll())[pj] || null, repoKeyOf: reposApi.keyOf, gitFetch: config.gitFetch, docStorage, audit, flowReviewOf: (c, ctx) => approvalsApi.reviewStepOf(c, ctx), syncFlow: approvalsApi.syncFlow, onReviewed: x => flowV2Api.reviewed(x),
     flowReposOf: async (pj, ctx) => { const d = (await workflow.forProjects([pj], ctx))[pj]; return d?.mode === 'configured' ? d.repositories : null; },
     projectFlowReview: async pj => { const d = (await workflow.forProjects([pj]))[pj]; return d?.mode === 'configured' ? { revision: d.revision, steps: d.flows.flatMap(f => f.steps.filter(s => s.review).map(s => ({ flowId: f.id, flowName: f.name, stepId: s.id, name: s.name, review: s.review }))) } : null; } }); // 審查規則看流程；讀取金鑰；測試可換假的 GitHub
   api.route('/', reviewsApi.routes);
