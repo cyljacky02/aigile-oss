@@ -8,7 +8,9 @@ export const TEST_PG_URL = process.env.AIGILE_TEST_PG_URL ? assertTestPgUrl(proc
 if (!TEST_PG_URL) {
   console.error(`測試要有本機的 Postgres。先開一個，再設 AIGILE_TEST_PG_URL：
   docker run -d --name aigile-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=aigile_test -p 127.0.0.1:5432:5432 postgres:18-alpine -c max_connections=300
-  AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test npm test`);
+  AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test npm test
+用完連資料一起刪（少了 -v 會留下好幾 GB 的 volume）：
+  docker rm -fv aigile-test-pg`);
   process.exit(1);
 }
 
