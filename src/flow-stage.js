@@ -3,8 +3,8 @@
 // 上游改版：來源卡的人按「上游改版」（內容有改／只改文字），下一段做到一半的擋住，由人選繼續／重做／退回。
 // 人寫的字（標題、交的東西、退回原因）只當資料：存表、記卡片紀錄、放進通知，不組成給 AI 照做的指令。
 import { everClaimed } from './card-team.ts';
-import { descendants, hasV2, isDecision } from './flow-v2.js';
-import { SYSTEM_ACTIONS } from './workflow.js';
+import { descendants, hasV2, isDecision } from './flow-rules.ts';
+import { SYSTEM_ACTIONS } from './flow-select.ts';
 
 const STAGE = '_stage', MAX_BACK = 3;
 const doable = s => !isDecision(s) && !s.auto && !SYSTEM_ACTIONS.has(s.action); // 退回的目的地：人做的步驟（決策點、自動、平台保護不行）

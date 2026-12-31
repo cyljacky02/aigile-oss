@@ -1,7 +1,14 @@
 // Drizzle 的查詢入口。所有語句都經過 src/db-pg.js 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
-import { sql, type Column, type GetColumnData, type SQL } from "drizzle-orm";
+import {
+  sql,
+  type Column,
+  type GetColumnData,
+  type InferInsertModel,
+  type SQL,
+} from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { PgTable } from "drizzle-orm/pg-core";
 import type { Statement } from "../api.ts";
 
 // transaction 不開放：請求本身就是交易（src/request-transaction.js），Drizzle 自己的 BEGIN／COMMIT 會提早提交它
@@ -45,6 +52,27 @@ export function asStatement(query: {
   const { sql: text, params } = query.toSQL();
   return [{ text }, params];
 }
+
+/** 條件成立才新增這一列：同一批裡，前一句真的存了，後面的紀錄才寫 */
+export const insertIf = <Into extends PgTable>(
+  orm: Orm,
+  table: Into,
+  values: InferInsertModel<Into>,
+  condition: SQL | undefined,
+) =>
+  orm.insert(table).select(
+    orm
+      .select(
+        Object.fromEntries(
+          Object.entries<unknown>(values).map(([name, value]) => [
+            name,
+            sql`${value}`.as(name),
+          ]),
+        ),
+      )
+      .from(sql`(select 1) as one_row`)
+      .where(condition) as never,
+  );
 
 /** 還沒搬到 Drizzle 的模組給的條件：文字用 ? 放參數 */
 export function textCondition(text: string, args: unknown[]): SQL {

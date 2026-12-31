@@ -1,14 +1,15 @@
 import './test-home.mjs';
 import assert from 'node:assert/strict';
 import { startKit } from './browser-kit.js';
-import rules from '../src/flow-rules.js';
-import text from '../src/flow-text.js';
+import { backOf } from '../src/flow-back.ts';
+import { health } from '../src/flow-health.ts';
+import { parse } from '../src/flow-text-parse.ts';
 
 const lines = [
   { id: 'approve', text: '@昱志 同意' },
   { id: 'back', text: '不同意就退回 前一步' },
 ];
-const parsed = text.parse(lines, { people: [{ id: 'lead', kind: 'human', name: '昱志' }], steps: [], action: 'custom' });
+const parsed = parse(lines, { people: [{ id: 'lead', kind: 'human', name: '昱志' }], steps: [], action: 'custom' });
 assert.equal(parsed.back.max, null);
 assert.deepEqual(parsed.warnings, []);
 assert.deepEqual(parsed.problems, []);
@@ -18,10 +19,10 @@ const step = (id, dependsOn, pass = [], back) => ({
 });
 const approval = [{ id: 'approve', type: 'approve', who: [{ id: 'lead', kind: 'person' }] }];
 const release = step('發 npm', ['準備'], approval, { to: '準備', max: null });
-assert.equal(rules.backOf(release).max, null);
-assert.deepEqual(rules.health({ steps: [step('準備', []), release] }), []);
+assert.equal(backOf(release).max, null);
+assert.deepEqual(health({ steps: [step('準備', []), release] }), []);
 const wrongTarget = step('發 npm', [], approval, { to: '準備', max: null });
-assert.deepEqual(rules.health({ steps: [wrongTarget, step('準備', ['發 npm'])] }).map(w => w.code), ['backToLater']);
+assert.deepEqual(health({ steps: [wrongTarget, step('準備', ['發 npm'])] }).map(w => w.code), ['backToLater']);
 
 const kit = await startKit('rollback');
 try {

@@ -1,4 +1,4 @@
-import { normalizeOptions } from '../../../../src/questions.js';
+import { normalizeOptions } from '../../../../src/questions.ts';
 import type { Participant } from '../../shared/api/types';
 import { parseQuestions } from '../../shared/auth-reply/logic';
 import { formatShortTime, formatTimeOnly, L } from '../../shared/i18n';

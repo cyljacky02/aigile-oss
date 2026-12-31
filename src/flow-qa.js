@@ -1,7 +1,7 @@
 // 步驟「做法」：收件整理（intake）、先問問題（ask，含整理重點給人確認、鎖版）
 // 沒有自己的表：題目、答案、整理、確認、鎖版都記在 card_step_events（condition_id 放做法 id），退回／換版的作廢（resetsOf）自動適用。
 // 題目、答案、重點、草稿都是人或 AI 寫的字：只當資料存與顯示，不組成給 AI 照做的指令。
-import { lastEscalation } from './flow-v2.js';
+import { lastEscalation } from './flow-progress.ts';
 import { approvalActors, approvalSeats } from './flow-delegation.js';
 
 export const REMIND_MS = 24 * 3600_000, ESCALATE_MS = 48 * 3600_000;

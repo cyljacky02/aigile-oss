@@ -1,11 +1,13 @@
 // 步驟給角色時，由前一步的人指定哪一位做；沒人挑就由平台挑；輪到時只叫醒那一位
 // 不動資料庫：人選記在 card_step_events（ev＝assign，step_id＝要做的那一步），輪到的通知記 ev＝ask、condition_id＝doer（只發一次）
 // 要挑的：新版、每卡一步、不是決策點／自動步驟／只等人同意的步驟，負責人有角色、而且不只一位
-import { afterSteps, clean, turnText } from './flow-guide.js';
-import { choicesOf, descendants, isDecision, isV2, pathState, resetsOf } from './flow-v2.js';
-import { ownersOf } from './workflow.js';
+import { afterSteps, turnText } from './flow-guide-todo.ts';
+import { clean } from './flow-guide-text.ts';
+import { choicesOf, resetsOf } from './flow-progress.ts';
+import { descendants, isDecision, isV2, pathState } from './flow-rules.ts';
+import { ownersOf } from './flow-select.ts';
 import { claimsOf } from './card-team.ts';
-import { withSkillInstallation } from './flow-skills.js';
+import { withSkillInstallation } from './flow-skills.ts';
 
 const DAY = 24 * 3600_000, STANDBY_MS = 20 * 60_000, SHOW = 8;
 const FIRST_WAKE_DEPLOYED_AT = Date.parse('2026-12-03T19:56:00+08:00');
@@ -192,7 +194,7 @@ ${turnText({ cardId: cardKey(c), s: cur, events: f.v2.events, ai: list.every(p =
       cur.doerWoken = true;
       await follow(c, f, s, d, Math.max(resets.seq.get(s.id) || 0, given(d) ? d.seq : 0));
       const recipient = f.people.get(d.id);
-      const forRecipient = cur.skills?.length && recipient?.kind === 'ai' ? { ...cur, skills: await withSkillInstallation(db, c.project, cur.skills, d.id) } : cur;
+      const forRecipient = cur.skills?.length && recipient?.kind === 'ai' ? { ...cur, skills: await withSkillInstallation(orm, c.project, cur.skills, d.id) } : cur;
       await once(c, f, s, Math.max(resets.seq.get(s.id) || 0, given(d) ? d.seq : 0), 'doer', [d.id], actor, () => {
         const p = f.people.get(d.id), how = { picked: '，' + (f.people.get(d.byId)?.name || '前一步') + ' 指定的', default: '，前一步沒挑、平台預設', auto: '，平台挑的', mine: '，這張卡是你負責的', reassign: '，' + (f.people.get(d.byId)?.name || '?') + ' 改給你' + (d.reason ? `：${clean(d.reason, 120)}` : ''), again: '，退回重做' }[d.how] || '';
         return `[通知] ${cardKey(c)}「${clean(s.name)}」輪到你做${redo && d.how !== 'again' && d.how !== 'reassign' ? '（退回重做）' : ''}${how}。\n${turnText({ cardId: cardKey(c), s: forRecipient, events: f.v2.events, ai: p?.kind === 'ai', redone: redo })}`;

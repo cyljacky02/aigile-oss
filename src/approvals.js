@@ -1,16 +1,20 @@
 // 每人同意紀錄與每卡流程進度
 // 同意由伺服器算：所屬／符合資格的人類回覆請示才記；同一人回幾次都只算 1 位；綁動作、程式庫、SHA。AI 不能代人同意。
 import * as cardState from './card-state.js';
-import { afterSteps, askFirst, byProtect, flowText, notReadyText } from './flow-guide.js';
-import { BUILTIN_COMPLETION, ownersOf, WRITTEN } from './workflow.js';
+import { afterSteps, askFirst, byProtect } from './flow-guide-todo.ts';
+import { flowText, notReadyText } from './flow-guide.ts';
+import { BUILTIN_COMPLETION, ownersOf, WRITTEN } from './flow-select.ts';
 import { actionNext } from './flow-qa.js';
-import { choicesOf, routeTo, computeV2, protectSha, hasV2, isV2, PROTECT_ACTIONS, resetsOf, lastEscalation, stepTimeout } from './flow-v2.js';
+import { choicesOf, protectSha, resetsOf, lastEscalation, stepTimeout } from './flow-progress.ts';
+import { routeTo, hasV2, isV2, PROTECT_ACTIONS } from './flow-rules.ts';
+import { computeV2 } from './flow-state.ts';
 import { DB_CHILD_SQL } from './card-db.js';
-import { flowSkillCatalog, resolveFlowSkills, skillUse, skillUseWrites, withSkillInstallation } from './flow-skills.js';
-import { JUDGE_ONLINE_MS } from './flow-judge.js';
+import { textCondition } from './db/client.ts';
+import { flowSkillCatalog, resolveFlowSkills, skillUse, skillUseWrites, withSkillInstallation } from './flow-skills.ts';
+import { JUDGE_ONLINE_MS } from './flow-judge.ts';
 import { COLLECTION_BASE } from './flow-collection-urgent.js';
 import { parentFlow } from './card-parents.ts';
-import { flowStatus, closedByHand, manualStatus, afterManualClose } from './flow-status.js';
+import { flowStatus, closedByHand, manualStatus, afterManualClose } from './flow-status.ts';
 import { activeDelegations, approvalEvent } from './flow-delegation.js';
 import { everClaimed } from './card-team.ts';
 
@@ -671,7 +675,7 @@ export function registerApprovals({ releaseBatches, orm, db, route, peopleMap, p
     for (const s of steps) if (s.status === 'pending' && readyIds.has(s.stepId)) s.status = 'ready';
     const skillSteps = v2 ? flow.steps.filter(step => step.skills?.length) : [];
     if (skillSteps.length) {
-      const catalog = await flowSkillCatalog(db, c.project), events = f.v2.events;
+      const catalog = await flowSkillCatalog(orm, c.project), events = f.v2.events;
       const reset = resetsOf(events).seq;
       for (const step of skillSteps) {
         const cur = steps.find(row => row.stepId === step.id);
@@ -732,7 +736,7 @@ export function registerApprovals({ releaseBatches, orm, db, route, peopleMap, p
     // 驗證寫入仍走相同的步驟及保護判定，只有回完整流程時才組顯示用欄位。
     if (options.stepsOnly) return { steps };
     for (const s of steps) if (s.skills?.length) {
-      if (me?.kind === 'ai' && (!s.doer || s.doer.participantId === me.id)) s.skills = await withSkillInstallation(db, c.project, s.skills, me.id);
+      if (me?.kind === 'ai' && (!s.doer || s.doer.participantId === me.id)) s.skills = await withSkillInstallation(orm, c.project, s.skills, me.id);
       const n = next.find(row => row.stepId === s.stepId);
       if (n) {
         n.skills = s.skills;
@@ -1043,7 +1047,7 @@ export function registerApprovals({ releaseBatches, orm, db, route, peopleMap, p
     // 新版步驟標完成前，開始前要有、交出檢查都要過；缺件照 onMissing：擋住／退回上一步／轉給專案負責人
     if (v2step && now.steps.some(s => s.stopped && s.stepId !== step.id)) throw new ApiError(409, 'CARD_STOPPED', '這張卡已整張停掉，要專案負責人處理');
     if (v2step && cur.status === 'stuck') throw cur.held ? new ApiError(409, 'STEP_HELD', '這一步有人先擋著，解除後才能繼續') : new ApiError(409, 'STEP_STOPPED', '這一步已整張停掉，要專案負責人處理');
-    const used = v2step && body.status === 'done' && cur.status !== 'pending' ? await skillUse(db, c.project, step.skills, me, body.skills, ApiError) : [];
+    const used = v2step && body.status === 'done' && cur.status !== 'pending' ? await skillUse(orm, c.project, step.skills, me, body.skills) : [];
     const act = v2step && body.status === 'done' && cur.status !== 'pending' ? (cur.actions || []).find(x => x.state !== 'done') : null;
     if (act) throw new ApiError(409, 'ACTIONS_PENDING', act.type === 'ask' ? '「先問問題」還沒做完' : '「收件整理」還沒確認');
     if (v2step && body.status === 'done' && cur.status !== 'pending') {
@@ -1086,8 +1090,8 @@ export function registerApprovals({ releaseBatches, orm, db, route, peopleMap, p
       [c.seq, flow.id, step.id, step.name, body.status, definition.revision, (noReview ? NO_REVIEW + reason : reason).slice(0, 300) || null, testedSha || reportedSha || sha, me.id, at, ...(guard?.args || []), ...(waiver ? [waiver.key, waiver.value, prior?.at || '', prior?.status || ''] : [])]];
     const marked = [' WHERE EXISTS (SELECT 1 FROM card_steps WHERE card_seq = ? AND flow_id = ? AND step_id = ? AND status = ? AND by_id = ? AND at = ?)',
       [c.seq, flow.id, step.id, body.status, me.id, at]];
-    const receipt = used.length ? skillUseWrites(c, step, me, at, used, loaded.v2.events,
-      resetsOf(loaded.v2.events).seq.get(step.id) || 0, ...marked) : [];
+    const receipt = used.length ? skillUseWrites(orm, c, step, me, at, used, loaded.v2.events,
+      resetsOf(loaded.v2.events).seq.get(step.id) || 0, textCondition(marked[0].slice(' WHERE '.length), marked[1])) : [];
     const done = `流程「${step.name}」${body.status === 'done' ? '完成' + (sha ? ' ' + sha.slice(0, 7) : '') + (noReview ? '，不用審：' + reason : '') : '跳過：' + reason}（v${definition.revision}）`;
     const follow = [...receipt,
       ['INSERT INTO card_log (card_seq, at, by_id, via, text) SELECT ?,?,?,?,?' + marked[0], [c.seq, at, me.id, 'API', done, ...marked[1]]],

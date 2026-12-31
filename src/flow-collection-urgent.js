@@ -1,4 +1,5 @@
-import { descendants, protectSha, PROTECT_ACTIONS, resetsOf } from './flow-v2.js';
+import { descendants, PROTECT_ACTIONS } from './flow-rules.ts';
+import { protectSha, resetsOf } from './flow-progress.ts';
 import { includesCommit } from './review-manifest.js';
 import { outsideTransaction } from './request-transaction.js';
 

@@ -22,7 +22,8 @@ import {
   cards,
   review_change_sets,
 } from "./db/schema.ts";
-import { selectWorkflow } from "./workflow.js";
+import { selectWorkflow } from "./flow-select.ts";
+import type { Flow, FlowDefinition, Step } from "./flow-types.ts";
 
 const ACTIONS = ["pushMain", "migrate", "deploy"];
 const STATUSES = ["open", "released", "cancelled"];
@@ -67,16 +68,6 @@ interface Review {
   passed?: { by?: { participantId: string } };
   reviewers?: { participantId: string; result: string | null }[];
 }
-interface Step {
-  name: string;
-  action: string;
-  assignee: { kind: string; id: string };
-}
-interface Flow {
-  steps: Step[];
-}
-/** 專案的流程設定，內容由 workflow.js 解讀 */
-type Workflow = Parameters<typeof selectWorkflow>[0];
 /** 訊息裡請人同意的一項 */
 interface AskedItem {
   action: string;
@@ -89,7 +80,7 @@ interface Deps {
   orm: Orm;
   projectsOf(person: Person): string[];
   reposMap(): Promise<ByProject<{ items: Repo[] }>>;
-  workflowOf(projects: string[]): Promise<ByProject<Workflow>>;
+  workflowOf(projects: string[]): Promise<ByProject<FlowDefinition>>;
   reviewOf(card: Card, ctx: Scope): Promise<Review | null>;
   cardSeqByKey(id: string): Promise<number | null>;
   cardKey(card: Card): string;
@@ -174,7 +165,7 @@ const batchView = (row: Batch) => ({
 
 /** 這張卡現在走哪個流程；最近一次緊急切換是開的就走緊急流程。exceptions 新的在前 */
 function flowFor(
-  definition: Workflow | undefined,
+  definition: FlowDefinition | undefined,
   card: Pick<Card, "type">,
   exceptions: CardException[],
 ): Flow | null | undefined {

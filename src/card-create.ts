@@ -33,7 +33,7 @@ import {
   type Card,
   type CardViews,
 } from "./card-view.ts";
-import { evaluateTemplateChecks } from "./card-templates.js";
+import { evaluateTemplateChecks } from "./card-template-checks.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { card_msgs, cards, messages } from "./db/schema.ts";
 import { typoWarnings } from "./post-format.js";

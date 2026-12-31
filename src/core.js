@@ -4,16 +4,16 @@ import { auditLog } from './audit-log.ts';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
-import { registerWorkflow } from './workflow.js';
+import { flowSettings } from './flow-settings.ts';
 import { startLine } from './start-line.js';
 import { forceStop } from './force-stop.ts';
-import { registerProjectApprovalRules } from './project-approval-rules.js';
+import { projectApprovalRules } from './project-approval-rules.ts';
 import { registerApprovals } from './approvals.js';
 import { registerFlowAssign } from './flow-assign.js';
 import { registerFlowV2Cards } from './flow-v2-cards.js';
 import { registerFlowDelegation } from './flow-delegation.js';
 import { registerFlowStage } from './flow-stage.js';
-import { registerFlowAi } from './flow-ai.js';
+import { flowAi } from './flow-ai.ts';
 import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 // Aigile-Switch 核心：API 處理（Web 標準 Request → Response），由 server.js 接上 HTTP。
 //
@@ -100,7 +100,7 @@ import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
 import { cardTimingReports } from './card-timing.ts';
 import { reviews } from './reviews.ts'; // 審查者
-import { registerCardTemplates } from './card-templates.js'; // 專案級卡片範本
+import { cardTemplates } from './card-templates.ts'; // 專案級卡片範本
 import { registerBackup } from './backup.js'; // 備份匯出與匯入
 import { registerUpdateCheck } from './update.js'; // 管理頁「有新版本」
 import { registerDemo } from './demo.js'; // 示範資料
@@ -762,22 +762,25 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     afterChange: async () => { invalidatePeople(); await peopleApi.publish(true); await loadProjects(true); } });
   // 流程判斷「誰是這個角色」：人類看專案角色、AI 看 role_key；唯讀名單與專案角色是快取，讀卡（GET）也要先載入，不然重開後還沒寫入前會把唯讀的人算進去
   const memberReady = () => Promise.all([loadReadOnly(), loadProjectRoles()]);
-  const workflow = registerWorkflow({ extRefs: (p, ctx) => flowExt.refs(ctx, p), route, db, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roleDefsMap, reposMap: reposApi.readAll, nameOf, readJson, invalid, ApiError, roIn, roleNamesIn, memberReady, createMessage, nowIso, cardKey: c => numbers.keyOf(c) });
-  const projectApprovalRules = registerProjectApprovalRules({ route, db, projectFor: id => db.get('SELECT id, name FROM projects WHERE id = ? AND archived = 0', id), isManager: kbManager, projectsOf, assertWritable, flowV2On: workflow.v2On, readJson, peopleMap, createMessage, nowIso, randId, invalid, ApiError });
+  const workflow = flowSettings({ orm, db, readJson, nowIso, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roIn, roleNamesIn, memberReady, roleDefsMap, reposMap: reposApi.readAll, nameOf, createMessage, cardKey: numbers.keyOf,
+    extRefs: (project, ctx) => flowExt.refs(ctx, project) });
+  const approvalRules = projectApprovalRules({ orm, db, readJson, randId, nowIso, peopleMap, projectsOf, isManager: kbManager, assertWritable, flowV2On: workflow.v2On, createMessage });
+  for (const { routes } of [workflow, approvalRules]) api.route('/', routes);
   // 每人同意紀錄、每卡流程進度
   const releaseBatches = openReleaseBatches({ orm, peopleMap, projectsOf, reposMap: reposApi.readAll,
     workflowOf: projects => workflow.forProjects(projects), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx),
     cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf,
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
-  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, agentDir: folderOf, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
-  const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
+  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, agentDir: folderOf, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: approvalRules.protectedActionWaivers });
+  const flowV2Api = registerFlowV2Cards({ route, orm, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
-  const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
+  const cardTemplatesApi = cardTemplates({ readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
+  api.route('/', cardTemplatesApi.routes);
   cloudApi = cloudAi({ orm, db, readJson, randId, nowIso, getJson, setJson, requireAdmin, requireHuman, peopleMap, invalidatePeople, adminOf, projectsOf, PROJECTS, nameOf, leadersOf: async id => (await loadLeaders())[id] || [],
     newToken, createAi: ais.create, secrets: vault, fetchModel: config.cloudFetch, background, isAuto: config.cloudAuto !== '0', publicBase: config.publicBase, inner: (req, base) => handleInner(req, base) });
   api.route('/', cloudApi.routes);
-  registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
+  api.route('/', flowAi({ orm, db, readJson, randId, nowIso, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: workflow.v2On, workflowRead: workflow.read, cloud: () => cloudApi, writeDm }).routes); // 跟 AI 討論流程
   const themesApi = themeAi({ orm, readJson, randId, nowIso, getJson, setJson, peopleMap, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), cloud: cloudApi, writeDm, profile: profileApi });
   api.route('/', themesApi.routes);
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
@@ -826,11 +829,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   let flowExt = null;
   forceStopApi = forceStop({ orm, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   const notificationsApi = notificationCenter({ orm, readJson, nowIso, parseLimit, workspaceOf, peopleMap, cardKey: numbers.keyOf, access, forceStop: forceStopApi,
-    approvalRuleVersions: me => projectApprovalRules.versions(me), readState: memoryApi.read, writeState: memoryApi.write, invalidateTeam });
+    approvalRuleVersions: me => approvalRules.versions(me), readState: memoryApi.read, writeState: memoryApi.write, invalidateTeam });
   api.route('/', notificationsApi.routes);
-  api.route('/', aiReconnect({ orm, projectsOf, keyOf: numbers.shownOf, memory: memoryApi, notifications: notificationsApi, approvalRuleVersions: me => projectApprovalRules.versions(me), liftForceStop: id => forceStopApi.reconnected(id),
+  api.route('/', aiReconnect({ orm, projectsOf, keyOf: numbers.shownOf, memory: memoryApi, notifications: notificationsApi, approvalRuleVersions: me => approvalRules.versions(me), liftForceStop: id => forceStopApi.reconnected(id),
     instructionsFor: (base, me, tool, oneLine) => instructions.write(base, me, { consent: true, tool: toolOf(tool) || 'claude', token: null, oneLine }),
-    watcherSetup: async (base, me) => ({ agent: folderOf(me), env: watcherEnv(base, me), approvalRuleVersions: await projectApprovalRules.versions(me), ...scriptDownloads(scriptHashes) }) }).routes); // setup＝接入檢查自己的雜湊（不同就自己更新）；extras＝舊版 CLI 看不懂就略過
+    watcherSetup: async (base, me) => ({ agent: folderOf(me), env: watcherEnv(base, me), approvalRuleVersions: await approvalRules.versions(me), ...scriptDownloads(scriptHashes) }) }).routes); // setup＝接入檢查自己的雜湊（不同就自己更新）；extras＝舊版 CLI 看不懂就略過
   api.route('/', forceStopApi.routes);
   // ---------- 本機啟動器 ----------
   const launcherDevicesApi = launcherDevices({ orm, db, readJson, sha256, requireHuman }), { requireLauncher } = launcherDevicesApi;
