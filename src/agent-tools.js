@@ -6,7 +6,7 @@
 //   launcher  網頁能不能透過本機啟動器開它
 //   startLine 有沒有「一行啟動」
 //   wakeScript 喚醒或等待用的腳本
-//   standby   接入設定第五節（試用者的版本跟工具無關，寫在 core.js）
+//   standby   接入設定第五節（試用者的版本跟工具無關，寫在 onboarding-text.ts）
 export const AGENT_TOOLS = [
   {
     key: 'claude',
