@@ -67,7 +67,7 @@ try {
   const real = listProcesses();
   assert.ok(real, '讀得到程序清單：' + listProcesses.error);
   assert.ok(real.some(p => p.pid === process.ppid), '清單要有全部程序（連開這支測試的 shell 也在），不能只列 node');
-  assert.ok(!real.some(p => /Get-CimInstance Win32_Process|pid=,ppid=,lstart=/.test(p.cmd)), '列清單用的 powershell／ps 自己不在清單裡');
+  assert.ok(!real.some(p => p.ppid === process.pid && /Get-CimInstance Win32_Process|pid=,ppid=,lstart=/.test(p.cmd)), '列清單用的 powershell／ps 自己不在清單裡'); // 只看這支測試開的：同時跑的別支測試也會執行一樣的查詢
   const me = real.find(p => p.pid === child.pid);
   assert.ok(me && me.ppid === process.pid, '子程序的父程序是自己：' + JSON.stringify(me));
   const selfAt = real.find(p => p.pid === process.pid)?.at;
