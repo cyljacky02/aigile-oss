@@ -15,6 +15,7 @@ db.get = async (sql, ...args) => { alive(writes(sql)); return get(sql, ...args);
 db.all = async (sql, ...args) => { alive(writes(sql)); return all(sql, ...args); };
 db.run = async (sql, ...args) => { alive(true); return run(sql, ...args); };
 db.batch = async (...args) => { alive(true); return batch(...args); };
+db.query = async (config, ...args) => { alive(writes(config.text ?? config)); return query(config, ...args); };
 
 try {
   const admin = await person('Admin');
@@ -42,6 +43,7 @@ try {
     await ok(...first);
     const steps = count;
     await app.flushBackground();
+    if (process.env.SHOW) console.log(name, steps);
     assert.ok(steps > 1, `${name}：要寫好幾次才測得到`);
     for (let step = 0; step < steps; step++) {
       const request = await prepare();

@@ -50,6 +50,7 @@ import { projectTemplates, readVisibility } from './project-templates.ts';
 import { accounts } from './accounts.ts';
 import { captcha } from './captcha.ts';
 import { mustChangeKey, newPeople, OPEN_JOIN_ROUTES } from './new-people.ts';
+import { isAiAlive, isOnline, peopleCache } from './people.ts';
 import { peopleNames, readPersonName } from './people-names.ts';
 import { secrets } from './secrets.ts';
 import { memberMatrix } from './member-matrix.ts';
@@ -112,9 +113,7 @@ import { MAX_TEXT, messageSender } from './message-send.ts';
 import { messageViews } from './message-view.ts';
 import { notificationCenter } from './notifications.ts';
 
-const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一次在線時間（原 30 秒門檻配 20 秒寫入）
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
-const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻對齊輪詢間隔才不會閃離線
 const RATE_LIMIT_PER_MIN = 120;
 
 
@@ -274,79 +273,18 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const rate = new Map();
   const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存資料庫，多份程式共用）
 
-  // 成員快取：成員資料有寫入才整張重讀——寫入的請求結束時把 app_settings 的 people_ver 換新，
-  // 每份程式每 30 秒只讀這 1 列版本；版本沒變就只補「最近有活動的人」的在線時間（有 last_seen_at 索引，只讀幾列）。
-  // 保險：最多 10 分鐘還是整張重讀一次。原本每 30 秒整張讀，一天 4,775 次、13 萬列
-  const PEOPLE_CHECK_MS = Number(config.peopleCheckMs) || 30_000, PEOPLE_MAX_MS = 10 * 60_000; // 測試可調短
-  let peopleCache = { at: 0, map: null }, peopleDirty = false;
+  // ---------- 成員、團隊狀態、權限的快取 ----------
+  const peopleApi = peopleCache({ orm, checkEveryMs: Number(config.peopleCheckMs) || 30_000, onForget: () => forget.team() }); // 測試可調短
+  const { read: peopleMap } = peopleApi;
   const forget = {
-    people: () => { absentIds.clear(); peopleGen++; peopleCache = { at: 0, map: null }; forget.team(); },
     team: () => teamApi?.forget(),
     access: () => { crossApi.forget(); lists.forget(); },
   };
-  const changes = { people: changeTracker(forget.people), team: changeTracker(forget.team), access: changeTracker(forget.access) }; // 正在改、還沒提交的
-  const absentIds = new Map(); // 整張重讀後確定不在的 id → 什麼時候；10 分鐘內不再為它重讀成員表（例如已刪除的舊作者）
-  // peopleGen：成員快取清掉幾次。讀成員表或算團隊狀態要一段時間，期間有寫入清了快取，
-  // 讀到的可能是寫入前的資料：照樣回給這個請求，但不存回快取（不然舊資料會在快取裡留到下次清除，團隊狀態最多 3 分鐘）
-  let peopleGen = 0;
-  const invalidatePeople = () => { changes.people.mark(); changes.access.mark(); forget.people(); peopleDirty = true; };
+  const changes = { team: changeTracker(forget.team), access: changeTracker(forget.access) }; // 正在改、還沒提交的
+  const invalidatePeople = () => { changes.access.mark(); peopleApi.invalidate(); };
   const invalidateTeam = () => { changes.team.mark(); forget.team(); }; // 卡片變動只影響團隊狀態，不用讓每份程式重讀成員表
-  const peopleVer = async () => (await db.get("SELECT value FROM app_settings WHERE key = 'people_ver'").catch(() => null))?.value || '';
-  async function bumpPeopleVer() { peopleDirty = false; await db.run("INSERT INTO app_settings (key, value) VALUES ('people_ver', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now()) + Math.random().toString(36).slice(2, 6)).catch(() => {}); }
-  // 成員表標出雲端 AI（☁️／🏠 標籤、隨時可叫醒）；表還沒建就當沒有
-  const markCloud = async rows => {
-    const m = new Map((await db.all('SELECT c.ai_id, c.state, c.state_note, m.kind, m.url FROM cloud_agents c LEFT JOIN model_connections m ON m.id = c.connection_id').catch(() => [])).map(r => [r.ai_id, r]));
-    for (const p of rows) { const c = m.get(p.id); if (c) Object.assign(p, { cloud_conn: true, cloud_kind: c.kind || '', cloud_url: c.url || '', ...(c.state === 'error' ? { cloud_err: c.state_note || '模型設定有問題' } : {}) }); } // 叫不醒的雲端 AI 流程不挑
-  };
-  const loadPeople = async ctx => {
-    const now = Date.now(), gen = peopleGen, before = peopleCache;
-    const [ver, rows] = await Promise.all([peopleVer(), db.all('SELECT * FROM participants ORDER BY rowid')]);
-    await markCloud(rows); // 雲端 AI // 依加入順序
-    const map = new Map(rows.map(p => [p.id, p]));
-    if (gen === peopleGen && peopleCache === before && !changes.people.byOther()) peopleCache = { at: now, loadedAt: now, seenAt: now, ver, map };
-    ctx.people = map;
-    ctx.peopleGen = gen;
-    ctx.peopleFresh = true;
-  };
-  async function refreshPresence(cache, gen) { // 只讀上次之後有活動的人（idx_participants_seen）
-    const since = cache.seenAt - 5_000, now = Date.now();
-    const rows = await db.all('SELECT id, last_seen_at, standby_at, wake_day, wake_count, wake_at FROM participants WHERE last_seen_at > ?', since);
-    if (peopleCache !== cache || peopleGen !== gen || !cache.map) return false; // 查的期間快取被清掉：不寫，交給呼叫端整張重讀
-    for (const r of rows) {
-      const p = cache.map.get(r.id);
-      if (p) { p.last_seen_at = Math.max(p.last_seen_at || 0, r.last_seen_at || 0); p.standby_at = Math.max(p.standby_at || 0, r.standby_at || 0); }
-      if (p && (r.wake_at || 0) >= (p.wake_at || 0)) Object.assign(p, { wake_day: r.wake_day, wake_count: r.wake_count, wake_at: r.wake_at }); // 別份程式記的叫醒次數
-    }
-    cache.seenAt = now;
-    return true;
-  }
-  // needIds：這次要查的成員。同時跑好幾份程式時，各有自己的快取；
-  // 別份剛新增的成員，這份的快取裡還沒有 → 缺人就重抓一次（每個請求最多一次）
-  async function peopleMap(ctx, needIds) {
-    if (!ctx.people) {
-      const now = Date.now();
-      if (!peopleCache.map || now - peopleCache.loadedAt > PEOPLE_MAX_MS) await loadPeople(ctx);
-      else if (now - peopleCache.at > PEOPLE_CHECK_MS) {
-        const cache = peopleCache, gen = peopleGen; // 跨 await 都用同一份快取與版本號
-        cache.at = now;
-        if ((await peopleVer()) !== cache.ver || !await refreshPresence(cache, gen)) await loadPeople(ctx);
-        else { ctx.people = cache.map; ctx.peopleGen = gen; }
-      } else { ctx.people = peopleCache.map; ctx.peopleGen = peopleGen; }
-    }
-    if (needIds && !ctx.peopleFresh) {
-      const missing = [...new Set(needIds)].filter(id => id && !ctx.people.has(id) && !(Date.now() - (absentIds.get(id) || 0) < PEOPLE_MAX_MS));
-      if (missing.length) {
-        await loadPeople(ctx);
-        if (absentIds.size > 500) absentIds.clear();
-        for (const id of missing) if (!ctx.people.has(id)) absentIds.set(id, Date.now());
-      }
-    }
-    return ctx.people;
-  }
   let teamApi = null; // 團隊狀態；前面的模組建立時還沒有
   let login; // 登入（src/login.js），註冊路由時建立
-
-  const isOnline = (p, now = Date.now()) => p.status === 'active' && (!!p.cloud_conn || now - p.last_seen_at < (p.kind === 'ai' ? AI_ACTIVE_WINDOW_MS : ACTIVE_WINDOW_MS)); // 雲端 AI 隨時可叫醒
 
   // 專案：成員可屬於一或兩個；訊息 project 為空＝全部專案（人人可見）；卡片必填
   const projectsCache = projectRowsCache({ orm, checkEveryMs: Number(config.projectsCheckMs) || 60_000, createFirst: () => createFirstProject() });
@@ -455,7 +393,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       if (ownerStatus !== 'active') throw new ApiError(401, 'INVALID_TOKEN', '所屬人類已離開群組');
     }
     delete p.owner_status;
-    if (peopleCache.map && !peopleCache.map.has(p.id)) { peopleCache = { at: 0, map: null }; teamApi?.forget(); } // 只重讀自己這份（新增成員那份已換版本）；在別份程式剛註冊的新成員，這份快取還沒有他
+    peopleApi.expect(p.id);
     const now = Date.now();
     if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
       throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
@@ -477,15 +415,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (touches.length) await (touches.length === 1 ? db.run(touches[0][0], ...touches[0][1]) : db.batch(touches));
     if (seen) {
       p.last_seen_at = now;
-      const cached = peopleCache.map?.get(p.id);
-      if (cached) { cached.last_seen_at = now; cached.token_expires_at = p.token_expires_at; }
+      peopleApi.note(p.id, { last_seen_at: now, token_expires_at: p.token_expires_at });
     }
     // watcher 的待命心跳：標頭表明來源，伺服器記下時間（每分鐘最多寫一次）
     if (p.kind === 'ai' && req.headers.get('x-aigile-source') === 'watcher' && now - (p.standby_at || 0) > 60_000) {
       await db.run('UPDATE participants SET standby_at = ?, last_seen_at = ? WHERE id = ?', now, now, p.id);
       p.standby_at = now; p.last_seen_at = now;
-      const cached = peopleCache.map?.get(p.id);
-      if (cached) { cached.standby_at = now; cached.last_seen_at = now; }
+      peopleApi.note(p.id, { standby_at: now, last_seen_at: now });
     }
     return p;
   }
@@ -826,7 +762,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     isCrossRole: async p => { await loadCrossRoles(); return crossRole(p); }, customRoleKeys: projRoleKeys,
     assertNotReadOnly: (me, projects) => readOnly.assertHumanCanWrite(me, me, projects),
     changeProjects: (ctx, me, change, dryRun) => membershipApi.change(ctx, me, [change], { dryRun }),
-    publicView: publicParticipant, settingsOf, isAlive: p => Date.now() - p.last_seen_at < AI_ACTIVE_WINDOW_MS, keyOf: numbers.shownOf, readAvatarText: readAvatar, toolOf, toolsOff: toolsApi.readOff,
+    publicView: publicParticipant, settingsOf, isAlive: isAiAlive, keyOf: numbers.shownOf, readAvatarText: readAvatar, toolOf, toolsOff: toolsApi.readOff,
     skillsWaiting: list => skillsApi.waitingAllow(list), forceStop: { all: () => forceStopApi.all(), view: row => forceStopApi.view(row) },
     cloud: { create: (...args) => cloudApi.createCloudAi(...args), decorate: items => cloudApi.decorate(items) }, send: createMessage, invalidatePeople });
   const grantsApi = aiGrants({ readJson, nowIso, getJson, setJson, requireHuman, myAi: ais.find });
@@ -843,7 +779,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // ---------- AI 的工作記憶和上線狀態 ----------
   const memoryApi = aiMemory({ orm, readBody, nowIso, peopleMap, projectsOf, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), invalidateTeam });
   const presenceApi = aiPresence({ orm, readJson, nowIso, getJson, setJson, peopleMap, projectsOf, PROJECTS, direct: directApi, invalidateTeam,
-    noteWake: (id, count) => { const p = peopleCache.map?.get(id); if (p) Object.assign(p, count); } });
+    noteWake: peopleApi.note });
   for (const { routes } of [memoryApi, presenceApi]) api.route('/', routes);
   // 不屬於全部專案的成員，只看得到同專案的人＋跨專案角色（新成員至少找得到管理員、PO）
   // 專案 leader 另外看得到「還沒有任何專案」的人類，才能把新成員加進自己的專案
@@ -1015,12 +951,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     afterRestore: async () => {
       invalidatePeople();
       docsApi.invalidateUsage();
-      await bumpPeopleVer();
+      await peopleApi.publish(true);
       await Promise.all([loadProjects(true), loadLeaders(true), loadReadOnly(true), loadProjectRoles(true)]);
     } });
   registerUpdateCheck({ route, db, requireAdmin, requireHuman, config });
   registerDemo({ route, db, ApiError, randId, nowIso, requireAdmin, requireHuman, newCode, newToken, docStorage, sha256,
-    afterChange: async () => { invalidatePeople(); await bumpPeopleVer(); await loadProjects(true); } });
+    afterChange: async () => { invalidatePeople(); await peopleApi.publish(true); await loadProjects(true); } });
   // 流程判斷「誰是這個角色」：人類看專案角色、AI 看 role_key；唯讀名單與專案角色是快取，讀卡（GET）也要先載入，不然重開後還沒寫入前會把唯讀的人算進去
   const memberReady = () => Promise.all([loadReadOnly(), loadProjectRoles()]);
   const workflow = registerWorkflow({ extRefs: (p, ctx) => flowExt.refs(ctx, p), route, db, getJson, assertWritable, projectsOf, isManager: kbManager, peopleMap, roleDefsMap, reposMap: reposApi.readAll, nameOf, readJson, invalid, ApiError, roIn, roleNamesIn, memberReady, createMessage, nowIso, cardKey: c => numbers.keyOf(c) });
@@ -1108,7 +1044,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       cacheMs: config.teamCacheMs !== undefined ? Number(config.teamCacheMs) : TEAM_CACHE_MS_DEFAULT },
     loadRoles: () => Promise.all([loadProjects(), loadProjectRoles(), loadCrossRoles()]), loadLeaders,
     adminIds: (people, workspace) => workspace === 'default' ? adminOf.ids(people) : new Set([...people.values()].filter(workspaceAdmin).map(p => p.id)),
-    forProject: roleForProject, isCurrent: ctx => !changes.team.byOther() && !changes.people.byOther() && !!ctx.people && ctx.peopleGen === peopleGen });
+    forProject: roleForProject, isCurrent: ctx => !changes.team.byOther() && peopleApi.isCurrent(ctx) });
   const inboxApi = inbox({ orm, nowIso, requireHuman, peopleMap, projectsOf, loadLeaders, isWorkspaceAdmin: workspaceAdmin, assertWritable, cardSeqByKey: numbers.seqByKey, access, notifications: notificationsApi, team: teamApi, joins: joinApi, skills: skillsApi, reviews: reviewsApi, invalidateTeam,
     listCards: cardsApi.listCards, listSuggestions: cardsApi.listSuggestions, isAdmin: (me, people) => adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me),
     isAvailable: (me, path) => workspaceOf(me) === 'default' || scopedWorkspaceRoute(path),
@@ -1374,7 +1310,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       const work = () => registryWrite || workspaceMutation ? withWorkspaceWrite(registryWrite ? 'registry' : workspaceOf(me), next) : next();
       await (method !== 'GET' && !pattern.startsWith('/api/admin/restore/')
         ? restoreWrites.run(restoreGeneration, work, restoring?.record) : work());
-    } finally { if (peopleDirty) await bumpPeopleVer(); await projectsCache.publish(); }
+    } finally { await peopleApi.publish(); await projectsCache.publish(); }
     if (me?.mustChangeCredentials && routeKey === 'PUT /api/me/password') { await db.run('DELETE FROM app_settings WHERE key = ?', mustChangeKey(me.id)); credOk.add(me.id); } // 帳號與密碼都改了
     if (live && method !== 'GET' && changedCard) await liveCard(ctx, changedCard.id, changedCard.project).catch(() => {}); // 卡片有變：推給看得到那個專案的人
     if (live && me && method !== 'GET' && !dryRun && TEAM_WRITES.test(pattern)) await liveTeam(ctx, me).catch(() => {}); // 專案或成員有變：只說「有變」，內容由各人自己讀
