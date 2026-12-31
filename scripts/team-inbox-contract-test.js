@@ -73,11 +73,11 @@ try {
   const now = Date.now(), day = new Date(now + 8 * HOUR).toISOString().slice(0, 10);
   await set(bot, { last_seen_at: now - 30 * 60_000, standby_at: now - 2 * HOUR }); await set(mate, { last_seen_at: now - 30 * 60_000, standby_at: 0, wake_at: now, wake_day: day, wake_count: 3 });
   await set(far, { last_seen_at: 0, wake_at: now, wake_day: '2020-01-01', wake_count: 9 }); await set(po, { token_expires_at: 1, standby_at: now, last_seen_at: now });
-  await db.run('UPDATE notifications SET created_at = ? WHERE message_id IN (?, ?)', new Date(now - HOUR).toISOString(), plain, toLead);
+  for (const [i, { id }] of (await db.all('SELECT id FROM notifications WHERE message_id IN (?, ?) ORDER BY rowid', plain, toLead)).entries()) await db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(now - HOUR + i).toISOString(), id);
   await reload();
   const mask = items => items.map(({ name, isOnline, stale, standby, wakesToday, tokenExpired, tokenExpiringSoon, pendingCount, status }) => ({ name, isOnline, stale, standby, wakesToday, tokenExpired, tokenExpiringSoon, pendingCount, state: status?.state }));
   for (const who of [admin, lead, amy, ben]) for (const params of ['', `?project=${A}`]) { const { status, body } = await team(who, params); if (status === 200) note(`signals for ${who.name} ${params}`, { members: mask(body.members), unanswered: body.unanswered.map(({ name, messageId }) => [name, messageId]) }); }
-  await db.run('UPDATE notifications SET created_at = ? WHERE message_id = ?', new Date(now - 9 * 24 * HOUR).toISOString(), plain); // 專案頁只看 7 天內
+  for (const [i, { id }] of (await db.all('SELECT id FROM notifications WHERE message_id = ? ORDER BY rowid', plain)).entries()) await db.run('UPDATE notifications SET created_at = ? WHERE id = ?', new Date(now - 9 * 24 * HOUR + i).toISOString(), id); // 專案頁只看 7 天內
   for (const params of ['', `?project=${A}`]) await team(lead, params);
   await ok(lead, `/api/my-ais/${mate.id}/force-stop`, 'POST'); for (const who of [lead, amy]) await team(who);
   await set(amy, { status: 'disabled' }); await set(mate, { status: 'deleted' }); await reload(); await ok(admin, '/api/members/matrix', 'PUT', { changes: [{ id: ben.id, leaderOf: [B] }] });
