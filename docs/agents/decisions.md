@@ -1,5 +1,14 @@
 # Fork maintenance decisions
 
+## 2026-12-31 — Merge two bug fixes once CI passes
+
+The owner approved merging these two fixes as soon as every CI check passes. Both ship with 3.0.
+
+- Card APIs accept the same spellings of a card number everywhere.
+- A new site creates only one default project, even when several requests arrive at once.
+
+Scope: these two pull requests only. Ask again if a fix needs a migration or changes more of the API than described here.
+
 ## 2026-12-31 — Merge #98 with two small API differences
 
 The owner approved merging #98 (writing cards, #62) once every CI check passes, although two edge cases differ from before: an unexpected database error in a batch status change is reported as `ERROR` instead of the PostgreSQL code, and decision-only text sent with a normal card is ignored even when it is too long. This covers #98 only. The standing permission for other #62 PRs still requires that the API behaves the same.
