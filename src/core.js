@@ -30,6 +30,8 @@ import { accountNotices } from './account-notices.ts';
 import { credentials } from './credentials.ts';
 import { loginAttempts } from './login-attempts.ts';
 import { loginCodes } from './login-codes.ts';
+import { devices } from './devices.ts';
+import { pairCodes } from './pair-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
@@ -672,10 +674,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
   const attempts = loginAttempts(orm), notices = accountNotices({ orm, readJson, randId, requireHuman });
   const creds = credentials({ orm, readJson, nowIso, requireHuman, attempts, notices, newToken, tokenKey, invalidatePeople });
-  for (const { routes } of [creds, notices, loginCodes({ orm, nowIso, requireHuman, notices, newToken, tokenKey, invalidatePeople })]) api.route('/', routes);
-  login = registerLogin({ sessions: sessionsApi, creds, attempts, notices, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
+  const devicesApi = devices({ orm, db, randId, newToken, sha256, loginTtlMs: HUMAN_TOKEN_TTL_MS, requireHuman }), pairs = pairCodes({ orm, db, randomBytes, requireHuman });
+  for (const { routes } of [creds, notices, devicesApi, pairs, loginCodes({ orm, nowIso, requireHuman, notices, newToken, tokenKey, invalidatePeople })]) api.route('/', routes);
+  login = registerLogin({ sessions: sessionsApi, creds, attempts, notices, devices: devicesApi, pairs, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
     adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
+    groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
       get scope() { return directoryAccess.scope; },
       inviteRecipient: (...args) => directoryAccess.inviteRecipient(...args),
