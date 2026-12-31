@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { ApiError, invalid } from './api.ts';
 import { auditLog } from './audit-log.ts';
-import { workspaceAdminSql } from './access-policy.js';
 import { createAccessShadow } from './access-grants.js';
 import { toolDef } from './agent-tools.js';
 import { scriptDownloads } from './agent-scripts.js';
@@ -25,12 +24,21 @@ import { ROLES } from './roles.js';
 import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
 import { authentication } from './authentication.ts';
-import { registerLogin } from './login.js';
+import { companyDirectory } from './directory.ts';
+import { inviteAccept } from './invite-accept.ts';
+import { localLogins } from './local-logins.ts';
+import { loginLimits } from './login-limits.ts';
+import { LOGIN_METHODS, loginRoutes, OPEN_LOGIN_ROUTES } from './logins.ts';
+import { reauthentication } from './reauth.ts';
 import { accountNotices } from './account-notices.ts';
 import { credentials } from './credentials.ts';
 import { loginAttempts } from './login-attempts.ts';
 import { loginCodes } from './login-codes.ts';
 import { devices } from './devices.ts';
+import { invitations } from './invites.ts';
+import { inviteRecords } from './invite-records.ts';
+import { loginReset } from './login-reset.ts';
+import { workspaceNames } from './workspace-names.ts';
 import { pairCodes } from './pair-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.js';
@@ -74,7 +82,6 @@ import { workspaceLeave } from './workspace-leave.ts';
 import { messageRecovery } from './message-recovery.ts';
 import { recoveryPolicy } from './recovery-policy.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
-import { createDirectoryAccess } from './directory-auth.js';
 import { projectDocs } from './docs.ts'; // 專案文件區
 import { kbPages } from './kb-pages.ts'; // 知識頁、整理卡
 import { registerLauncher } from './launcher.js';
@@ -89,7 +96,7 @@ import { registerUpdateCheck } from './update.js'; // 管理頁「有新版本�
 import { registerDemo } from './demo.js'; // 示範資料
 import { dbBlockCounter } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
-import { databaseError, openOrm, textCondition } from './db/client.ts';
+import { databaseError, openOrm } from './db/client.ts';
 import { afterCommit, outsideTransaction, requestTransactions } from './request-transaction.js';
 import { errorResponse, json, serverTiming } from './responses.ts';
 import { gate } from './gate.ts';
@@ -139,7 +146,7 @@ const B62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
 const randId = (prefix, n = 16) => `${prefix}_${Array.from(randomBytes(n), b => B62[b % 62]).join('')}`;
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-// dv_ 開頭的會被當成裝置登入（login.js），剛好抽到就重抽，不然這個 Token 一發出來就不能用
+// dv_ 開頭的會被當成裝置登入（sessions.ts），剛好抽到就重抽，不然這個 Token 一發出來就不能用
 const newToken = () => { for (;;) { const token = b64url(randomBytes(32)); if (!token.startsWith(DEVICE_PREFIX)) return token; } };
 // 登入碼與 AI Token 只存雜湊（h: 開頭）：資料庫外流也拿不到能用的 Token。原文只在產生當下給一次
 export const tokenKey = async t => 'h:' + await sha256(String(t));
@@ -236,7 +243,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const invalidatePeople = () => { changes.access.mark(); peopleApi.invalidate(); };
   const invalidateTeam = () => { changes.team.mark(); forget.team(); }; // 卡片變動只影響團隊狀態，不用讓每份程式重讀成員表
   let teamApi = null; // 團隊狀態；前面的模組建立時還沒有
-  let login; // 登入（src/login.js），註冊路由時建立
 
   // 專案：成員可屬於一或兩個；訊息 project 為空＝全部專案（人人可見）；卡片必填
   const projectsCache = projectRowsCache({ orm, checkEveryMs: Number(config.projectsCheckMs) || 60_000, createFirst: () => createFirstProject() });
@@ -409,7 +415,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     live: live && pushed }));
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
-  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
+  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -537,8 +543,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
   const conditions = adminConditions(orm);
   const writes = adminWrites({ orm, db, nowIso, workspaceOf, conditions });
-  const assertEvent = (text, args, entry) => writes.assertEvent(textCondition(text, args), entry); // 成員、登入還用 SQL 文字寫條件
-  const policyApi = recoveryPolicy({ orm, readJson, nowIso, requireAdmin, requireReauth: me => login.requireReauth(me), workspaceOf, writes });
+  const policyApi = recoveryPolicy({ orm, readJson, nowIso, requireAdmin, requireReauth: me => reauth.assertRecent(me), workspaceOf, writes });
   api.route('/', policyApi.routes);
   const createFirstProject = firstProject({ orm, db, randId, nowIso, names: { usedSlugs: (...a) => namesApi.usedSlugs(...a), newCode: (...a) => namesApi.newCode(...a), claim: (...a) => namesApi.claim(...a) }, withClaimWrite, inTransaction: transactions.run,
     mustClaim: () => workspaceActivationMatches(db, workspaceDeployment?.claimActivation) });
@@ -572,7 +577,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // ---------- 專案的一生 ----------
   const noticesFor = adminNotices({ orm, randId, workspaceOf, canDiscover: (project, person, workspace) => projectDiscoverable(project, { ...person, selectedWorkspaceId: workspace }) });
   const purgeApi = projectPurge({ orm, nowIso, docStorage, writes, withWorkspaceWrite, invalidateProjects });
-  const lifecycleApi = projectLifecycle({ orm, readJson, randId, nowIso, requireCreate: (...args) => workspaceApi.requireCreate(...args), requireAdmin, requireAdminOrLeader, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin,
+  const lifecycleApi = projectLifecycle({ orm, readJson, randId, nowIso, requireCreate: (...args) => workspaceApi.requireCreate(...args), requireAdmin, requireAdminOrLeader, requireReauth: me => reauth.assertRecent(me), isWorkspaceAdmin: workspaceAdmin,
     requireDiscoverable, canDiscover: projectDiscoverable, loadProjects: () => loadProjects(true), invalidateProjects, invalidatePeople, rows: projectsCache.rows, peopleMap, workspaceOf, listOf, joinedList,
     crossMembers: async workspace => {
       await loadCrossRoles();
@@ -640,11 +645,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     isInWorkspace: async (me, person) => (workspaceOf(me) === 'default' ? workspaceOf(person) === 'default' : workspaceApi.isMember(workspaceOf(me), person)) });
   api.route('/', projectMembersApi.routes);
   // ---------- 帳號、管理員、離開工作區 ----------
-  const accountDeps = { orm, nowIso, requireHuman, requireAdmin, requireReauth: me => login.requireReauth(me), isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, workspaceOf, conditions, writes, forgetPeople,
+  const accountDeps = { orm, nowIso, requireHuman, requireAdmin, requireReauth: me => reauth.assertRecent(me), isWorkspaceAdmin: workspaceAdmin, isPlatformAdmin: platformAdmin, workspaceOf, conditions, writes, forgetPeople,
     notifyRequests: pushed.creationRequests };
   const accountsApi = accounts({ ...accountDeps, adminOf, peopleMap, rows: projectsCache.rows, nameOf, canDiscover: projectDiscoverable, projectsOf, isIsolated: isolatedFrom, seesPerson, memberRole, memberTitle: lists.titleOf, isOnline, identity,
     loadAccess: fresh => (fresh ? Promise.all([loadProjects('fresh'), loadLeaders(true), loadReadOnly(true), loadProjectRoles()]) : Promise.all([loadCrossRoles(), loadLeaders(), loadProjectRoles()])),
-    publicView: publicParticipant, forProject: roleForProject, resettableIds: me => login.resettableIds(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
+    publicView: publicParticipant, forProject: roleForProject, resettableIds: me => reset.idsFor(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
   const adminRolesApi = adminRoles({ ...accountDeps, readJson, randId, invalidateTeam });
   const leaveApi = workspaceLeave({ ...accountDeps, joinedList, crossKey: workspaceCrossKey, dropPerson: (id, workspace) => live?.dropPerson(id, workspace) });
   for (const { routes } of [accountsApi, adminRolesApi, leaveApi]) api.route('/', routes);
@@ -661,48 +666,38 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   for (const routes of [ttl.routes, auditRoutes, filesApi.routes]) api.route('/', routes);
   // Token 到期提醒不再發群組訊息（會增加資料量、所有 AI 都要讀）；改由網頁只對所屬人類顯示
 
-  const invited = inviteAccess({ orm, lists, PROJECTS });
-  async function inviteBatch(actor, workspace, id, action, check, statements, admin, admittedId = actor?.id) {
-    if (admin) {
-      const authority = workspaceAdminSql(workspace, actor.id);
-      check = { condition: `${authority.sql} AND ${check.condition}`, args: [...authority.args, ...check.args] };
-    }
-    await writes.together(workspace, [...(admin ? [] : [['UPDATE invites SET used_at = used_at WHERE id = ?', [id]]]),
-      assertEvent(check.condition, check.args,
-      writes.event(actor || { id: admittedId }, action, id, null, {}, nowIso(), workspace)), ...statements]);
-    if (!admin) lists.forget();
-  }
   const attempts = loginAttempts(orm), notices = accountNotices({ orm, readJson, randId, requireHuman });
   const creds = credentials({ orm, readJson, nowIso, requireHuman, attempts, notices, newToken, tokenKey, invalidatePeople });
   const devicesApi = devices({ orm, db, randId, newToken, sha256, loginTtlMs: HUMAN_TOKEN_TTL_MS, requireHuman }), pairs = pairCodes({ orm, db, randomBytes, requireHuman });
   for (const { routes } of [creds, notices, devicesApi, pairs, loginCodes({ orm, nowIso, requireHuman, notices, newToken, tokenKey, invalidatePeople })]) api.route('/', routes);
-  login = registerLogin({ sessions: sessionsApi, creds, attempts, notices, devices: devicesApi, pairs, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
-    adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), failLimit: Number(config.authFailLimit) || 10,
-    directoryAdmission: {
-      get scope() { return directoryAccess.scope; },
-      inviteRecipient: (...args) => directoryAccess.inviteRecipient(...args),
-      verifyIdentity: (...args) => directoryAccess.verifyIdentity(...args),
-      linked: (...args) => directoryAccess.linked(...args),
-      checkActor: (...args) => directoryAccess.checkActor(...args),
-      link: (...args) => directoryAccess.link(...args),
-    },
-    directoryEnabled: !!config.directory, directoryVerify: (...args) => directoryAccess.verify(...args),
-    captcha: captchaApi });
+  const records = inviteRecords({ PROJECTS, nameOf }), admissionNames = workspaceNames(orm), reset = loginReset({ orm, nowIso, workspaceOf, writes, newToken, tokenKey });
+  const invitesApi = invitations({ orm, readJson, randId, nowIso, newToken, sha256, requireHuman, requireAdmin, isPlatformAdmin: platformAdmin, workspaceOf, peopleMap, invalidatePeople, PROJECTS, nameOf, readName: readPersonName, readRole, records,
+    assertNameFree, names: admissionNames, reset, conditions, writes, findInDirectory: (...args) => directoryAccess.inviteRecipient(...args) });
+  api.route('/', invitesApi.routes);
+  // 登入：每一種方式證明是誰，成功後發這台裝置的登入。公司帳號和再次驗證互相要用，所以用函式晚一點拿
+  const limits = loginLimits({ maxFails: Number(config.authFailLimit) || 10, captcha: captchaApi }), readRestorer = async () => { const state = await backup.restoring(); return state && (state.by ?? ''); };
+  const logins = localLogins({ orm, sessions: sessionsApi, creds, attempts, newToken, sha256, peopleMap, adminIds: people => adminOf.ids(people), readRestorer });
+  const reauth = reauthentication({ orm, readJson, requireHuman, creds, logins, directory: () => directoryAccess, limits });
+  const directoryAccess = companyDirectory({ source: config.directory, orm, db, readJson, requireHuman, isPlatformAdmin: platformAdmin, requireReauth: reauth.assertRecent, limits, writes, readName: readPersonName, randId, nowIso, newToken, tokenKey, newCode, invalidatePeople,
+    dropPerson: id => live?.dropPerson?.(id), inTurn: transactions.background });
+  const accept = inviteAccept({ orm, invites: invitesApi, records, reset, names: admissionNames, access: inviteAccess({ orm, lists, PROJECTS }), sessions: sessionsApi, logins, limits, creds, devices: devicesApi, directory: () => directoryAccess, writes, withWorkspaceWrite, peopleMap, forgetPeople, adminOf,
+    groupName: groupApi.nameOf, nameOf, readName: readPersonName, assertNameFree, randId, nowIso, newToken, tokenKey, newCode, send: createMessage });
+  const loginApi = loginRoutes({ readJson, peopleMap, publicView: publicParticipant, readRestorer, limits, logins, pairs, accept, directory: () => directoryAccess, creds, devices: devicesApi, notices });
+  for (const { routes } of [reauth, directoryAccess, loginApi]) api.route('/', routes);
   const newPeopleApi = newPeople({ orm, readJson, randId, nowIso, newToken, tokenKey, tokenTtlMs: HUMAN_TOKEN_TTL_MS, inTransaction: work => transactions.run(work), PROJECTS, joinRules: groupApi.joinRules, signupsPerHour: Number(config.joinLimitPerHour) || 20,
     captcha: captchaApi, names: namesOfPeople, creds, adminOf, peopleMap, publicView: publicParticipant, invalidatePeople });
   api.route('/', newPeopleApi.routes);
   const projectBoard = openProjectBoard({ orm, db, readJson, nowIso, projectAccess, canManageProject });
   api.route('/', projectBoard.routes);
   const workspaceApi = registerWorkspaceProjects({ route, db, ApiError, invalid, readJson, requireHuman, isWorkspaceAdmin: workspaceAdmin,
-    requireReauth: login.requireReauth,
+    requireReauth: reauth.assertRecent,
     secondarySelection: !workspaceDeployment || workspaceDeployment.selection,
     canCreateWorkspace: async me => platformAdmin(me) && await secondaryWritesReady(),
     auditRecord: (...args) => writes.record(writes.event(...args)), isPlatformAdmin: platformAdmin, mustAdmin: requireAdmin, workspaceOf, randId, nowIso, readProjectName, readVisibility, readColumns, readCode: namesApi.readCode, createProject: lifecycleApi.create,
     notify: pushed.creationRequests });
   api.route('/', auditLog({ orm, requireAdmin, workspaceOf }));
   const recoveryApi = messageRecovery({ orm, readJson, requireHuman, requireAdmin, workspaceOf, assertWritable,
-    requireReauth: login.requireReauth, projectAccess, canSeeMessage: access.canSee, serializeMessage: messageView.view, randId, nowIso, refresh: invalidateTeam,
+    requireReauth: reauth.assertRecent, projectAccess, canSeeMessage: access.canSee, serializeMessage: messageView.view, randId, nowIso, refresh: invalidateTeam,
     noticesFor, removeFiles: filesApi.cleanPurged, writes, policy: policyApi,
     isAdmin: async (ctx, me) => {
       if (workspaceOf(me) !== 'default') return workspaceAdmin(me);
@@ -712,16 +707,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     notify: async (ctx, { id, project }, type) => { if (project) await pushed.toProject(ctx, project, type, { project, id }); },
   });
   api.route('/', recoveryApi.routes);
-  const directoryAccess = createDirectoryAccess({ directory: config.directory, db, route, inTurn: transactions.background, ApiError, invalid, readJson, requireHuman,
-    isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: writes.event, auditRecord: writes.record,
-    invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName: readPersonName, together: writes.together, assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
   const guardCardRequest = cardWriteRules({ orm, readJson, numbers, assertNoSecret: secretsApi.assertNone, assertWritable, isReadOnlyIn: roIn, peopleMap, PROJECTS, joinedProjects: projectsOf.joined, nameOf });
   const joinApi = joinRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
     projectRows: projectsCache.rows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles: lists.saveRoles, readRole, applyMembership: membershipApi.change, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
   api.route('/', joinApi.routes);
-  api.route('/', platformSettings({ orm, readJson, nowIso, platformAdmin, requireReauth: me => login.requireReauth(me), ttl, writes, policy: policyApi }));
+  api.route('/', platformSettings({ orm, readJson, nowIso, platformAdmin, requireReauth: me => reauth.assertRecent(me), ttl, writes, policy: policyApi }));
   // 知識庫管理（補建索引、整理 AI 設定）：群組管理員或這個專案的 leader（人類）
   const kbHooks = {}; // 文件區抽字、上傳、刪除時通知知識頁模組（卡片模組建好後才填）
   const kbManager = async (ctx, me, pj) => {
@@ -858,7 +850,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   handle.flushBackground = async () => { while (bgPending.size) await Promise.allSettled([...bgPending]); }; // 測試等背景抽字做完
   // 排程工作：清除過期文件
   handle.pageHtml = page.render;
-  api.route('/', siteInfo({ orm, numbers, releases, flowsText, feedbackRepo: config.feedbackRepo, live, peopleMap, adminOf, hasDefaultAdmin: DEFAULT_ADMIN, readJoinRules: groupApi.joinRules, loginMethods: () => login.methods,
+  api.route('/', siteInfo({ orm, numbers, releases, flowsText, feedbackRepo: config.feedbackRepo, live, peopleMap, adminOf, hasDefaultAdmin: DEFAULT_ADMIN, readJoinRules: groupApi.joinRules, loginMethods: () => LOGIN_METHODS,
     directory: { enabled: directoryAccess.enabled, autoAdmission: directoryAccess.autoAdmission, allowsHttp: !!config.directory?.allowInsecureHttp }, captcha: captchaApi,
     workspaces: workspaceDeployment && { selection: workspaceDeployment.selection, isActive: () => workspaceActivationMatches(db, workspaceDeployment.claimActivation) } }).routes);
   route('GET', '/api/platform/access-shadow', async ({ me }) => {

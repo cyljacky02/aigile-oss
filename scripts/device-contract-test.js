@@ -6,7 +6,7 @@ import { contractKit } from './contract-kit.mjs';
 
 const A = '預設專案', MINUTE = 60_000, DAY = 86_400_000, PASS = 'correct horse';
 const { now } = Date; let ahead = 0; Date.now = () => now() + ahead; const later = ms => { ahead += ms; };
-const kit = await contractKit('device', { loginFailLimit: '100000' }), { db, call, ok, person, ai, note } = kit;
+const kit = await contractKit('device', { authFailLimit: '100000' }), { db, call, ok, person, ai, note } = kit;
 const said = ({ status, body }) => (status < 300 ? 'ok' : `${status} ${body.error.code}`), sha = text => createHash('sha256').update(text).digest('hex');
 /** 每次換一個 IP，才不會先被 IP 的限制擋下 */
 let ip = 0; const post = async (url, body, headers = {}) => { const response = await kit.app(new Request(`http://localhost${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': `10.0.${++ip >> 8}.${ip & 255}`, ...headers }, body: JSON.stringify(body) }), 'http://localhost'); return { status: response.status, body: await response.json() }; };

@@ -20,22 +20,9 @@ import { testToken } from './test-token.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));
-let raceName = null; // B8：設了就在建人前一刻讓別人先用掉這個名稱
-// 建人可能走 run，也可能走 batch（工作區邀請）；兩條都要在寫入前一刻搶名字
-const race = async sql => {
-  if (raceName && /^INSERT INTO participants/.test(sql.trim())) {
-    const n = raceName; raceName = null;
-    await raw.run('INSERT INTO participants (id, kind, name, code, token, created_at, updated_at, projects) VALUES (?,?,?,?,?,?,?,?)', 'p_racer', 'human', n, 'RACE', 'tok_racer', new Date().toISOString(), new Date().toISOString(), '預設專案');
-  }
-};
-const db = {
-  ...raw,
-  run: async (sql, ...a) => { await race(sql); return raw.run(sql, ...a); },
-  batch: async (stmts, ...a) => { for (const [sql] of stmts) await race(sql.text ?? sql); return raw.batch(stmts, ...a); },
-};
 const bells = []; // 送出的門鈴
 const live = { toPeople: (ids, type) => { if (type === 'doorbell') bells.push({ ids }); }, connectedIds: () => [], dropPerson() {}, size: () => 0 };
-const app = createApp({ db, storage: dbStorage(raw), docText: '', live, config: { openJoin: '1', rateLimitPerMin: '100000', authFailLimit: '1000' } });
+const app = createApp({ db: raw, storage: dbStorage(raw), docText: '', live, config: { openJoin: '1', rateLimitPerMin: '100000', authFailLimit: '1000' } });
 const call = async (token, p, method = 'GET', body) => {
   const r = await app(new Request('http://localhost' + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -56,17 +43,13 @@ try {
   await app.flushBells();
   assert.ok(bells.some(b => b.ids.includes(ai.participantId)), '門鈴送到');
 
-  // B8：檢查名稱之後、建人之前名稱被搶走 → 409，邀請還能用，換名稱重試成功
-  const invRes = (await call(boss.token, '/api/invites', 'POST', { name: '王小明', projects: ['預設專案'] })).body;
-  const inv = invRes.invite;
-  const itok = invRes.url.split('/invite/')[1];
-  raceName = '搶名字';
-  let r = await call(null, '/api/auth/invite', 'POST', { token: itok, name: '搶名字' });
-  assert.equal(r.status, 409, '撞名回 409（修正前 500）：' + JSON.stringify(r.body));
-  assert.equal(r.body.error.code, 'NAME_TAKEN');
-  assert.equal((await raw.get('SELECT used_at FROM invites WHERE id = ?', inv.inviteId || inv.id)).used_at, null, '邀請還回去');
-  r = await call(null, '/api/auth/invite', 'POST', { token: itok, name: '王小明' });
-  assert.ok(r.status < 300, '換名稱重試成功：' + JSON.stringify(r.body).slice(0, 200));
+  // B8：兩個人同時用同一個名稱接受邀請 → 一個成功、一個 409；輸的人邀請還能用，換名稱重試成功
+  const invites = await Promise.all(['王小明', '李小華'].map(name => call(boss.token, '/api/invites', 'POST', { name, projects: ['預設專案'] }).then(({ body }) => body)));
+  const tries = await Promise.all(invites.map(({ token }) => call(null, '/api/auth/invite', 'POST', { token, name: '搶名字' }))), lost = tries.findIndex(({ status }) => status === 409);
+  assert.deepEqual(tries.map(({ status }) => status).sort(), [200, 409], '撞名回 409（修正前 500）'); assert.equal(tries[lost].body.error.code, 'NAME_TAKEN');
+  assert.equal((await raw.get('SELECT used_at FROM invites WHERE id = ?', invites[lost].invite.id)).used_at, null, '邀請沒有用掉');
+  const retry = await call(null, '/api/auth/invite', 'POST', { token: invites[lost].token, name: '王小明' });
+  assert.ok(retry.status < 300, '換名稱重試成功：' + JSON.stringify(retry.body).slice(0, 200));
 
   // B10：喚醒指令啟動失敗後，下一則通知還會再試（Windows：把 ComSpec 指到不存在的檔，讓 shell 啟動失敗）
   if (process.platform === 'win32') {
