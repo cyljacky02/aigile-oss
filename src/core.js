@@ -84,7 +84,17 @@ import { recoveryPolicy } from './recovery-policy.ts';
 import { registerWorkspaceProjects } from './workspace-projects.js';
 import { projectDocs } from './docs.ts'; // 專案文件區
 import { kbPages } from './kb-pages.ts'; // 知識頁、整理卡
-import { registerLauncher } from './launcher.js';
+import { launcherDevices, OPEN_LAUNCHER_ROUTES } from './launcher-devices.ts';
+import { launcherFolderPicker } from './launcher-folder-picker.ts';
+import { launcherFolders } from './launcher-folders.ts';
+import { launcherJobSteps } from './launcher-job-steps.ts';
+import { launcherJobs } from './launcher-jobs.ts';
+import { launcherPairLimits } from './launcher-pair-limits.ts';
+import { launcherPairing } from './launcher-pairing.ts';
+import { launcherPolling } from './launcher-polling.ts';
+import { launcherState } from './launcher-state.ts';
+import { launcherUnregister } from './launcher-unregister.ts';
+import { launcherWindows } from './launcher-windows.ts';
 import { registerFlowExt } from './flow-ext.js';
 import { memberIntros } from './human-intros.ts';
 import { push, pushContent } from './push.ts';
@@ -415,7 +425,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     live: live && pushed }));
   // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
   const jsRoutes = new Map();
-  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES]; // TypeScript 模組裡不用登入的
+  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES, ...OPEN_LAUNCHER_ROUTES]; // TypeScript 模組裡不用登入的
   const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
     jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
     api.on(method, pattern, async c => {
@@ -602,7 +612,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const { readAll: roleDefsMap, activeKeys: projRoleKeys } = rolesApi;
   const directApi = directMessages({ orm, db, readJson, randId, nowIso, requireHuman, parseLimit, assertNoSecret: secretsApi.assertNone, workspaceOf, inWorkspace: (...args) => workspaceApi.select(...args), peopleMap, projectsOf,
     readSwitches: projectsApi.readDmSwitches, assertNotReadOnly: (me, human, pj) => readOnly.assertHumanCanWrite(me, human, [pj]),
-    isWrapUp: (...args) => launcherApi.wrapDone(...args), proposals: [avatarProposals(orm), rolesApi.proposals], ring: ringDoorbell,
+    isWrapUp: (...args) => launcherWindowsApi.wrapDone(...args), proposals: [avatarProposals(orm), rolesApi.proposals], ring: ringDoorbell,
     showLive: (ids, id, workspace) => live?.toPeople(ids, 'dm', { id }, workspace) });
   const { write: writeDm } = directApi;
   const ais = myAis({ orm, db, readJson, randId, nowIso, requireHuman, newToken, tokenKey, tokenTtlMs: AI_TOKEN_TTL_MS, newCode, peopleMap, workspaceOf, PROJECTS, projectsOf, nameOf, readProjects, validateName: readPersonName, assertNameFree,
@@ -817,10 +827,17 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     instructionsFor: (base, me, tool, oneLine) => instructions.write(base, me, { consent: true, tool: toolOf(tool) || 'claude', token: null, oneLine }),
     watcherSetup: async (base, me) => ({ agent: folderOf(me), env: watcherEnv(base, me), approvalRuleVersions: await projectApprovalRules.versions(me), ...scriptDownloads(scriptHashes) }) }).routes); // setup＝接入檢查自己的雜湊（不同就自己更新）；extras＝舊版 CLI 看不懂就略過
   api.route('/', forceStopApi.routes);
-  // 啟動前判斷「還在線」：Token 重發或強制停止之前的心跳不算
-  const launcherApi = registerLauncher({ assertToolOn: toolsApi.assertToolOn, launchTransport: toolsApi.readTransport, localLauncherPackage: config.localLauncherPackage === true, launcherSetupText: instructions.forLauncher, route, db, ApiError, invalid, readJson, randId, newToken, sha256, requireHuman, requireAdmin, peopleMap, agentDir: folderOf, live, writeDm, projectsOf, flowRuns: ln => flowExt.runsFor(ln), savedAt: async id => Date.parse((await db.get('SELECT updated_at FROM ai_state WHERE participant_id = ?', id))?.updated_at || '') || 0 });
+  // ---------- 本機啟動器 ----------
+  const launcherDevicesApi = launcherDevices({ orm, db, readJson, sha256, requireHuman }), { requireLauncher } = launcherDevicesApi;
+  const launcherDeps = { orm, db, readJson, randId, sha256, requireHuman, peopleMap, requireLauncher, live };
+  const pairLimits = launcherPairLimits({ orm, db, sha256, requireAdmin }), launcherFoldersApi = launcherFolders(launcherDeps), folderPicker = launcherFolderPicker({ ...launcherDeps, folders: launcherFoldersApi });
+  const launcherStateApi = launcherState({ orm, requireHuman, peopleMap, hasLocalPackage: config.localLauncherPackage === true });
+  const launcherWindowsApi = launcherWindows({ ...launcherDeps, projectsOf, writeDm });
+  for (const { routes } of [launcherDevicesApi, pairLimits, launcherPairing({ ...launcherDeps, newToken, limits: pairLimits, folders: launcherFoldersApi }), launcherStateApi, launcherFoldersApi, launcherUnregister({ ...launcherDeps, state: launcherStateApi, folders: launcherFoldersApi }), folderPicker,
+    launcherJobs({ ...launcherDeps, assertToolOn: toolsApi.assertToolOn, state: launcherStateApi }), launcherJobSteps({ ...launcherDeps, writeSetup: instructions.forLauncher }), launcherWindowsApi,
+    launcherPolling({ ...launcherDeps, folders: launcherFoldersApi, picker: folderPicker, readTransport: toolsApi.readTransport, readScripts: launcher => flowExt.runsFor(launcher) })]) api.route('/', routes);
   flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
-    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher: launcherApi.requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
+    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
   const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret: secretsApi.find, getJson, setJson, createMessage, cardKey: numbers.keyOf, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
