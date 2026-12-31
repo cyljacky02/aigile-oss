@@ -47,7 +47,6 @@ import type { forceStop } from "./force-stop.ts";
 import type { SendMessage } from "./message-send.ts";
 import { ROLES, SETTING_FIELDS } from "./roles.js";
 
-const MAX_ROLE = 30;
 const STALE_MS = 20 * 60_000; // 多久沒回報就不算待命、狀態不算數
 /** 等我回的只算最近幾天 */
 const WAITING_DAYS = 7;
@@ -230,8 +229,7 @@ export function myAis({
     const text = (key: string, before = "") =>
       body[key] === undefined ? before : String(body[key]).trim();
     const role = text("role", current.role);
-    if (!role || role.length > MAX_ROLE)
-      throw invalid(`角色顯示名稱需為 1～${MAX_ROLE} 字`);
+    if (!role || role.length > 30) throw invalid("角色顯示名稱需為 1～30 字");
     const roleKey =
       body.roleKey === undefined
         ? (current.roleKey ?? "custom")
