@@ -4,6 +4,7 @@
 // 加一個 provider（例如 sso: { verify }）就好，裝置清單、登出、重設登入都不用改。
 // AI 的 Token 不經過這裡，維持原樣。
 // 再加帳號密碼（人類自己設）與主機救援連結（只救管理員，只能在主機用 npm run admin-rescue 產生）。
+import { DEVICE_PREFIX } from './sessions.ts';
 import { hashPassword, verifyPassword, normUsername, validUsername, USERNAME_RULE, PASSWORD_MIN, PASSWORD_MAX } from './password.js';
 
 // 邀請連結有效時間可選（預設 24 小時）；照舊只能用一次
@@ -11,7 +12,6 @@ export const INVITE_TTLS = { '15m': 15 * 60_000, '1h': 3_600_000, '24h': 86_400_
 const INVITE_TTL_DEFAULT = '24h';
 const PAIR_TTL_MS = 5 * 60_000;        // 配對碼 5 分鐘
 const INVITE_LIST_MS = 7 * 86_400_000; // 邀請清單顯示最近 7 天
-export const DEVICE_PREFIX = 'dv_';
 const LOCK_FAILS = 5;                  // 同一個帳號連錯 5 次
 const LOCK_MS = 15 * 60_000;           // 鎖 15 分鐘
 const NOTICE_MS = 30 * 86_400_000;     // 安全通知留 30 天
@@ -36,7 +36,7 @@ export function deviceLabelAs(prefix, ua = '') {
 import { RESCUE_SCOPE_SQL } from './restore-write-guard.js';
 
 export function registerLogin(d) {
-  const { route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
+  const { sessions, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
     groupName, humanTtlMs, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
     failLimit = 10, captcha = { on: false } } = d;
@@ -244,32 +244,6 @@ export function registerLogin(d) {
     for (const id of ids) await db.run('UPDATE account_notices SET read_at = ? WHERE id = ? AND participant_id = ? AND read_at IS NULL', Date.now(), String(id), me.id);
     return { ok: true };
   });
-  // authenticate 用：把 Bearer 換成成員；回傳 { p, dev }，找不到回 null
-  // 一次查完（每次查詢都可能要跨洲來回）：裝置＋成員 JOIN；AI 的所屬人類狀態一起帶回（owner_status）
-  // 登入碼／AI Token：資料庫只存雜湊（h: 開頭），比對雜湊。還沒轉成雜湊的舊資料（原文）也認，認到就順手轉
-  const PERSON_SQL = 'SELECT p.*, o.status AS owner_status FROM participants p LEFT JOIN participants o ON o.id = p.owner_id WHERE p.token = ?';
-  async function byToken(token) {
-    const key = await tokenKey(token), row = await db.get(PERSON_SQL, key);
-    if (row || token.startsWith('h:')) return row || null; // 拿雜湊本身來登入不算數
-    const old = await db.get(PERSON_SQL + " AND p.token NOT ILIKE 'h:%'", token);
-    if (old) { await db.run('UPDATE participants SET token = ? WHERE id = ? AND token = ?', key, old.id, token); old.token = key; }
-    return old || null;
-  }
-  async function resolve(token) {
-    if (!token.startsWith(DEVICE_PREFIX)) return { p: await byToken(token), dev: null };
-    const row = await db.get('SELECT p.*, d.id AS dv_id, d.revoked_at AS dv_revoked, d.expires_at AS dv_expires, d.last_used_at AS dv_last, d.login_provider AS dv_provider FROM devices d LEFT JOIN participants p ON p.id = d.participant_id WHERE d.token_hash = ?', await sha256(token));
-    if (!row || row.dv_revoked) throw new ApiError(401, 'INVALID_TOKEN', '這台裝置已登出，請重新配對或用登入碼登入');
-    if (row.dv_expires < Date.now()) throw new ApiError(401, 'TOKEN_EXPIRED', '這台裝置太久沒使用，登入已過期，請重新配對');
-    const { dv_id, dv_revoked, dv_expires, dv_last, dv_provider, ...p } = row;
-    return { p: p.id ? p : null, dev: { id: dv_id, last_used_at: dv_last, provider: dv_provider } };
-  }
-  // 使用中自動展延；每 20 秒最多寫一次（回傳要執行的語句，讓呼叫端跟其他更新一起送）
-  function touchStmt(dev, now = Date.now(), gap = 20_000) { // 間隔跟在線時間一致
-    if (now - dev.last_used_at < gap) return null;
-    return ['UPDATE devices SET last_used_at = ?, expires_at = ? WHERE id = ?', [now, now + humanTtlMs, dev.id]];
-  }
-  async function touch(dev, now = Date.now()) { const s = touchStmt(dev, now); if (s) await db.run(s[0], ...s[1]); }
-
   // ---------- 邀請 ----------
   const listOf = s => String(s || '').split(',').map(x => x.trim()).filter(x => PROJECTS.includes(x));
   const inviteStatus = (iv, now = Date.now()) => (iv.used_at ? '已使用' : iv.revoked_at ? '已取消' : iv.expires_at <= now ? '已過期' : '有效');
@@ -587,9 +561,9 @@ export function registerLogin(d) {
     const token = req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
     if (!token) return null;
     try {
-      const { p, dev } = await resolve(token);
-      if (p?.status !== 'active' || p.kind !== 'human' || dev?.provider !== 'directory') return null;
-      await directoryAdmission.checkActor(p, dev.provider);
+      const { person: p, device } = await sessions.find(token);
+      if (p?.status !== 'active' || p.kind !== 'human' || device?.provider !== 'directory') return null;
+      await directoryAdmission.checkActor(p, device.provider);
       const identity = await directoryAdmission.linked(p.id);
       return identity?.scope === recipient.scope && identity.directory_id === recipient.id ? p : null;
     } catch (error) {
@@ -798,7 +772,7 @@ export function registerLogin(d) {
       async verify(body) {
         const code = String(body.code ?? '').trim();
         if (!code || code.startsWith(DEVICE_PREFIX)) return null;
-        const p = await byToken(code);
+        const { person: p } = await sessions.byToken(code);
         if (!p || p.status !== 'active') return null;
         if (p && p.kind !== 'human') throw new ApiError(400, 'AI_TOKEN', '這是 AI 的 Token，只能給 AI 透過 API 使用，不能登入網頁。請貼你本人的登入碼。');
         return p;
@@ -928,5 +902,5 @@ export function registerLogin(d) {
     return { token, participant: publicParticipant(p, await peopleMap(ctx)) };
   }, { open: true });
 
-  return { resettableIds, resolve, touch, touchStmt, methods: Object.keys(PROVIDERS), newCred, saveCred, requireReauth };
+  return { resettableIds, methods: Object.keys(PROVIDERS), newCred, saveCred, requireReauth };
 }

@@ -25,7 +25,9 @@ import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
-import { DEVICE_PREFIX, registerLogin } from './login.js';
+import { authentication } from './authentication.ts';
+import { registerLogin } from './login.js';
+import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
@@ -113,8 +115,6 @@ import { MAX_TEXT, messageSender } from './message-send.ts';
 import { messageViews } from './message-view.ts';
 import { notificationCenter } from './notifications.ts';
 
-const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
-const RATE_LIMIT_PER_MIN = 120;
 
 
 
@@ -270,7 +270,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const AI_TOKEN_TTL_MS = (Number(config.aiTokenTtlHours) || 168) * 3600_000; // 預設 7 天
   const HUMAN_TOKEN_TTL_MS = (Number(config.humanTokenTtlHours) || 720) * 3600_000;
   const BOARD_LIMIT = (() => { const n = Number(config.boardLimit); return config.boardLimit !== undefined && config.boardLimit !== '' && Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 200; })();
-  const rate = new Map();
   const postBlocks = dbBlockCounter(db); // 同一草稿被擋幾次（存資料庫，多份程式共用）
 
   // ---------- 成員、團隊狀態、權限的快取 ----------
@@ -373,58 +372,9 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const messageView = messageViews({ orm, peopleMap, identity, approvalsFor: (ctx, rows) => approvalsApi.forMessages(ctx, rows) });
 
   // ---------- 驗證與限流 ----------
-  async function assertKnownToken(req) {
-    const h = req.headers.get('authorization') || '';
-    const token = h.startsWith('Bearer ') ? h.slice(7).trim() : ''; // 不收網址 ?token=（會留在瀏覽器歷史、代理日誌）
-    if (!token) throw new ApiError(401, 'INVALID_TOKEN', '缺少 Authorization: Bearer <token>');
-    // 人類的網頁登入是「裝置」（dv_ 開頭）；AI Token 與人類登入碼照舊
-    const { p, dev } = await login.resolve(token);
-    if (!p || p.status !== 'active') throw new ApiError(401, 'INVALID_TOKEN', 'Token 不存在、已重設或已撤銷');
-    return { p, dev };
-  }
-  async function authenticate(req, url) {
-    const { p, dev } = await assertKnownToken(req);
-    p.authKind = dev ? 'device' : 'code';
-    p.deviceId = dev?.id || null;
-    p.loginProvider = dev?.provider || 'local';
-    await directoryAccess.checkActor(p, p.loginProvider);
-    if (p.owner_id) {
-      const ownerStatus = 'owner_status' in p ? p.owner_status : (await db.get('SELECT status FROM participants WHERE id = ?', p.owner_id))?.status; // 驗證時已一起查回
-      if (ownerStatus !== 'active') throw new ApiError(401, 'INVALID_TOKEN', '所屬人類已離開群組');
-    }
-    delete p.owner_status;
-    peopleApi.expect(p.id);
-    const now = Date.now();
-    if (p.kind !== 'human' && p.token_expires_at && p.token_expires_at < now) { // 人類登入碼長期有效
-      throw new ApiError(401, 'TOKEN_EXPIRED', 'Token 已過期，請所屬人類在網頁重新產生');
-    }
-    const r = rate.get(p.id) || { windowStart: now, count: 0 };
-    if (now - r.windowStart >= 60_000) { r.windowStart = now; r.count = 0; }
-    r.count++;
-    rate.set(p.id, r);
-    if (r.count > (Number(config.rateLimitPerMin) || RATE_LIMIT_PER_MIN)) { // 測試可用 RATE_LIMIT_PER_MIN 調高
-      throw new ApiError(429, 'RATE_LIMITED', '請求頻率超過限制', { retryAfter: Math.ceil((r.windowStart + 60_000 - now) / 1000) });
-    }
-    if (p.kind === 'human') p.token_expires_at = now + HUMAN_TOKEN_TTL_MS; // 人類使用中自動展延
-    // 裝置展延和在線時間合成一次送出，減少寫入與來回
-    // 人類前景分頁 60 秒、背景分頁（X-Aigile-Bg）5 分鐘才寫一次（原 20 秒，10 人約占免費寫入 43%）；AI 照舊 20 秒
-    const seenGap = p.kind !== 'human' ? 20_000 : req.headers.get('x-aigile-bg') === '1' ? HUMAN_SEEN_BG_MS : HUMAN_SEEN_MS;
-    const touches = [dev && login.touchStmt(dev, now, seenGap)].filter(Boolean);
-    const seen = now - p.last_seen_at > seenGap;
-    if (seen) touches.push(['UPDATE participants SET last_seen_at = ?, token_expires_at = ? WHERE id = ?', [now, p.token_expires_at, p.id]]);
-    if (touches.length) await (touches.length === 1 ? db.run(touches[0][0], ...touches[0][1]) : db.batch(touches));
-    if (seen) {
-      p.last_seen_at = now;
-      peopleApi.note(p.id, { last_seen_at: now, token_expires_at: p.token_expires_at });
-    }
-    // watcher 的待命心跳：標頭表明來源，伺服器記下時間（每分鐘最多寫一次）
-    if (p.kind === 'ai' && req.headers.get('x-aigile-source') === 'watcher' && now - (p.standby_at || 0) > 60_000) {
-      await db.run('UPDATE participants SET standby_at = ?, last_seen_at = ? WHERE id = ?', now, now, p.id);
-      p.standby_at = now; p.last_seen_at = now;
-      peopleApi.note(p.id, { standby_at: now, last_seen_at: now });
-    }
-    return p;
-  }
+  const sessionsApi = sessions({ orm, sha256, tokenKey, invalidatePeople });
+  const { assertKnown: assertKnownToken, authenticate } = authentication({ orm, db, sessions: sessionsApi, perMinute: Number(config.rateLimitPerMin) || undefined, loginTtlMs: HUMAN_TOKEN_TTL_MS,
+    checkDirectory: (...args) => directoryAccess.checkActor(...args), people: peopleApi });
   const requireHuman = me => {
     if (me.kind !== 'human') throw new ApiError(403, 'FORBIDDEN', '此操作僅限人類成員');
   };
@@ -454,13 +404,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   // 舊資料的登入碼與 AI Token 是原文：轉成雜湊（SQL 算不了 SHA-256，所以不放在 migrations/，由程式在啟動後第一個請求做）。
   // 轉過的不會再轉（h: 開頭）；只比對原值才改，兩份程式同時轉也不會蓋錯。轉完舊 Token 照樣能用（驗證時比雜湊）
-  let tokensHashed = false;
-  async function hashOldTokens() {
-    tokensHashed = true;
-    const rows = await db.all("SELECT id, token FROM participants WHERE token NOT ILIKE 'h:%'").catch(() => []);
-    for (const r of rows) await db.run('UPDATE participants SET token = ? WHERE id = ? AND token = ?', await tokenKey(r.token), r.id, r.token);
-    if (rows.length) { invalidatePeople(); console.log(`已把 ${rows.length} 個舊的登入碼／AI Token 改存雜湊`); }
-  }
   // 頭像文字：最多 2 個字（含表情符號），空白代表用預設
   function readAvatar(v) {
     const s = String(v ?? '').trim();
@@ -830,7 +773,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       writes.event(actor || { id: admittedId }, action, id, null, {}, nowIso(), workspace)), ...statements]);
     if (!admin) lists.forget();
   }
-  login = registerLogin({ route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
+  login = registerLogin({ sessions: sessionsApi, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
     adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
     groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), humanTtlMs: HUMAN_TOKEN_TTL_MS, failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
@@ -1158,7 +1101,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
     let me;
     const workspace = req.headers.get('X-Aigile-Workspace');
-    try { await loadProjects(); me = await workspaceApi.select(await authenticate(req, url), workspace); } catch (e) {
+    try { await loadProjects(); me = await workspaceApi.select(await authenticate(req), workspace); } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       return json(e.status, { error: { code: e.code, message: e.message } });
     }
@@ -1233,13 +1176,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     const restoreGeneration = method !== 'GET' ? await restoreWrites.snapshot() : null;
     await loadProjects();
     timing.mark('proj');
-    if (!tokensHashed) await hashOldTokens();
+    await sessionsApi.hashOld();
     if (DEFAULT_ADMIN && adminReady !== true) await outsideTransaction(() => adminReady ??= newPeopleApi.ensureAdmin(ADMIN_PASSWORD).then(() => { adminReady = true; }).catch(error => {
       adminReady = undefined;
       console.error('預設管理員初始化失敗', error);
       throw new ApiError(503, 'ADMIN_SETUP_FAILED', '無法初始化預設管理員');
     }));
-    const me = open ? null : await workspaceApi.select(await authenticate(req, url), req.headers.get('X-Aigile-Workspace'),
+    const me = open ? null : await workspaceApi.select(await authenticate(req), req.headers.get('X-Aigile-Workspace'),
       method === 'GET' && pattern === '/api/workspaces');
     if (me) Object.assign(me, { isViewer: true, also: alsoOf(req) });
     ctx.viewer = me;
