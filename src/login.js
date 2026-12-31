@@ -1,41 +1,27 @@
 // 人類登入：邀請連結、裝置、8 位數配對碼、登入碼。
 // 「怎麼證明你是誰」是可替換的一層：PROVIDERS 每一種方式只負責把憑證換成「是哪位成員」，
-// 成功後一律由 issueDevice 發這台裝置的登入（dv_ 開頭，資料庫只存雜湊）。之後要接公司 SSO（OIDC／SAML），
+// 成功後一律由 devices.ts 發這台裝置的登入（dv_ 開頭，資料庫只存雜湊）。之後要接公司 SSO（OIDC／SAML），
 // 加一個 provider（例如 sso: { verify }）就好，裝置清單、登出、重設登入都不用改。
 // AI 的 Token 不經過這裡，維持原樣。
 // 再加帳號密碼（人類自己設）與主機救援連結（只救管理員，只能在主機用 npm run admin-rescue 產生）。
 import { RESCUE_DEVICE } from './credentials.ts';
+import { deviceLabel } from './devices.ts';
 import { DEVICE_PREFIX } from './sessions.ts';
 import { hashPassword, verifyPassword, normUsername, validUsername, PASSWORD_MAX } from './password.js';
 
 // 邀請連結有效時間可選（預設 24 小時）；照舊只能用一次
 export const INVITE_TTLS = { '15m': 15 * 60_000, '1h': 3_600_000, '24h': 86_400_000, '7d': 7 * 86_400_000 };
 const INVITE_TTL_DEFAULT = '24h';
-const PAIR_TTL_MS = 5 * 60_000;        // 配對碼 5 分鐘
 const INVITE_LIST_MS = 7 * 86_400_000; // 邀請清單顯示最近 7 天
 const PWD_DEVICE = '帳號密碼登入';
 const REAUTH_MS = 10 * 60_000;
 
-// 由 User-Agent 推出「瀏覽器 · 系統」，只用來在「我的裝置」辨認
-export function deviceLabel(ua = '') {
-  const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
-    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '其他';
-  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
-    : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
-  return os ? `${b} · ${os}` : b;
-}
-// 「帳號密碼登入 · Safari（iPhone）」
-export function deviceLabelAs(prefix, ua = '') {
-  const [b, os] = deviceLabel(ua).split(' · ');
-  return `${prefix} · ${b}${os ? `（${os}）` : ''}`;
-}
-
 import { RESCUE_SCOPE_SQL } from './restore-write-guard.js';
 
 export function registerLogin(d) {
-  const { sessions, creds, attempts, notices, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
+  const { sessions, creds, attempts, notices, devices, pairs, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName, humanTtlMs, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
+    groupName, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
     failLimit = 10, captcha = { on: false } } = d;
 
   // ---------- 嘗試失敗的限流（配對碼是短數字，要擋猜測） ----------
@@ -60,46 +46,6 @@ export function registerLogin(d) {
     if (fails.size > 5000) for (const [k, v] of fails) if (now - v.start >= WINDOW) fails.delete(k); // 過期的清掉，不讓它一直長
   }
 
-  // ---------- 裝置 ----------
-  async function prepareDevice(participantId, req, label = deviceLabel(req.headers.get('user-agent') || ''), provider = 'local') {
-    const token = DEVICE_PREFIX + newToken();
-    const now = Date.now();
-    return { token, statements: [
-      ['DELETE FROM app_settings WHERE key = ?', ['relogin:' + participantId]],
-      ['INSERT INTO devices (id, participant_id, token_hash, label, created_at, last_used_at, expires_at, login_provider) VALUES (?,?,?,?,?,?,?,?)',
-        [randId('dev'), participantId, await sha256(token), label, now, now, now + humanTtlMs, provider]],
-    ] };
-  }
-  async function issueDevice(participantId, req, label, provider) {
-    const device = await prepareDevice(participantId, req, label, provider);
-    await db.batch(device.statements);
-    return device.token;
-  }
-
-  // 配對碼猜錯次數記在 DB（多份程式共用；記憶體限流各算各的擋不住）。
-  // 猜錯的請求對不到哪一組碼，所以全站 5 分鐘內錯 5 次就把還沒用的配對碼全部作廢，要配對的人重新產生即可。
-  // 鍵用 #pair：帳號只能有英數 . _ -，不會撞到真的帳號。
-  const PAIR_FAIL_KEY = '#pair', PAIR_FAIL_MAX = 5;
-  // 查碼之前先佔用一次嘗試（一條 SQL 完成，同時送來的請求各拿到不同的次數），超過上限的連查都不查
-  async function reservePairAttempt() {
-    const now = Date.now();
-    const r = await db.get(`INSERT INTO login_fails (username, count, last_at, locked_until) VALUES (?, 1, ?, 0)
-      ON CONFLICT(username) DO UPDATE SET
-        count = CASE WHEN login_fails.last_at > ? THEN login_fails.count + 1 ELSE 1 END,
-        last_at = excluded.last_at
-      RETURNING count`, PAIR_FAIL_KEY, now, now - PAIR_TTL_MS);
-    return r.count;
-  }
-  // 猜滿了：作廢和歸零要一起做，歸零後進來的請求才不會對到舊的碼
-  function voidPairCodes() {
-    const now = Date.now();
-    return db.batch([
-      ['UPDATE pair_codes SET expires_at = ? WHERE used_at IS NULL AND expires_at > ?', [now, now]],
-      ['DELETE FROM login_fails WHERE username = ?', [PAIR_FAIL_KEY]],
-    ]);
-  }
-  // 配對成功的那一次不算猜錯，還回去（不整個歸零：不然拿自己的碼配一次就能重新開始猜）
-  const releasePairAttempt = () => db.run('UPDATE login_fails SET count = count - 1 WHERE username = ? AND count > 0', PAIR_FAIL_KEY);
   let dummyHash = null; // 帳號不存在時也算一次雜湊，花的時間一樣
   const dummy = async () => (dummyHash ||= await hashPassword(newToken()));
 
@@ -359,36 +305,6 @@ export function registerLogin(d) {
     return inviteOut({}, base, id, token);
   });
 
-  // ---------- 我的裝置與配對碼 ----------
-  route('GET', '/api/devices', async ({ me }) => {
-    requireHuman(me);
-    const rows = await db.all('SELECT * FROM devices WHERE participant_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_used_at DESC', me.id, Date.now());
-    return { items: rows.map(r => ({ id: r.id, label: r.label, createdAt: iso(r.created_at), lastUsedAt: iso(r.last_used_at), current: r.id === me.deviceId })) };
-  });
-  route('POST', '/api/devices/:id/logout', async ({ me, params }) => {
-    requireHuman(me);
-    const r = await db.run('UPDATE devices SET revoked_at = ? WHERE id = ? AND participant_id = ? AND revoked_at IS NULL', Date.now(), params.id, me.id);
-    if (!r.changes) throw new ApiError(404, 'NOT_FOUND', '找不到這台裝置');
-    return { ok: true, current: params.id === me.deviceId };
-  });
-  route('POST', '/api/devices/pair-code', async ({ me }) => {
-    requireHuman(me);
-    const now = Date.now();
-    await db.run('DELETE FROM pair_codes WHERE participant_id = ? OR expires_at < ?', me.id, now - 86_400_000);
-    for (;;) {
-      const n = new DataView(randomBytes(4).buffer).getUint32(0) % 100_000_000;
-      const code = String(n).padStart(8, '0');
-      if (await db.get('SELECT 1 AS x FROM pair_codes WHERE code = ? AND used_at IS NULL AND expires_at > ?', code, now)) continue;
-      await db.run('INSERT INTO pair_codes (code, participant_id, created_at, expires_at) VALUES (?,?,?,?) ON CONFLICT(code) DO UPDATE SET participant_id = excluded.participant_id, created_at = excluded.created_at, expires_at = excluded.expires_at, used_at = NULL', code, me.id, now, now + PAIR_TTL_MS);
-      return { code, expiresAt: iso(now + PAIR_TTL_MS) };
-    }
-  });
-  // 網頁登出：只登出這台
-  route('POST', '/api/auth/logout', async ({ me }) => {
-    if (me.deviceId) await db.run('UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', Date.now(), me.deviceId);
-    return { ok: true };
-  });
-
   // ---------- 身分來源（可替換的一層） ----------
   const gone = (msg = '這個邀請連結已失效') => new ApiError(400, 'INVITE_INVALID', msg);
   async function inviteWorkspace(iv) {
@@ -453,7 +369,7 @@ export function registerLogin(d) {
     const cred = !directory && !actor && anyPassword ? await creds.choose(body) : null;
     const id = actor?.id || randId('p'), selected = presets.map(p => p.project);
     const projects = [...new Set([...(actor?.projects || '').split(',').filter(Boolean), ...selected])].join(',');
-    const at = nowIso(), device = await prepareDevice(id, req, undefined, directory ? 'directory' : 'local');
+    const at = nowIso(), device = await devices.prepare(id, deviceLabel(req), directory ? 'directory' : 'local');
     const preferences = await inviteProjectSettings(id, presets);
     const conditions = ['EXISTS (SELECT 1 FROM invites WHERE id = ? AND token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?)',
       `NOT EXISTS (${collision})`];
@@ -577,7 +493,7 @@ export function registerLogin(d) {
         Object.assign(ctx, c2);
         if (iv.participant_id && iv.workspace_id && iv.workspace_id !== 'default') {
           return { participant: { ...p, name: iv.name, selectedWorkspaceId: iv.workspace_id },
-            token: await issueDevice(pid, req), workspace: await inviteWorkspace(iv) };
+            token: await devices.issue(pid, deviceLabel(req)), workspace: await inviteWorkspace(iv) };
         }
         return p;
       },
@@ -585,24 +501,7 @@ export function registerLogin(d) {
     // 8 位數配對碼：已登入的裝置產生，5 分鐘、一次性
     pair: {
       label: '裝置配對',
-      async verify(body) {
-        const code = String(body.code ?? '').replace(/\D/g, '');
-        if (code.length !== 8) return null;
-        const attempt = await reservePairAttempt();
-        if (attempt > PAIR_FAIL_MAX) { await voidPairCodes(); return null; }
-        const now = Date.now();
-        const row = await db.get('SELECT * FROM pair_codes WHERE code = ? AND used_at IS NULL AND expires_at > ?', code, now);
-        if (!row) {
-          if (attempt >= PAIR_FAIL_MAX) await voidPairCodes();
-          return null;
-        }
-        // 查到之後、用掉之前可能剛好被作廢，用掉的時候再看一次期限
-        const used = Date.now();
-        const r = await db.run('UPDATE pair_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?', used, code, used);
-        if (!r.changes) return null;
-        await releasePairAttempt();
-        return db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", row.participant_id);
-      },
+      verify: body => pairs.redeem(body.code),
     },
     // 登入碼：長期保留、不設期限；換一組或被重設登入後舊的失效
     code: {
@@ -648,7 +547,7 @@ export function registerLogin(d) {
         if (restoring?.by ? restoring.by !== row.participant_id : !adminOf.ids(await peopleMap(ctx)).has(row.participant_id)) return null;
         const r = await db.run(`UPDATE rescue_links SET used_at = ?, used_device = ? WHERE id = ? AND used_at IS NULL
           AND COALESCE((SELECT value FROM app_settings WHERE key = ?), 'generation:') = ${RESCUE_SCOPE_SQL}`,
-        now, deviceLabelAs(RESCUE_DEVICE, req.headers.get('user-agent') || ''), row.id, 'rescue_scope:' + row.id);
+        now, deviceLabel(req, RESCUE_DEVICE), row.id, 'rescue_scope:' + row.id);
         if (!r.changes) return null;
         return db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", row.participant_id);
       },
@@ -734,8 +633,8 @@ export function registerLogin(d) {
     if (!p) { failed(req); throw new ApiError(400, params.method === 'invite' ? 'INVITE_INVALID' : params.method === 'rescue' ? 'RESCUE_INVALID' : 'LOGIN_FAILED', FAIL_MSG[params.method], { captchaRequired: needCaptcha(req) }); }
     if (restoring && p.id !== restoring.by) throw suspended();
     if (params.method === 'rescue') await creds.signOutOthers(p.id, null); // 救援＝帳號可能被別人拿走：先把別人的登入全部收掉
-    const label = prov.device ? deviceLabelAs(prov.device, req.headers.get('user-agent') || '') : undefined;
-    const token = await issueDevice(p.id, req, label, params.method === 'directory' ? 'directory' : 'local');
+    const label = deviceLabel(req, prov.device);
+    const token = await devices.issue(p.id, label, params.method === 'directory' ? 'directory' : 'local');
     if (prov.notice) await notices.add(p.id, prov.notice, label).catch(e => console.error('notice failed:', e.message));
     return { token, participant: publicParticipant(p, await peopleMap(ctx)) };
   }, { open: true });
