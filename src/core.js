@@ -368,7 +368,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
       const { done, value } = await reader.read();
       if (done) break;
       n += value.length;
-      if (n > max) { await reader.cancel().catch(() => {}); throw tooBig(); }
+      if (n > max) { reader.cancel().catch(() => {}); throw tooBig(); } // 不等：clone() 出來的那份還沒讀完時，cancel() 不會結束
       chunks.push(value);
     }
     const out = new Uint8Array(n);
