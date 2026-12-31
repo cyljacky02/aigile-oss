@@ -47,7 +47,7 @@ export type Joined<Columns> = { [Key in keyof Columns]: Columns[Key] | null };
 export interface Db {
   get<Result>(sql: string, ...args: unknown[]): Promise<Result | null>;
   all<Result>(sql: string, ...args: unknown[]): Promise<Result[]>;
-  run(sql: string, ...args: unknown[]): Promise<{ changes: number }>;
+  run(sql: Statement[0], ...args: unknown[]): Promise<{ changes: number }>;
   batch(statements: Statement[]): Promise<number[]>;
 }
 
@@ -67,8 +67,8 @@ export type People = Map<string, Person>;
 /** 依專案存的設定：{ 專案id: 值 } */
 export type ByProject<Value> = Record<string, Value | undefined>;
 
-/** db.batch 的一句 */
-export type Statement = [sql: string, args: unknown[]];
+/** db.batch 的一句。文字用 ? 放參數；{ text } 是 Drizzle 的，參數已經編好號（asStatement） */
+export type Statement = [sql: string | { text: string }, args: unknown[]];
 
 /** 這次請求的範圍，原樣傳給 core.js 的權限函式 */
 export interface RequestScope {

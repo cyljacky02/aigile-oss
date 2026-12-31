@@ -1,6 +1,7 @@
 // 解析訊息內文中的 @名字·短代碼 與 @名字
 // - @名字·短代碼：精確指定該成員（coded）
 // - @名字（沒有 ·短代碼）：若在範圍內只有 1 位，算明確指定；若 >= 2 位同名，列為 ambiguous，不猜測也不誤喚醒
+/** @param {string} text @param {any[]} members @param {{ selfId?: string | null }} [options] 不算自己 */
 export function parseMentions(text, members, { selfId = null } = {}) {
   text = String(text || '');
   if (!text.includes('@')) return { resolvedIds: [], codedIds: [], ambiguous: [] };
