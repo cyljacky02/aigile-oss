@@ -13,6 +13,7 @@ import {
 import { saveSetting } from "./app-settings.ts";
 import { clientIp, type Captcha } from "./captcha.ts";
 import type { Orm } from "./db/client.ts";
+import type { Credentials } from "./credentials.ts";
 import { app_settings, credentials, participants } from "./db/schema.ts";
 import type { groupSettings } from "./group-settings.ts";
 import { hashPassword } from "./password.js";
@@ -27,10 +28,6 @@ const MAX_ADDRESSES = 5000;
 /** 預設管理員還沒改帳號密碼 */
 export const mustChangeKey = (id: string) => `must_change_cred:${id}`;
 
-interface Credentials {
-  username: string;
-  password: string;
-}
 interface Deps {
   orm: Orm;
   readJson: ReadJson;
@@ -48,10 +45,7 @@ interface Deps {
   signupsPerHour: number;
   captcha: Pick<Captcha, "verify">;
   names: ReturnType<typeof peopleNames>;
-  login: {
-    newCred(body: object): Promise<Credentials>;
-    saveCred(id: string, username: string, password: string): Promise<unknown>;
-  };
+  creds: Pick<Credentials, "choose" | "save">;
   adminOf(people: People): Person | null;
   peopleMap(ctx: RequestScope): Promise<People>;
   publicView(person: Person, people: People): object;
@@ -125,7 +119,7 @@ export function newPeople({
   signupsPerHour,
   captcha,
   names,
-  login,
+  creds,
   adminOf,
   peopleMap,
   publicView,
@@ -200,7 +194,7 @@ export function newPeople({
     const wantsLogin = [body.username, body.password, body.passwordAgain].some(
       (value) => value !== undefined && value !== null && value !== "",
     );
-    const chosen = wantsLogin ? await login.newCred(body) : null;
+    const chosen = wantsLogin ? await creds.choose(body) : null;
     const token = newToken();
     const role = String(body.role || "")
       .trim()
@@ -216,7 +210,7 @@ export function newPeople({
     if (visitor) visitor.signups++;
     if (chosen)
       try {
-        await login.saveCred(id, chosen.username, chosen.password);
+        await creds.save(id, chosen.username, chosen.password);
       } catch (error) {
         // 帳號剛好被搶走：人不留，換一個帳號就能重來
         await orm.delete(participants).where(eq(participants.id, id));

@@ -4,19 +4,16 @@
 // 加一個 provider（例如 sso: { verify }）就好，裝置清單、登出、重設登入都不用改。
 // AI 的 Token 不經過這裡，維持原樣。
 // 再加帳號密碼（人類自己設）與主機救援連結（只救管理員，只能在主機用 npm run admin-rescue 產生）。
+import { RESCUE_DEVICE } from './credentials.ts';
 import { DEVICE_PREFIX } from './sessions.ts';
-import { hashPassword, verifyPassword, normUsername, validUsername, USERNAME_RULE, PASSWORD_MIN, PASSWORD_MAX } from './password.js';
+import { hashPassword, verifyPassword, normUsername, validUsername, PASSWORD_MAX } from './password.js';
 
 // 邀請連結有效時間可選（預設 24 小時）；照舊只能用一次
 export const INVITE_TTLS = { '15m': 15 * 60_000, '1h': 3_600_000, '24h': 86_400_000, '7d': 7 * 86_400_000 };
 const INVITE_TTL_DEFAULT = '24h';
 const PAIR_TTL_MS = 5 * 60_000;        // 配對碼 5 分鐘
 const INVITE_LIST_MS = 7 * 86_400_000; // 邀請清單顯示最近 7 天
-const LOCK_FAILS = 5;                  // 同一個帳號連錯 5 次
-const LOCK_MS = 15 * 60_000;           // 鎖 15 分鐘
-const NOTICE_MS = 30 * 86_400_000;     // 安全通知留 30 天
 const PWD_DEVICE = '帳號密碼登入';
-const RESCUE_DEVICE = '救援登入';
 const REAUTH_MS = 10 * 60_000;
 
 // 由 User-Agent 推出「瀏覽器 · 系統」，只用來在「我的裝置」辨認
@@ -36,7 +33,7 @@ export function deviceLabelAs(prefix, ua = '') {
 import { RESCUE_SCOPE_SQL } from './restore-write-guard.js';
 
 export function registerLogin(d) {
-  const { sessions, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
+  const { sessions, creds, attempts, notices, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, randomBytes, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
     adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
     groupName, humanTtlMs, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
     failLimit = 10, captcha = { on: false } } = d;
@@ -79,77 +76,6 @@ export function registerLogin(d) {
     return device.token;
   }
 
-  // ---------- 帳號密碼 ----------
-  const credOf = pid => db.get('SELECT * FROM credentials WHERE participant_id = ?', pid);
-  const credView = c => (c ? { set: true, username: c.username, updatedAt: iso(c.updated_at) } : { set: false, username: null, updatedAt: null });
-  const taken = () => new ApiError(409, 'USERNAME_TAKEN', '這個帳號已經有人用了，換一個。', { field: 'username' });
-  const locked = until => new ApiError(429, 'ACCOUNT_LOCKED', '輸錯太多次，請 15 分鐘後再試。', { retryAfter: Math.ceil((until - Date.now()) / 1000) });
-  // 錯誤帶 field（username／password／passwordAgain），網頁把訊息顯示在那一格下面
-  const fieldErr = (field, msg) => new ApiError(400, 'INVALID_REQUEST', msg, { field });
-  function readUsername(raw) {
-    const u = normUsername(raw);
-    if (!validUsername(u)) throw fieldErr('username', USERNAME_RULE);
-    return u;
-  }
-  function readPassword(raw, again) {
-    const p = typeof raw === 'string' ? raw : '';
-    if (p.length < PASSWORD_MIN) throw fieldErr('password', `密碼至少 ${PASSWORD_MIN} 碼`);
-    if (p.length > PASSWORD_MAX) throw fieldErr('password', `密碼最多 ${PASSWORD_MAX} 碼`);
-    if (again !== undefined && again !== p) throw fieldErr('passwordAgain', '兩次輸入的密碼不一樣');
-    return p;
-  }
-  // 新帳號（自己註冊、邀請連結）：admin 保留給預設管理員，不給新註冊的人用
-  async function newCred(body, pid = null) {
-    const username = readUsername(body.username);
-    if (username === 'admin') throw fieldErr('username', '「admin」是保留帳號，換一個');
-    const password = readPassword(body.password, body.passwordAgain ?? body.password);
-    await assertUsernameFree(username, pid);
-    return { username, password };
-  }
-  async function assertUsernameFree(u, pid) {
-    const row = await db.get('SELECT participant_id FROM credentials WHERE username = ?', u);
-    if (row && row.participant_id !== pid) throw taken();
-  }
-  async function saveCred(pid, username, password) {
-    const now = Date.now();
-    const hash = password ? await hashPassword(password) : null;
-    try {
-      if (hash) await db.run('INSERT INTO credentials (participant_id, username, pwd_hash, updated_at) VALUES (?,?,?,?) ON CONFLICT(participant_id) DO UPDATE SET username = excluded.username, pwd_hash = excluded.pwd_hash, updated_at = excluded.updated_at', pid, username, hash, now);
-      else await db.run('UPDATE credentials SET username = ?, updated_at = ? WHERE participant_id = ?', username, now, pid);
-    } catch (e) { if (/UNIQUE/i.test(e.message)) throw taken(); throw e; }
-  }
-  // 同帳號連錯 5 次鎖 15 分鐘；不存在的帳號一樣記、一樣鎖，不透露有沒有這個帳號
-  const clearFails = u => db.run('DELETE FROM login_fails WHERE username = ?', u);
-  // 先佔用一次嘗試（一條 SQL 完成，多個請求同時來也不會漏算），回傳這是第幾次；超過次數就鎖，不再拿去驗密碼
-  async function reserveAttempt(u) {
-    const now = Date.now();
-    const r = await db.get(`INSERT INTO login_fails (username, count, last_at, locked_until) VALUES (?, 1, ?, 0)
-      ON CONFLICT(username) DO UPDATE SET
-        count = CASE WHEN login_fails.locked_until = 0 AND login_fails.last_at >= ? THEN login_fails.count + 1 ELSE 1 END,
-        locked_until = CASE WHEN login_fails.locked_until > ? THEN login_fails.locked_until ELSE 0 END,
-        last_at = excluded.last_at
-      RETURNING count, locked_until`, u, now, now - LOCK_MS, now);
-    if (Math.random() < 0.05) await db.run('DELETE FROM login_fails WHERE last_at < ? AND locked_until < ?', now - 86_400_000, now); // 偶爾清掉一天前的紀錄
-    if (r.locked_until > now) throw locked(r.locked_until);
-    if (r.count > LOCK_FAILS) { const until = now + LOCK_MS; await db.run('UPDATE login_fails SET locked_until = ? WHERE username = ?', until, u); throw locked(until); }
-    return r.count;
-  }
-  // 驗失敗：這是第 5 次就鎖 15 分鐘
-  async function failAttempt(u, count) {
-    if (count < LOCK_FAILS) return;
-    const until = Date.now() + LOCK_MS;
-    await db.run('UPDATE login_fails SET locked_until = ? WHERE username = ?', until, u);
-    throw locked(until);
-  }
-  // 改密碼、救援登入後：其他裝置全部登出、登入碼換新、還沒用的配對碼作廢（被偷走的登入不能繼續用）
-  async function signOutOthers(pid, keepDeviceId) {
-    const now = Date.now();
-    const r = await db.run('UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND id != ?', now, pid, keepDeviceId || '');
-    await db.run('UPDATE participants SET token = ?, updated_at = ? WHERE id = ?', await tokenKey(newToken()), nowIso(), pid);
-    await db.run('DELETE FROM pair_codes WHERE participant_id = ? AND used_at IS NULL', pid);
-    invalidatePeople();
-    return r.changes;
-  }
   // 配對碼猜錯次數記在 DB（多份程式共用；記憶體限流各算各的擋不住）。
   // 猜錯的請求對不到哪一組碼，所以全站 5 分鐘內錯 5 次就把還沒用的配對碼全部作廢，要配對的人重新產生即可。
   // 鍵用 #pair：帳號只能有英數 . _ -，不會撞到真的帳號。
@@ -177,73 +103,6 @@ export function registerLogin(d) {
   let dummyHash = null; // 帳號不存在時也算一次雜湊，花的時間一樣
   const dummy = async () => (dummyHash ||= await hashPassword(newToken()));
 
-  // 只給本人看的安全通知（不發群組訊息，AI 看不到）
-  const notice = (pid, kind, detail) => db.run('INSERT INTO account_notices (id, participant_id, kind, detail, created_at) VALUES (?,?,?,?,?)', randId('ntc'), pid, kind, String(detail || '').slice(0, 200), Date.now());
-
-  route('GET', '/api/me/password', async ({ me }) => { requireHuman(me); return credView(await credOf(me.id)); });
-  // 第一次設：帳號＋新密碼；之後改帳號或密碼都要先填目前密碼。改密碼後，其他用帳號密碼登入的裝置一起登出（這台不登出）
-  route('PUT', '/api/me/password', async ({ me, req }) => {
-    requireHuman(me);
-    const body = await readJson(req);
-    const cur = await credOf(me.id);
-    const username = readUsername(body.username ?? cur?.username);
-    const wantNew = body.newPassword !== undefined && body.newPassword !== null && body.newPassword !== '';
-    const password = wantNew ? readPassword(body.newPassword, body.newPasswordAgain) : null;
-    if (!cur && !password) throw invalid(`第一次設定請輸入新密碼（至少 ${PASSWORD_MIN} 碼）`);
-    const dev = me.deviceId ? await db.get('SELECT label, created_at FROM devices WHERE id = ?', me.deviceId) : null;
-    const viaRescue = !!dev && String(dev.label).startsWith(RESCUE_DEVICE + ' · ') && Date.now() - dev.created_at < 30 * 60_000; // 救援就是忘了密碼
-    if (cur && !viaRescue) {
-      const n = await reserveAttempt(cur.username);
-      if (!(await verifyPassword(String(body.currentPassword ?? ''), cur.pwd_hash))) {
-        await failAttempt(cur.username, n);
-        throw new ApiError(400, 'WRONG_PASSWORD', '目前密碼不對');
-      }
-      await clearFails(cur.username);
-    }
-    if (cur) {
-      if (!password && username === cur.username) throw invalid('沒有要改的內容');
-    }
-    await assertUsernameFree(username, me.id);
-    await saveCred(me.id, username, password);
-    let loggedOut = 0;
-    if (cur && password) loggedOut = await signOutOthers(me.id, me.deviceId); // 這台不登出
-    return { ...credView(await credOf(me.id)), loggedOut };
-  });
-  // 已登入但忘了目前密碼：用這台「人類登入的裝置」直接設新密碼，不驗舊的。
-  // 只給裝置登入（AI Token、直接拿登入碼呼叫的都擋）；每人每小時最多 3 次；成功後其他裝置全部登出、登入碼換新，並留安全通知
-  const FORGOT_MAX = 3, FORGOT_MS = 3600_000;
-  route('POST', '/api/me/password/forgot', async ({ me, req }) => {
-    requireHuman(me);
-    if (!me.deviceId) throw new ApiError(403, 'DEVICE_REQUIRED', '要在已登入的瀏覽器裡操作（用登入碼直接呼叫 API 不行）');
-    const cur = await credOf(me.id);
-    if (!cur) throw invalid('還沒設過帳號密碼，直接設定就好，不用目前密碼');
-    const body = await readJson(req);
-    const password = readPassword(body.newPassword, body.newPasswordAgain);
-    const key = '#forgot:' + me.id, now = Date.now(); // # 開頭不會撞到真的帳號
-    const r = await db.get('SELECT count, last_at FROM login_fails WHERE username = ?', key);
-    const inWindow = !!r && now - r.last_at < FORGOT_MS; // last_at 記這一小時的起點
-    if (inWindow && r.count >= FORGOT_MAX) throw new ApiError(429, 'TOO_MANY_RESETS', `一小時內最多 ${FORGOT_MAX} 次，請過一陣子再試`);
-    await db.run('INSERT INTO login_fails (username, count, last_at, locked_until) VALUES (?,?,?,0) ON CONFLICT(username) DO UPDATE SET count = excluded.count, last_at = excluded.last_at',
-      key, inWindow ? r.count + 1 : 1, inWindow ? r.last_at : now);
-    await saveCred(me.id, cur.username, password);
-    await clearFails(cur.username); // 帳號原本因為猜錯被鎖的話一起解開
-    const loggedOut = await signOutOthers(me.id, me.deviceId);
-    const dev = await db.get('SELECT label FROM devices WHERE id = ?', me.deviceId);
-    await notice(me.id, 'password_reset', dev?.label || '');
-    return { ...credView(await credOf(me.id)), loggedOut };
-  });
-  route('GET', '/api/me/notices', async ({ me }) => {
-    requireHuman(me);
-    const rows = await db.all('SELECT * FROM account_notices WHERE participant_id = ? AND read_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 50', me.id, Date.now() - NOTICE_MS);
-    return { items: rows.map(r => ({ id: r.id, kind: r.kind, detail: r.detail, createdAt: iso(r.created_at) })) };
-  });
-  route('POST', '/api/me/notices/read', async ({ me, req }) => {
-    requireHuman(me);
-    const ids = (await readJson(req)).ids;
-    if (!Array.isArray(ids) || ids.length > 100) throw invalid('ids 需為陣列（最多 100 個）');
-    for (const id of ids) await db.run('UPDATE account_notices SET read_at = ? WHERE id = ? AND participant_id = ? AND read_at IS NULL', Date.now(), String(id), me.id);
-    return { ok: true };
-  });
   // ---------- 邀請 ----------
   const listOf = s => String(s || '').split(',').map(x => x.trim()).filter(x => PROJECTS.includes(x));
   const inviteStatus = (iv, now = Date.now()) => (iv.used_at ? '已使用' : iv.revoked_at ? '已取消' : iv.expires_at <= now ? '已過期' : '有效');
@@ -500,27 +359,6 @@ export function registerLogin(d) {
     return inviteOut({}, base, id, token);
   });
 
-  // ---------- 登入碼（長期保留） ----------
-  // 登入碼只存雜湊，看不到原本的：要用就產生一組新的（舊的立刻失效；已登入的裝置不受影響），原文只在這次回應。
-  // 產生時留安全通知給本人；同一台裝置一天只記一次（編號含裝置與日期，重複寫入會被忽略）
-  route('GET', '/api/me/login-code', async ({ me }) => {
-    requireHuman(me);
-    throw new ApiError(410, 'CODE_NOT_STORED', '平台不保存登入碼原文；要用請產生一組新的（POST /api/me/login-code，舊的會失效）。');
-  });
-  async function newLoginCode(me) {
-    const code = newToken();
-    invalidatePeople();
-    await db.run('UPDATE participants SET token = ?, updated_at = ? WHERE id = ?', await tokenKey(code), nowIso(), me.id);
-    const dev = me.deviceId ? await db.get('SELECT label FROM devices WHERE id = ?', me.deviceId) : null;
-    const label = dev?.label || (me.authKind === 'code' ? '用登入碼登入的裝置' : '不明裝置');
-    const id = `ntc_code_${me.deviceId || me.id}_${Math.floor(Date.now() / 86_400_000)}`;
-    await db.run('INSERT INTO account_notices (id, participant_id, kind, detail, created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING', id, me.id, 'login_code_read', label.slice(0, 200), Date.now())
-      .catch(e => console.error('notice failed:', e.message));
-    return { code };
-  }
-  route('POST', '/api/me/login-code', async ({ me }) => { requireHuman(me); return newLoginCode(me); });
-  route('POST', '/api/me/rotate-code', async ({ me }) => { requireHuman(me); return newLoginCode(me); }); // 舊名稱照收
-
   // ---------- 我的裝置與配對碼 ----------
   route('GET', '/api/devices', async ({ me }) => {
     requireHuman(me);
@@ -612,7 +450,7 @@ export function registerLogin(d) {
     const name = home && actor ? actor.name : validateName(body.name || existing?.display_name || actor?.name || iv.name);
     await assertAdmissionName(name, ws, actor?.id ?? '');
     const anyPassword = [body.username, body.password, body.passwordAgain].some(value => value != null && value !== '');
-    const cred = !directory && !actor && anyPassword ? await newCred(body) : null;
+    const cred = !directory && !actor && anyPassword ? await creds.choose(body) : null;
     const id = actor?.id || randId('p'), selected = presets.map(p => p.project);
     const projects = [...new Set([...(actor?.projects || '').split(',').filter(Boolean), ...selected])].join(',');
     const at = nowIso(), device = await prepareDevice(id, req, undefined, directory ? 'directory' : 'local');
@@ -659,7 +497,7 @@ export function registerLogin(d) {
         { condition: [...conditions, ...preferences.conditions].join(' AND '), args: [...args, ...preferences.args] },
         statements, false, id);
     } catch (error) {
-      if (cred && (error.code === '23505' || /unique constraint/i.test(error.message))) await assertUsernameFree(cred.username, id);
+      if (cred && (error.code === '23505' || /unique constraint/i.test(error.message))) await creds.assertFree(cred.username, id);
       if (error.status === 409) {
         if (!await validInvite(body.token)) throw gone();
         await assertAdmissionName(name, ws, actor?.id ?? '');
@@ -694,7 +532,7 @@ export function registerLogin(d) {
         const any = [body.username, body.password, body.passwordAgain].some(x => x !== undefined && x !== null && x !== '');
         let cred = null;
         if (any) {
-          cred = await newCred(body, pid);
+          cred = await creds.choose(body, pid);
         }
         // 先佔用（一次性）：同時按兩次只有一次成功
         const access = pid && resetAccess(iv.workspace_id || 'default', iv.created_by, pid);
@@ -723,7 +561,7 @@ export function registerLogin(d) {
           created = true;
         }
         await db.run('UPDATE invites SET used_by = ? WHERE id = ?', pid, iv.id);
-        if (cred) await saveCred(pid, cred.username, cred.password);
+        if (cred) await creds.save(pid, cred.username, cred.password);
         // 通知邀請的管理員「X 已加入」
         invalidatePeople();
         const c2 = {};
@@ -787,12 +625,12 @@ export function registerLogin(d) {
         const u = normUsername(body.username);
         const pw = typeof body.password === 'string' ? body.password : '';
         if (!validUsername(u) || !pw || pw.length > PASSWORD_MAX) { await verifyPassword('x', await dummy()); return null; }
-        const n = await reserveAttempt(u); // 先算次數再驗（鎖住或超過次數會直接丟 429）
+        const n = await attempts.reserve(u); // 先算次數再驗（鎖住或超過次數會直接丟 429）
         const c = await db.get('SELECT * FROM credentials WHERE username = ?', u);
         const ok = await verifyPassword(pw, c?.pwd_hash || await dummy());
         const p = ok && c ? await db.get("SELECT * FROM participants WHERE id = ? AND kind = 'human' AND status = 'active'", c.participant_id) : null;
-        if (!p) { await failAttempt(u, n); return null; }
-        await clearFails(u);
+        if (!p) { await attempts.fail(u, n); return null; }
+        await attempts.clear(u);
         return p;
       },
     },
@@ -826,7 +664,7 @@ export function registerLogin(d) {
   };
   async function reauthCredential(me) {
     if (me.loginProvider === 'directory') return null;
-    const credential = await credOf(me.id);
+    const credential = await creds.read(me.id);
     if (!credential) throw new ApiError(403, 'PASSWORD_REQUIRED', '請先設定登入密碼');
     return credential;
   }
@@ -895,12 +733,12 @@ export function registerLogin(d) {
     const p = verified;
     if (!p) { failed(req); throw new ApiError(400, params.method === 'invite' ? 'INVITE_INVALID' : params.method === 'rescue' ? 'RESCUE_INVALID' : 'LOGIN_FAILED', FAIL_MSG[params.method], { captchaRequired: needCaptcha(req) }); }
     if (restoring && p.id !== restoring.by) throw suspended();
-    if (params.method === 'rescue') await signOutOthers(p.id, null); // 救援＝帳號可能被別人拿走：先把別人的登入全部收掉
+    if (params.method === 'rescue') await creds.signOutOthers(p.id, null); // 救援＝帳號可能被別人拿走：先把別人的登入全部收掉
     const label = prov.device ? deviceLabelAs(prov.device, req.headers.get('user-agent') || '') : undefined;
     const token = await issueDevice(p.id, req, label, params.method === 'directory' ? 'directory' : 'local');
-    if (prov.notice) await notice(p.id, prov.notice, label).catch(e => console.error('notice failed:', e.message));
+    if (prov.notice) await notices.add(p.id, prov.notice, label).catch(e => console.error('notice failed:', e.message));
     return { token, participant: publicParticipant(p, await peopleMap(ctx)) };
   }, { open: true });
 
-  return { resettableIds, methods: Object.keys(PROVIDERS), newCred, saveCred, requireReauth };
+  return { resettableIds, methods: Object.keys(PROVIDERS), requireReauth };
 }
