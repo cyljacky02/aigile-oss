@@ -7,7 +7,7 @@ const REFRESH_ROUNDS = 5, REFRESH_MIN = 25, REFRESH_CONCURRENCY = 5;
 const ACCOUNT_NAME_MAX = 40;
 
 export function createDirectoryAccess({ directory, db, route, ApiError, invalid, readJson, requireHuman, isPlatformAdmin,
-  requireReauth, tokenKey, newToken, nowIso, auditEvent, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent, inTurn }) {
+  requireReauth, tokenKey, newToken, nowIso, auditEvent, auditRecord, invalidatePeople, dropPerson, newCode, randId, validateName, together, assertEvent, inTurn }) {
   const enabled = !!directory;
   const unavailable = () => new ApiError(503, 'DIRECTORY_UNAVAILABLE', '公司目錄暫時無法使用');
   const notAdmitted = () => new ApiError(403, 'DIRECTORY_INVITE_REQUIRED', '此公司身分尚未獲准入，請聯絡工作區管理員');
@@ -196,7 +196,7 @@ export function createDirectoryAccess({ directory, db, route, ApiError, invalid,
       ['UPDATE invites SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL AND used_at IS NULL', [now, id]],
       ['DELETE FROM pair_codes WHERE participant_id = ?', [id]],
       ...rotates,
-      auditEvent({ id: null }, 'directory.revoke', id),
+      auditRecord(auditEvent({ id: null }, 'directory.revoke', id)),
     ]);
     invalidatePeople();
     for (const target of targets) dropPerson(target.id);

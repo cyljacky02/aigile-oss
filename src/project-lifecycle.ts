@@ -5,6 +5,7 @@ import {
   countDistinct,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -14,6 +15,7 @@ import {
   lte,
   ne,
   or,
+  type SQL,
 } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import {
@@ -29,9 +31,16 @@ import {
   type Viewer,
 } from "./api.ts";
 import type { adminNotices } from "./admin-notices.ts";
+import type { AdminWrites } from "./admin-writes.ts";
 import { saveSetting } from "./app-settings.ts";
 import { UNFINISHED } from "./card-view.ts";
-import { anyOf, asStatement, databaseError, type Orm } from "./db/client.ts";
+import {
+  anyOf,
+  asStatement,
+  databaseError,
+  textCondition,
+  type Orm,
+} from "./db/client.ts";
 import {
   app_settings,
   approvals,
@@ -61,7 +70,7 @@ import {
 import type { projectPurge } from "./project-purge.ts";
 import { readProjectName } from "./project-settings.ts";
 import { readVisibility } from "./project-templates.ts";
-import type { recovery as messageRecovery } from "./recovery.ts";
+import type { RecoveryPolicy } from "./recovery-policy.ts";
 import { ROLES } from "./roles.js";
 
 /** 核准別人的建立申請；authority：核准當下雙方都還有資格的 SQL 條件 */
@@ -107,10 +116,8 @@ interface Deps {
     "usedSlugs" | "readCode" | "fixedCode" | "claim"
   >;
   saveAll(workspace: string, changes: Statement[]): Promise<unknown>;
-  recovery(): Pick<
-    ReturnType<typeof messageRecovery>,
-    "timing" | "event" | "assertEvent" | "adminWrite"
-  >;
+  writes: Pick<AdminWrites, "adminWrite" | "assertEvent" | "event">;
+  policy: Pick<RecoveryPolicy, "timing">;
   noticesFor: ReturnType<typeof adminNotices>;
   purgeNow: ReturnType<typeof projectPurge>["purgeNow"];
   /** 清掉這個專案訊息的附件本體 */
@@ -145,7 +152,8 @@ export function projectLifecycle({
   forgetLeaders,
   names,
   saveAll,
-  recovery,
+  writes,
+  policy,
   noticesFor,
   purgeNow,
   removeFiles,
@@ -224,15 +232,19 @@ export function projectLifecycle({
     project: string,
     at: string,
   ) {
-    const { assertEvent, event } = recovery();
     const pending =
       "id = ? AND workspace_id = ? AND requester_id = ? AND status = 'pending'";
     const args = [request.id, workspaceOf(reviewer), applicant.id];
     return {
-      check: assertEvent(
-        `EXISTS (SELECT 1 FROM project_creation_requests WHERE ${pending}) AND ${authority.condition}`,
-        [...args, ...authority.args],
-        event(
+      check: writes.assertEvent(
+        and(
+          textCondition(
+            `EXISTS (SELECT 1 FROM project_creation_requests WHERE ${pending})`,
+            args,
+          ),
+          textCondition(authority.condition, authority.args),
+        ) as SQL,
+        writes.event(
           reviewer,
           "project.creation_approve",
           request.id,
@@ -356,6 +368,9 @@ export function projectLifecycle({
   }
 
   // ---------- 刪除、復原 ----------
+  /** 寫入當下還有這樣的專案 */
+  const anyProject = (condition: SQL | undefined) =>
+    exists(orm.select({ id: projects.id }).from(projects).where(condition));
   /** 刪除會影響多少東西 */
   async function footprint(id: string) {
     const itsMessages = eq(messages.project, id);
@@ -492,9 +507,7 @@ export function projectLifecycle({
       const staying = members.filter(
         (person) => person.status === "active" && !onlyHere.includes(person),
       );
-      const { days, purgeAt } = await recovery().timing(
-        workspaceOf(c.get("me")),
-      );
+      const { days, purgeAt } = await policy.timing(workspaceOf(c.get("me")));
       return c.json({
         projectId: project.id,
         name: project.name,
@@ -514,8 +527,7 @@ export function projectLifecycle({
         throw invalid(`請輸入專案名稱「${name}」確認`);
       await requireReauth(me);
       const workspace = workspaceOf(project);
-      const { timing, adminWrite, event } = recovery();
-      const { at, days, purgeAt } = await timing(workspace);
+      const { at, days, purgeAt } = await policy.timing(workspace);
       const counts = await footprint(id);
       const paused = onlyHere
         .filter(({ status }) => status === "active")
@@ -524,9 +536,16 @@ export function projectLifecycle({
         .select({ id: messages.id })
         .from(messages)
         .where(eq(messages.project, id));
-      await adminWrite(
+      await writes.adminWrite(
         me,
-        event(me, "project.delete", id, id, { days, purgeAt, counts }, at),
+        writes.event(
+          me,
+          "project.delete",
+          id,
+          id,
+          { days, purgeAt, counts },
+          at,
+        ),
         [
           asStatement(
             orm
@@ -565,9 +584,14 @@ export function projectLifecycle({
           record(id, me, `${me.name} 將封存專案移入復原區`, at),
         ],
         {
-          condition:
-            "EXISTS (SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND archived = 1 AND deleted_at IS NULL)",
-          args: [id, workspace],
+          condition: anyProject(
+            and(
+              eq(projects.id, id),
+              eq(projects.workspace_id, workspace),
+              eq(projects.archived, 1),
+              isNull(projects.deleted_at),
+            ),
+          ),
         },
       );
       invalidatePeople();
@@ -645,10 +669,9 @@ export function projectLifecycle({
       if (!purge_at || purge_at <= at)
         throw new ApiError(409, "RECOVERY_EXPIRED", "專案復原期限已過");
       const paused = JSON.parse(paused_ais || "[]") as string[];
-      const { adminWrite, event } = recovery();
-      await adminWrite(
+      await writes.adminWrite(
         me,
-        event(me, "project.restore", id, id, {}, at),
+        writes.event(me, "project.restore", id, id, {}, at),
         [
           asStatement(
             orm
@@ -676,9 +699,13 @@ export function projectLifecycle({
           record(id, me, `${me.name} 復原專案至封存`, at),
         ],
         {
-          condition:
-            "EXISTS (SELECT 1 FROM projects WHERE id = ? AND deleted_at = ? AND purge_at > ?)",
-          args: [id, deleted_at, at],
+          condition: anyProject(
+            and(
+              eq(projects.id, id),
+              eq(projects.deleted_at, deleted_at),
+              gt(projects.purge_at, at),
+            ),
+          ),
         },
       );
       invalidateProjects();
