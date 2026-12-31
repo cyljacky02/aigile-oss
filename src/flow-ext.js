@@ -3,7 +3,8 @@
 // - 送出：先寫一列 flow_runs，再背景送；重試與逾時靠每 10 分鐘的排程。至少送一次，帶同一個編號給對方去重
 // - 腳本只送登記的 id 給那台電腦，指令永遠只在主人的電腦
 // 人寫的字（步驟名、標題、對方回的一句話）只當資料，不組成給 AI 照做的指令
-import { ModelError, classifyHost } from './cloud-ai.js';
+import { classifyHost } from './model-addresses.ts';
+import { ModelError } from './model-client.ts';
 import { autoState, resetsOf } from './flow-v2.js';
 import { captureDeliveryResponse, deliveryMask, deliveryRequest, deliveryStore, renderDeliveryJson, RETENTION_MS } from './flow-deliveries.js';
 import { BUILTIN_CONNECTION_TEMPLATES, expandTemplateUrl, readTemplateUrl, templateSlots } from './flow-connection-templates.js';
