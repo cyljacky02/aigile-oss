@@ -98,7 +98,7 @@ try {
     clock = T - 3600_000;
     const batch = db.batch;
     let other;
-    db.batch = async stmts => { if (!other && stmts.some(([sql]) => /INSERT INTO dms/.test(sql))) { other = 'sending'; other = await sync(ai, A); } return batch.call(db, stmts); };
+    db.batch = async stmts => { if (!other && stmts.some(([sql]) => /insert into "dms"/.test(sql.text))) { other = 'sending'; other = await sync(ai, A); } return batch.call(db, stmts); };
     try { assert.equal((await sync(ai)).status, 200); } finally { db.batch = batch; }
     assert.deepEqual([other.status, other.body.error?.code], [409, 'SYNC_BUSY']);
   });
