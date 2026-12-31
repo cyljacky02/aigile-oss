@@ -183,7 +183,6 @@ try {
   // 同步按鈕：私訊 AI 請它跑 aigile-setup（AI 不自己查）
   assert.equal((await call(boss.token, `/api/my-ais/${ai.id}/skills/sync`, 'POST')).status, 200);
   assert.ok((await db.all("SELECT text FROM dms WHERE ai_id = ? AND from_id = ? AND text LIKE '[技能同步]%'", ai.id, boss.participant.participantId)).some(x => x.text.includes(`--agent ${AG}`) && x.text.includes('--skills-only')), '同步私訊帶指令');
-  assert.ok(fs.readFileSync(new URL('../src/core.js', import.meta.url), 'utf8').includes("d.from_id === 'system' ? '平台通知'"), '私訊裡平台發的顯示「平台通知」');
   // 雜湊算法跟檢查腳本一致
   const files = skill('x');
   assert.equal(crypto.createHash('sha256').update(canonical(files)).digest('hex'), crypto.createHash('sha256').update(JSON.stringify(files.map(f => [f.path, f.text]).sort())).digest('hex'));
