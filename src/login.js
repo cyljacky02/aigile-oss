@@ -6,22 +6,19 @@
 // 再加帳號密碼（人類自己設）與主機救援連結（只救管理員，只能在主機用 npm run admin-rescue 產生）。
 import { RESCUE_DEVICE } from './credentials.ts';
 import { deviceLabel } from './devices.ts';
+import { admissionOf, kindOf, readOnlyOf, rolesOf } from './invite-records.ts';
 import { DEVICE_PREFIX } from './sessions.ts';
 import { hashPassword, verifyPassword, normUsername, validUsername, PASSWORD_MAX } from './password.js';
 
-// 邀請連結有效時間可選（預設 24 小時）；照舊只能用一次
-export const INVITE_TTLS = { '15m': 15 * 60_000, '1h': 3_600_000, '24h': 86_400_000, '7d': 7 * 86_400_000 };
-const INVITE_TTL_DEFAULT = '24h';
-const INVITE_LIST_MS = 7 * 86_400_000; // 邀請清單顯示最近 7 天
 const PWD_DEVICE = '帳號密碼登入';
 const REAUTH_MS = 10 * 60_000;
 
 import { RESCUE_SCOPE_SQL } from './restore-write-guard.js';
 
 export function registerLogin(d) {
-  const { sessions, creds, attempts, notices, devices, pairs, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles, setInitialReadOnly,
-    adminOf, requireAdmin, requireHuman, validateName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName, directoryEnabled, directoryVerify, directoryAdmission, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
+  const { invites, records, reset, names, sessions, creds, attempts, notices, devices, pairs, route, db, ApiError, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, setInitialRoles, setInitialReadOnly,
+    adminOf, requireHuman, validateName, assertNameFree, newCode, nameOf, createMessage, publicParticipant,
+    groupName, directoryEnabled, directoryVerify, directoryAdmission, inviteBatch, inviteProjectSettings, withWorkspaceWrite, restoreSession,
     failLimit = 10, captcha = { on: false } } = d;
 
   // ---------- 嘗試失敗的限流（配對碼是短數字，要擋猜測） ----------
@@ -49,261 +46,32 @@ export function registerLogin(d) {
   let dummyHash = null; // 帳號不存在時也算一次雜湊，花的時間一樣
   const dummy = async () => (dummyHash ||= await hashPassword(newToken()));
 
-  // ---------- 邀請 ----------
-  const listOf = s => String(s || '').split(',').map(x => x.trim()).filter(x => PROJECTS.includes(x));
-  const inviteStatus = (iv, now = Date.now()) => (iv.used_at ? '已使用' : iv.revoked_at ? '已取消' : iv.expires_at <= now ? '已過期' : '有效');
-  const admissionOf = iv => iv.admission ? JSON.parse(iv.admission) : null;
-  const presetsOf = iv => admissionOf(iv)?.presets ?? listOf(iv.projects).map(project => ({
-    project, role: roOf(iv.role).includes(project) ? 'viewer' : 'member', title: rolesOf(iv.role)?.[project] ?? roleText(iv.role),
-  }));
-  const kindOf = iv => admissionOf(iv)?.directory ? 'directory' : admissionOf(iv)?.rejoinId ? 'rejoin' : iv.participant_id ? 'reset' : 'new';
-  const inviteView = (iv, people) => ({
-    id: iv.id, kind: kindOf(iv), name: iv.name, role: roleText(iv.role), roles: rolesOf(iv.role), readOnly: roOf(iv.role), projects: listOf(iv.projects), presets: presetsOf(iv),
-    status: inviteStatus(iv), createdAt: iso(iv.created_at), expiresAt: iso(iv.expires_at), usedAt: iso(iv.used_at),
-    ttl: Object.keys(INVITE_TTLS).find(k => INVITE_TTLS[k] === iv.expires_at - iv.created_at) || null,
-    usedByName: iv.used_by ? people.get(iv.used_by)?.name ?? null : null, createdByName: people.get(iv.created_by)?.name ?? null,
-  });
-  const inviteUrl = (base, token) => `${base}/invite/${token}`;
-  // 邀請的角色欄存 { 專案: 角色 } 的 JSON；舊資料是單一字串
-  function rolesOf(raw) { const s = String(raw || ''); if (!s.startsWith('{')) return null; try { const r = JSON.parse(s); delete r.__ro; return r; } catch { return null; } }
-  // 邀請時勾的唯讀專案也存在角色欄的 JSON（__ro）
-  function roOf(raw) { const s = String(raw || ''); if (!s.startsWith('{')) return []; try { return JSON.parse(s).__ro || []; } catch { return []; } }
-  const roleText = raw => { const r = rolesOf(raw); return r ? Object.entries(r).map(([k, v]) => `${nameOf(k)} ${v}`).join('、') : String(raw || ''); };
-  function readInviteProjects(raw) {
-    if (raw === undefined || raw === null) return [];
-    if (!Array.isArray(raw)) throw invalid('projects 需為陣列，例如 ["預設專案"]');
-    const list = [...new Set(raw.map(x => String(x).trim()))];
-    if (list.some(x => !PROJECTS.includes(x))) throw invalid('projects 只能是這個工作區的專案編號');
-    return PROJECTS.filter(x => list.includes(x));
-  }
-  async function readPresets(body, workspace) {
-    const options = await db.all('SELECT id FROM projects WHERE workspace_id = ? AND archived = 0 AND deleted_at IS NULL', workspace);
-    const ids = new Set(options.map(row => row.id)), presets = new Map();
-    if (body.projects != null && !Array.isArray(body.projects)) throw invalid('projects 需為陣列');
-    for (const value of body.projects || []) {
-      const entry = typeof value === 'string' ? { project: value.trim() } : value;
-      const project = entry?.project;
-      if (typeof project !== 'string' || !ids.has(project) || presets.has(project)) throw invalid('請選擇這個工作區的專案，每個專案只能選一次');
-      const role = entry.role ?? (body.readOnly?.includes(project) ? 'viewer' : 'member');
-      if (!['member', 'viewer', 'admin'].includes(role)) throw invalid('專案角色須為 member、viewer 或 admin');
-      presets.set(project, { project, role, title: readRole(entry.title ?? body.roles?.[project] ?? body.role) });
-    }
-    for (const project of [...Object.keys(body.roles || {}), ...(Array.isArray(body.readOnly) ? body.readOnly : [])]) {
-      if (!presets.has(project)) throw invalid('設定角色的專案必須先勾選');
-    }
-    return [...presets.values()];
-  }
+  // ---------- 邀請：打開、接受（建立和管理在 invites.ts） ----------
+  const { projectsOf: invitedProjects, roleText, presetsOf } = records;
   const collision = `SELECT 1 FROM participants p LEFT JOIN workspace_members m ON m.workspace_id = ? AND m.participant_id = p.id
       WHERE p.id <> ? AND p.status = 'active' AND p.kind <> 'system'
-      AND (LOWER(p.name) = LOWER(?) OR (m.role <> 'removed' AND LOWER(m.display_name) = LOWER(?))) LIMIT 1`;
-  function nameCollision(name, workspace, exceptId = '') {
-    return db.get(collision, workspace, exceptId, name, name);
-  }
-  async function assertAdmissionName(name, workspace, exceptId) {
-    if (!await nameCollision(name, workspace, exceptId)) return;
-    let suggestion;
-    for (let index = 2; index <= 99; index++) {
-      const suffix = '-' + index, candidate = name.slice(0, 40 - suffix.length) + suffix;
-      if (!await nameCollision(candidate, workspace, exceptId)) { suggestion = candidate; break; }
-    }
-    throw new ApiError(409, 'NAME_TAKEN', `「${name}」已有人使用，請換一個名稱`, { field: 'name', suggestion });
-  }
-  async function removedMember(workspace, name) {
-    if (workspace === 'default') return db.get(`SELECT id FROM participants WHERE workspace_id = 'default'
-      AND kind = 'human' AND status = 'active' AND workspace_removed_at IS NOT NULL AND LOWER(name) = LOWER(?)`, name);
-    return db.get(`SELECT p.id FROM participants p JOIN workspace_members m ON p.id = m.participant_id
-      WHERE m.workspace_id = ? AND m.role = 'removed' AND p.kind = 'human' AND p.status = 'active'
-      AND LOWER(COALESCE(m.display_name, p.name)) = LOWER(?)`, workspace, name);
-  }
-  async function validInvite(token) {
-    if (!token || typeof token !== 'string') return null;
-    const iv = await db.get('SELECT * FROM invites WHERE token_hash = ?', await sha256(token));
-    return iv && inviteStatus(iv) === '有效' ? iv : null;
-  }
-  // ttl 沒帶＝預設；帶了要是 15m／1h／24h／7d
-  function readTtl(raw, fallback = INVITE_TTLS[INVITE_TTL_DEFAULT]) {
-    if (raw === undefined || raw === null || raw === '') return fallback;
-    if (!Object.hasOwn(INVITE_TTLS, raw)) throw invalid(`ttl 只能是 ${Object.keys(INVITE_TTLS).join('、')}`);
-    return INVITE_TTLS[raw];
-  }
-  async function newInviteToken(ivId, ttlMs, resetBy) {
-    const token = newToken(), now = Date.now();
-    const { changes } = await db.run(`UPDATE invites SET token_hash = ?, created_at = ?, expires_at = ?, revoked_at = NULL
-      ${resetBy ? ', created_by = ?' : ''} WHERE id = ? AND used_at IS NULL`,
-      await sha256(token), now, now + ttlMs, ...(resetBy ? [resetBy] : []), ivId);
-    if (!changes) throw new ApiError(400, 'INVITE_USED', '這個邀請已經用過了');
-    return token;
-  }
-  async function inviteOut(ctx, base, id, token) {
-    const iv = await db.get('SELECT * FROM invites WHERE id = ?', id);
-    return { invite: inviteView(iv, await peopleMap(ctx)), token, url: inviteUrl(base, token) };
-  }
-
-  route('POST', '/api/invites', async ({ me, ctx, req, base }) => {
-    requireHuman(me);
-    await requireAdmin(ctx, me, '邀請新成員');
-    const body = await readJson(req);
-    const name = validateName(body.name);
-    const workspace = workspaceOf(me), removed = await removedMember(workspace, name);
-    if (workspace !== 'default' || removed || body.directoryLogin != null || (Array.isArray(body.projects) && body.projects.some(p => typeof p === 'object'))) {
-      const directory = body.directoryLogin == null ? null : await directoryAdmission.inviteRecipient(body.directoryLogin, req);
-      if (removed && !directory) await assertAdmissionName(name, workspace, removed.id);
-      else if (!directory) await assertAdmissionName(name, workspace);
-      const presets = await readPresets(body, workspace), ttlMs = readTtl(body.ttl);
-      const id = randId('inv'), token = newToken(), now = Date.now();
-      const invitation = { presets, ...(directory ? { directory } : removed ? { rejoinId: removed.id } : {}) };
-      const params = [workspace, name, now];
-      const available = `NOT EXISTS (SELECT 1 FROM invites WHERE workspace_id = ? AND LOWER(name) = LOWER(?)
-        AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?)`;
-      if (!await db.get('SELECT 1 WHERE ' + available, ...params)) throw new ApiError(409, 'INVITE_EXISTS', `已經有給「${name}」的有效邀請`);
-      await inviteBatch(me, workspace, id, 'workspace.invite_create', { condition: available, args: params }, [
-        ['INSERT INTO invites (id, token_hash, name, role, projects, created_by, created_at, expires_at, workspace_id, admission) VALUES (?,?,?,?,?,?,?,?,?,?)',
-          [id, await sha256(token), name, JSON.stringify(Object.fromEntries(presets.map(p => [p.project, p.title]))),
-            presets.map(p => p.project).join(','), me.id, now, now + ttlMs, workspace, JSON.stringify(invitation)]],
-      ], true);
-      return { __status: 201, ...(await inviteOut(ctx, base, id, token)) };
-    }
-    const projects = readInviteProjects(body.projects);
-    await assertNameFree(name, { projects });
-    const now = Date.now();
-    const invs = await db.all("SELECT id, projects FROM invites WHERE workspace_id = 'default' AND name = ? COLLATE NOCASE AND participant_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?", name, now);
-    const dup = invs.find(x => { const xp = listOf(x.projects); return !xp.length || !projects.length || projects.some(pj => xp.includes(pj)); });
-    if (dup) throw new ApiError(409, 'INVITE_EXISTS', `已經有給「${name}」的有效邀請，可以在「邀請」清單重新產生`);
-    const ttlMs = readTtl(body.ttl);
-    // roles＝{ 專案: 角色 }（勾的每個專案各一個）；舊的 role 字串照舊收
-    let role;
-    if (body.roles && typeof body.roles === 'object' && !Array.isArray(body.roles)) {
-      const r = {};
-      for (const [k, v] of Object.entries(body.roles)) { if (!projects.includes(k)) throw invalid(`「${nameOf(k)}」沒有勾選，不能設角色`); const x = readRole(v); if (x) r[k] = x; }
-      role = Object.keys(r).length ? JSON.stringify(r) : '';
-    } else {
-      role = String(body.role ?? '').trim();
-      if (role.length > 30) throw invalid('角色最多 30 字');
-    }
-    if (Array.isArray(body.readOnly) && body.readOnly.length) {
-      const ro = [...new Set(body.readOnly.map(String))];
-      const out = ro.filter(x => !projects.includes(x));
-      if (out.length) throw invalid(`唯讀的專案要先勾選：${out.map(nameOf).join('、')}`);
-      role = JSON.stringify({ ...(rolesOf(role) || {}), __ro: ro });
-    }
-    const id = randId('inv'), token = newToken();
-    await db.run('INSERT INTO invites (id, token_hash, name, role, projects, participant_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)',
-      id, await sha256(token), name, role, projects.join(','), null, me.id, now, now + ttlMs);
-    return { __status: 201, ...(await inviteOut(ctx, base, id, token)) };
-  });
-  route('GET', '/api/invites', async ({ me, ctx, url }) => {
-    await requireAdmin(ctx, me, '查看邀請');
-    const rows = await db.all('SELECT * FROM invites WHERE workspace_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 100', workspaceOf(me), Date.now() - INVITE_LIST_MS);
-    const people = await peopleMap(ctx);
-    return { items: rows.filter(iv => url.searchParams.get('status') !== 'pending' || (!iv.participant_id && inviteStatus(iv) === '有效')).map(iv => inviteView(iv, people)) };
-  });
-  async function myInvite(ctx, me, id) {
-    await requireAdmin(ctx, me, '管理邀請');
-    const iv = await db.get('SELECT * FROM invites WHERE id = ? AND workspace_id = ?', id, workspaceOf(me));
-    if (!iv) throw new ApiError(404, 'NOT_FOUND', '找不到這個邀請');
-    if (iv.participant_id) await requireResetTarget(me, iv.participant_id);
-    return iv;
-  }
-  // 重新產生／重發：同樣內容換新連結，舊連結立刻失效，重新計時（沒帶 ttl 就沿用原本的有效時間）
-  route('POST', '/api/invites/:id/regenerate', async ({ me, ctx, params, base, req }) => {
-    const iv = await myInvite(ctx, me, params.id);
-    const prevTtl = Object.values(INVITE_TTLS).find(v => v === iv.expires_at - iv.created_at) || INVITE_TTLS[INVITE_TTL_DEFAULT];
-    const ttlMs = readTtl((await readJson(req).catch(() => ({}))).ttl, prevTtl);
-    if (iv.used_at) throw new ApiError(400, 'INVITE_USED', `${iv.name} 已經用這個邀請加入，不需要重發`);
-    if (!iv.participant_id && !iv.admission) {
-      await assertNameFree(iv.name, { projects: listOf(iv.projects) });
-    }
-    return inviteOut(ctx, base, iv.id, await newInviteToken(iv.id, ttlMs, iv.participant_id && me.id));
-  });
-  route('POST', '/api/invites/:id/cancel', async ({ me, ctx, params }) => {
-    const iv = await myInvite(ctx, me, params.id);
-    if (iv.used_at) throw new ApiError(400, 'INVITE_USED', '這個邀請已經用過了');
-    if (!iv.revoked_at) {
-      const { changes } = await db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL', Date.now(), iv.id);
-      if (!changes) throw new ApiError(400, 'INVITE_USED', '這個邀請已經用過了');
-    }
-    return { invite: inviteView(await db.get('SELECT * FROM invites WHERE id = ?', iv.id), await peopleMap(ctx)) };
-  });
-
+      AND (LOWER(p.name) = LOWER(?) OR (m.role <> 'removed' AND LOWER(m.display_name) = LOWER(?))) LIMIT 1`; // 接受邀請時跟寫入同一句再查一次
   // 被邀請的人打開連結：有效就給畫面要的資料；失效一律同一句，不分原因
   route('POST', '/api/auth/invite/peek', async ({ req, ctx }) => {
     guard(req);
     const body = await readJson(req);
-    const iv = await validInvite(body.token);
+    const iv = await invites.findUsable(body.token);
     const people = await peopleMap(ctx);
     const admin = adminOf(people);
     if (!iv) { failed(req); return { valid: false }; } // 失效連結不回管理員姓名
     const workspace = await inviteWorkspace(iv), kind = kindOf(iv);
     if (!workspace) return { valid: false };
     if (iv.participant_id) {
-      const access = resetAccess(workspace.id, iv.created_by, iv.participant_id);
-      if (!await db.get(access.sql, ...access.args)) return { valid: false };
+      if (!await reset.canReset(workspace.id, iv.created_by, iv.participant_id)) return { valid: false };
     }
     const presets = presetsOf(iv);
     return { valid: true, kind, inviterName: people.get(iv.created_by)?.name || (workspace.id === 'default' ? admin?.name ?? null : null),
       groupName: workspace.name, workspace, name: iv.participant_id && workspace.id === 'default' ? people.get(iv.participant_id)?.name ?? iv.name : iv.name,
-      role: roleText(iv.role), projects: presets.map(({ project }) => ({ id: project, name: nameOf(project) })),
+      role: roleText(iv), projects: presets.map(({ project }) => ({ id: project, name: nameOf(project) })),
       presets: presets.map(preset => ({ ...preset, name: nameOf(preset.project) })),
       ...(kind === 'directory' ? { directorySession: !!await inviteDirectorySession(req, admissionOf(iv).directory) } : {}),
       expiresAt: iso(iv.expires_at) };
   }, { open: true });
-
-  // 重設影響整個帳號。工作區管理員只可復原本區獨有的本機帳號。
-  // 名冊、發行與兌換共用同一條件，避免發行後加入別區仍能用原連結接管。
-  function resetAccess(workspace, actorId, targetId) {
-    const home = workspace === 'default';
-    const inScope = alias => home ? `${alias}.workspace_id = 'default' AND ${alias}.workspace_removed_at IS NULL`
-      : `EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.participant_id = ${alias}.id AND m.role <> 'removed')`;
-    const activeHumans = "FROM participants WHERE kind = 'human' AND status = 'active' AND workspace_removed_at IS NULL";
-    // 舊備份尚未標記管理員時，沿用 adminOf 的首位有效人類規則。
-    const manager = home ? `(a.is_admin = 1 OR (NOT EXISTS (SELECT 1 ${activeHumans} AND is_admin = 1)
-      AND a.id = (SELECT id ${activeHumans} ORDER BY created_at, id LIMIT 1)))`
-      : `EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.participant_id = a.id AND m.role = 'admin')`;
-    const sql = `SELECT p.id FROM participants p JOIN participants a ON a.id = ?
-      WHERE a.kind = 'human' AND a.status = 'active' AND ${inScope('a')}
-      AND p.kind = 'human' AND p.status = 'active' AND p.id <> a.id AND ${inScope('p')}
-      AND NOT EXISTS (SELECT 1 FROM directory_identities d WHERE d.participant_id = p.id)
-      AND (a.platform_role = 'admin' OR (${manager} AND COALESCE(p.platform_role, '') <> 'admin' AND p.workspace_id = ?
-        AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.participant_id = p.id AND m.workspace_id <> ? AND m.role <> 'removed')))
-      ${targetId ? 'AND p.id = ?' : ''}`;
-    const args = [actorId, ...(home ? [] : [workspace, workspace, workspace]), workspace, workspace, ...(targetId ? [targetId] : [])];
-    return { sql, args, condition: `EXISTS (${sql})` };
-  }
-  async function resettableIds(me) {
-    const { sql, args } = resetAccess(workspaceOf(me), me.id);
-    return new Set((await db.all(sql, ...args)).map(row => row.id));
-  }
-  async function requireResetTarget(me, id) {
-    const workspace = workspaceOf(me);
-    const t = workspace === 'default'
-      ? await db.get("SELECT id, name FROM participants WHERE id = ? AND workspace_id = 'default' AND workspace_removed_at IS NULL AND kind = 'human' AND status = 'active'", id)
-      : await db.get(`SELECT p.id, COALESCE(m.display_name, p.name) AS name FROM workspace_members m JOIN participants p ON p.id = m.participant_id
-        WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.id = ? AND p.kind = 'human' AND p.status = 'active'`, workspace, id);
-    if (!t) throw new ApiError(404, 'NOT_FOUND', '找不到這位人類成員');
-    if (t.id === me.id) throw new ApiError(400, 'RESET_SELF', '要換自己的登入碼，請到「API 資訊與登入碼」按「換一組登入碼」');
-    const check = resetAccess(workspace, me.id, id);
-    if (!await db.get(check.sql, ...check.args)) throw new ApiError(403, 'NOT_ADMIN', '請聯絡平台管理員協助重設登入。公司帳號請洽公司資訊人員。');
-    return { t, check };
-  }
-  route('POST', '/api/participants/:id/reset-login', async ({ me, ctx, params, base, req }) => {
-    requireHuman(me);
-    if (!platformAdmin(me)) await requireAdmin(ctx, me, '重設成員登入');
-    const ttlMs = readTtl((await readJson(req).catch(() => ({}))).ttl);
-    const workspace = workspaceOf(me), { t, check } = await requireResetTarget(me, params.id);
-    const now = Date.now(), id = randId('inv'), token = newToken();
-    await inviteBatch(me, workspace, id, 'workspace.login_reset', check, [
-      ['UPDATE participants SET token = ?, updated_at = ? WHERE id = ?', [await tokenKey(newToken()), nowIso(), t.id]],
-      ['UPDATE devices SET revoked_at = ? WHERE participant_id = ? AND revoked_at IS NULL', [now, t.id]],
-      ['DELETE FROM pair_codes WHERE participant_id = ?', [t.id]],
-      ['DELETE FROM app_settings WHERE key = ?', ['relogin:' + t.id]], // 匯入後要重設登入：已經發連結了
-      ['DELETE FROM credentials WHERE participant_id = ?', [t.id]], // 密碼一起清掉，用新邀請連結重設
-      ['UPDATE invites SET revoked_at = ? WHERE participant_id = ? AND used_at IS NULL AND revoked_at IS NULL', [now, t.id]],
-      ['INSERT INTO invites (id, token_hash, name, role, projects, participant_id, created_by, created_at, expires_at, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        [id, await sha256(token), t.name, '', '', t.id, me.id, now, now + ttlMs, workspace]],
-    ], false);
-    invalidatePeople();
-    return inviteOut({}, base, id, token);
-  });
 
   // ---------- 身分來源（可替換的一層） ----------
   const gone = (msg = '這個邀請連結已失效') => new ApiError(400, 'INVITE_INVALID', msg);
@@ -364,7 +132,7 @@ export function registerLogin(d) {
     if (existing && existing.role !== 'removed') throw new ApiError(409, 'ALREADY_MEMBER', '此帳號已是工作區成員');
     if ((rejoinId && !existing) || (home && actor && !existing)) throw gone();
     const name = home && actor ? actor.name : validateName(body.name || existing?.display_name || actor?.name || iv.name);
-    await assertAdmissionName(name, ws, actor?.id ?? '');
+    await names.assertFree(name, ws, actor?.id ?? '');
     const anyPassword = [body.username, body.password, body.passwordAgain].some(value => value != null && value !== '');
     const cred = !directory && !actor && anyPassword ? await creds.choose(body) : null;
     const id = actor?.id || randId('p'), selected = presets.map(p => p.project);
@@ -415,8 +183,8 @@ export function registerLogin(d) {
     } catch (error) {
       if (cred && (error.code === '23505' || /unique constraint/i.test(error.message))) await creds.assertFree(cred.username, id);
       if (error.status === 409) {
-        if (!await validInvite(body.token)) throw gone();
-        await assertAdmissionName(name, ws, actor?.id ?? '');
+        if (!await invites.findUsable(body.token)) throw gone();
+        await names.assertFree(name, ws, actor?.id ?? '');
       }
       throw error;
     }
@@ -430,12 +198,12 @@ export function registerLogin(d) {
     invite: {
       label: '邀請連結',
       async verify(body, ctx, req) {
-        const iv = await validInvite(body.token);
+        const iv = await invites.findUsable(body.token);
         if (!iv) return null;
         if (iv.admission) return acceptWorkspaceInvite(iv, body, ctx, req);
         const now = Date.now();
         let pid = iv.participant_id, name = iv.name, created = false;
-        const proj = listOf(iv.projects);
+        const proj = invitedProjects(iv);
         if (!pid) {
           name = validateName(body.name ?? iv.name);
           await assertNameFree(name, { projects: proj });
@@ -451,15 +219,12 @@ export function registerLogin(d) {
           cred = await creds.choose(body, pid);
         }
         // 先佔用（一次性）：同時按兩次只有一次成功
-        const access = pid && resetAccess(iv.workspace_id || 'default', iv.created_by, pid);
-        const r = await db.run(`UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND token_hash = ?
-          ${access ? 'AND ' + access.condition : ''}`, now, iv.id, now, iv.token_hash, ...(access?.args || []));
-        if (!r.changes) throw gone();
+        if (!await invites.claim(iv, now)) throw gone();
         if (!pid) {
           pid = randId('p');
           const ts = nowIso();
           invalidatePeople();
-          const roles = rolesOf(iv.role);
+          const roles = rolesOf(iv);
           try {
             await db.run(`INSERT INTO participants (id, kind, name, role, code, token, token_expires_at, created_at, updated_at, last_seen_at, projects)
               VALUES (?,?,?,?,?,?,?,?,?,?,?)`, pid, 'human', name, roles ? Object.values(roles)[0] || '' : iv.role || '', await newCode(), await tokenKey(newToken()), 0, ts, ts, now, proj.join(','));
@@ -473,7 +238,7 @@ export function registerLogin(d) {
             throw e;
           }
           await setInitialRoles(pid, roles || Object.fromEntries(proj.map(pj => [pj, iv.role || ''])));
-          if (roOf(iv.role).length) await setInitialReadOnly(pid, roOf(iv.role));
+          if (readOnlyOf(iv).length) await setInitialReadOnly(pid, readOnlyOf(iv));
           created = true;
         }
         await db.run('UPDATE invites SET used_by = ? WHERE id = ?', pid, iv.id);
@@ -486,7 +251,7 @@ export function registerLogin(d) {
         // 非預設工作區沒有跨專案的 all 頻道，復原帳號也未必有共用專案。
         if (inviter && inviter.status === 'active' && (!iv.participant_id || iv.workspace_id === 'default')) {
           const text = created
-            ? `[通知] ${name} 已加入（${[roleText(iv.role), proj.length ? '專案：' + proj.map(nameOf).join('、') : '還沒有專案'].filter(Boolean).join('，')}）`
+            ? `[通知] ${name} 已加入（${[roleText(iv), proj.length ? '專案：' + proj.map(nameOf).join('、') : '還沒有專案'].filter(Boolean).join('，')}）`
             : `[通知] ${name} 已用新的邀請連結重新登入`;
           await createMessage(c2, p, { text, requestId: `invite_${iv.id}_${now}`, recipientIds: [inviter.id], project: proj.length === 1 ? proj[0] : 'all' }, { systemNotice: true }).catch(e => console.error('join notice failed:', e.message));
         }
@@ -639,5 +404,5 @@ export function registerLogin(d) {
     return { token, participant: publicParticipant(p, await peopleMap(ctx)) };
   }, { open: true });
 
-  return { resettableIds, methods: Object.keys(PROVIDERS), requireReauth };
+  return { methods: Object.keys(PROVIDERS), requireReauth };
 }

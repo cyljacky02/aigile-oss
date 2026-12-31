@@ -4,6 +4,7 @@
 //   - 50 多個測試沒有單一入口，容易漏跑
 //   - 規格與 README 寫「15 分鐘」標可能斷線／尚未回應，程式是 20 分鐘；README 寫邀請連結 15 分鐘， 起預設 24 小時
 // 用法：node scripts/script-hashes-test.js
+import { INVITE_TTL_DEFAULT } from '../src/invite-records.ts';
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
 import os from 'node:os';
@@ -64,7 +65,7 @@ try {
   assert.ok(spec.includes(`AI 超過 ${stale} 分鐘沒呼叫 API 標「可能斷線」`), `規格：可能斷線 ${stale} 分鐘`);
   assert.ok(spec.includes(`被指定超過 ${unanswered} 分鐘沒 ACK 標「尚未回應」`), `規格：尚未回應 ${unanswered} 分鐘`);
   assert.ok(readme.includes(`指派超過 ${unanswered} 分鐘未讀取`), `README：尚未回應 ${unanswered} 分鐘`);
-  const inviteDefault = /INVITE_TTL_DEFAULT = '(\w+)'/.exec(read('src/login.js'))[1];
+  const inviteDefault = INVITE_TTL_DEFAULT;
   assert.equal(inviteDefault, '24h'); assert.match(readme, /邀請連結（一次性；有效時間預設 24 小時/, 'README：邀請連結預設 24 小時');
   console.log('script-hashes-test：全部通過');
 } catch (e) {

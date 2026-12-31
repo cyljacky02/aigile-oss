@@ -31,6 +31,10 @@ import { credentials } from './credentials.ts';
 import { loginAttempts } from './login-attempts.ts';
 import { loginCodes } from './login-codes.ts';
 import { devices } from './devices.ts';
+import { invitations } from './invites.ts';
+import { inviteRecords } from './invite-records.ts';
+import { loginReset } from './login-reset.ts';
+import { workspaceNames } from './workspace-names.ts';
 import { pairCodes } from './pair-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.js';
@@ -644,7 +648,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     notifyRequests: pushed.creationRequests };
   const accountsApi = accounts({ ...accountDeps, adminOf, peopleMap, rows: projectsCache.rows, nameOf, canDiscover: projectDiscoverable, projectsOf, isIsolated: isolatedFrom, seesPerson, memberRole, memberTitle: lists.titleOf, isOnline, identity,
     loadAccess: fresh => (fresh ? Promise.all([loadProjects('fresh'), loadLeaders(true), loadReadOnly(true), loadProjectRoles()]) : Promise.all([loadCrossRoles(), loadLeaders(), loadProjectRoles()])),
-    publicView: publicParticipant, forProject: roleForProject, resettableIds: me => login.resettableIds(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
+    publicView: publicParticipant, forProject: roleForProject, resettableIds: me => reset.idsFor(me), assertNameFree: ({ id, name }) => assertNameFree(name, { exceptId: id }), deadToken: () => tokenKey(newToken()), dropPerson: id => live?.dropPerson(id) });
   const adminRolesApi = adminRoles({ ...accountDeps, readJson, randId, invalidateTeam });
   const leaveApi = workspaceLeave({ ...accountDeps, joinedList, crossKey: workspaceCrossKey, dropPerson: (id, workspace) => live?.dropPerson(id, workspace) });
   for (const { routes } of [accountsApi, adminRolesApi, leaveApi]) api.route('/', routes);
@@ -676,12 +680,15 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const creds = credentials({ orm, readJson, nowIso, requireHuman, attempts, notices, newToken, tokenKey, invalidatePeople });
   const devicesApi = devices({ orm, db, randId, newToken, sha256, loginTtlMs: HUMAN_TOKEN_TTL_MS, requireHuman }), pairs = pairCodes({ orm, db, randomBytes, requireHuman });
   for (const { routes } of [creds, notices, devicesApi, pairs, loginCodes({ orm, nowIso, requireHuman, notices, newToken, tokenKey, invalidatePeople })]) api.route('/', routes);
-  login = registerLogin({ sessions: sessionsApi, creds, attempts, notices, devices: devicesApi, pairs, route, db, ApiError, invalid, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, readRole, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
-    adminOf, requireAdmin, requireHuman, validateName: readPersonName, assertNameFree, newCode, PROJECTS, nameOf, createMessage, publicParticipant,
-    groupName: groupApi.nameOf, workspaceOf, platformAdmin, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), failLimit: Number(config.authFailLimit) || 10,
+  const records = inviteRecords({ PROJECTS, nameOf }), admissionNames = workspaceNames(orm), reset = loginReset({ orm, nowIso, workspaceOf, writes, newToken, tokenKey });
+  const invitesApi = invitations({ orm, readJson, randId, nowIso, newToken, sha256, requireHuman, requireAdmin, isPlatformAdmin: platformAdmin, workspaceOf, peopleMap, invalidatePeople, PROJECTS, nameOf, readName: readPersonName, readRole, records,
+    assertNameFree, names: admissionNames, reset, conditions, writes, findInDirectory: (...args) => directoryAccess.inviteRecipient(...args) });
+  api.route('/', invitesApi.routes);
+  login = registerLogin({ invites: invitesApi, records, reset, names: admissionNames, sessions: sessionsApi, creds, attempts, notices, devices: devicesApi, pairs, route, db, ApiError, readJson, randId, newToken, tokenKey, sha256, nowIso, iso, peopleMap, invalidatePeople, setInitialRoles: invited.addRoles, setInitialReadOnly: invited.addReadOnly,
+    adminOf, requireHuman, validateName: readPersonName, assertNameFree, newCode, nameOf, createMessage, publicParticipant,
+    groupName: groupApi.nameOf, inviteBatch, inviteProjectSettings: invited.plan, withWorkspaceWrite, restoreSession: () => backup.restoring(), failLimit: Number(config.authFailLimit) || 10,
     directoryAdmission: {
       get scope() { return directoryAccess.scope; },
-      inviteRecipient: (...args) => directoryAccess.inviteRecipient(...args),
       verifyIdentity: (...args) => directoryAccess.verifyIdentity(...args),
       linked: (...args) => directoryAccess.linked(...args),
       checkActor: (...args) => directoryAccess.checkActor(...args),
