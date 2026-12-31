@@ -34,8 +34,8 @@ const PEOPLE = "SELECT name, role, kind, status, projects, is_admin, platform_ro
     await join({ name: 'Amy2', username: 'AMY-LEE', password: 'pass-word-1' }); // 帳號被用掉
     // 兩個人同時搶同一個帳號：後到的整個不算，不留下沒有帳號的人
     const race = await Promise.all([join({ name: 'Race1', username: 'race', password: 'pass-word-1' }), join({ name: 'Race2', username: 'race', password: 'pass-word-1' })]); assert.deepEqual(race.map(({ status }) => status).sort(), [201, 409]);
-    assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM participants WHERE name LIKE 'Race%'")).n), 1);
-    note('credentials', await db.all('SELECT p.name LIKE \'Race%\' AS race, c.username FROM credentials c JOIN participants p ON p.id = c.participant_id ORDER BY c.username'));
+    assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM participants WHERE name IN ('Race1', 'Race2')")).n), 1);
+    note('credentials', await db.all('SELECT p.name IN (\'Race1\', \'Race2\') AS race, c.username FROM credentials c JOIN participants p ON p.id = c.participant_id ORDER BY c.username'));
     note('people', (await db.all(PEOPLE)).map(({ name, ...row }) => ({ ...row, name: /First|Second|Race/.test(name) ? '<raced>' : name })).slice(2));
     // 同一個 IP 一小時只能註冊幾個
     for (const name of ['N1', 'N2', 'N3', 'N4', 'N5']) await join({ name }, from('1.1.1.1')); await join({ name: 'bad name' }, from('2.2.2.2')); await join({ name: 'N6' }, from('2.2.2.2')); await join({ name: 'N7' });
