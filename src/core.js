@@ -25,7 +25,7 @@ import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 import { ROLES, SETTING_FIELDS } from './roles.js';
 import { registerCards } from './cards.ts';
 import { claimsOf } from './card-team.ts';
-import { registerLogin } from './login.js';
+import { DEVICE_PREFIX, registerLogin } from './login.js';
 import { projectCodes, workspaceActivationMatches } from './workspace-activation.js';
 import { bindRestoreWrites } from './restore-write-guard.js';
 import { resolveDocStorage } from './restore-doc-storage.js';
@@ -118,7 +118,8 @@ const B62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
 const randId = (prefix, n = 16) => `${prefix}_${Array.from(randomBytes(n), b => B62[b % 62]).join('')}`;
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const newToken = () => b64url(randomBytes(32));
+// dv_ 開頭的會被當成裝置登入（login.js），剛好抽到就重抽，不然這個 Token 一發出來就不能用
+const newToken = () => { for (;;) { const token = b64url(randomBytes(32)); if (!token.startsWith(DEVICE_PREFIX)) return token; } };
 // 登入碼與 AI Token 只存雜湊（h: 開頭）：資料庫外流也拿不到能用的 Token。原文只在產生當下給一次
 export const tokenKey = async t => 'h:' + await sha256(String(t));
 const nowIso = () => new Date().toISOString();
