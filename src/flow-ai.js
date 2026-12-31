@@ -8,7 +8,7 @@
 // - 不加資料表：對話存 app_settings flowAi:<專案>:<人>，用量存 flowAiUse:<專案>
 import Text from './flow-text.js';
 import { PROTECT_ACTIONS } from './flow-v2.js';
-import { ModelError } from './cloud-ai.js';
+import { ModelError } from './model-client.ts';
 import { flowSkillCatalog } from './flow-skills.js';
 
 export const FLOW_AI_LIMITS = { turns: 100, tokens: 60000, dayTokens: 300000, text: 2000, out: 4000, files: 5, fileChars: 20000, allChars: 40000 }; // 輪數只防失控；花錢的雲端模型看 token

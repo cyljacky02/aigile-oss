@@ -19,7 +19,7 @@ import {
   participants,
 } from "./db/schema.ts";
 import { isBrief, slimMe } from "./slim.js";
-import { sanitizeStoredCustomStyles } from "./theme-ai.js";
+import { sanitizeStoredCustomStyles } from "./theme-check.ts";
 
 /** a 清爽、b 深色側欄、c 溫暖柔和 */
 const STYLES = ["a", "b", "c"];

@@ -115,8 +115,11 @@ import { livePush } from './live-push.ts';
 import { pageHtml } from './page-html.ts';
 import { OPEN_SITE_ROUTES, siteInfo } from './site-info.ts';
 import { isInWorkspaces } from './gate-rules.ts';
-import { registerCloudAi, isOfficial as isOfficialModel, ModelError } from './cloud-ai.js'; // 雲端 AI
-import { registerThemeAi } from './theme-ai.js';
+import { cloudAi } from './cloud-ai.ts';
+import { masterKey } from './master-key.ts';
+import { isOfficial as isOfficialModel } from './model-providers.ts';
+import { themeAi } from './theme-ai.ts';
+import { QUEUED_READS } from './theme-jobs.ts';
 import { aiMemory } from './ai-memory.ts';
 import { aiGrants } from './ai-grants.ts';
 import { aiOnboarding, OPEN_SETUP_ROUTES } from './ai-onboarding.ts';
@@ -187,6 +190,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   storage = storage?.forDatabase?.(db) ?? storage;
   const rawDocStorage = docStorage?.forDatabase?.(db) ?? docStorage;
   docStorage = resolveDocStorage(db, rawDocStorage);
+  const vault = masterKey({ given: config.masterKey, storage: docStorage }); // 金鑰、雲端 AI 的 Token 都用主密鑰加密
   const secondaryWritesReady = async () => !workspaceDeployment ||
     (workspaceDeployment.selection && await workspaceActivationMatches(db, workspaceDeployment.claimActivation));
   async function withClaimWrite(callback) {
@@ -414,7 +418,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const api = new Hono({ getPath: (_, { env }) => env.url.pathname }); // 照原始路徑比對；Hono 預設會先解碼
   api.onError(error => { throw error; }); // 往外丟給 handleInner 統一回應。在這裡轉成 Response 的話，關卡會把失敗的寫入當成功
   api.notFound(() => { throw new ApiError(404, 'NOT_FOUND', '找不到此 API'); });
-  api.use(gate({ orm, optionsOf: (key, isRead) => jsRoutes.get(key) ?? { open: openRoutes.includes(key), queued: !isRead && !HEARTBEATS.includes(key) }, transactions, assertKnown: assertKnownToken, authenticate,
+  api.use(gate({ orm, optionsOf: (key, isRead) => jsRoutes.get(key) ?? { open: openRoutes.includes(key), queued: isRead ? QUEUED_READS.includes(key) : !HEARTBEATS.includes(key) }, transactions, assertKnown: assertKnownToken, authenticate,
     prepare: { loadProjects: () => loadProjects(), rest: async () => { await sessionsApi.hashOld(); if (DEFAULT_ADMIN && adminReady !== true) await createDefaultAdmin(); } },
     selectWorkspace: (...args) => workspaceApi.select(...args), compareAccess: async (me, path) => { if (accessShadow) await shadowCheck(me, path); },
     workspaces: { of: item => workspaceOf(item), areOn: !workspaceDeployment || !!workspaceDeployment.selection, write: withWorkspaceWrite },
@@ -533,7 +537,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
 
   // ---------- 專案程式庫連結（repo:<專案id>）與 AI 長期授權（grants:<AI id>），都存在 app_settings ----------
   const setJson = async (key, value) => { await saveSetting(orm, key, JSON.stringify(value)); };
-  let themeAi = null;
   async function getJson(key) {
     try { return JSON.parse((await readSetting(orm, key)) ?? 'null'); } catch { return null; } // 壞掉的當沒設定
   }
@@ -561,7 +564,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const namesApi = projectNames({ orm, readJson, nowIso, requireAdmin, loadProjects: () => loadProjects(true), invalidateProjects, rows: projectsCache.rows, codes: projectsCache.codes, workspaceOf,
     mustFixCodes: !!workspaceDeployment?.claimActivation, saveAll: saveProject, respond: ctx => projectsApi.respond(ctx) });
   const reposApi = projectRepositories({ orm, readJson, nowIso, getJson, setJson, openForLead, projectsOf, record: (...args) => projectsApi.record(...args),
-    encrypt: text => cloudApi.encryptSecret(text), decrypt: text => cloudApi.decryptSecret(text), respond: ctx => projectsApi.respond(ctx) });
+    encrypt: vault.encrypt, decrypt: vault.decrypt, respond: ctx => projectsApi.respond(ctx) });
   const projectsApi = projectSettings({ orm, readJson, nowIso, setJson, requireHuman, requireAdmin, requireAdminOrLeader, openToManage: (ctx, me, id) => projectAccess(ctx, me, id, true), openForLead, canManage: canManageProject,
     loadProjects, invalidateProjects, rows: projectsCache.rows, PROJECTS, codeOf: id => projectsCache.codes().current[id], peopleMap, workspaceOf, projectsOf, listOf, joinedList, seesAll: inherits,
     loadAccess: async () => { const [, leaders, viewers] = await Promise.all([loadCrossRoles(), loadLeaders(), loadReadOnly()]); return { leaders, readOnly: viewers }; }, adminsOf,
@@ -571,7 +574,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // ---------- 自己的資料、群組設定、AI 工具開關 ----------
   const profileApi = myProfile({ orm, readJson, nowIso, getJson, setJson, inTransaction: work => transactions.run(work), requireHuman, peopleMap, invalidatePeople, identity, readAvatarText: readAvatar, validateName: readPersonName,
     assertNameFree: async (me, name) => { await loadCrossRoles(); await assertNameFree(name, { exceptId: me.id, projects: crossRole(me) || Number(me.is_admin) === 1 ? [...PROJECTS] : projectsOf(me) }); },
-    themeMeta: (ctx, me) => themeAi.themeMeta(ctx, me),
+    themeMeta: (...args) => themesApi.themeMeta(...args),
     detailsOf: async (ctx, me, people) => {
       await loadProjectRoles(); await loadProjects(); await loadReadOnly();
       const shared = { readOnlyIn: readOnly.projectsReadOnlyFor(me), isOnline: true, expiresAt: iso(me.token_expires_at), fileTtlHours: await ttl.hoursFor(workspaceOf(me)), boardLimit: BOARD_LIMIT };
@@ -621,7 +624,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     changeProjects: (ctx, me, change, dryRun) => membershipApi.change(ctx, me, [change], { dryRun }),
     publicView: publicParticipant, settingsOf, isAlive: isAiAlive, keyOf: numbers.shownOf, readAvatarText: readAvatar, toolOf, toolsOff: toolsApi.readOff,
     skillsWaiting: list => skillsApi.waitingAllow(list), forceStop: { all: () => forceStopApi.all(), view: row => forceStopApi.view(row) },
-    cloud: { create: (...args) => cloudApi.createCloudAi(...args), decorate: items => cloudApi.decorate(items) }, send: createMessage, invalidatePeople });
+    cloud: { create: (...args) => cloudApi.create(...args), decorate: items => cloudApi.decorate(items) }, send: createMessage, invalidatePeople });
   const grantsApi = aiGrants({ readJson, nowIso, getJson, setJson, requireHuman, myAi: ais.find });
   const instructions = onboardingInstructions({ orm, nowIso, settingsOf, projectsOf, PROJECTS, nameOf, groupName: groupApi.nameOf, repositories: reposApi, grants: grantsApi, readWorkflows: projects => workflow.forProjects(projects), readMemory: id => memoryApi.read(id),
     live: !!live, setupSha256: SETUP_SHA256, assertToolOn: toolsApi.assertToolOn, newToken, tokenKey, tokenTtlMs: AI_TOKEN_TTL_MS, invalidatePeople });
@@ -771,10 +774,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
   const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
-  cloudApi = registerCloudAi({ db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, docStorage, config, background,
-    getJson, setJson, invalidatePeople, createAi: ais.create, projectsOf, newToken, leadersOf: async pj => (await loadLeaders())[pj] || [], projectIds: () => [...PROJECTS], nameOf, inner: (req, base) => handleInner(req, base) });
+  cloudApi = cloudAi({ orm, db, readJson, randId, nowIso, getJson, setJson, requireAdmin, requireHuman, peopleMap, invalidatePeople, adminOf, projectsOf, PROJECTS, nameOf, leadersOf: async id => (await loadLeaders())[id] || [],
+    newToken, createAi: ais.create, secrets: vault, fetchModel: config.cloudFetch, background, isAuto: config.cloudAuto !== '0', publicBase: config.publicBase, inner: (req, base) => handleInner(req, base) });
+  api.route('/', cloudApi.routes);
   registerFlowAi({ route, db, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: p => workflow.v2On(p), workflowRead: p => workflow.read(p), cloud: () => cloudApi, writeDm, readJson, ApiError, invalid, randId, nowIso }); // 跟 AI 討論流程
-  themeAi = registerThemeAi({ db, route, readJson, cloud: () => cloudApi, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), rawPrefs: profileApi.readPrefs, getJson, setJson, prefsOf: profileApi.prefsOf, onboardOf: profileApi.onboardOf, peopleMap, isOnline, writeDm, randId, nowIso, ApiError, ModelError });
+  const themesApi = themeAi({ orm, readJson, randId, nowIso, getJson, setJson, peopleMap, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), cloud: cloudApi, writeDm, profile: profileApi });
+  api.route('/', themesApi.routes);
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey: numbers.keyOf, cardSeqByKey: numbers.seqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage: access.canSee, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
@@ -836,7 +841,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   for (const { routes } of [launcherDevicesApi, pairLimits, launcherPairing({ ...launcherDeps, newToken, limits: pairLimits, folders: launcherFoldersApi }), launcherStateApi, launcherFoldersApi, launcherUnregister({ ...launcherDeps, state: launcherStateApi, folders: launcherFoldersApi }), folderPicker,
     launcherJobs({ ...launcherDeps, assertToolOn: toolsApi.assertToolOn, state: launcherStateApi }), launcherJobSteps({ ...launcherDeps, writeSetup: instructions.forLauncher }), launcherWindowsApi,
     launcherPolling({ ...launcherDeps, folders: launcherFoldersApi, picker: folderPicker, readTransport: toolsApi.readTransport, readScripts: launcher => flowExt.runsFor(launcher) })]) api.route('/', routes);
-  flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: v => cloudApi.encryptSecret(v), decrypt: v => cloudApi.decryptSecret(v), sign: v => cloudApi.signSecret(v), extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
+  flowExt = registerFlowExt({ route, db, v2after: (c, ctx, me) => flowV2Api.after(c, ctx, me), getJson, setJson, encrypt: vault.encrypt, decrypt: vault.decrypt, sign: vault.sign, extFetch: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
     background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, sha256, randId, newToken, knownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘

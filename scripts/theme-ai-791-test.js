@@ -18,7 +18,7 @@ import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
 import { testToken } from './test-token.js';
-import { contrastRatio } from '../src/theme-ai.js';
+import { contrastRatio } from '../src/theme-colors.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-791-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));

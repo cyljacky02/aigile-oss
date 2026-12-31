@@ -17,7 +17,8 @@ import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
 import http from 'node:http';
-import { checkModelUrl, createModelClient, ModelError } from '../src/cloud-ai.js';
+import { checkModelUrl } from '../src/model-addresses.ts';
+import { createModelClient, ModelError } from '../src/model-client.ts';
 import { nodeModelFetch } from '../src/cloud-fetch-node.js';
 
 // ---------- 1. 網址規則 ----------

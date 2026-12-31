@@ -5,7 +5,8 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import { Readable } from 'node:stream';
-import { addrRestricted, classifyHost, ModelError } from './cloud-ai.js';
+import { addrRestricted, classifyHost } from './model-addresses.ts';
+import { ModelError } from './model-client.ts';
 
 export function nodeModelFetch({ hosted = false, resolve = dns.lookup, stream = false } = {}) {
   const lookup = (host, opts, cb) => {
