@@ -17,7 +17,8 @@ export async function contractKit(name, config = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `aigile-${name}-`));
   const db = await openTestDb(path.join(dir, 'switch.db'));
   const pushed = [], log = [];
-  const live = { toPeople: (ids, type, data, workspace) => pushed.push({ ids: [...ids], type, data, ...(workspace ? { workspace } : {}) }), connectedIds: () => new Set(), dropPerson() {}, size: () => 0 };
+  const online = []; // 正開著網頁的人；要測即時通知給誰就把 id 放進來
+  const live = { toPeople: (ids, type, data, workspace) => pushed.push({ ids: [...ids], type, data, ...(workspace ? { workspace } : {}) }), connectedIds: () => online, dropPerson() {}, size: () => 0 };
   const app = createApp({ db, live, storage: dbStorage(db), docStorage: memStorage(), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0', ...config } });
   const send = appCaller(app);
   // person.headers：這個人每次請求多帶的標頭
@@ -69,5 +70,5 @@ export async function contractKit(name, config = {}) {
   }
   /** 把資料庫裡留下的東西也記進紀錄，一起比對 */
   const note = (what, value) => log.push(plain({ note: what, value }));
-  return { app, db, call, ok, fails, note, person, signIn, ai, pushed: takePushed, runScheduled: () => app.runScheduled({ force: true }), close };
+  return { app, db, call, ok, fails, note, person, signIn, ai, pushed: takePushed, online, runScheduled: () => app.runScheduled({ force: true }), close };
 }

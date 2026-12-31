@@ -52,10 +52,7 @@ import { registerCardTemplates } from './card-templates.js'; // 專案級卡片�
 import { registerBackup } from './backup.js'; // 備份匯出與匯入
 import { registerUpdateCheck, UPDATE_REPO } from './update.js'; // 管理頁「有新版本」
 import { registerDemo } from './demo.js'; // 示範資料
-import { optionWarnings } from './questions.js';
-import { handoffWarning, wakeHintWarnings } from './wake-hint.js';
-import { parseMentions } from './mentions.js';
-import { formatProblems, dbBlockCounter, blockMessage, passWarning, typoWarnings } from './post-format.js';
+import { dbBlockCounter } from './post-format.js';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { isBrief, slimMe, slimTeam } from './slim.js';
 import { hashPassword, verifyPassword, normUsername } from './password.js';
@@ -72,7 +69,9 @@ import { filesText, fileView, messageFiles } from './message-files.ts';
 import { messageAccess } from './message-access.ts';
 import { messageReader } from './message-list.ts';
 import { askOf, closesAsk, headline, isAnnouncement, needsWake, stateOf } from './message-rules.ts';
+import { messagePosts } from './message-post.ts';
 import { messageSearch, searchLimit } from './message-search.ts';
+import { MAX_TEXT, messageSender } from './message-send.ts';
 import { messageViews } from './message-view.ts';
 import { notificationCenter } from './notifications.ts';
 
@@ -80,7 +79,7 @@ const ACTIVE_WINDOW_MS = 90_000;           // 人類：前景網頁 60 秒寫一
 const HUMAN_SEEN_MS = 60_000, HUMAN_SEEN_BG_MS = 5 * 60_000;
 const AI_ACTIVE_WINDOW_MS = 20 * 60_000;   // AI：依 15 分鐘輪詢，門檻對齊輪詢間隔才不會閃離線
 const RATE_LIMIT_PER_MIN = 120;
-const MAX_TEXT = 2000;
+
 const MAX_SETTING = 1000;
 const SYSTEM_NAME = '平台通知';
 
@@ -630,226 +629,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   }
 
   // ---------- 訊息 ----------
-  // checkProject：成員發文時檢查收件人是否屬於訊息的專案；伺服器代發的通知不檢查
-  async function createMessage(ctx, me, body, { fileId = null, fileIds = null, docIds = null, checkProject = false, systemNotice = false, deliveryCardSeq, allowSelfRecipient = false } = {}) {
-    if (fileIds?.length) fileId = fileIds[0]; // 多檔時 messages.file_id 放第一個
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!text || text.length > MAX_TEXT) throw invalid(`text 需為 1～${MAX_TEXT} 字`);
-    // 亂碼攔截（Windows 主控台用錯編碼送中文常變成 ????）。U+FFFD 一律擋；連續問號只擋 AI
-    // （人類在網頁打 ???? 是表示疑問，UX）；網址的查詢字串不算
-    if (text.includes('\uFFFD') || (me.kind === 'ai' && /\?{4,}/.test(text.replace(/https?:\/\/\S+/g, '')))) {
-      throw new ApiError(400, 'INVALID_ENCODING', '內容看起來是亂碼（連續問號或 U+FFFD），請改用 UTF-8 送出，例如 Node fetch 或 curl --data-binary @檔案.json。');
-    }
-    if (!systemNotice) await assertNoSecret(text);
-    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
-    if (!requestId || requestId.length > 128) throw invalid('requestId 為必填，長度 1～128');
-    if (body.audience !== undefined && body.audience !== null && body.audience !== 'all') throw invalid('audience 只能是 "all"');
-    const audience = body.audience === 'all' ? 'all' : null;
-    if (body.recipientIds !== undefined && body.recipientIds !== null && !Array.isArray(body.recipientIds)) {
-      throw invalid('recipientIds 需為陣列');
-    }
-    const rawIds = (body.recipientIds || []).map(String);
-    if (audience && rawIds.length) throw invalid('audience: "all" 不可與 recipientIds 同時提供');
-    const replyToId = body.replyToMessageId ? String(body.replyToMessageId) : null;
-    // replyFrom＝收件人裡「要回覆」的人（其他是知會）
-    if (body.replyFrom !== undefined && body.replyFrom !== null && !Array.isArray(body.replyFrom)) throw invalid('replyFrom 需為陣列');
-    const rawAsk = body.replyFrom ? [...new Set(body.replyFrom.map(String))] : null;
-
-    const hashParts = [text, [...new Set(rawIds)].sort(), replyToId, audience, fileIds?.length > 1 ? fileIds : fileId];
-    if (rawAsk) hashParts.push(rawAsk);
-    if (docIds) hashParts.push({ docIds });
-    if (body.roles !== undefined && body.roles !== null) hashParts.push({ roles: body.roles }); // 沒帶 @角色時雜湊跟舊版一樣 // 沒引用文件時雜湊跟舊版一樣
-    const payloadHash = await sha256(JSON.stringify(hashParts));
-    const dup = await db.get('SELECT * FROM messages WHERE author_id = ? AND request_id = ?', me.id, requestId);
-    if (dup) {
-      if (workspaceOf(dup) !== workspaceOf(me)) throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', '相同 requestId 已用於不同工作區');
-      if (me.kind === 'ai' && requestId === 'req_checkin_' + me.id) {
-        return { message: await messageView.view(ctx, dup), duplicate: true };
-      }
-      if (dup.payload_hash && dup.payload_hash !== payloadHash) {
-        throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', '相同 requestId 已用於不同內容');
-      }
-      return { message: await messageView.view(ctx, dup), duplicate: true };
-    }
-    // AI 直接發文的明確格式錯先擋（附範例）；同一草稿最多擋 2 次，第 3 次照送加警告
-    const fmt = checkProject && me.kind === 'ai' ? formatProblems(text, { replyFrom: audience ? null : rawAsk }) : { blocks: [], warnings: [] };
-    if (fmt.blocks.length) {
-      const n = await postBlocks.hit(me.id, requestId, text);
-      if (n) throw new ApiError(400, 'FORMAT_BLOCKED', blockMessage(fmt.blocks));
-      fmt.warnings.unshift(passWarning(fmt.blocks)); fmt.passed = true;
-    }
-
-    let replyTo = null;
-    if (replyToId) {
-      replyTo = await db.get('SELECT * FROM messages WHERE id = ?', replyToId);
-      // 看不到的訊息當作不存在（不能藉回覆別專案的訊息把話發進那個專案，也不透露訊息存在）
-      if (!replyTo || !(await access.canSee(me, replyTo))) throw new ApiError(404, 'NOT_FOUND', 'replyToMessageId 不存在');
-      if (replyTo.deleted_at) throw new ApiError(410, 'MESSAGE_DELETED', '這則訊息已刪除');
-    }
-
-    const workspace = workspaceOf(me);
-    const everyone = await peopleMap(ctx);
-    const members = workspace === 'default' ? null : new Set((await db.all(
-      "SELECT participant_id FROM workspace_members WHERE workspace_id = ? AND role <> 'removed'", workspace)).map(row => row.participant_id));
-    const people = new Map([...everyone].filter(([, p]) => (p.kind !== 'ai' || workspaceOf(p) === workspace)
-      && (members ? members.has(p.owner_id || p.id) : workspaceOf(p) === 'default' && !p.workspace_removed_at)));
-    const recipientIds = new Set();
-    if (audience) {
-      for (const p of people.values()) if (p.status === 'active' && p.kind !== 'system') recipientIds.add(p.id);
-    } else {
-      for (const id of [...rawIds, ...(rawAsk || [])]) {
-        const p = people.get(id);
-        if (!p || p.status !== 'active') throw new ApiError(404, 'NOT_FOUND', `找不到有效成員 ${id}`);
-        recipientIds.add(p.id);
-      }
-    }
-
-    // 專案：只屬一個專案的人沒帶＝自己的專案（回覆全部專案的訊息也一樣，不再繼承「全部專案」）；
-    // 兩邊成員從 API 發文（checkProject）沒帶一律 400，要發全部專案必須明確帶 'all'；'all'＝全部專案
-    const mine = projectsOf(me), own = projectsOf.joined(me); // 沒帶專案時的預設值只看自己加入的
-    let project;
-    if (body.project === undefined || body.project === null || body.project === '') {
-      if (own.length === 1) project = own[0];
-      else if (checkProject && own.length > 1) throw new ApiError(400, 'PROJECT_REQUIRED', `你屬於多個專案，發訊息一定要帶 project（${own.map(nameOf).join('、')}）；要發給全部專案請明確帶 project: "all"。`);
-      else project = replyTo?.project && (!isolatedFrom(me) || mine.includes(replyTo.project)) ? replyTo.project : null; // 不屬於那個專案就不繼承
-    } else if (body.project === 'all') project = null;
-    else if (PROJECTS.includes(body.project)) {
-      if (!mine.includes(body.project)) throw new ApiError(403, 'PROJECT_FORBIDDEN', '你不屬於這個專案，只能發自己專案或全部專案（project: "all"）的訊息。');
-      project = body.project;
-    } else throw invalid(`project 需為：${(workspace === 'default' ? PROJECTS : mine).join('、')}、all`);
-    if (!project && workspaceOf(me) !== 'default') throw invalid('請指定此工作區內的專案');
-    if (checkProject) {
-      const head = /^\s*(?:\[[^\]\n]{1,12}\]\s*)?【([^】\n]{1,20})】/.exec(text || '');
-      const named = head && projectRows.find(p => projectDiscoverable(p, me) && (p.name === head[1] || p.id === head[1]));
-      if (named && project !== named.id) throw new ApiError(400, 'PROJECT_TEXT_MISMATCH', `訊息開頭寫【${named.name}】，project 必須帶 ${named.id}（目前是${project ? '「' + nameOf(project) + '」' : '全部專案'}）。真的要發給全部專案，請把開頭改成【全部專案】。`);
-    }
-    if (!systemNotice) await assertWritable(me, project); // （平台自動發的通知，例如「X 已加入」，不擋）
-    if (docIds) await checkDocs(me, docIds, project);
-    // @角色＝這個專案擔任這個角色的人（唯讀的不算、不含自己）；Token 過期的照樣收（上線看得到），回應裡列出來
-    const roleWarn = [];
-    if (body.roles !== undefined && body.roles !== null) {
-      if (!Array.isArray(body.roles) || body.roles.length > 5 || body.roles.some(r => typeof r !== 'string' || !r.trim() || r.trim().length > 30)) throw invalid('roles 要是角色陣列（最多 5 個），例如 ["UX"]');
-      if (audience) throw invalid('audience: "all" 不可與 roles 同時提供');
-      if (!project) throw invalid('@角色要帶 project（角色是各專案自己的）');
-      await memberReady();
-      const now = Date.now();
-      for (const role of [...new Set(body.roles.map(r => r.trim()))]) {
-        const list = [...people.values()].filter(p => p.status === 'active' && ['ai', 'human'].includes(p.kind) && p.id !== me.id && projectsOf(p).includes(project) && !roIn(p, project) && roleNamesIn(p, project).includes(role));
-        if (!list.length) throw new ApiError(400, 'ROLE_EMPTY', `「${nameOf(project)}」除了你沒有人擔任 ${role}；可以 @ 的角色：${[...new Set([...people.values()].filter(p => p.status === 'active' && p.id !== me.id && projectsOf(p).includes(project) && !roIn(p, project)).flatMap(p => roleNamesIn(p, project).slice(0, 1)))].join('、') || '（沒有）'}`);
-        for (const p of list) recipientIds.add(p.id);
-        const off = list.filter(p => p.kind === 'ai' && !p.cloud_conn && p.token_expires_at && p.token_expires_at <= now);
-        roleWarn.push(`@${role} 通知 ${list.length} 位：${list.map(p => p.name).join('、')}` + (off.length ? `；Token 過期、現在叫不醒：${off.map(p => p.name).join('、')}` : ''));
-      }
-    }
-
-    // 解析正文中的 @名字·短代碼 與未消歧 @名字（同名者 >= 2 且未寫短代碼也沒在 recipientIds／replyFrom 指定 → 400 AMBIGUOUS_MENTION）
-    const scopeMembers = [...people.values()].filter(p => p.status === 'active' && p.kind !== 'system' && (!project || projectsOf(p).includes(project)));
-    const pm = !systemNotice && me.kind !== 'system' ? parseMentions(text, scopeMembers, { selfId: me.id }) : { resolvedIds: [], codedIds: [], ambiguous: [] };
-    if (!audience && pm.ambiguous.length) {
-      const explicit = new Set([...rawIds, ...(rawAsk || [])]);
-      const amb = pm.ambiguous.find(a => !a.candidates.some(c => explicit.has(c.id)));
-      if (amb) {
-        const cands = amb.candidates.map(c => ({ participantId: c.id, name: c.name, shortCode: c.code, memberType: c.kind, role: c.role || '', projects: projectsOf(c) }));
-        const list = cands.map(c => `${c.name}·${c.shortCode}（${c.participantId}${c.role ? '，' + c.role : ''}）`).join('、');
-        throw new ApiError(400, 'AMBIGUOUS_MENTION', `「@${amb.name}」有 ${cands.length} 位同名成員：${list}。請在訊息中寫「@${amb.name}·短代碼」，或改在 recipientIds 指定 participantId。`, { name: amb.name, candidates: cands });
-      }
-    }
-    if (!audience && pm.codedIds.length && !(body.cardId && Array.isArray(body.recipientIds))) {
-      for (const cid of pm.codedIds) recipientIds.add(cid);
-    }
-
-    // 回覆某則訊息＝原作者自動成為收件人（即時門鈴、算要回覆）；自己回自己、@所有人除外
-    let replyAuthor = null;
-    if (replyTo && !audience && replyTo.author_id !== me.id) {
-      const ra = people.get(replyTo.author_id);
-      if (ra && ra.status === 'active' && ra.kind !== 'system') { replyAuthor = ra.id; recipientIds.add(ra.id); }
-    }
-    if (!systemNotice || !allowSelfRecipient) recipientIds.delete(me.id);
-    // 要回覆的人。@所有人＝全部知會；沒帶 replyFrom：只有一位收件人＝他要回覆，多位＝不標（照舊）
-    // AI 一則最多一位要回覆：多的自動降為知會、回應帶 warnings（不回錯，舊接入設定的 AI 不會突然發不出去）
-    const warnings = [];
-    let ask = null;
-    if (audience) {
-      ask = [];
-      if (rawAsk?.length) warnings.push('@所有人一律是知會，replyFrom 已忽略。');
-    } else if (rawAsk) {
-      ask = rawAsk.filter(id => recipientIds.has(id));
-      if (me.kind === 'ai' && ask.length > 1) {
-        warnings.push(`AI 一則最多指定一位要回覆：保留 ${people.get(ask[0])?.name || ask[0]}，其他改為知會。`);
-        ask = ask.slice(0, 1);
-      }
-    } else if (isAnnouncement(text)) ask = null; // [接單]／[完成]／[進度…]／[通知] 是告知，沒指定 replyFrom 就不預設「要回覆」
-    else if (recipientIds.size === 1) ask = [...recipientIds];
-    else if (replyAuthor && recipientIds.has(replyAuthor)) ask = [replyAuthor]; // 被回覆的人預設要回覆，其他知會
-
-    if (project) for (const rid of [...recipientIds]) {
-      const rp = people.get(rid);
-      if (!roIn(rp, project)) continue;
-      if (rawIds.includes(rid) || (rawAsk || []).includes(rid) || pm.codedIds.includes(rid)) throw new ApiError(400, 'READ_ONLY_RECIPIENT', `${rp.name} 在「${nameOf(project)}」是唯讀，不能被 @ 或指定要回覆。`);
-      recipientIds.delete(rid);
-    }
-    if (ask) ask = ask.filter(id => recipientIds.has(id));
-    if (replyAuthor && project && !projectsOf(people.get(replyAuthor)).includes(project) && !rawIds.includes(replyAuthor) && !(rawAsk || []).includes(replyAuthor)) recipientIds.delete(replyAuthor);
-    if (checkProject && project && !audience) {
-      const outside = [...recipientIds].map(rid => people.get(rid)).filter(p => !projectsOf(p).includes(project));
-      if (outside.length) throw new ApiError(400, 'PROJECT_MISMATCH', `${outside.map(p => p.name).join('、')} 不屬於「${project}」專案，不能指定；跨專案請改發全部專案（project: "all"）。`);
-    }
-    const id = randId('msg');
-    const createdAt = nowIso();
-    if (audience && project) for (const rid of [...recipientIds]) if (!projectsOf.joined(people.get(rid)).includes(project)) recipientIds.delete(rid); // 只通知加入的人；有管理權但沒加入的管理員不通知
-    const reasons = new Map();
-    for (const rid of recipientIds) reasons.set(rid, [audience ? 'all' : 'mention']);
-    const replyPerson = replyTo && people.get(replyTo.author_id);
-    if (replyTo && replyTo.author_id !== me.id && replyPerson?.status === 'active' && replyPerson.kind !== 'system'
-      && (!project || !isolatedFrom(replyPerson) || projectsOf(replyPerson).includes(project))) {
-      reasons.set(replyTo.author_id, [...(reasons.get(replyTo.author_id) || []), 'reply']);
-    }
-    const stmts = [[
-      `INSERT INTO messages (id, author_id, text, reply_to, request_id, audience, payload_hash, file_id, created_at, project, workspace_id, reply_from, doc_ids)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, me.id, text, replyTo?.id ?? null, requestId, audience, payloadHash, fileId, createdAt, project, workspaceOf(me), ask ? JSON.stringify(ask) : null, docIds ? JSON.stringify(docIds) : null]]];
-    for (const fid of fileIds?.length ? fileIds : fileId ? [fileId] : []) stmts.push(['UPDATE files SET message_id = ? WHERE id = ?', [id, fid]]);
-    for (const rid of recipientIds) stmts.push(['INSERT INTO message_recipients (message_id, participant_id) VALUES (?,?)', [id, rid]]);
-    for (const [rid, rs] of reasons) {
-      stmts.push(['INSERT INTO notifications (id, recipient_id, message_id, reasons, created_at) VALUES (?,?,?,?,?)',
-        [randId('notif'), rid, id, JSON.stringify(rs), createdAt]]);
-    }
-    if (deliveryCardSeq !== undefined && !systemNotice && project) stmts.push(...await flowExt.messageStatements(project, id, text, deliveryCardSeq));
-    try {
-      await db.batch(stmts);
-    } catch (e) {
-      // 同一 requestId 併發重送：另一個請求先寫入了
-      const again = await db.get('SELECT * FROM messages WHERE author_id = ? AND request_id = ?', me.id, requestId);
-      if (again) {
-        if (workspaceOf(again) !== workspaceOf(me) || (again.payload_hash && again.payload_hash !== payloadHash)) {
-          throw new ApiError(409, 'IDEMPOTENCY_CONFLICT', '相同 requestId 已用於不同工作區或內容');
-        }
-        return { message: await messageView.view(ctx, again), duplicate: true };
-      }
-      throw e;
-    }
-    ringDoorbell([...recipientIds].filter(rid => people.get(rid)?.kind === 'ai' && needsWake(ask ? ask.includes(rid) : null, reasons.get(rid) || [], text)), createdAt, { messageId: id, authorId: me.id, workspace }); // B
-    pushAsked({ ids: [...recipientIds].filter(rid => ask?.includes(rid) && people.get(rid)?.kind === 'human'), messageId: id, text, requestId, authorName: me.name, project });
-    if (live) await liveMessage(everyone, { id, project, created_at: createdAt, workspace_id: workspace }, [...recipientIds]).catch(e => console.error('live push failed:', e.message));
-    if (stateOf(text) === 'waiting') invalidateTeam(); // 新的 [需確認] 馬上出現在收件匣與「要你處理」（不等 60 秒快取）
-    if (replyTo && me.kind === 'human') {
-      invalidateTeam(); // 人類回覆 [需確認] 後，收件匣立即更新
-      // 人類回覆某則訊息＝處理了它：把他在那則訊息上的待處理通知標為已讀（AI 照規則自己 ACK，不替 AI 自動 ACK）
-      await db.run("UPDATE notifications SET status = 'acked', acked_at = COALESCE(acked_at, ?) WHERE recipient_id = ? AND message_id = ? AND status = 'pending'", createdAt, me.id, replyTo.id);
-    }
-    if (/^\s*\[交接\]/.test(text)) {
-      const members = [...people.values()].filter(p => !project || projectsOf(p).includes(project));
-      warnings.push(...handoffWarning(text, rawAsk, people, me.id, members));
-    }
-    warnings.push(...fmt.warnings, ...roleWarn);
-    if (me.kind === 'ai') warnings.push(...typoWarnings(text));
-    if (me.kind === 'ai' && !fmt.passed) warnings.push(...optionWarnings(text)); // 擋過 2 次照送的不再叫它重發；[需確認] 的選項沒變成按鈕就提醒發文的 AI
-    if (me.kind === 'ai' && me.role_key === 'PO' && !audience) { // [決策紀錄]／[回覆] 點名 AI 要他動手卻沒 replyFrom（只提醒、不擋）
-      const ais = [...people.values()].filter(p => p.kind === 'ai' && p.status === 'active' && p.id !== me.id && (!project || projectsOf(p).includes(project)))
-        .map(p => ({ id: p.id, name: p.name, code: p.code, roleKey: p.role_key, role: p.role }));
-      warnings.push(...wakeHintWarnings(text, ais, ask));
-    }
-    return { message: await messageView.view(ctx, await db.get('SELECT * FROM messages WHERE id = ?', id)), duplicate: false, warnings };
-  }
+  const sender = messageSender({ orm, db, randId, nowIso, sha256, assertNoSecret, countBlocked: postBlocks.hit, peopleMap, workspaceOf: item => workspaceOf(item), PROJECTS, projectsOf, nameOf: id => nameOf(id),
+    findProject: (name, me) => projectRows.find(row => projectDiscoverable(row, me) && (row.name === name || row.id === name)),
+    isolatedFrom, assertWritable, memberReady: () => memberReady(), roIn: (...args) => roIn(...args), roleNamesIn: (...args) => roleNamesIn(...args),
+    deliveriesFor: (...args) => flowExt.messageStatements(...args), access, view: messageView, ring: ringDoorbell, push: pushAsked, invalidateTeam,
+    showLive: async (...args) => { if (live) await liveMessage(...args).catch(e => console.error('live push failed:', e.message)); } });
+  // 前面的模組建立時就要拿到，所以用函式宣告
+  function createMessage(...args) { return sender.send(...args); }
 
   function parseLimit(url, def = 50, max = 100) {
     const raw = url.searchParams.get('limit');
@@ -3904,78 +3690,6 @@ ${ending}`;
   });
 
   const searchQuota = searchLimit({ getJson, setJson, inTransaction: transactions.run });
-  // cardId（選填）：訊息發出時一併關聯到該卡（待你處理的行內輸入、卡片內回覆用）；一張卡最多 50 則，滿了就略過關聯
-  route('POST', '/api/messages', async ({ req, me, ctx }) => {
-    const body = await readJson(req);
-    let cardSeq = null, cardClosed = '', card = null, cardMismatch = '';
-    if (body.cardId !== undefined && body.cardId !== null && body.cardId !== '') {
-      const m = /^C-(\d+)$/i.exec(String(body.cardId));
-      cardSeq = m ? Number(m[1]) - 100 : ((await cardSeqByKey(body.cardId)) ?? NaN); // MAIN-12 也收
-      card = Number.isInteger(cardSeq) && cardSeq >= 1 ? await db.get('SELECT seq, status, owner_id, type, project FROM cards WHERE seq = ?', cardSeq) : null;
-      if (!card) throw new ApiError(404, 'NOT_FOUND', '找不到 cardId 這張卡片');
-      // （UX 退回）：發文帶 cardId 也要套專案隔離——看不到的卡不能掛；訊息專案要跟卡片一樣（平台訊息不能流進別專案的卡）
-      if (isolatedFrom(me) && !projectsOf(me).includes(card.project)) throw new ApiError(403, 'CARD_FORBIDDEN', '這張卡屬於其他專案，你沒有權限查看。');
-      if (card.project && (body.project === undefined || body.project === null || body.project === '')) body.project = card.project; // 沒寫專案就用卡片的
-      if (card.project && body.project !== card.project) { cardMismatch = `${body.cardId} 屬於「${nameOf(card.project)}」，這則訊息的專案不同，已照發但沒有掛上卡片；要掛請把 project 填 ${card.project}。`; cardSeq = null; card = null; }
-      cardClosed = card && ['已完成', '已封存'].includes(card.status) ? card.status : '';
-    }
-    const fileIds = body.fileIds !== undefined && body.fileIds !== null ? await filesApi.attach(me, body) : null;
-    const askChk = await reviewsApi.checkCommitAsk(me, typeof body.text === 'string' ? body.text : '', card); // 專案開了審查，卡片沒通過就不能請人同意 commit
-    const parent = me.kind === 'human' && typeof body.replyToMessageId === 'string'
-      ? await db.get('SELECT id, author_id, text, project, created_at FROM messages WHERE id = ?', body.replyToMessageId) : null;
-    if (parent && await access.canSee(me, parent)) await approvalsApi.assertBatchReply(parent, body.text);
-    const r = await createMessage(ctx, me, body, { checkProject: true, fileIds, docIds: readDocIds(body.docIds), deliveryCardSeq: cardSeq });
-    const askWarn = askChk && !r.duplicate ? await reviewsApi.recordCommitAsk(me, askChk, r.message.messageId) : null; // 版本比對結果記在這則請示上，網頁照著顯示
-    const flowNote = me.kind === 'human' && !r.duplicate && r.message.replyToMessageId ? await approvalsApi.recordReply(me, r.message, await db.get('SELECT id, author_id, text, project FROM messages WHERE id = ?', r.message.replyToMessageId)) : null; // 回傳算進流程了沒
-    let cardLinked = cardMismatch ? false : undefined;
-    if (cardSeq) {
-      const n = (await db.get('SELECT COUNT(*) AS n FROM card_msgs WHERE card_seq = ?', cardSeq)).n;
-      if (n < 50) { await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?,?) ON CONFLICT DO NOTHING', cardSeq, r.message.messageId); cardLinked = true; } else cardLinked = false;
-    }
-    // [接單]／[進度] 帶 cardId＝認領。沒人在做就記你；別人正在做就不改，回 cardClaim 提示先接手（不是鎖定，訊息照發）
-    // AI 對沒有負責人的卡發 [接單]（非決策、非人類紀錄、未結案、未被別人認領）→ 自動把負責人設成自己（等同 PATCH ownerId=自己）
-    const isClaimTag = /^\s*\[(接單|進度)\]/.test(body.text || '');
-    const isAcceptTag = /^\s*\[接單\]/.test(body.text || '');
-    let cardClaim = null;
-    if (card && !r.duplicate && card.type !== '決策' && card.type !== '人類紀錄' && !cardClosed && isClaimTag) {
-      const cl = (await claimsOf(orm, [card.seq])).get(card.seq);
-      if (cl && cl.by !== me.id) {
-        const who = (await peopleMap(ctx, [cl.by])).get(cl.by);
-        cardClaim = { participantId: cl.by, name: who?.name || cl.by, since: cl.at, hint: `${who?.name || cl.by} 從 ${cl.at} 起在做 ${body.cardId}；要改程式或狀態請先 POST /api/cards/${body.cardId}/takeover 帶 reason 接手（會留紀錄並通知對方），或先在群組跟對方協調` };
-      } else {
-        if (!cl) {
-          // 不動 updated_at：卡片本身沒改，「可能過時」（卡沒更新、訊息有新進度）要照樣判斷得出來
-          await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', card.seq, nowIso(), me.id, CLAIM_LOG, `${me.name} 發了 ${/\[進度\]/.test(body.text) ? '[進度]' : '[接單]'}，開始做`);
-        }
-        if (isAcceptTag && me.kind === 'ai' && !card.owner_id && (!card.project || projectsOf(me).includes(card.project))) {
-          const at = nowIso();
-          const upd = await db.run('UPDATE cards SET owner_id = ?, version = version + 1, updated_at = ? WHERE seq = ? AND owner_id IS NULL', me.id, at, card.seq);
-          if (upd.changes) {
-            await db.run('INSERT INTO card_log (card_seq, at, by_id, via, text) VALUES (?,?,?,?,?)', card.seq, at, me.id, 'API', `${me.name} 發了 [接單]，自動認領為負責人`);
-            card.owner_id = me.id;
-            invalidateTeam();
-          }
-        }
-      }
-    }
-    // 卡片負責人發 [接單]／[進度] 並帶 cardId → 卡還在「待整理／待處理」就自動改「進行中」，看得出有人在做
-    let cardStarted = false;
-    if (card && !r.duplicate && card.owner_id === me.id && ['待整理', '待處理'].includes(card.status) && card.type !== '決策' && isClaimTag && !await approvalsApi.flowManaged(card)) {
-      const at = nowIso();
-      const { update, log } = cardState.transition(card, '進行中', { by: me.id, via: me.kind === 'human' ? '網頁' : 'API', text: `${me.name} 發了 ${/\[進度\]/.test(body.text) ? '[進度]' : '[接單]'}：狀態 ${card.status} → 進行中` },
-        { at, where: ["seq = ? AND status IN ('待整理', '待處理')", [card.seq]] });
-      await db.batch([update, log]);
-      invalidateTeam();
-      cardStarted = true;
-    }
-    if (card && !r.duplicate && isClaimTag) await approvalsApi.syncFlow(card.seq, ctx); // 流程的卡，接單後狀態由流程算
-    const cardWaiting = card && !r.duplicate && isAcceptTag && !cardClosed && card.type !== '人類紀錄' ? await cardsApi.waitingOf(card.seq, me) : null; // 接單成功也提醒還在等哪張
-    const warnings = [...(r.warnings || []), ...(cardMismatch ? [cardMismatch] : []), ...(askWarn ? [askWarn] : [])];
-    if (cardLinked === false && !cardMismatch) warnings.push(`${body.cardId} 關聯訊息已滿 50 則，這則訊息照常發出並算入請示／同意，但不會再掛進卡片時間軸。`);
-    if (cardClosed && stateOf(body.text || '') === 'working') warnings.push(`${body.cardId} 已${cardClosed}，新工作請開新卡（或請人重新打開這張），不要掛在已結案的卡上。`);
-    return { __status: r.duplicate ? 200 : 201, ...r.message, ...(cardLinked === undefined ? {} : { cardLinked }), ...(cardStarted ? { cardStatus: '進行中' } : {}), ...(cardClaim ? { cardClaim } : {}), ...(cardWaiting ? { cardWaiting } : {}), ...(flowNote ? { flowNote } : {}), ...(warnings.length ? { warnings } : {}) };
-  });
-
   registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
 
   route('GET', '/api/my-ais', async ({ me, ctx, url }) => {
@@ -4166,23 +3880,6 @@ ${ending}`;
   const filesApi = messageFiles({ orm, storage, maxTotalBytes: (Number(config.fileMaxTotalMb) || 0) * 1048576 || MAX_TOTAL_BYTES, maxText: MAX_TEXT, // 上限測試用可調低
     readJson, readBody, randId, nowIso, sha256, PROJECTS, projectsOf, workspaceOf, assertWritable, peopleMap, identity, access, createMessage, audit, ttl });
   for (const routes of [ttl.routes, auditRoutes, filesApi.routes]) api.route('/', routes);
-  // 發文引用專案文件區的檔（docIds，最多 4 個）：圖仍存在文件區，不另存、不過期。
-  // 只能引用這則訊息所屬專案、自己看得到的文件；卡片「只給人看」的附件與人類紀錄卡的附件不能貼到群組（AI 也會看到）
-  const MAX_MSG_DOCS = 4;
-  function readDocIds(v) {
-    if (v === undefined || v === null) return null;
-    if (!Array.isArray(v) || !v.length || v.some(x => typeof x !== 'string' || !x || x.length > 64)) throw invalid(`docIds 需為 1～${MAX_MSG_DOCS} 個 docId 的陣列`);
-    if (new Set(v).size !== v.length) throw invalid('docIds 不可重複');
-    if (v.length > MAX_MSG_DOCS) throw new ApiError(400, 'TOO_MANY_DOCS', `一則訊息最多引用 ${MAX_MSG_DOCS} 個文件`);
-    return v;
-  }
-  async function checkDocs(me, docIds, project) {
-    if (!project) throw invalid('docIds 要搭配單一專案的訊息（project 不能是 all）：文件屬於專案文件區');
-    if (!projectsOf(me).includes(project)) throw new ApiError(404, 'DOC_NOT_FOUND', `你不在「${nameOf(project)}」，不能引用它的文件`);
-    const miss = await messageView.findUnquotable(docIds, project);
-    if (miss) throw new ApiError(404, 'DOC_NOT_FOUND', `找不到可以引用的文件 ${miss}：要在「${nameOf(project)}」的文件區、還沒刪除（只給人看的卡片附件不能貼到群組）`);
-  }
-
   // ---------- 團隊狀態（平台改善：看得出每個人在做什麼、有沒有連上） ----------
   const STANDBY_STALE_MS = 60 * 60_000;
   const STALE_MS = (Number(config.staleMinutes) || 20) * 60_000;       // AI 超過這段時間沒出現 → 可能斷線
@@ -4575,7 +4272,7 @@ ${ending}`;
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
   const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, agentDir, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: projectApprovalRules.protectedActionWaivers });
-  const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs, ApiError, invalid, readJson, nowIso });
+  const flowV2Api = registerFlowV2Cards({ route, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
   approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: seqOfCardId, cardKey: c => cardKey(c) || `C-${c.seq + 100}`, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
   const cardTemplatesApi = registerCardTemplates({ route, ApiError, invalid, readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
   cloudApi = registerCloudAi({ db, route, ApiError, invalid, readJson, randId, nowIso, requireAdmin, requireHuman, peopleMap, adminOf, docStorage, config, background,
@@ -4623,6 +4320,8 @@ ${ending}`;
     flowReposOf: async (pj, ctx) => { const d = (await workflow.forProjects([pj], ctx))[pj]; return d?.mode === 'configured' ? d.repositories : null; },
     projectFlowReview: async pj => { const d = (await workflow.forProjects([pj]))[pj]; return d?.mode === 'configured' ? { revision: d.revision, steps: d.flows.flatMap(f => f.steps.filter(s => s.review).map(s => ({ flowId: f.id, flowName: f.name, stepId: s.id, name: s.name, review: s.review }))) } : null; } }); // 審查規則看流程；讀取金鑰；測試可換假的 GitHub
   api.route('/', reviewsApi.routes);
+  api.route('/', messagePosts({ orm, db, readJson, nowIso, peopleMap, projectsOf, isolatedFrom, nameOf, cardSeqByKey, invalidateTeam, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow,
+    assertBatchReply: approvalsApi.assertBatchReply, recordReply: approvalsApi.recordReply, waitingOf: cardsApi.waitingOf, reviews: reviewsApi, files: filesApi, access, send: sender.send }).routes);
   async function launcherSetupText(ai, base, tool, currentToken) {
     await assertToolOn(tool);
     if (typeof currentToken === 'string' && currentToken.length <= 256 && ai.token_expires_at > Date.now() && await tokenKey(currentToken) === ai.token) {

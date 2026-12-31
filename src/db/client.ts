@@ -2,6 +2,7 @@
 import { sql, type Column, type GetColumnData } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { Statement } from "../api.ts";
 
 // transaction 不開放：請求本身就是交易（src/request-transaction.js），Drizzle 自己的 BEGIN／COMMIT 會提早提交它
 const METHODS = [
@@ -35,3 +36,11 @@ export const anyOf = <Of extends Column>(
   column: Of,
   values: GetColumnData<Of, "raw">[],
 ) => sql<boolean>`${column} = ANY(${sql.param(values)})`;
+
+/** 放進 db.batch 用：幾句要一起成功或一起不算，而且可能不在請求的交易裡（讀卡片時流程順便發的通知） */
+export function asStatement(query: {
+  toSQL(): { sql: string; params: unknown[] };
+}): Statement {
+  const { sql: text, params } = query.toSQL();
+  return [{ text }, params];
+}

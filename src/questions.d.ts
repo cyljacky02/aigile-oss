@@ -7,3 +7,5 @@ export interface Question {
 }
 export function parseQuestions(text: string): Question[];
 export function normalizeOptions(text: string): string;
+/** [需確認] 的選項沒有變成按鈕時的提醒 */
+export function optionWarnings(text: string): string[];
