@@ -104,7 +104,7 @@ try {
   };
   const members = async () => (await call2(boss.token, '/api/participants')).body;
   await members();
-  const h4 = hold('INSERT INTO participants');
+  const h4 = hold('insert into "participants"');
   const creating = call2(boss.token, '/api/my-ais', 'POST', { projects: ['預設專案'], roleKey: 'PG', role: '程式開發', name: '第二位助手', duties: 'x', style: 'x', autonomy: 'x', mustConfirm: 'x', handoff: 'x' });
   await Promise.race([h4.hit, creating.then(r => { throw new Error('沒卡到：' + r.status + JSON.stringify(r.body).slice(0, 300)); })]);
   await members(); // 這時資料庫還沒有第二位助手
