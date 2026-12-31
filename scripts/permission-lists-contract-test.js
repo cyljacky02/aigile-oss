@@ -117,5 +117,8 @@ try {
   await put('read_only', {}); await put('project_leaders', {}); await put('project_roles', {});
   // 角色太長、有換行
   for (const title of ['12345678901', 'a\nb', 5, null, '  ']) await call(boss, '/api/members/matrix', 'PUT', { changes: [{ id: lead.id, projectRoles: { [A]: title } }] }); await saved('titles'); outcomes('INVALID_REQUEST×2 ok×3');
+  // 其他工作區的跨專案角色：離開、停用的人不算
+  await kit.signIn(boss); const { id: team } = await ok(boss, '/api/workspaces', 'POST', { name: 'Team' }), inTeam = { ...boss, headers: { 'x-aigile-workspace': team } }, crossIn = async () => (await ok(inTeam, '/api/projects')).crossRoleIds.map(id => byId[id]).toSorted(); await db.run("INSERT INTO workspace_members (workspace_id, participant_id, role) VALUES (?, ?, 'member'), (?, ?, 'member')", team, amy.id, team, lead.id); await put(`workspace_cross:${team}:${amy.id}`, '1'); await put(`workspace_cross:${team}:${lead.id}`, '1'); await put(`workspace_cross:other:${ben.id}`, '1');
+  assert.deepEqual(await crossIn(), ['Amy', 'Lead']); await db.run("UPDATE workspace_members SET role = 'removed' WHERE participant_id = ?", amy.id); assert.deepEqual(await crossIn(), ['Lead']); await db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", lead.id); assert.deepEqual(await crossIn(), []);
   console.log('permission-lists-contract-test：全部通過');
 } finally { await kit.close(); }

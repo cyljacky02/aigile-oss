@@ -37,9 +37,13 @@ import { adminNotices } from './admin-notices.ts';
 import { projectLifecycle } from './project-lifecycle.ts';
 import { firstProject } from './first-project.ts';
 import { cardNumbers } from './card-numbers.ts';
+import { cardWriteRules } from './card-write-rules.ts';
+import { backupAccess } from './backup-access.ts';
+import { schedule } from './schedule.ts';
 import { crossRoles, workspaceCrossKey } from './cross-roles.ts';
 import { inviteAccess } from './invite-access.ts';
-import { permissionLists } from './permission-lists.ts';
+import { permissionLists, readSetting } from './permission-lists.ts';
+import { saveSetting } from './app-settings.ts';
 import { readOnlyRules } from './read-only.ts';
 import { changeTracker } from './change-tracker.ts';
 import { projectNames } from './project-names.ts';
@@ -494,14 +498,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const { leaders: { load: loadLeaders }, readOnly: { load: loadReadOnly }, roles: { load: loadProjectRoles }, roleNamesIn } = lists;
   const readOnly = readOnlyRules({ lists, PROJECTS, nameOf, projectsOf, seesAll: inherits, assertVisible: (me, id) => { const row = projectsCache.find(id); if (row) requireDiscoverable(row, me); } });
   const { isIn: roIn, assertWritable } = readOnly;
-  async function workspaceCrossIds(workspace) {
-    const rows = await db.all(`SELECT m.participant_id FROM workspace_members m
-      JOIN participants p ON p.id = m.participant_id
-      JOIN app_settings s ON s.key = (? || m.participant_id)
-      WHERE m.workspace_id = ? AND m.role <> 'removed' AND p.status = 'active' AND p.kind = 'human'`,
-    workspaceCrossKey(workspace, ''), workspace);
-    return new Set(rows.map(row => row.participant_id));
-  }
   const crossProjects = workspace => projectsCache.rows().filter(row => workspaceOf(row) === workspace && !row.archived && row.visibility !== 'private').map(row => row.id);
   function readRole(v) {
     const s = String(v ?? '').trim();
@@ -514,11 +510,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const projEvent = (projectId, actorId, text, at) => ['INSERT INTO project_events (project_id, at, actor_id, text) VALUES (?,?,?,?)', [projectId, at, actorId, text]];
 
   // ---------- 專案程式庫連結（repo:<專案id>）與 AI 長期授權（grants:<AI id>），都存在 app_settings ----------
-  const setJson = (key, v) => db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
+  const setJson = async (key, value) => { await saveSetting(orm, key, JSON.stringify(value)); };
   let themeAi = null;
   async function getJson(key) {
-    const r = await db.get('SELECT value FROM app_settings WHERE key = ?', key).catch(() => null);
-    try { return r ? JSON.parse(r.value) : null; } catch { return null; }
+    try { return JSON.parse((await readSetting(orm, key)) ?? 'null'); } catch { return null; } // 壞掉的當沒設定
   }
 
   const memberRole = (person, project) => roIn(person, project) ? 'viewer'
@@ -549,7 +544,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const projectsApi = projectSettings({ orm, readJson, nowIso, setJson, requireHuman, requireAdmin, requireAdminOrLeader, openToManage: (ctx, me, id) => projectAccess(ctx, me, id, true), openForLead, canManage: canManageProject,
     loadProjects, invalidateProjects, rows: projectsCache.rows, PROJECTS, codeOf: id => projectsCache.codes().current[id], peopleMap, workspaceOf, projectsOf, listOf, joinedList, seesAll: inherits,
     loadAccess: async () => { const [, leaders, viewers] = await Promise.all([loadCrossRoles(), loadLeaders(), loadReadOnly()]); return { leaders, readOnly: viewers }; }, adminsOf,
-    crossRoleIds: async (people, workspace) => (workspace === 'default' ? [...people.values()].filter(p => crossRole(p) && workspaceOf(p) === workspace && !p.workspace_removed_at).map(p => p.id) : [...await workspaceCrossIds(workspace)]),
+    crossRoleIds: async (people, workspace) => (workspace === 'default' ? [...people.values()].filter(p => crossRole(p) && workspaceOf(p) === workspace && !p.workspace_removed_at).map(p => p.id) : await crossApi.idsIn(workspace)),
     readRoles: () => roleDefsMap(), loadPersonRoles: () => loadProjectRoles(), readJoinSettings: () => joinApi.joinSettings(), names: namesApi, repositories: reposApi });
   for (const { routes } of [namesApi, reposApi, projectsApi]) api.route('/', routes);
   // ---------- 自己的資料、群組設定、AI 工具開關 ----------
@@ -575,7 +570,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     requireDiscoverable, canDiscover: projectDiscoverable, loadProjects: () => loadProjects(true), invalidateProjects, invalidatePeople, rows: projectsCache.rows, peopleMap, workspaceOf, listOf, joinedList,
     crossMembers: async workspace => {
       await loadCrossRoles();
-      const scoped = workspace === 'default' ? null : await workspaceCrossIds(workspace);
+      const scoped = workspace === 'default' ? null : new Set(await crossApi.idsIn(workspace));
       return p => (scoped ? scoped.has(p.id) : workspaceOf(p) === workspace && !p.workspace_removed_at && crossRole(p));
     },
     readLeaders: () => loadLeaders(true), forgetLeaders: lists.leaders.forget, names: namesApi, saveAll: saveProject, writes, policy: policyApi, noticesFor, purgeNow: purgeApi.purgeNow,
@@ -711,38 +706,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     isPlatformAdmin: platformAdmin, requireReauth: login.requireReauth, tokenKey, newToken, nowIso, auditEvent: writes.event, auditRecord: writes.record,
     invalidatePeople, dropPerson: id => live?.dropPerson?.(id), newCode, randId, validateName: readPersonName, together: writes.together, assertEvent });
   api.route('/', projectTemplates({ orm, readJson, requireHuman, requireAdmin, workspaceOf, canManage: me => workspaceAdmin(me) || platformAdmin(me), randId, nowIso }));
-  // 卡號的每一種寫法，都跟讀卡片時認得一樣。專案卡號找不到就 404
-  async function guardedSeq(id) {
-    if (!id) return null;
-    const seq = await numbers.seqOf(id);
-    if (seq === null && /^[A-Za-z]{2,5}-\d+$/.test(id)) throw new ApiError(404, 'NOT_FOUND', `找不到卡片 ${id}`);
-    return seq;
-  }
-  // 卡片的 API 都先過這關
-  async function guardCardRequest(c) {
-    const seq = await guardedSeq(c.req.param('id')), { path, method, raw } = c.req;
-    if (method !== 'GET') await cardGuard(path.startsWith('/api/cards/') ? '/api/cards/:id' : path, { me: c.get('me'), req: raw, seq });
-  }
-  async function cardGuard(path, { me, req, seq }) {
-    await loadReadOnly();
-    const body = req ? await readJson(req.clone()).catch(() => ({})) : {}; // 也受大小上限
-    await secretsApi.assertNone(JSON.stringify(body)); // 卡片各欄位、交接說明、紀錄都不能含接入連結或 Token
-    let pj = null;
-    if (path.startsWith('/api/cards/:id')) {
-      const c = Number.isSafeInteger(seq) ? await db.get('SELECT project FROM cards WHERE seq = ?', seq) : null;
-      if (!c) return; // 找不到卡交給原本的路由回 404
-      pj = c.project;
-    } else if (path === '/api/cards') pj = PROJECTS.includes(body.project) ? body.project : (projectsOf.joined(me).length === 1 ? projectsOf.joined(me)[0] : null);
-    else if (PROJECTS.includes(body.project)) pj = body.project;
-    await assertWritable(me, pj);
-    if (body.project && body.project !== pj && PROJECTS.includes(body.project)) await assertWritable(me, body.project);
-    if (!pj) return;
-    const people = await peopleMap({});
-    for (const k of ['ownerId', 'toId', 'deciderId']) {
-      const p = body[k] && people.get(String(body[k]));
-      if (p && roIn(p, pj)) throw new ApiError(400, 'READ_ONLY_MEMBER', `${p.name} 在「${nameOf(pj)}」是唯讀，不能當負責人、交接對象或決策者。`);
-    }
-  }
+  const guardCardRequest = cardWriteRules({ orm, readJson, numbers, assertNoSecret: secretsApi.assertNone, assertWritable, isReadOnlyIn: roIn, peopleMap, PROJECTS, joinedProjects: projectsOf.joined, nameOf });
   const joinApi = joinRequests({ orm, db, readJson, randId, nowIso, requireHuman, requireDiscoverable, workspaceAdmin, platformAdmin, adminOf, peopleMap, projectsOf, PROJECTS,
     projectRows: projectsCache.rows, loadProjects, nameOf, workspaceOf, loadLeaders, loadReadOnly, loadProjectRoles, saveProjectRoles: lists.saveRoles, readRole, applyMembership: membershipApi.change, projEvent, invalidatePeople,
     liveTo: (ids, type, data) => live?.toPeople(ids, type, data) });
@@ -767,15 +731,10 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const skillsApi = skillLibrary({ orm, readJson, randId, nowIso, sha256, peopleMap, projectsOf, PROJECTS, nameOf, loadLeaders, adminOf, assertNoSecret: secretsApi.assertNone, writeDm, myAi: ais.find, requireHuman, assertWritable, loadReadOnly, roIn, setupSha: SETUP_SHA256, roleDefsMap, storage,
     workspaceOf, workspaceAdmin, canDiscover: (me, pj) => projectDiscoverable(projectsCache.find(pj), me) });
   api.route('/', skillsApi.routes);
+  const assertWholeSite = backupAccess({ orm, isPlatformAdmin: platformAdmin, accessList: listOf });
   const backup = registerBackup({ route, db, ApiError, invalid, readJson, readBody, randId, nowIso, requireAdmin: async (ctx, me, what) => {
     await requireAdmin(ctx, me, what);
-    const scopes = new Set(['default', ...(platformAdmin(me) ? (await db.all('SELECT workspace_id FROM workspace_members WHERE participant_id = ? AND role = ?', me.id, 'admin')).map(row => row.workspace_id) : [])]);
-    const holds = await db.all('SELECT id FROM workspaces');
-    const projects = await db.all('SELECT id, workspace_id, visibility FROM projects WHERE purged_at IS NULL');
-    if (holds.some(row => !scopes.has(row.id))
-      || projects.some(row => !scopes.has(workspaceOf(row)) || (row.visibility === 'private' && !listOf(me).includes(row.id)))) {
-      throw new ApiError(403, 'BACKUP_SCOPE', '備份與匯入需要所有工作區的管理權與私人專案的明確存取權');
-    }
+    await assertWholeSite(me);
   }, requireHuman, peopleMap, adminOf, storage, docStorage, rawDocStorage,
     afterRestore: async () => {
       invalidatePeople();
@@ -886,12 +845,6 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   // 對外：處理 /api/*；base 為對外網址（例如 https://team.example.com）
   handle.cleanupExpired = filesApi.cleanExpired;
   handle.flushBells = flushBells; // 測試等門鈴送完
-  // 排程每 10 分鐘跑；只在台灣 03:00 那次做
-  async function autoAckPending(force = false) {
-    const now = new Date();
-    return force || (now.getUTCHours() === 19 && now.getUTCMinutes() < 10) ? notificationsApi.ackStale() : 0;
-  }
-  handle.autoAckPending = autoAckPending;
   handle.flushBackground = async () => { while (bgPending.size) await Promise.allSettled([...bgPending]); }; // 測試等背景抽字做完
   // 排程工作：清除過期文件
   handle.pageHtml = page.render;
@@ -905,33 +858,15 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   });
   handle.accessShadowReport = async () => accessShadow?.stats ?? null; // 測試與維運讀取
   handle.refreshDirectory = directoryAccess.refresh;
-  // 讀取成本（PLAT-635）：排程每 10 分鐘跑，但「掃整個專案的卡」的重工作（流程逾時／問答提醒、自動封存）
-  // 全站共用上次執行時間（app_settings 1 列），預設每小時才做一次。逾時最短 4 小時、封存 7 天，晚到不到 1 小時沒差。
-  // 伺服器啟動那一次（force）一定做；設 SCHEDULE_HEAVY_MS=0 就每次都做（測試用）
-  const HEAVY_EVERY_MS = config.scheduleHeavyMs !== undefined && config.scheduleHeavyMs !== '' ? Number(config.scheduleHeavyMs) : 3600_000;
-  async function heavyDue(name, force) {
-    if (!(HEAVY_EVERY_MS > 0)) return true;
-    const now = Date.now();
-    const r = await db.run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(app_settings.value AS BIGINT) <= ?', 'sched_at:' + name, String(now), now - HEAVY_EVERY_MS).catch(() => ({ changes: 1 }));
-    return force || !!r.changes;
-  }
-  handle.runScheduled = async ({ force = false } = {}) => {
-    const generation = await restoreWrites.snapshot();
-    if (await backup.restoring()) return { skipped: 'restore-in-progress' };
-    return restoreWrites.run(generation, async () => {
-      const includeSecondary = await secondaryWritesReady();
-      const flowRemind = await heavyDue('flow-remind', force), archive = await heavyDue('archive', force);
-      const step = transactions.run; // 每一項各自一個交易，中間讓別人寫入
-      const quiet = (name, work) => step(work).catch(e => { console.error(`${name} failed:`, e.message); return 0; });
-      return { projectsPurged: await step(() => purgeApi.purgeExpired(includeSecondary)), messagesPurged: await step(() => recoveryApi.purgeExpired(includeSecondary, withWorkspaceWrite)), filesCleaned: await step(filesApi.cleanExpired), cardsArchived: archive ? await step(() => cardsApi.archive()) : 0,
-    proposalsExpired: await avatarsApi.expireProposals().catch(() => 0),
-    pendingAutoAcked: await step(autoAckPending).catch(() => 0),
-    flowTimeouts: !flowRemind ? 0 : await quiet('flow timeouts', () => flowV2Api.remindTimeouts()),
-    flowRuns: await quiet('flow runs', () => flowExt.tick()),
-    flowQa: !flowRemind ? 0 : await quiet('flow qa', () => flowV2Api.remindQa()),
-    cloudSteps: await quiet('cloud drain', () => cloudApi.drain({ maxSteps: 3 })) }; // 卡住或排定重試的雲端 AI
-    });
-  };
+  const scheduled = schedule({ orm, heavyEvery: config.scheduleHeavyMs, inTransaction: transactions.run, isSecondaryReady: secondaryWritesReady,
+    restore: { current: () => backup.restoring(), snapshot: restoreWrites.snapshot, guard: restoreWrites.run },
+    jobs: {
+      purgeProjects: purgeApi.purgeExpired, purgeMessages: includeSecondary => recoveryApi.purgeExpired(includeSecondary, withWorkspaceWrite), cleanFiles: filesApi.cleanExpired,
+      archiveCards: () => cardsApi.archive(), expireProposals: () => avatarsApi.expireProposals(), ackStale: () => notificationsApi.ackStale(),
+      remindTimeouts: () => flowV2Api.remindTimeouts(), runFlows: () => flowExt.tick(), remindQuestions: () => flowV2Api.remindQa(), runCloudAis: () => cloudApi.drain({ maxSteps: 3 }),
+    } });
+  handle.runScheduled = scheduled.run;
+  handle.autoAckPending = scheduled.ackStale;
   return handle;
 
   function handle(req, base) {

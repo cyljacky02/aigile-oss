@@ -1,9 +1,9 @@
 // 跨專案角色：固定屬於所有專案的人，由管理員在「成員與權限」開關
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { Person } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import type { Orm } from "./db/client.ts";
-import { participants } from "./db/schema.ts";
+import { app_settings, participants, workspace_members } from "./db/schema.ts";
 import type { CrossRoles } from "./membership.ts";
 import {
   type Changes,
@@ -81,8 +81,28 @@ export function crossRoles({
     },
     changes,
   );
+  /** 其他工作區：在那裡有跨專案角色、還沒離開的人 */
+  async function idsIn(workspace: string) {
+    const { participant_id } = workspace_members;
+    const key = sql`${workspaceCrossKey(workspace, "")}::text || ${participant_id}`;
+    const rows = await orm
+      .select({ id: participant_id })
+      .from(workspace_members)
+      .innerJoin(participants, eq(participants.id, participant_id))
+      .innerJoin(app_settings, eq(app_settings.key, key))
+      .where(
+        and(
+          eq(workspace_members.workspace_id, workspace),
+          ne(workspace_members.role, "removed"),
+          eq(participants.status, "active"),
+          eq(participants.kind, "human"),
+        ),
+      );
+    return rows.map(({ id }) => id);
+  }
   return {
     load: list.load,
+    idsIn,
     forget: list.forget,
     /** cross：還沒存的名單；沒有就用目前的 */
     has: ({ id, status, kind }: Person, cross = list.now()) =>

@@ -8,7 +8,7 @@ const code = ({ status, body }) => (status < 300 ? 'ok' : `${status} ${body.erro
 const refresh = () => db.run("UPDATE app_settings SET value = value || 'x' WHERE key IN ('people_ver', 'projects_ver')").then(() => new Promise(done => setTimeout(done, 5)));
 
 try {
-  const boss = await kit.signIn(await person('Boss', [A, B])), amy = await person('Amy', [A, B]), reader = await person('Reader', [A, B]), single = await person('Single', [B]), onlyA = await person('OnlyA', [A]), bot = await ai(reader, 'Bot', [A, B]), nobody = await person('Nobody', []);
+  const boss = await kit.signIn(await person('Boss', [A, B])), amy = await person('Amy', [A, B]), reader = await person('Reader', [A, B]), single = await person('Single', [B]), onlyA = await person('OnlyA', [A]), bot = await ai(reader, 'Bot', [A, B]), onlyB = await person('OnlyB', [B]), nobody = await person('Nobody', []);
   await ok(boss, '/api/members/matrix', 'PUT', { changes: [{ id: reader.id, readOnlyIn: [B] }, { id: single.id, readOnlyIn: [B] }] });
   let n = 0; const create = (who, body) => call(who, '/api/cards', 'POST', { requestId: `r${++n}`, title: 'x', ...body }).then(code);
 
@@ -19,6 +19,7 @@ try {
   // 負責人、決策者是唯讀的人；別的專案的唯讀不算
   assert.deepEqual([await create(boss, { project: B, ownerId: reader.id }), await create(boss, { project: B, ownerId: bot.id }), await create(boss, { project: A, ownerId: reader.id }), await create(boss, { project: B, type: '決策', question: 'q', options: ['a', 'b'], deciderId: reader.id }), await create(boss, { project: B, toId: reader.id })], ['400 READ_ONLY_MEMBER', '400 READ_ONLY_MEMBER', 'ok', '400 READ_ONLY_MEMBER', '400 READ_ONLY_MEMBER']);
   const refused = await call(boss, '/api/cards', 'POST', { requestId: 'm', title: 'x', project: B, ownerId: reader.id }); assert.equal(refused.body.error.message, `Reader 在「${B}」是唯讀，不能當負責人、交接對象或決策者。`);
+  assert.equal(await create(onlyB, { ownerId: reader.id }), '400 READ_ONLY_MEMBER', '沒寫專案，但他只在一個');
   // 密鑰：哪個欄位、多深都要找到，而且比唯讀先說
   assert.deepEqual([await create(amy, { project: A, title: SECRET }), await create(amy, { project: A, extra: { deep: [SECRET] } }), await create(reader, { project: B, title: SECRET })], ['400 SECRET_IN_TEXT', '400 SECRET_IN_TEXT', '400 SECRET_IN_TEXT']);
 
@@ -26,11 +27,15 @@ try {
   const cardIn = async project => { const { cardId } = await ok(boss, '/api/cards', 'POST', { requestId: `c${++n}`, title: 'Card', project }); return cardId; }, a = await cardIn(A), b = await cardIn(B), versionOf = async id => (await ok(boss, `/api/cards/${id}`)).version, edit = async (who, id, body) => code(await call(who, `/api/cards/${id}`, 'PATCH', { version: await versionOf(id), ...body }));
   assert.deepEqual([await edit(reader, a, { title: 'New' }), await edit(reader, b, { title: 'New' }), await edit(bot, b, { title: 'New' })], ['ok', '403 READ_ONLY', '403 READ_ONLY'], '看卡片在哪個專案'); assert.deepEqual([await edit(reader, a, { project: B }), await edit(reader, b, { project: A })], ['403 READ_ONLY', '403 READ_ONLY'], '搬進、搬出唯讀的專案'); assert.equal(await edit(reader, b, { title: 'New', project: A }), '403 READ_ONLY', '不能靠內容裡的專案繞過');
   assert.deepEqual([await edit(boss, b, { ownerId: reader.id }), await edit(boss, a, { ownerId: reader.id }), await edit(amy, a, { title: SECRET })], ['400 READ_ONLY_MEMBER', 'ok', '400 SECRET_IN_TEXT']);
+  assert.equal(code(await call(reader, `/api/cards/${b}`)), 'ok', '唯讀的人看得到');
+  const garbled = await kit.app(new Request(`http://localhost/api/cards/${b}`, { method: 'PATCH', headers: { authorization: `Bearer ${reader.token}`, 'content-type': 'application/json' }, body: '{' }), 'http://localhost'); assert.equal((await garbled.json()).error.code, 'READ_ONLY', '內容壞掉也先說唯讀');
   // 每一支寫入都經過
   const writes = [['POST', 'handover'], ['POST', 'takeover'], ['POST', 'reject'], ['POST', 'verify'], ['POST', 'notes'], ['POST', 'messages'], ['PUT', 'board-status'], ['PUT', 'board-order'], ['POST', 'decide'], ['POST', 'defer'], ['POST', 'resume'], ['POST', 'parent-prompt'], ['PUT', 'release'], ['POST', 'release-group']]; for (const [method, action] of writes) assert.deepEqual([code(await call(reader, `/api/cards/${b}/${action}`, method, {})), code(await call(amy, `/api/cards/${b}/${action}`, method, { note: SECRET }))], ['403 READ_ONLY', '400 SECRET_IN_TEXT'], action);
   assert.equal(code(await call(boss, `/api/cards/${b}/handover`, 'POST', { toId: reader.id, version: await versionOf(b) })), '400 READ_ONLY_MEMBER');
   // 批次：這裡只查密鑰，唯讀由那支 API 逐張檢查
   const batch = async (who, id, more = {}) => { const reply = await call(who, '/api/cards/batch-parent', 'POST', { cards: [{ id }], parent: null, ...more }); return reply.body.results?.[0].error ?? code(reply); }; assert.deepEqual([await batch(reader, b), await batch(reader, a), await batch(reader, a, { project: B }), await batch(amy, a, { note: SECRET })], ['READ_ONLY', 'ok', 'ok', '400 SECRET_IN_TEXT']);
+  // 建議也過這關：看內容寫的專案；沒寫的話，在任何專案唯讀都不行
+  const suggest = (who, body) => call(who, '/api/suggestions', 'POST', { requestId: `s${++n}`, kind: 'create', title: 'x', why: 'y', ...body }).then(code); const suggested = [await suggest(reader, { project: A }), await suggest(reader, { project: B }), await suggest(reader, {}), await suggest(onlyA, {}), await suggest(boss, { project: B, ownerId: reader.id }), await suggest(amy, { project: A, why: SECRET })]; assert.deepEqual(suggested.slice(1, 3), ['403 READ_ONLY', '403 READ_ONLY']); assert.deepEqual(suggested.slice(4), ['400 READ_ONLY_MEMBER', '400 SECRET_IN_TEXT']); kit.note('suggestions', suggested); assert.equal(await suggest(onlyB, { ownerId: reader.id }), '400 INVALID_REQUEST', '建議不猜專案');
   // 找不到的卡片：專案卡號先說找不到；其他寫法交給後面。讀取也要找得到
   const missing = {}; for (const id of [a.replace(/\d+$/, '9999'), 'C-9999', 'nope', 'ZZZZ-1', '0', '-1']) missing[id] = [code(await call(reader, `/api/cards/${id}`)), code(await call(reader, `/api/cards/${id}`, 'PATCH', { title: 'x' })), code(await call(reader, `/api/cards/${id}`, 'PATCH', { title: SECRET }))]; const gone = '404 NOT_FOUND', later = [gone, gone, '400 SECRET_IN_TEXT'], first = [gone, gone, gone]; assert.deepEqual(missing, { [a.replace(/\d+$/, '9999')]: first, 'C-9999': later, nope: later, 'ZZZZ-1': first, 0: later, '-1': later });
   // 內容壞掉：這關不擋，由各支 API 說
