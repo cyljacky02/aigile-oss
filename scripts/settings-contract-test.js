@@ -3,7 +3,7 @@
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('settings-contract', { peopleCheckMs: '1' });
-const { db, call, ok, fails, note, person, ai } = kit;
+const { db, call, ok, fails, note, outcomes, person, ai } = kit;
 const A = '預設專案', B = '第二專案';
 try {
   const admin = await person('Admin', [A, B]), amy = await person('Amy', [A]), ben = await person('Ben', [B]), viewer = await person('Viewer', [A]);
@@ -28,13 +28,13 @@ try {
   for (const who of [bot, viewer, null]) await prefs({ style: 'b' }, who);
   for (const body of [{}, { style: 'z' }, { style: null }, { onboard: null }, { onboard: [] }, { onboard: 'x' }, { onboard: { other: true } }, { onboard: { walked: false } }, { onboard: { dismissed: 1 } }, { onboard: { collapsed: 'x' } }, { style: 'z', onboard: [] }]) await prefs(body);
   for (const body of [{ style: 'b' }, { onboard: { collapsed: true } }, { onboard: { walked: true } }, { onboard: { walked: true, collapsed: false }, style: 'c' }, { onboard: {} }]) await prefs(body);
-  await saved('preferences');
+  await saved('preferences'); outcomes('ok×14 INVALID_TOKEN×2 INVALID_REQUEST×4 NAME_TAKEN INVALID_REQUEST ok×4 INVALID_REQUEST×4 FORBIDDEN INVALID_REQUEST ok×2 FORBIDDEN×2 NAME_TAKEN READ_ONLY ok FORBIDDEN READ_ONLY INVALID_TOKEN INVALID_REQUEST×11 ok×5');
   await ok(bot, '/api/me/runtime', 'POST', {});
   await ok(bot, '/api/messages', 'POST', { project: A, text: '[需確認] Ready?', requestId: 'ask', recipientIds: [amy.id], replyFrom: [amy.id] });
   await call(amy, '/api/me');
   const { items: [asked] } = await ok(amy, '/api/messages?limit=1');
   await ok(amy, '/api/messages', 'POST', { project: A, text: 'Yes', requestId: 'answer', replyToMessageId: asked.messageId });
-  await call(amy, '/api/me'); await call(amy, '/api/me'); await saved('all steps done');
+  await call(amy, '/api/me'); await call(amy, '/api/me'); await saved('all steps done'); outcomes('ok×7');
   await prefs({ onboard: { dismissed: true } }, ben); await call(ben, '/api/me');
   await prefs({ onboard: { dismissed: false } }, ben); await call(ben, '/api/me');
   for (const value of ['[]', 'broken', '{"style":"gone","onboard":{"walkedAt":"x"}}']) { await db.run('UPDATE app_settings SET value = ? WHERE key = ?', value, `prefs:${ben.id}`); await call(ben, '/api/me'); }
@@ -48,22 +48,23 @@ try {
   for (const name of [undefined, '', ' ', 'x'.repeat(31), 'a\nb', ' Team ', 'Team', 'Crew']) { await call(admin, '/api/group', 'PUT', { name }); await call(null, '/api/group'); }
   for (const body of [{}, { openJoin: 'x' }, { roomCode: 'abc' }, { roomCode: 'x'.repeat(65) }, { roomCode: 'a bcd' }, { name: '' }, { name: 'a\nb', openJoin: false }, { openJoin: false }, { openJoin: false }, { openJoin: true, roomCode: 'secret1', name: 'All' }, { roomCode: null }, { roomCode: 12345 }, { roomCode: '' }, { name: 'All' }]) await call(admin, '/api/group/settings', 'PUT', body);
   for (const limit of ['', '?limit=2', '?limit=0', '?limit=x', '?limit=999']) await call(admin, `/api/group/events${limit}`);
-  await saved('group');
+  await saved('group'); outcomes('ok×17 NOT_ADMIN×4 ok NOT_ADMIN ok READ_ONLY NOT_ADMIN×3 ok NOT_ADMIN ok NOT_ADMIN×4 FORBIDDEN NOT_ADMIN ok INVALID_TOKEN×6 ok NOT_ADMIN READ_ONLY NOT_ADMIN INVALID_TOKEN NOT_ADMIN READ_ONLY NOT_ADMIN INVALID_TOKEN NOT_ADMIN READ_ONLY NOT_ADMIN INVALID_TOKEN NOT_ADMIN READ_ONLY NOT_ADMIN INVALID_TOKEN NOT_ADMIN READ_ONLY NOT_ADMIN INVALID_TOKEN INVALID_REQUEST ok INVALID_REQUEST ok INVALID_REQUEST ok INVALID_REQUEST ok INVALID_REQUEST ok×8 INVALID_REQUEST×6 ok×12');
 
   // ---------- AI 工具 ----------
   for (const transport of [undefined, 'x', 'rest', 'mcp', 'rest']) await call(admin, '/api/ai-tools/transport', 'PUT', { transport });
   const { tools } = await ok(amy, '/api/ai-tools'), keys = tools.map(({ key }) => key);
   for (const off of [undefined, 'codex', [1], ['nope'], keys, [], ['codex'], ['codex', 'codex'], ['claude'], []]) await call(admin, '/api/ai-tools', 'PUT', { off });
   for (const value of ['broken', '{"off":"x"}', '{"off":["nope","codex","codex"]}', JSON.stringify({ off: keys })]) { await db.run("UPDATE app_settings SET value = ? WHERE key = 'ai_tools'", value); await call(amy, '/api/ai-tools'); }
-  await saved('tools');
+  await saved('tools'); outcomes('INVALID_REQUEST×2 ok×4 INVALID_REQUEST×4 LAST_TOOL ok×9');
 
   // ---------- 平台 ----------
   const platform = body => call(admin, '/api/platform/settings', 'PUT', body);
   for (const body of [{}, { fileTtlHours: 'x' }, { fileTtlHours: 0 }, { fileTtlHours: 48 }, { recoveryDays: 'x' }, { recoveryDays: 0 }, { recoveryDays: 14 }]) await platform(body);
   await kit.signIn(admin);
   for (const body of [{ recoveryDays: 14 }, { recoveryDays: 14, fileTtlHours: 'x' }, { recoveryDays: 30, fileTtlHours: 72 }, { fileTtlHours: 24 }, { recoveryDays: 9999 }]) await platform(body);
-  await call(admin, '/api/platform/settings'); await saved('platform');
+  await call(admin, '/api/platform/settings'); await saved('platform'); outcomes('INVALID_REQUEST×5 PASSWORD_REQUIRED×2 ok INVALID_REQUEST ok×2 INVALID_REQUEST ok');
   await fails(404, 'NOT_FOUND', admin, '/api/platform/nope');
+  outcomes('NOT_FOUND');
   console.log('settings-contract-test：全部通過');
 } finally {
   await kit.close();

@@ -72,7 +72,16 @@ export async function contractKit(name, config = {}) {
     await db.close?.();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  /** 上次之後每一次呼叫的結果：成功是 ok，失敗是錯誤代碼，連續一樣的寫成「代碼×次數」。舊程式刪掉之後，靠這個擋住權限改壞 */
+  let checked = 0;
+  function outcomes(expected) {
+    const codes = log.slice(checked).filter(entry => entry.url).map(({ status, result }) => (status < 300 ? 'ok' : result?.error?.code ?? String(status)));
+    checked = log.length;
+    const runs = [];
+    for (const code of codes) { if (runs.at(-1)?.code === code) runs.at(-1).n++; else runs.push({ code, n: 1 }); }
+    assert.equal(runs.map(({ code, n }) => (n > 1 ? `${code}×${n}` : code)).join(' '), expected);
+  }
   /** 把資料庫裡留下的東西也記進紀錄，一起比對 */
   const note = (what, value) => log.push(plain({ note: what, value }));
-  return { app, db, docs, call, ok, fails, note, person, signIn, ai, pushed: takePushed, online, runScheduled: () => app.runScheduled({ force: true }), close };
+  return { app, db, docs, call, ok, fails, note, outcomes, person, signIn, ai, pushed: takePushed, online, runScheduled: () => app.runScheduled({ force: true }), close };
 }
