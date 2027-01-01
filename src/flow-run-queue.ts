@@ -216,7 +216,7 @@ export function flowRunQueue({
     delete decision.range;
   }
 
-  /** approvals.js 每次算好流程就呼叫。結果直接補進 cardFlow 和 states */
+  /** flow-card-view.ts 每次算好流程就呼叫。結果直接補進 cardFlow 和 states */
   async function dispatch(
     card: Card,
     cardFlow: CardFlow,

@@ -6,7 +6,7 @@ import type {
   Seats,
   StepState,
 } from "./flow-card-types.ts";
-import { approvalActors, approvalSeats } from "./flow-delegation.js";
+import { approvalActors, approvalSeats } from "./flow-seats.ts";
 import { parseValue } from "./flow-progress.ts";
 import { descendants } from "./flow-rules.ts";
 import {

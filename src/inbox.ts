@@ -15,6 +15,7 @@ import type { cardList } from "./card-list.ts";
 import type { Card } from "./card-view.ts";
 import type { Orm } from "./db/client.ts";
 import { cards, decision_resolutions, messages } from "./db/schema.ts";
+import type { FlowWaiting } from "./flow-waiting.ts";
 import type { joinRequests } from "./join.ts";
 import type { MessageAccess } from "./message-access.ts";
 import { stateOf } from "./message-rules.ts";
@@ -47,11 +48,8 @@ interface Deps {
   cardSeqByKey(key: string): Promise<number | null>;
   /** 這支 API 在這個人目前的工作區有沒有開放 */
   isAvailable(me: Viewer, path: string): boolean;
-  /** 還沒搬的 API：流程的問題、逾時、代理 */
-  readLegacy(
-    path: string,
-    scope: { ctx: RequestScope; me: Viewer; req: Request },
-  ): Promise<{ items: object[] }>;
+  /** 流程裡等我回答、逾時、代理別人處理的 */
+  flows: Pick<FlowWaiting, "questions" | "overdue" | "delegated">;
   /** 卡片流程的步驟 */
   stepsOf(card: Card, ctx: RequestScope, me: Viewer): Promise<Step[]>;
   access: Pick<MessageAccess, "canSee">;
@@ -80,7 +78,7 @@ export function inbox({
   assertWritable,
   cardSeqByKey,
   isAvailable,
-  readLegacy,
+  flows,
   stepsOf,
   access,
   notifications,
@@ -135,11 +133,6 @@ export function inbox({
       work: () => Promise<Item[]>,
       isWanted = true,
     ) => (isHuman && isWanted && isAvailable(me, path) ? work() : []);
-    const legacy = (path: string) =>
-      forHuman(
-        path,
-        async () => (await readLegacy(path, { ctx, me, req })).items,
-      );
     const open = new URLSearchParams({
       limit: String(MAX_CARDS),
       status: "open",
@@ -162,9 +155,9 @@ export function inbox({
       isAvailable(me, "/api/cards")
         ? listCards(ctx, me, open).then(({ items }) => items)
         : [],
-      legacy("/api/flow-qa"),
-      legacy("/api/flow-v2/overdue"),
-      legacy("/api/flow-v2/delegated"),
+      forHuman("/api/flow-qa", () => flows.questions(ctx, me)),
+      forHuman("/api/flow-v2/overdue", () => flows.overdue(ctx, me)),
+      forHuman("/api/flow-v2/delegated", () => flows.delegated(ctx, me)),
       forHuman("/api/join-requests", () => joins.pendingRequests(ctx, me)),
       forHuman(
         "/api/skills",

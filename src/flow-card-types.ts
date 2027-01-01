@@ -2,6 +2,7 @@
 import type { Person } from "./api.ts";
 import type { card_step_events, card_steps } from "./db/schema.ts";
 import type { BackState, ConditionState } from "./flow-condition-types.ts";
+import type { TimeoutState } from "./flow-progress.ts";
 import type {
   AutoStep,
   DecisionOption,
@@ -67,11 +68,13 @@ export interface Handled {
   reason: string;
 }
 export interface Vote extends PersonRef {
-  at: string;
+  /** 從請示的回覆算的沒有 */
+  at?: string;
   /** 代理誰同意的 */
   onBehalf?: string;
   messageId?: string;
-  via?: "protect";
+  /** protect 是平台保護時同意的，card 是在卡片上按的 */
+  via?: "protect" | "card";
 }
 /** 可以按的位子：自己的，或代理別人的 */
 export interface Seat {
@@ -82,7 +85,7 @@ export interface Seat {
   from?: string | null;
   until?: string | null;
 }
-/** flow-delegation.js 的 approvalSeats：加上代理之後，誰能按、還差誰 */
+/** flow-seats.ts 的 approvalSeats：加上代理之後，誰能按、還差誰 */
 export interface Seats {
   eligible: PersonRef[];
   /** 看的人自己能按的 */
@@ -101,7 +104,44 @@ export type Delegations = Record<
   }
 >;
 
-// ---------- 先問問題、收件整理的狀態（flow-qa.js 算的） ----------
+// ---------- 先問問題、收件整理的狀態（flow-questions-state.ts 算的） ----------
+export interface Question {
+  id: string;
+  text: string;
+  why?: string;
+  options: string[];
+  /** 建議選第幾個，從 0 起 */
+  suggest?: number;
+  optional?: boolean;
+}
+export interface Answer {
+  id: string;
+  /** 選了第幾個，從 0 起 */
+  choice?: number;
+  text?: string;
+}
+/** 整理的重點；assumed 是沒人回答、先照建議假設的 */
+export interface Point {
+  text: string;
+  assumed?: boolean;
+}
+/** 請人看的一則：題目、整理的重點、收件草稿 */
+export interface TodoRound {
+  /** q_<事件編號> */
+  id: string;
+  kind: "ask" | "restate" | "draft";
+  round: number | null;
+  by: PersonRef;
+  at: string;
+  questions?: Question[];
+  /** 沒人回答，先照建議做 */
+  assumed?: boolean;
+  answers?: { by: PersonRef; at: string; items: Answer[] }[];
+  text?: string;
+  points?: Point[];
+  confirms?: { by: PersonRef; at: string; onBehalf?: string }[];
+  fixes?: Handled[];
+}
 export interface TodoState {
   id: string;
   type: "intake" | "ask";
@@ -113,16 +153,33 @@ export interface TodoState {
     | "confirming"
     | "escalated"
     | "done";
-  openId: string | null;
-  rounds: {
-    id: string;
-    answers?: { by: PersonRef }[];
-    confirms?: { by: PersonRef; onBehalf?: string }[];
-  }[];
   who?: PersonRef[];
+  noAnswer?: "wait" | "escalate" | "assume";
+  restate?: boolean;
+  /** 現在能確認的，含代理人 */
   confirmers: PersonRef[];
+  /** 要確認的本人 */
+  confirmOwners: string[];
+  confirmPending: PersonRef[];
+  /** 看的人自己能按的 */
+  choices: Seat[];
+  delegates?: Seat[];
+  mode: "any" | "all";
   maxRounds: number | null;
   roundsUsed: number;
+  /** 正在等人回答或確認的那一則 */
+  openId: string | null;
+  rounds: TodoRound[];
+  locked: LockedVersion | null;
+  /** 為什麼要負責人決定 */
+  escalated: string | null;
+  warning?: string;
+  canWrite: boolean;
+  canAsk: boolean;
+  canAnswer: boolean;
+  canConfirm: boolean;
+  canNewVersion: boolean;
+  canEscalate: boolean;
 }
 /** 鎖過的需求版本 */
 export interface LockedVersion {
@@ -132,7 +189,7 @@ export interface LockedVersion {
   at: string;
   by: PersonRef[];
   text?: string;
-  points?: object[];
+  points?: Point[];
   release?: { by: PersonRef; reason: string };
   void?: boolean;
 }
@@ -144,12 +201,25 @@ export interface Handoff {
   reason?: string;
   at?: string;
 }
+/** 給人看的：現在選的答案 */
+export interface ChosenView {
+  optionId: string;
+  label: string;
+  by: PersonRef;
+  at: string;
+  reason?: string;
+  ai?: boolean;
+  /** 平台照規則選的 */
+  rules?: boolean;
+  ruleIndex?: number;
+  ruleReason?: string;
+}
 export interface DecisionState {
   options: DecisionOption[];
   who: PersonRef[];
   choices: Seat[];
   delegates?: Seat[];
-  chosen: object | null;
+  chosen: ChosenView | null;
   suggestion: {
     optionId: string;
     label: string;
@@ -211,15 +281,18 @@ export interface AutoState {
   fail: Who;
   deciders: string[];
   canDecide: boolean;
-  // ---- 下面是 flow-ext.js、approvals.js 補的
+  // ---- 下面是 flow-outside.ts、flow-card-view.ts 補的
   launcher?: { name: string; online: boolean };
   lastError?: string;
   deciderNames?: Record<string, string>;
+  /** 給 AI 看時，result 改放這裡 */
+  detail?: string;
 }
 
 // ---------- 一步的狀態 ----------
-/** before 還不能開始、doing 做、choose 選、pass 等條件過、done 過了 */
-export type StepPhase = "before" | "doing" | "choose" | "pass" | "done";
+/** before 還不能開始、doing 做、choose 選、pass 等條件過、done 過了、skipped 隨母卡結案 */
+export type StepPhase =
+  "before" | "doing" | "choose" | "pass" | "done" | "skipped";
 /** flow-state.ts 算的一步。status：null 是照前面的步驟算 pending 或 ready */
 export interface StepState {
   status: "done" | "skipped" | "notRun" | "stuck" | "review" | null;
@@ -265,7 +338,7 @@ export interface SkillState {
   installed?: boolean;
   installedVersion?: number | null;
 }
-/** 卡片內容的一步（approvals.js 的 cardWorkflow）：設定、標記，再加上算好的狀態 */
+/** 卡片內容的一步（flow-card-view.ts）：設定、標記，再加上算好的狀態 */
 export interface CardStep extends Omit<
   Partial<StepState>,
   "status" | "decision" | "auto"
@@ -287,8 +360,10 @@ export interface CardStep extends Omit<
   decision?: DecisionState | null;
   auto?: AutoState | null;
   skills?: SkillState[];
-  /** 現在指定給誰（flow-assign.js） */
+  /** 現在指定給誰（flow-turns.ts） */
   doer?: PersonRef & { how?: string; by?: PersonRef };
+  /** 有設逾時、正在走的才有 */
+  timeout?: TimeoutState;
   canAssign?: boolean;
 }
 

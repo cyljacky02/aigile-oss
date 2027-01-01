@@ -152,7 +152,7 @@ export interface ApproveState extends GatedState, Seats {
   waived?: boolean;
   note?: string;
 }
-/** 平台保護的同意，approvals.js 算的；eligible 是成員 id */
+/** 平台保護的同意，flow-card-approval.ts 算的；eligible 是成員 id */
 export interface Protection {
   have: number;
   need: number;

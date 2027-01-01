@@ -63,7 +63,7 @@ interface Content {
 interface Review {
   state: string;
   roundId: string | null;
-  repo?: string;
+  repo?: string | null;
   version?: string;
   passed?: { by?: { participantId: string } };
   reviewers?: { participantId: string; result: string | null }[];
@@ -74,7 +74,7 @@ interface AskedItem {
   repo?: string;
   sha?: string;
 }
-type Scope = RequestScope | undefined;
+type Scope = Partial<RequestScope> | undefined;
 
 interface Deps {
   orm: Orm;
@@ -673,7 +673,7 @@ export function releaseBatches({
       return c.json({ repo, fromSha, toSha, reason });
     });
 
-  // ---------- approvals.js、flow-v2-cards.js 用 ----------
+  // ---------- 卡片流程用（flow-card-load.ts 等） ----------
   /** 卡片流程要顯示的例外和所在的批次；已經查過的審查和例外可以傳進來 */
   async function workflowMetadata(
     card: Card,

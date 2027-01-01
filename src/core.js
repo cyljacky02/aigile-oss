@@ -9,11 +9,8 @@ import { flowSettings } from './flow-settings.ts';
 import { startLine } from './start-line.js';
 import { forceStop } from './force-stop.ts';
 import { projectApprovalRules } from './project-approval-rules.ts';
-import { registerApprovals } from './approvals.js';
-import { registerFlowAssign } from './flow-assign.js';
-import { registerFlowV2Cards } from './flow-v2-cards.js';
-import { registerFlowDelegation } from './flow-delegation.js';
-import { registerFlowStage } from './flow-stage.js';
+import { flowCards } from './flow-cards.ts';
+import { flowDelegation } from './flow-delegation.ts';
 import { flowAi } from './flow-ai.ts';
 import { releaseBatches as openReleaseBatches } from './release-batches.ts';
 // Aigile-Switch 核心：API 處理（Web 標準 Request → Response），由 server.js 接上 HTTP。
@@ -345,7 +342,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     mustConfirm: p.must_confirm, handoff: p.handoff,
   });
 
-  const messageView = messageViews({ orm, peopleMap, identity, approvalsFor: (ctx, rows) => approvalsApi.forMessages(ctx, rows) });
+  const messageView = messageViews({ orm, peopleMap, identity, approvalsFor: (ctx, rows) => flowCardsApi.forMessages(ctx, rows) });
 
   // ---------- 驗證與限流 ----------
   const sessionsApi = sessions({ orm, sha256, tokenKey, invalidatePeople });
@@ -421,7 +418,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const api = new Hono({ getPath: (_, { env }) => env.url.pathname }); // 照原始路徑比對；Hono 預設會先解碼
   api.onError(error => { throw error; }); // 往外丟給 handleInner 統一回應。在這裡轉成 Response 的話，關卡會把失敗的寫入當成功
   api.notFound(() => { throw new ApiError(404, 'NOT_FOUND', '找不到此 API'); });
-  api.use(gate({ orm, optionsOf: (key, isRead) => jsRoutes.get(key) ?? { open: openRoutes.includes(key), queued: isRead ? QUEUED_READS.includes(key) : !HEARTBEATS.includes(key) }, transactions, assertKnown: assertKnownToken, authenticate,
+  api.use(gate({ orm, optionsOf: (key, isRead) => ({ open: openRoutes.includes(key), queued: isRead ? QUEUED_READS.includes(key) : !HEARTBEATS.includes(key) }), transactions, assertKnown: assertKnownToken, authenticate,
     prepare: { loadProjects: () => loadProjects(), rest: async () => { await sessionsApi.hashOld(); if (DEFAULT_ADMIN && adminReady !== true) await createDefaultAdmin(); } },
     selectWorkspace: (...args) => workspaceApi.select(...args), compareAccess: async (me, path) => { if (accessShadow) await shadowCheck(me, path); },
     workspaces: { of: item => workspaceOf(item), areOn: !workspaceDeployment || !!workspaceDeployment.selection, write: withWorkspaceWrite },
@@ -430,20 +427,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     seqOf: numbers.seqOf, assertNotReadOnly: (...args) => readOnly.assertRoute(...args), hasDefaultAdmin: DEFAULT_ADMIN,
     publishChanges: async () => { await peopleApi.publish(); await projectsCache.publish(); },
     live: live && pushed }));
-  // 'GET /api/…' → { handler, open, queued }。open＝不用登入；queued＝排隊輪流跑（GET 以外預設都要）；handler 給 /api/response-items 直接呼叫
-  const jsRoutes = new Map();
-  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES, ...OPEN_LAUNCHER_ROUTES, ...OPEN_FLOW_ROUTES]; // TypeScript 模組裡不用登入的
-  const route = (method, pattern, handler, { open = false, queued = method !== 'GET' } = {}) => {
-    jsRoutes.set(`${method} ${pattern}`, { handler, open, queued });
-    api.on(method, pattern, async c => {
-      const { url, base } = c.env;
-      const out = await handler({ req: c.req.raw, url, params: c.get('params'), me: c.get('me'), ctx: c.get('ctx'), base });
-      if (out instanceof Response) return out;
-      const status = out.__status || 200;
-      delete out.__status;
-      return c.json(out, status);
-    });
-  };
+  // 不用登入的 API；其他都要
+  const openRoutes = [...OPEN_SITE_ROUTES, ...OPEN_LOGIN_ROUTES, ...OPEN_JOIN_ROUTES, ...OPEN_GROUP_ROUTES, ...OPEN_SETUP_ROUTES, ...OPEN_LAUNCHER_ROUTES, ...OPEN_FLOW_ROUTES];
 
   // ---------- 專案與成員管理：只有群組管理員能新增／改名／封存專案、調整成員所屬專案 ----------
   // 群組管理員＝最早加入、仍有效的人類（建立群組的人）
@@ -671,7 +656,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   for (const { routes } of [accountsApi, adminRolesApi, leaveApi]) api.route('/', routes);
 
   const searchQuota = searchLimit({ getJson, setJson, inTransaction: transactions.run });
-  registerFlowDelegation({ db, route, requireHuman, readJson, peopleMap, projectsOf, roIn, createMessage, randId, ApiError, invalid });
+  api.route('/', flowDelegation({ orm, readJson, requireHuman, peopleMap, projectsOf, roIn, createMessage, randId }).routes);
 
   // ---------- 訊息附件 ----------
   const ttl = fileTtl({ hostHours: Number(config.fileTtlHours) > 0 ? Number(config.fileTtlHours) : null, readJson, nowIso, getJson, setJson, workspaceOf, isPlatformAdmin: platformAdmin, isWorkspaceAdmin: workspaceAdmin, requireAdmin });
@@ -773,9 +758,12 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf,
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
-  const approvalsApi = registerApprovals({ releaseBatches, orm, db, route, peopleMap, projectsOf, roIn, roleNamesIn, memberReady, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, agentDir: folderOf, assertWritable, ApiError, invalid, readJson, nowIso, isManager: kbManager, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), projectActionWaivers: approvalRules.protectedActionWaivers });
-  const flowV2Api = registerFlowV2Cards({ route, orm, db, approvals: approvalsApi, workflowRead: p => workflow.read(p), flowFor: releaseBatches.flowFor, except: releaseBatches.except, v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(), ready: () => loadProjects(), cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, projectName: id => nameOf(id), createMessage, checkDocs: sender.assertQuotable, ApiError, invalid, readJson, nowIso });
-  approvalsApi.setV2Hooks({ assign: registerFlowAssign({ route, orm, db, approvals: approvalsApi, cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, isOnline, createMessage, ApiError, invalid, readJson, nowIso }) });
+  const flowCardsApi = flowCards({ orm, db, readJson, nowIso, peopleMap, projectsOf, roIn, roleNamesIn, isManager: kbManager, projectName: id => nameOf(id), isOnline, folderOf, memberReady, loadProjects: () => loadProjects(), assertWritable,
+    cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), readWorkflow: p => workflow.read(p), v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(),
+    releaseBatches, projectActionWaivers: approvalRules.protectedActionWaivers, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), createMessage, assertQuotable: sender.assertQuotable,
+    cards: { closeSelection: (...args) => cardsApi.closeSelection(...args), afterClosedChange: (...args) => cardsApi.afterClosedChange(...args), resolveParentPrompt: c => cardsApi.resolveParentPrompt(c) },
+    ext: { dispatch: (...args) => flowExt.dispatch(...args), decide: (...args) => flowExt.decide(...args) } });
+  api.route('/', flowCardsApi.routes);
   const cardTemplatesApi = cardTemplates({ readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
   api.route('/', cardTemplatesApi.routes);
   cloudApi = cloudAi({ orm, db, readJson, randId, nowIso, getJson, setJson, requireAdmin, requireHuman, peopleMap, invalidatePeople, adminOf, projectsOf, PROJECTS, nameOf, leadersOf: async id => (await loadLeaders())[id] || [],
@@ -785,7 +773,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const themesApi = themeAi({ orm, readJson, randId, nowIso, getJson, setJson, peopleMap, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), cloud: cloudApi, writeDm, profile: profileApi });
   api.route('/', themesApi.routes);
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
-  const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey: numbers.keyOf, cardSeqByKey: numbers.seqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage: access.canSee, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => approvalsApi.cardWorkflow(c, ctx, null, me), flowViews: approvalsApi.flowViews, flowSeqs: approvalsApi.flowSeqs, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow, createFlowLock: flowV2Api.createFlowLock, manualFlowStatus: flowV2Api.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
+  const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey: numbers.keyOf, cardSeqByKey: numbers.seqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage: access.canSee, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => flowCardsApi.cardWorkflow(c, ctx, null, me), flowViews: flowCardsApi.flowViews, flowSeqs: flowCardsApi.flowSeqs, isFlowManaged: flowCardsApi.flowManaged, syncFlow: flowCardsApi.syncFlow, createFlowLock: flowCardsApi.createFlowLock, manualFlowStatus: flowCardsApi.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });
   for (const routes of cardsApi.routes) api.route('/', routes);
   const messagesApi = messageReader({ orm, parseLimit, projectsIn, peopleMap, permissionsFor: recoveryApi.permissions, access, view: messageView });
   const searchApi = messageSearch({ orm, parseLimit, projectsOf, searchQuota, listCards: cardsApi.listCards, reader: messagesApi, view: messageView });
@@ -795,38 +783,13 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', pushApi.routes);
   const introsApi = memberIntros({ orm, db, readJson, randId, nowIso, requireHuman, assertWritable, projectsOf, peopleMap, adminOf, loadLeaders, loadProjectRoles, readRole, projEvent, invalidatePeople });
   api.route('/', introsApi.routes);
-  const legacyStages = registerFlowStage({ route, orm, db, approvals: approvalsApi, cardSeqByKey: numbers.seqOf,
-    cardKey: numbers.shownOf, projectsOf, isManager: kbManager, assertWritable, roIn,
-    peopleMap, createMessage, ApiError, invalid, readJson, nowIso });
-  approvalsApi.setV2Hooks({ stage: legacyStages.view, blocked: legacyStages.blocked, upstreamWait: legacyStages.upstreamWait,
-    closeSelection: cardsApi.closeSelection,
-    closed: async (ctx, me, c, was, to, childSelection) => {
-      const actor = me || (await peopleMap(ctx)).get(c.done_by || c.owner_id);
-      if (actor) await cardsApi.afterClosedChange(ctx, actor, c, was, to, childSelection);
-    },
-    pickParent: async (ctx, me, c, people, leads, flowId) => {
-      const to = me?.kind === 'human' ? me.id : leads[0];
-      const actor = me || people.get(c.owner_id) || people.get(c.created_by);
-      if (!to || !actor) return;
-      const sent = await createMessage(ctx, actor, {
-        project: c.project, cardId: numbers.shownOf(c),
-        text: `[需確認] ${numbers.shownOf(c)} 的流程走完，請在卡上選母卡或先不放。`,
-        recipientIds: [to], replyFrom: [to], requestId: `flow_parent_${c.seq}_${flowId}`,
-      }, { systemNotice: true, allowSelfRecipient: true });
-      if (!sent.message?.messageId) return;
-      await db.run('INSERT INTO card_msgs (card_seq, message_id) VALUES (?, ?) ON CONFLICT DO NOTHING', c.seq, sent.message.messageId);
-      const picked = await db.get(`SELECT 1 FROM cards WHERE seq = ? AND (parent_seq IS NOT NULL
-        OR EXISTS (SELECT 1 FROM card_step_events WHERE card_seq = cards.seq AND step_id = '__flow__' AND ev = 'parentPicked'))`, c.seq);
-      if (picked) await cardsApi.resolveParentPrompt(c);
-    },
-  });
   const reviewsApi = reviews({ orm, db, readJson, readBody, randId, nowIso, sha256, peopleMap, projectsOf, roIn, isManager: kbManager, getJson, setJson, createMessage, cardSeqByKey: numbers.seqByKey, cardKey: numbers.keyOf, isolatedFrom,
-    roleNamesIn, loadRoles: () => loadProjectRoles(), repoOf: async pj => (await reposApi.readAll())[pj] || null, repoKeyOf: reposApi.keyOf, gitFetch: config.gitFetch, docStorage, audit, flowReviewOf: (c, ctx) => approvalsApi.reviewStepOf(c, ctx), syncFlow: approvalsApi.syncFlow, onReviewed: x => flowV2Api.reviewed(x),
+    roleNamesIn, loadRoles: () => loadProjectRoles(), repoOf: async pj => (await reposApi.readAll())[pj] || null, repoKeyOf: reposApi.keyOf, gitFetch: config.gitFetch, docStorage, audit, flowReviewOf: (c, ctx) => flowCardsApi.reviewStepOf(c, ctx), syncFlow: flowCardsApi.syncFlow, onReviewed: x => flowCardsApi.reviewed(x),
     flowReposOf: async (pj, ctx) => { const d = (await workflow.forProjects([pj], ctx))[pj]; return d?.mode === 'configured' ? d.repositories : null; },
     projectFlowReview: async pj => { const d = (await workflow.forProjects([pj]))[pj]; return d?.mode === 'configured' ? { revision: d.revision, steps: d.flows.flatMap(f => f.steps.filter(s => s.review).map(s => ({ flowId: f.id, flowName: f.name, stepId: s.id, name: s.name, review: s.review }))) } : null; } }); // 審查規則看流程；讀取金鑰；測試可換假的 GitHub
   api.route('/', reviewsApi.routes);
-  api.route('/', messagePosts({ orm, db, readJson, nowIso, peopleMap, projectsOf, isolatedFrom, nameOf, cardSeqByKey: numbers.seqByKey, invalidateTeam, isFlowManaged: approvalsApi.flowManaged, syncFlow: approvalsApi.syncFlow,
-    assertBatchReply: approvalsApi.assertBatchReply, recordReply: approvalsApi.recordReply, waitingOf: cardsApi.waitingOf, reviews: reviewsApi, files: filesApi, access, send: sender.send }).routes);
+  api.route('/', messagePosts({ orm, db, readJson, nowIso, peopleMap, projectsOf, isolatedFrom, nameOf, cardSeqByKey: numbers.seqByKey, invalidateTeam, isFlowManaged: flowCardsApi.flowManaged, syncFlow: flowCardsApi.syncFlow,
+    assertBatchReply: flowCardsApi.assertBatchReply, recordReply: flowCardsApi.recordReply, waitingOf: cardsApi.waitingOf, reviews: reviewsApi, files: filesApi, access, send: sender.send }).routes);
   let flowExt = null;
   forceStopApi = forceStop({ orm, readJson, requireHuman, peopleMap, ring: ringDoorbell, realtime: !!live });
   const notificationsApi = notificationCenter({ orm, readJson, nowIso, parseLimit, workspaceOf, peopleMap, cardKey: numbers.keyOf, access, forceStop: forceStopApi,
@@ -846,9 +809,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     launcherJobs({ ...launcherDeps, assertToolOn: toolsApi.assertToolOn, state: launcherStateApi }), launcherJobSteps({ ...launcherDeps, writeSetup: instructions.forLauncher }), launcherWindowsApi,
     launcherPolling({ ...launcherDeps, folders: launcherFoldersApi, picker: folderPicker, readTransport: toolsApi.readTransport, readScripts: launcher => flowExt.runsFor(launcher) })]) api.route('/', routes);
   flowExt = flowOutside({ orm, readJson, getJson, setJson, randId, nowIso, newToken, sha256, encrypt: vault.encrypt, decrypt: vault.decrypt, sign: vault.sign, fetchOutside: config.flowFetch || ((...a) => fetch(...a)), net: config.flowNet || 'cloud', testOrigin: config.flowTestOrigin || '',
-    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), isReadOnly: roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, isKnownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), refreshFlow: (c, ctx, me) => flowV2Api.after(c, ctx, me) });
+    background, createMessage, peopleMap, projectsOf, isManager: kbManager, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), isReadOnly: roIn, roleNamesIn, cardKey: numbers.shownOf, requireLauncher, isKnownProject: p => PROJECTS.includes(p), ready: () => Promise.all([loadProjects(), memberReady()]), refreshFlow: (c, ctx, me) => flowCardsApi.after(c, ctx, me) });
   for (const routes of flowExt.routes) api.route('/', routes);
-  approvalsApi.setV2Hooks({ ext: flowExt });
   handle.flowTick = now => flowExt.tick(now); // 測試用：不等 10 分鐘
   const kbPagesApi = kbPages({ orm, readJson, randId, nowIso, peopleMap, identity, projectsOf, PROJECTS, assertWritable, roIn, kbManager, findSecret: secretsApi.find, getJson, setJson, createMessage, cardKey: numbers.keyOf, cardsApi, claimsOf: seqs => claimsOf(orm, seqs), kbSkillState: (pj, ais) => skillsApi.templateState(pj, 'kb-curation', ais) });
   Object.assign(kbHooks, kbPagesApi.hooks);
@@ -865,8 +827,8 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   const inboxApi = inbox({ orm, nowIso, requireHuman, peopleMap, projectsOf, loadLeaders, isWorkspaceAdmin: workspaceAdmin, assertWritable, cardSeqByKey: numbers.seqByKey, access, notifications: notificationsApi, team: teamApi, joins: joinApi, skills: skillsApi, reviews: reviewsApi, projectRequests: requestsApi, invalidateTeam,
     listCards: cardsApi.listCards, listSuggestions: cardsApi.listSuggestions, isAdmin: (me, people) => adminOf.is(people, me) || workspaceAdmin(me) || platformAdmin(me),
     isAvailable: (me, path) => workspaceOf(me) === 'default' || isInWorkspaces(path),
-    readLegacy: (path, scope) => { const url = new URL(path, 'http://local'); return jsRoutes.get(`GET ${url.pathname}`).handler({ ...scope, url }); },
-    stepsOf: async (card, ctx, me) => (await approvalsApi.cardWorkflow(card, ctx, null, me, { stepsOnly: true }))?.steps || [],
+    flows: flowCardsApi.waiting,
+    stepsOf: (card, ctx, me) => flowCardsApi.stepsOf(card, ctx, null, me),
     showResolved: (ctx, m) => { if (live) background(async () => pushed.message(await peopleMap(ctx), m, [], 'response-items')); } });
   for (const { routes } of [teamApi, inboxApi]) api.route('/', routes);
 
@@ -888,7 +850,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     jobs: {
       purgeProjects: purgeApi.purgeExpired, purgeMessages: includeSecondary => recoveryApi.purgeExpired(includeSecondary, withWorkspaceWrite), cleanFiles: filesApi.cleanExpired,
       archiveCards: () => cardsApi.archive(), expireProposals: () => avatarsApi.expireProposals(), ackStale: () => notificationsApi.ackStale(),
-      remindTimeouts: () => flowV2Api.remindTimeouts(), runFlows: () => flowExt.tick(), remindQuestions: () => flowV2Api.remindQa(), runCloudAis: () => cloudApi.drain({ maxSteps: 3 }),
+      remindTimeouts: () => flowCardsApi.remindTimeouts(), runFlows: () => flowExt.tick(), remindQuestions: () => flowCardsApi.remindQuestions(), runCloudAis: () => cloudApi.drain({ maxSteps: 3 }),
     } });
   handle.runScheduled = scheduled.run;
   handle.autoAckPending = scheduled.ackStale;

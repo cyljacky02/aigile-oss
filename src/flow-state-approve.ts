@@ -5,11 +5,7 @@ import type {
   ProtectState,
   Protection,
 } from "./flow-condition-types.ts";
-import {
-  approvalActors,
-  approvalEvent,
-  approvalSeats,
-} from "./flow-delegation.js";
+import { approvalActors, approvalEvent, approvalSeats } from "./flow-seats.ts";
 import { parseValue, protectSha, wantsSha } from "./flow-progress.ts";
 import { PROTECT_ACTIONS } from "./flow-rules.ts";
 import {

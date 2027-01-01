@@ -1,5 +1,5 @@
 // 存檔時檢查新格式的一步，回傳要存的欄位。名稱、負責人、審查、同意這些新舊共用的由 flow-check.ts 檢查
-import { validateActions } from "./flow-qa.js";
+import { validateActions } from "./flow-questions-input.ts";
 import { readAuto, readHooks } from "./flow-step-auto.ts";
 import {
   readBefore,

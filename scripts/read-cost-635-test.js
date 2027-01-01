@@ -10,8 +10,8 @@ import { dbStorage } from '../src/storage-db.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rc635-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));
-let seen = [];
-const db = new Proxy(raw, { get(t, k) { const v = t[k]; if (typeof v !== 'function') return v; return (...a) => { if (['all', 'get', 'run'].includes(k)) seen.push(String(a[0])); return v.apply(t, a); }; } });
+let seen = []; // Drizzle 走 query，要找的字在參數裡，所以連參數一起記
+const db = new Proxy(raw, { get(t, k) { const v = t[k]; if (typeof v !== 'function') return v; return (...a) => { if (['all', 'get', 'run'].includes(k)) seen.push(String(a[0])); if (k === 'query') seen.push(`${a[0].text ?? a[0]} ${JSON.stringify(a[1] ?? [])}`); return v.apply(t, a); }; } });
 const app = createApp({ db, storage: dbStorage(raw), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0', archiveEveryMs: '0' } });
 const BASE = 'http://localhost', pj = '預設專案', P = encodeURIComponent(pj);
 const call = async (token, p, method = 'GET', body) => {
