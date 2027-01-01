@@ -22,7 +22,7 @@ import {
   lastEscalation,
   resetsOf,
 } from "./flow-progress.ts";
-import { lockedVersions } from "./flow-qa.js";
+import { lockedVersions } from "./flow-questions-state.ts";
 import type { Back, Flow, NewStep, Step, Who } from "./flow-types.ts";
 
 /** 看的人可以做什麼 */
@@ -37,7 +37,7 @@ export interface Permissions {
   manage: boolean;
 }
 export type ReviewResult = "passed" | "rejected" | "waiting";
-/** approvals.js 給的 */
+/** flow-card-state.ts 給的 */
 export interface StateInput {
   /** 卡片鎖的那一版 */
   flow: Pick<Flow, "steps">;

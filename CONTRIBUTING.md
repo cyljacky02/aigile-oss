@@ -45,17 +45,16 @@ node scripts/<名稱>-test.js   # 單獨跑一支（Node 22.18 以上；較舊�
 
 ## 後端程式
 
-後端正在從 JavaScript 逐步換成 TypeScript＋Hono。做法、原因和還沒搬的部分見[後端架構](docs/backend-architecture.md)。
+API 都是 TypeScript＋Hono＋Drizzle；少數不是 API 的檔案還是 JavaScript。做法和原因見[後端架構](docs/backend-architecture.md)。
 
-- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。改既有的 JavaScript API 不必順便搬。
-- 登入、工作區、專案隔離、還原鎖都由 `core.js` 的 `guard` 處理，兩種寫法共用。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。TypeScript 模組一律要登入；不用登入的 API 目前只能用 `route(…, { open: true })`。
-- 回傳資料一律用 `c.json()`。`guard` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
-- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `guard` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
+- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。
+- 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.js` 的 `openRoutes` 和 `scripts/gate-contract-test.js`。
+- 回傳資料一律用 `c.json()`。`src/gate.ts` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
+- 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `src/gate.ts` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
 - 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
 - 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬（用 `scripts/contract-kit.mjs`，新舊各跑一次、設 `CONTRACT_LOG` 就能逐字比對）。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 只用 Web 標準 API（沒有放 Node 的型別）；型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
-- `/api/response-items` 會直接呼叫另外 8 支 JavaScript API 的 handler（見 `core.js` 的 `source`）。搬其中一支時，把查詢抽成函式給兩邊用（例如 `join.ts` 的 `pendingRequests`）。
 - 還在用 SQL 文字的模組：資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`。它不檢查 SQL 有沒有選這些欄位。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
 

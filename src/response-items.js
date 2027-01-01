@@ -1,4 +1,4 @@
-import { askItems } from './approvals.js';
+import { askItems } from './approval-asks.ts';
 import { parseGitAuth } from './legacy-git-approval.js';
 import { parseQuestions } from './questions.ts';
 

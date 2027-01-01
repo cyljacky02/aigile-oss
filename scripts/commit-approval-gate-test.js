@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startKit, findBrowser, until, sleep } from './browser-kit.js';
-import { askItems, repliedItems } from '../src/approvals.js';
+import { askItems, repliedItems } from '../src/approval-asks.ts';
 
 const A = 'a1'.repeat(20), B = 'b2'.repeat(20), FP = 'c3'.repeat(32);
 {

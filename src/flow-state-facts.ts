@@ -12,7 +12,7 @@ import type {
   RequireState,
 } from "./flow-condition-types.ts";
 import { autoState, NOTICES } from "./flow-progress.ts";
-import { computeActions } from "./flow-qa.js";
+import { todoStates } from "./flow-questions-state.ts";
 import { ancestors, descendants } from "./flow-rules.ts";
 import { ownersOf } from "./flow-select.ts";
 import { protectionOf } from "./flow-state-approve.ts";
@@ -131,20 +131,15 @@ export function stepFacts(
     : mark?.status === "done";
   const stop = stopOf(step, context);
 
-  const actions: TodoState[] = computeActions({
+  const actions = todoStates(
     step,
-    events,
-    resets,
-    live: context.isLive,
-    eligible: context.eligible,
-    who: context.nameOf,
-    me: context.me,
-    may: context.may,
-    open: isReady && !mark && !stop,
-    stopped: !!stop,
-    laterTouched: isLaterTouched(step, context),
-    delegations: context.delegations,
-  });
+    {
+      open: isReady && !mark && !stop,
+      isStopped: !!stop,
+      isLaterTouched: isLaterTouched(step, context),
+    },
+    context,
+  );
   const actionsOk = actions.every(({ state }) => state === "done");
   const { kind, protection } = protectionOf(step, depsOk, context);
   const gateOnly = isGateOnly(step, protection, context);

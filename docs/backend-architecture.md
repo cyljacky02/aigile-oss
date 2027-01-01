@@ -10,9 +10,8 @@
 server.js                      HTTP：代理標頭、請求大小、SSE、靜態檔、排程（不變）
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
-          ├ guard              登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
-          ├ route(…)           既有的 JavaScript API，剩 410 支
-          └ api.route('/', …)  TypeScript 模組：audit-log、card-timing、push、project-templates、join、human-intros、force-stop、recovery
+          ├ gate.ts            登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
+          └ api.route('/', …)  每個功能一個 TypeScript 模組
 ```
 
 第一個搬過來的是 `GET /api/audit-log`（管理稽核查詢）。它唯讀、要登入、要管理員權限、受工作區與專案隔離，也有 7 個查詢參數，剛好用到架構的每一部分。網址、參數、錯誤和回應都沒變。
@@ -62,23 +61,12 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 | 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
 | MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
 | 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js` |
-| `route()` | 暫時 | 讓還沒搬的 JavaScript API 不用改。搬完就刪 |
 | `src/ts-loader.js` | 暫時 | 見第 3 節 |
 | `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
 
 ## 5. 還沒搬的部分
 
-還有 410 支 JavaScript API，在 29 個檔案。建議順序如下，每次一個功能，改到那個功能時再搬。
-
-| 順序 | 範圍 | API 數 | 說明 |
-| --- | --- | --- | --- |
-| 1（完成） | `card-timing`、`push`、`project-templates` | 11 | 用 6,000 次隨機查詢比對過時間統計，新舊回應相同 |
-| 2（完成） | `join`、`human-intros`、`force-stop`、`recovery` | 25 | 新舊程式在三種資料庫上用隨機請求比對過，過程記在 [generated-types-log.md](research/generated-types-log.md) |
-| 3 | `core.js` 裡的成員、專案、訊息、通知、檔案 | 125 | 最有價值也最難。先把功能搬成獨立檔案，再改成 TypeScript |
-| 4 | `skills`、`docs`、`kb-pages`、`reviews`、`cards` | 85 | 彼此互相呼叫，等 `core.js` 的共用函式有型別再搬 |
-| 5 | `login`、`launcher`、`cloud-ai`、`flow-*`、`approvals` 等 | 200 | 安全或流程核心，最後搬 |
-
-`GET /api/response-items`（收件匣）會直接呼叫另外 8 支 API 的 handler，分別在 `cards`、`flow-qa-cards`、`flow-v2-cards`、`skills`、`reviews`、`workspace-projects`。搬到這些檔案時，要把查詢抽成一般函式（`join.ts` 的 `pendingRequests` 是例子）。
+API 都搬完了，進度和剩下的清理見 #62。
 
 ## 6. 第二階段：資料庫
 

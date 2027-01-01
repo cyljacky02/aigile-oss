@@ -20,7 +20,7 @@ import { parseList } from "./permission-lists.ts";
 const MINUTE = 60_000;
 const NOTICE_TRIES = 3;
 
-/** approvals.js 算好的，這張卡現在每一步的樣子。auto、decision 的內容這裡會補 */
+/** flow-card-view.ts 算好的，這張卡現在每一步的樣子。auto、decision 的內容這裡會補 */
 export interface StepState {
   stepId: string;
   status: string;

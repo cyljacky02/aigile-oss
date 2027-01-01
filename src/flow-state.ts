@@ -1,4 +1,4 @@
-// 一張卡走流程時每一步現在的狀態。不讀資料庫，要的東西都由 approvals.js 給；舊格式的步驟不在結果裡
+// 一張卡走流程時每一步現在的狀態。不讀資料庫，要的東西都由 flow-card-state.ts 給；舊格式的步驟不在結果裡
 import { isDecision, isV2, runs } from "./flow-rules.ts";
 import { stateContext, type StateInput } from "./flow-state-context.ts";
 import { decisionState } from "./flow-state-decision.ts";
