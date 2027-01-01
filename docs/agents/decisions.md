@@ -1,5 +1,19 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Permission caches are checked on every request, not removed
+
+The owner approved the approach in [the proposal after 3.0](../research/after-3.0-architecture.md), section 4: each request compares a fingerprint of the saved permission settings with the one in memory and reads them again when it differs.
+
+- **This replaces "`access_grants` is the only permission source, without caches"** in the 3.1 plan (2026-12-30). Permissions stay in the settings they are in now.
+- Measured with two servers: a person made read-only could write through the other server for 10 seconds; with the prototype, 4 milliseconds.
+- Before it ships: test with many more members and projects than the prototype's 20 and 2, and keep the two-server test.
+
+Reopen if a feature needs to query permissions in SQL, or if the check becomes slow on a large site.
+
+## 2027-01-01 — Merge the fixes after 3.0 and prepare 3.0.1
+
+The owner approved merging #143 once every CI check passes: a refused request changes nothing, wrong content gets a 400, cloud AIs catch up on missed messages, and the bugs left in #62. It changes some answers of the API. Publishing 3.0.1 still needs the owner's approval. Scope: that pull request only.
+
 ## 2027-01-01 — Merge the cloud AI and backup fixes before 3.0
 
 The owner approved merging #140: cloud AIs keep working after a restart, 3.0 accepts backups from 2.0.0 and later, and CI checks the upgrade with a 2.1.1 site. Scope: that pull request only. Releasing 3.0 still needs the owner's approval.
