@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "3.1.0",
+      "at": "2027-01-01T23:22:00.000Z",
+      "title": "可以同時開好幾台伺服器、專案文件存進資料庫、權限改了馬上生效 · Several servers on one database, documents stored in PostgreSQL and permission changes that apply at once"
+    },
+    {
       "version": "3.0.1",
       "at": "2027-01-01T10:02:00.000Z",
       "title": "被拒絕的操作不留半套資料、雲端 AI 不漏訊息、寫入更快 · Refused actions leave nothing behind, cloud AIs miss no messages, faster writes"
