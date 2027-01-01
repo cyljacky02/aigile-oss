@@ -101,7 +101,7 @@ Docker：
 
 ```bash
 docker compose exec -T postgres pg_dump -U aigile -Fc --compress=zstd aigile > aigile.dump
-docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar   # 主密鑰；自己設 AIGILE_MASTER_KEY 的不用
+docker compose exec -T aigile tar -C /data -cf - . > aigile-data.tar   # 主密鑰；自己設 AIGILE_MASTER_KEY 的不用
 ```
 
 還原到一個空的站（新的 volume）：
@@ -109,7 +109,7 @@ docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar   # 主�
 ```bash
 docker compose up -d --wait postgres
 docker compose exec -T postgres pg_restore -U aigile -d aigile --no-owner --exit-on-error < aigile.dump
-docker compose run --rm -T --no-deps aigile tar -C /data -xf - < aigile-docs.tar
+docker compose run --rm -T --no-deps aigile tar -C /data -xf - < aigile-data.tar
 docker compose up -d
 ```
 
