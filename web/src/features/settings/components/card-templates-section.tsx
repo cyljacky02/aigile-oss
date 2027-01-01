@@ -17,6 +17,7 @@ interface CardTemplate {
   criteria?: string;
   createdByName?: string;
   usedCount?: number;
+  updatedAt?: string;
 }
 
 interface CardTemplatesRes {
@@ -255,7 +256,11 @@ function TemplateEditorModal({
     try {
       const body = { name: name.trim(), titlePrefix: titlePrefix.trim(), reason, criteria };
       if (template) {
-        await api(`${base}/${encodeURIComponent(template.id)}`, { method: 'PATCH', body });
+        const expectedUpdatedAt = template.updatedAt ?? null;
+        await api(`${base}/${encodeURIComponent(template.id)}`, {
+          method: 'PATCH',
+          body: { ...body, expectedUpdatedAt },
+        });
       } else {
         await api(base, { method: 'POST', body });
       }

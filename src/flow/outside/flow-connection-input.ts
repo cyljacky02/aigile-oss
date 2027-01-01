@@ -163,8 +163,11 @@ function wantedAuthentication(
 export function connectionInput({
   addresses,
   encrypt,
+  decrypt,
   randId,
-}: Pick<FlowOutsideDeps, "encrypt" | "randId"> & { addresses: FlowAddresses }) {
+}: Pick<FlowOutsideDeps, "encrypt" | "decrypt" | "randId"> & {
+  addresses: FlowAddresses;
+}) {
   /** 回傳是不是換到別的地方：換主機，或從 https 改成 http */
   async function readUrl(
     connection: Connection,
@@ -183,7 +186,10 @@ export function connectionInput({
     const hasMoved =
       !!previous &&
       (host !== previous.host || (insecure && !previous.insecure));
-    Object.assign(connection, { host, insecure, urlEnc: await encrypt(url) });
+    // 同一個網址每次加密的結果都不同；沒換就留著原本的，排隊中的通知才認得
+    const before = previous && (await decrypt(previous.urlEnc).catch(() => ""));
+    const urlEnc = before === url ? previous?.urlEnc : await encrypt(url);
+    Object.assign(connection, { host, insecure, urlEnc });
     return hasMoved;
   }
   /** 沒重填的金鑰留著用；換了地方就一定要重填，不把舊金鑰送過去 */

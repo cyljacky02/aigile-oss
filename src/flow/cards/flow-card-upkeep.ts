@@ -2,7 +2,7 @@
 import { and, desc, eq, isNotNull, ne, not, sql } from "drizzle-orm";
 import type { Db, People, Person } from "../../api.ts";
 import type { Card } from "../../cards/card-view.ts";
-import { anyOf, asStatement, type Orm } from "../../db/client.ts";
+import { anyOf, asStatement, type Orm, failureOf } from "../../db/client.ts";
 import {
   card_flows,
   card_log,
@@ -272,7 +272,7 @@ export function flowCardUpkeep({
       const card = await readCard(seq);
       if (card)
         await cardWorkflow(card, ctx, null, null).catch((error: Error) =>
-          console.error("repair unlocked confirm failed:", error.message),
+          console.error("repair unlocked confirm failed:", failureOf(error)),
         );
     }
     return half.length > 0;
@@ -329,10 +329,7 @@ export function flowCardUpkeep({
       const loaded = previous ? await load(card, ctx, previous) : null;
       await cardWorkflow(card, ctx, loaded, me);
     } catch (error) {
-      console.error(
-        "flow status failed:",
-        error instanceof Error ? error.message : error,
-      );
+      console.error("flow status failed:", failureOf(error));
     }
   }
   return {

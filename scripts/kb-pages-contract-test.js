@@ -114,7 +114,7 @@ try {
   for (const gone of [bot, second]) await ok(admin, `/api/participants/${gone.id}/projects`, 'PUT', { projects: [B] });
   await fails(400, 'KB_NO_AI', ...act('return', { reason: 'Nobody' }));
   const orphan = await ok(amy, `${KB}/pages/${id}`);
-  assert.deepEqual([orphan.status, orphan.staleNote, orphan.updateCard], ['stale', 'Lead 退回：Nobody', undefined], '現況：回錯誤，但頁面已經標成可能過時');
+  assert.deepEqual([orphan.status, orphan.staleNote, orphan.updateCard], ['published', undefined, undefined], '沒有 AI 能改就整個不算，頁面照舊');
 
   // 刪除來源、刪除頁面
   await ok(lead, `/api/projects/${A}/docs/d1`, 'DELETE');

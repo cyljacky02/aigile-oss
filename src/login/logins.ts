@@ -16,6 +16,7 @@ import type { InviteAccept } from "../people/invite-accept.ts";
 import type { LocalLogins } from "./local-logins.ts";
 import type { LoginLimits } from "./login-limits.ts";
 import type { PairCodes } from "./pair-codes.ts";
+import { failureOf } from "../db/client.ts";
 
 export const OPEN_LOGIN_ROUTES = [
   "POST /api/auth/:method",
@@ -148,7 +149,7 @@ export function loginRoutes({
     const token = await devices.issue(person.id, label, provider);
     if (notice)
       await notices.add(person.id, notice, label).catch((error: Error) => {
-        console.error("notice failed:", error.message);
+        console.error("notice failed:", failureOf(error));
       });
     return { token, participant: publicView(person, await peopleMap(ctx)) };
   }

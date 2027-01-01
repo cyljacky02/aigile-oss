@@ -7,6 +7,7 @@ import { openOrm } from '../src/db/client.ts';
 import { cards } from '../src/db/schema.ts';
 import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 
@@ -17,7 +18,7 @@ const kit = await contractKit('flow-guards', config), { db, person, ai } = kit;
 /** 在符合的那一句寫入之前，先做別的事：等於別人剛好搶先改了 */
 let first = null;
 const watched = { ...db, async batch(statements, options) {
-  if (first && statements.some(([sql]) => first.at.test(sql.text ?? sql))) { const { work } = first; first = null; await work(); }
+  if (first && statements.some(([sql]) => first.at.test(sql.text ?? sql))) { const { work } = first; first = null; await work(); keepSoFar(); } // 模擬別台伺服器做的，這次被拒絕也要留著
   return db.batch(statements, options);
 } };
 const before = (at, work) => { first = { at, work }; };

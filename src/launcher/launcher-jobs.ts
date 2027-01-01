@@ -30,6 +30,7 @@ import { isIn } from "./launcher-folders.ts";
 import type { LauncherState } from "./launcher-state.ts";
 import { folderOf } from "../ai/onboarding-facts.ts";
 import type { Member } from "../people/people.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 interface Deps {
   orm: Orm;
@@ -180,6 +181,7 @@ export function launcherJobs({
         detail: "電腦不在線",
         finished_at: now,
       });
+      keepSoFar(); // 啟動紀錄看得到這次沒開成
       throw new ApiError(
         409,
         "LAUNCHER_OFFLINE",

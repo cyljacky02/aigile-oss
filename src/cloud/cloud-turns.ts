@@ -23,6 +23,7 @@ import {
   type Connection,
   type ConnectionStore,
 } from "./model-connection-store.ts";
+import { failureOf } from "../db/client.ts";
 
 const RETRY_MS = 10 * 60_000;
 const TAIPEI_MS = 8 * 60 * 60_000;
@@ -119,7 +120,7 @@ export function cloudTurns({
       await notices
         .tellLimit(ai, run, progress, base)
         .catch((error: Error) =>
-          console.error("cloud limit notice failed:", error.message),
+          console.error("cloud limit notice failed:", failureOf(error)),
         );
     if (result !== "error")
       await orm
@@ -131,7 +132,7 @@ export function cloudTurns({
     // 跑的時候又被叫醒的，再跑一輪；到上限要等人
     const agent = await queue.agentOf(ai_id);
     if (agent?.pending && agent.state !== "error" && result !== "limit")
-      if (await queue.start(ai_id)) kick(base);
+      if ((await queue.start(ai_id)) === "started") kick(base);
   }
 
   /** 連不到就十分鐘後再試，一輪只試一次；其他的停下來，等人修好 */
@@ -173,7 +174,7 @@ export function cloudTurns({
     await notices
       .tellManagers(connection, agent, note, base)
       .catch((error: Error) =>
-        console.error("cloud admin notice failed:", error.message),
+        console.error("cloud admin notice failed:", failureOf(error)),
       );
     const { firstMsg } = progress;
     const asked = firstMsg ? await notices.messageOf(firstMsg) : undefined;

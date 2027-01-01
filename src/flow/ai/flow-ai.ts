@@ -29,6 +29,7 @@ import {
   type Session,
 } from "./flow-ai-session.ts";
 import { flowAiTurns, humanMessage, stale, withFiles } from "./flow-ai-turn.ts";
+import { keepSoFar } from "../../request-transaction.ts";
 
 /** 等模型最多多久；伺服器停在一半的話，過了才能再說 */
 const HOLD_MS = 90_000;
@@ -149,6 +150,7 @@ export function flowAi(deps: FlowAiDeps) {
       });
     } catch (error) {
       await onFail();
+      keepSoFar(); // 不留的話，這份對話會一直顯示處理中
       throw readModelError(error, model);
     }
     const { calls = [], text: said, tokens = 0 } = answer;
@@ -212,6 +214,7 @@ export function flowAi(deps: FlowAiDeps) {
     const isSaved = await sessions.replace(held, next);
     // 等的時候重新開始了：這一句丟掉，用量照算
     await sessions.addUsage(id, tokens);
+    keepSoFar();
     if (!isSaved) throw stale();
     return { ...(await project.view(ctx, me, id, next)), model };
   }

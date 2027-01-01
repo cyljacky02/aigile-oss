@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { APP_VERSION } from '../src/version.ts';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 import { testToken } from './test-token.js';
@@ -35,7 +36,7 @@ async function site(name, config = {}) {
   const beforeWrite = (value, work) => {
     const { batch } = db; let isDone = false;
     db.batch = async (statements, ...rest) => {
-      if (statements.some(([, args]) => args.some(arg => typeof arg === 'string' && arg.includes(value)))) { db.batch = batch; isDone = true; await work(); }
+      if (statements.some(([, args]) => args.some(arg => typeof arg === 'string' && arg.includes(value)))) { db.batch = batch; isDone = true; await work(); keepSoFar(); } // 模擬別台伺服器做的，這次被拒絕也要留著
       return batch.call(db, statements, ...rest);
     };
     return () => { db.batch = batch; assert.ok(isDone, `沒有遇到 ${value}`); };
@@ -238,7 +239,7 @@ try {
   const { put: store } = b.docs; b.docs.put = async () => { throw new Error('disk full'); }; assert.equal(await put('d1'), '500 INTERNAL'); b.docs.put = store; assert.equal(await b.setting('restore_doc_object:d1'), objects()[0]);
   const noDocs = appCaller(createApp({ db: b.db, docText: '', config: CONFIG })); assert.equal((await noDocs(chief.token, '/api/admin/restore/doc?id=../x', 'POST', new Uint8Array([1]), true)).body.error.code, 'DOCS_DISABLED');
   // 同一份文件，另一次上傳先存好了
-  const { put: plain } = b.docs; b.docs.put = async (...args) => { b.docs.put = plain; await plain(...args); assert.equal(await put('d1', [7]), 'ok'); }; assert.equal(await put('d1', [8]), '409 RESTORE_CHANGED'); assert.deepEqual([objects().length, [...b.docs.map.get(objects()[0])]], [1, [7]], '先存好的留著');
+  const { put: plain } = b.docs; b.docs.put = async (...args) => { b.docs.put = plain; await plain(...args); assert.equal(await put('d1', [7]), 'ok'); keepSoFar(); }; assert.equal(await put('d1', [8]), '409 RESTORE_CHANGED'); assert.deepEqual([objects().length, [...b.docs.map.get(objects()[0])]], [1, [7]], '先存好的留著');
 
   // ---------- 別人 ----------
   await send('participants', [{ ...person, id: 'p_admin', name: 'Other admin', code: 'OTHR', is_admin: 1, platform_role: 'admin' }]); const other = { name: 'Other admin', token: await testToken(b.db, 'p_admin') }; await b.db.run("UPDATE participants SET token_expires_at = 9000000000000 WHERE id = 'p_admin'"); await b.db.run("INSERT INTO workspaces (id) VALUES ('default')");

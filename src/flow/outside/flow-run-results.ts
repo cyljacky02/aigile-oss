@@ -16,6 +16,7 @@ import {
 } from "./flow-run-records.ts";
 import type { NewStep } from "../flow-types.ts";
 import { parseList } from "../../access/permission-lists.ts";
+import { failureOf } from "../../db/client.ts";
 
 const MINUTE = 60_000;
 const MAX_NOTE = 500;
@@ -61,7 +62,7 @@ export function flowRunResults({
     const actor =
       people.get(card.owner_id as string) ?? people.get(card.created_by);
     await refreshFlow(card, { system: true }, actor).catch((error: Error) =>
-      console.error("flow ext recalc failed:", error.message),
+      console.error("flow ext recalc failed:", failureOf(error)),
     );
   }
   /** 通知送不出去，告訴專案設定的那位。他就是送不到的那個、這則本來就是失敗通知，就不再送，免得繞圈 */
@@ -168,7 +169,13 @@ export function flowRunResults({
     return true;
   }
   /** 這一次失敗：還有次數就再排，沒有就結束。isFinal：再試也沒用。回傳有沒有結束 */
-  async function fail(run: Run, why: string, isFinal = false) {
+  async function fail(
+    run: Run,
+    why: string,
+    isFinal = false,
+    /** 電腦可能還在跑：別人重新領走之前，它晚到的結果還是算 */
+    { keepsClaim = false } = {},
+  ) {
     if (isFinal || run.tries >= run.max_tries)
       return finish(run, "failed", why, { kind: isFinal ? "direct" : "retry" });
     const now = Date.now();
@@ -179,7 +186,7 @@ export function flowRunResults({
       .update(runs)
       .set({
         state: "queued",
-        claim_hash: null,
+        claim_hash: keepsClaim ? run.claim_hash : null,
         next_at: now + (context ? minutes * MINUTE : RETRY_MS),
         result: why,
         updated_at: now,

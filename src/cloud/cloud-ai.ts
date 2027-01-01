@@ -64,6 +64,7 @@ export function cloudAi(given: Deps) {
     decorate: agents.decorate,
     wake: runs.wake,
     drain: runs.drain,
+    catchUp: runs.catchUp,
     usableModels: calls.usableModels,
     complete: calls.complete,
   };

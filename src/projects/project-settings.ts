@@ -72,6 +72,7 @@ interface Deps {
   canManage(me: Person, project: string): boolean;
   /** true：這個請求會改專案；fresh：確認是最新的 */
   loadProjects(force?: boolean | "fresh"): Promise<unknown>;
+  canDiscover(project: Project, me: Person): boolean;
   invalidateProjects(): void;
   rows(): Project[];
   /** 沒封存的專案代號 */
@@ -122,6 +123,7 @@ export function projectSettings({
   openForLead,
   canManage,
   loadProjects,
+  canDiscover,
   invalidateProjects,
   rows,
   PROJECTS,
@@ -168,7 +170,6 @@ export function projectSettings({
       ).map((row) => [row.project, row.count]),
     );
   async function views(ctx: RequestScope) {
-    await loadProjects("fresh");
     const [
       people,
       openCards,
@@ -287,6 +288,7 @@ export function projectSettings({
     };
   }
   async function build(ctx: ListScope) {
+    await loadProjects("fresh"); // 剛建立、剛封存的也要算對
     // 成員要等權限讀完：讀跨專案角色時可能清掉成員快取
     const [{ leaders, readOnly }, joinSettings, pending] = await Promise.all([
       loadAccess(),
@@ -308,7 +310,6 @@ export function projectSettings({
       Object.fromEntries(ids.map((id) => [id, valueOf(id)]));
     const isPrivate = (id: string) =>
       rows().find((row) => row.id === id)?.visibility === "private";
-    // 專案清單在 views 裡才確認是最新的，所以剛建立的專案這次不在下面三項，剛封存的還在（#62）
     const current = {
       leaders: byProject(PROJECTS, (id) => activeIn(leaders[id])),
       readOnly: byProject(PROJECTS, (id) => activeIn(readOnly[id])),
@@ -447,7 +448,11 @@ export function projectSettings({
           ? project.name
           : readProjectName(body.name);
       const isTaken = rows().some(
-        (row) => !row.archived && row.id !== id && row.name === name,
+        (row) =>
+          !row.archived &&
+          row.id !== id &&
+          row.name === name &&
+          canDiscover(row, me),
       );
       if (isTaken) throw new ApiError(409, "NAME_TAKEN", "已有同名的專案");
       if (name !== project.name) {

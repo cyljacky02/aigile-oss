@@ -192,9 +192,9 @@ try {
   assert.equal(said(await make(lead, { name: '🐞 Bug 回報' })), 'ok'); const restored = (await call(lead, `${CARDS}/builtin_bug/restore`, 'POST')).body; assert.deepEqual([restored.template.usedCount, restored.templates.filter(each => each.name === '🐞 Bug 回報').length], [2, 2]);
   // 最多二十個，內建的算在裡面；停用才能刪
   for (let i = 0; (await list()).length < 20; i++) assert.equal(said(await make(lead, { name: `T${i}` })), 'ok'); assert.deepEqual([said(await make(lead, { name: 'one more' })), said(await make(lead, { name: 'T0' }))], [BAD, BAD], '先看數量再看同名'); await change(tpl, { enabled: false }); assert.deepEqual((await call(lead, `${CARDS}/${tpl}`, 'DELETE')).body.templates.length, 19); assert.equal(said(await call(lead, `${CARDS}/${tpl}`, 'DELETE')), GONE);
-  // 現況：沒有版本，拿舊畫面存會蓋掉別人剛改的
-  await change('builtin_bug', { reason: 'from boss' }); assert.equal(said(await change('builtin_bug', { reason: 'from old page' })), 'ok');
-  assert.equal(await quiet(() => raw(boss, 'POST', CARDS, 'null')), '500 INTERNAL', '現況：內容是 null 會變成 500');
+  // 帶著看到的那一版存：別人先改過就不收，內容不變；只按啟用、停用的不用帶
+  const shown = (await list()).find(each => each.id === 'builtin_bug').updatedAt ?? null; assert.equal(said(await change('builtin_bug', { reason: 'from boss', expectedUpdatedAt: shown })), 'ok'); await new Promise(done => setTimeout(done, 2)); assert.equal(said(await change('builtin_bug', { reason: 'from old page', expectedUpdatedAt: shown })), '409 TEMPLATE_CHANGED'); assert.equal((await list()).find(each => each.id === 'builtin_bug').reason, 'from boss'); assert.equal(said(await change('builtin_bug', { enabled: true })), 'ok');
+  assert.equal(await quiet(() => raw(boss, 'POST', CARDS, 'null')), '400 INVALID_REQUEST', '內容要是物件');
 
   // ==================== 跟 AI 討論流程 ====================
   const talk = who => ok(who, AI), say = (who, text, more = {}) => call(who, `${AI}/message`, 'POST', { text, ...more }), act = (who, action, body = {}) => call(who, `${AI}/${action}`, 'POST', body), session = who => setting(`flowAi:${A}:${who.id}`), putSession = async (who, more) => putSetting(`flowAi:${A}:${who.id}`, { ...await session(who), ...more });

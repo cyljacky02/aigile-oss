@@ -38,4 +38,9 @@ await site(async ({ db, server, projects }) => {
   assert.ok(broken); assert.deepEqual(await projects(), []);
   assert.equal((await call(null, '/api/health')).status, 200); assert.equal((await projects()).length, 1);
 });
+await site(async ({ server, projects }) => {
+  // 第一個請求就被拒絕：專案照樣建好，記憶體和資料庫才會一致
+  const call = server(); assert.equal((await call('no-such-token', '/api/cards', 'POST', {})).status, 401);
+  const [first] = await projects(); assert.equal(first?.name, '預設專案'); const { token } = (await call(null, '/api/join', 'POST', { name: 'Boss' })).body; assert.deepEqual((await call(token, '/api/projects')).body.items.map(({ id }) => id), [first.id]);
+});
 console.log('first-project-test：全部通過');

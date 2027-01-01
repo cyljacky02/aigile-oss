@@ -41,7 +41,7 @@ export const databaseError = (error: unknown) =>
 
 /** 寫進日誌的原因：資料庫真正的錯誤，不是包在外面的那句 SQL */
 export const failureOf = (error: unknown) =>
-  (databaseError(error) as Error).message;
+  String((databaseError(error) as Error | undefined)?.message ?? error);
 
 /** 欄位的值在清單裡。inArray 每個值用一個參數，上限 65,535 個，清單會變長的都用這個：整份只算一個參數 */
 export const anyOf = <Of extends Column>(

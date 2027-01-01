@@ -67,7 +67,11 @@ interface Deps {
   isWrapUp(me: Person, text: string, isSent?: boolean): Promise<boolean>;
   proposals: ProposalKind[];
   /** 叫醒 AI */
-  ring(ids: string[], at: string, about: { workspace: string }): void;
+  ring(
+    ids: string[],
+    at: string,
+    about: { workspace: string; isDirect: true },
+  ): void;
   /** 推給正開著網頁的人 */
   showLive(ids: string[], id: string, workspace: string): void;
 }
@@ -202,7 +206,7 @@ export function directMessages({
       ),
     ]);
     const workspace = workspaceOf(ai);
-    if (to === ai.id) ring([ai.id], at, { workspace });
+    if (to === ai.id) ring([ai.id], at, { workspace, isDirect: true });
     showLive([human.id, ai.id], id, workspace);
     return id;
   }

@@ -47,7 +47,7 @@ export function flowOutsideSchedule({
     let why = kind === "script" ? "跑太久，沒有回報" : "送到一半中斷";
     if (state === "waiting")
       why = kind === "trigger" ? "期限到了，外面沒有打進來" : "等不到對方回報";
-    await results.fail(run, why);
+    await results.fail(run, why, false, { keepsClaim: kind === "script" });
   }
   /** 回傳處理了幾筆。一筆出錯不影響其他筆 */
   async function tick(now = Date.now()) {

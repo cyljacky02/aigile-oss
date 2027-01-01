@@ -15,6 +15,7 @@ import {
 } from "../flow-loaded-types.ts";
 import type { FlowQuestionNotices } from "./flow-question-notices.ts";
 import type { FlowReminders } from "../cards/flow-reminders.ts";
+import { failureOf } from "../../db/client.ts";
 
 const REMIND_MS = 24 * 3600_000;
 const ESCALATE_MS = 48 * 3600_000;
@@ -163,11 +164,7 @@ export function flowQuestionReminders({
           for (const action of step.actions ?? [])
             count += await remindOne(card, loaded, step, action);
       } catch (error) {
-        console.error(
-          "flow qa reminder failed:",
-          card.seq,
-          error instanceof Error ? error.message : error,
-        );
+        console.error("flow qa reminder failed:", card.seq, failureOf(error));
       }
     return count;
   }

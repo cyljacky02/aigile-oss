@@ -21,7 +21,7 @@ import {
   type ReadJson,
   type RequestScope,
 } from "../api.ts";
-import { anyOf, type Orm } from "../db/client.ts";
+import { anyOf, type Orm, failureOf } from "../db/client.ts";
 import { card_attachments, cards, docs, kb_chunks } from "../db/schema.ts";
 import {
   extractChunks,
@@ -248,10 +248,7 @@ export function kbIndex(
       });
       await kbHooks.afterIndex(doc.id, by); // 負責人／管理員放進知識庫的自動排進整理卡
     } catch (error) {
-      console.error(
-        `kb index ${doc.id} failed:`,
-        error instanceof Error ? error.message : error,
-      );
+      console.error(`kb index ${doc.id} failed:`, failureOf(error));
       await removeChunks(doc.id).catch(() => {});
       await setStatus(doc.id, "failed").catch(() => {});
     }

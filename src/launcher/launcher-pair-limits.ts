@@ -25,6 +25,7 @@ import {
   launcher_pair_failures as failures,
   login_fails,
 } from "../db/schema.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 const WINDOW_MS = 10 * 60_000;
 const MAX_PER_IP = 5;
@@ -98,6 +99,7 @@ export function launcherPairLimits({ orm, db, sha256, requireAdmin }: Deps) {
         asStatement(lockIfTooMany(ip, now, ip)),
         asStatement(lockIfTooMany(EVERYONE, now)),
       ]);
+      keepSoFar();
       await assertAllowed();
       return new ApiError(
         400,

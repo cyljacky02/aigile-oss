@@ -17,6 +17,7 @@ import { readText } from "./flow-payload.ts";
 import type { FlowRunRecords } from "./flow-run-records.ts";
 import type { FlowRunResults } from "./flow-run-results.ts";
 import type { Launcher } from "../../launcher/launcher-devices.ts";
+import { keepSoFar } from "../../request-transaction.ts";
 
 const MINUTE = 60_000;
 /** 這麼久沒連線，畫面上算離線 */
@@ -267,6 +268,7 @@ export function flowScripts({
       else if (!(await records.isCurrent(context, run))) why = "這一步已經作廢";
       if (why || !script) {
         await results.fail(run, why, true);
+        keepSoFar(); // 這一筆已經結束，不是這次沒領到
         throw new ApiError(409, "GONE", "這個工作已經不用跑");
       }
       const key = newToken();

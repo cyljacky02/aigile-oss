@@ -2,7 +2,7 @@
 import { and, eq, gt, ilike, inArray, not, or, sql } from "drizzle-orm";
 import type { Db, Person } from "../../api.ts";
 import type { Card } from "../../cards/card-view.ts";
-import { asStatement, type Orm } from "../../db/client.ts";
+import { asStatement, type Orm, failureOf } from "../../db/client.ts";
 import { card_flows, card_step_events, messages } from "../../db/schema.ts";
 import type { CardStep, DecisionState, Handoff } from "../flow-card-types.ts";
 import {
@@ -365,7 +365,7 @@ export function flowAsks({
         over.map(({ stepId }) => stepId),
         nowIso(),
       ).catch((error: Error) =>
-        console.error("clear flow asks failed:", error.message),
+        console.error("clear flow asks failed:", failureOf(error)),
       );
   }
   /** 這幾步發過的通知全部收掉 */

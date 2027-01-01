@@ -1,14 +1,5 @@
 // 「我的 AI」頁看到的：我的電腦、上面的資料夾和 AI、每隻 AI 的啟動狀況、最近的啟動紀錄
-import {
-  and,
-  desc,
-  eq,
-  getColumns,
-  isNull,
-  lt,
-  notInArray,
-  or,
-} from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -90,19 +81,16 @@ export function launcherState({
 }: Deps) {
   /** 他的啟動太久沒動靜的，寫成過期。跟 isLate 是同樣的條件 */
   async function expire(owner: string, now: number) {
-    const { status, detail, created_at, updated_at } = launcher_jobs;
-    const cutoff = now - JOB_TIMEOUT_MS;
-    const isLatePending = or(
-      and(
-        eq(detail, "awaiting_local_confirmation"),
-        lt(updated_at, now - CONSENT_TIMEOUT_MS),
-      ),
-      and(eq(detail, "local_confirmed"), lt(updated_at, cutoff)),
-      and(
-        notInArray(detail, ["awaiting_local_confirmation", "local_confirmed"]),
-        lt(created_at, cutoff),
-      ),
+    const { status, detail, updated_at } = launcher_jobs;
+    const isAsking = and(
+      eq(status, "pending"),
+      eq(detail, "awaiting_local_confirmation"),
     );
+    const isWaiting = or(
+      eq(status, "pending"),
+      and(eq(status, "opened"), isNull(launcher_jobs.setup_claimed_at)),
+    );
+    const allowed = sql`case when ${isAsking} then ${CONSENT_TIMEOUT_MS}::bigint else ${JOB_TIMEOUT_MS}::bigint end`;
     await orm
       .update(launcher_jobs)
       .set({
@@ -114,14 +102,8 @@ export function launcherState({
       .where(
         and(
           eq(launcher_jobs.owner_id, owner),
-          or(
-            and(eq(status, "pending"), isLatePending),
-            and(
-              eq(status, "opened"),
-              isNull(launcher_jobs.setup_claimed_at),
-              lt(created_at, cutoff),
-            ),
-          ),
+          isWaiting,
+          lt(updated_at, sql`${now}::bigint - ${allowed}`),
         ),
       );
   }

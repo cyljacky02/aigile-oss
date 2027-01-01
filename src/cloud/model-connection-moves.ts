@@ -9,7 +9,7 @@ import {
   type Person,
   type RequestScope,
 } from "../api.ts";
-import { anyOf, asStatement } from "../db/client.ts";
+import { anyOf, asStatement, failureOf } from "../db/client.ts";
 import { cloud_agents, model_connections as saved } from "../db/schema.ts";
 import type { ConnectionDeps } from "./model-connections.ts";
 import type {
@@ -160,10 +160,7 @@ export function connectionMoves({
           }
         }
       } catch (error) {
-        console.error(
-          "model connection move failed:",
-          (error as Error).message,
-        );
+        console.error("model connection move failed:", failureOf(error));
         return;
       } finally {
         if (items.length) {

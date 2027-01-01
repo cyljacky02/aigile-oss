@@ -24,7 +24,7 @@ import {
   type RequestScope,
 } from "../api.ts";
 import type { CardTools } from "./card-tools.ts";
-import { anyOf, type Orm } from "../db/client.ts";
+import { anyOf, type Orm, failureOf } from "../db/client.ts";
 import {
   app_settings,
   card_links as links,
@@ -543,10 +543,7 @@ export function cardLinks({
       // 已用同代號送過（卡片標題後來改了）
       if (error instanceof ApiError && error.code === "IDEMPOTENCY_CONFLICT")
         return true;
-      console.error(
-        "unblock notify failed:",
-        error instanceof Error ? error.message : error,
-      );
+      console.error("unblock notify failed:", failureOf(error));
       return false;
     }
   }

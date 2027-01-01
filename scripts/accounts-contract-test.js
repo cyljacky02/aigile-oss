@@ -1,6 +1,7 @@
 // 帳號和管理員：名冊、成員清單、離開、移出、停用、恢復、任免管理員、交接。預設工作區和另一個工作區都測。
 // 用法：node scripts/accounts-contract-test.js
 import assert from 'node:assert/strict';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('accounts-contract', { peopleCheckMs: '1' });
@@ -11,7 +12,7 @@ const A = '預設專案', B = '第二專案', AT = '2026-01-01T00:00:00.000Z';
 const add = async (table, row) => db.run(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, ...Object.values(row));
 const { batch: plainBatch } = db;
 /** 檢查完到寫入之間，資料剛好被別人改掉 */
-const interrupt = work => { db.batch = async (...args) => { db.batch = plainBatch; await work(); return plainBatch(...args); }; };
+const interrupt = work => { db.batch = async (...args) => { db.batch = plainBatch; await work(); keepSoFar(); return plainBatch(...args); }; }; // 模擬別台伺服器剛好改了，所以這次被拒絕也要留著
 try {
   const boss = await person('Boss', [A, B]), second = await person('Second', [A, B]), lead = await person('Lead', [A, B]), amy = await person('Amy', [A]), viewer = await person('Viewer', [A]), out = await person('Out', []), guest = await person('Guest', [A]);
   await ok(boss, '/api/members/matrix', 'PUT', { changes: [{ id: lead.id, leaderOf: [A] }, { id: viewer.id, readOnlyIn: [A] }] });

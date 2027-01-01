@@ -2,6 +2,7 @@
 // 有設環境變數 AIGILE_MASTER_KEY 就用那個，沒有就在第一次要存金鑰時產生，放在檔案區
 import { ApiError } from "../api.ts";
 import { ModelError } from "./model-client.ts";
+import { failureOf } from "../db/client.ts";
 
 const PATH = "_secrets/model-master-key";
 const VERSION = "v1";
@@ -59,7 +60,7 @@ export function masterKey({ given, storage }: Deps) {
     return kept;
   }
   const reportUnread = (error: Error) =>
-    console.error("master key read failed:", error.message);
+    console.error("master key read failed:", failureOf(error));
 
   /** 存的格式：v1:<隨機數>:<密文> */
   async function encrypt(text: string) {

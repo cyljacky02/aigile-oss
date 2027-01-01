@@ -280,6 +280,7 @@ export function memberMatrix({
     const removed = current.filter((id) => !next.includes(id));
     const touched = [...next.filter((id) => !current.includes(id)), ...removed];
     const outside = touched.filter((id) => !mine.includes(id));
+    if (outside.some((id) => isHidden(me, id))) throw missingProject();
     if (outside.length)
       throw forbid(
         `你不是「${outside.map(nameOf).join("、")}」的專案負責人，不能改那些專案的成員。`,
@@ -684,8 +685,9 @@ export function memberMatrix({
     managed: string | null = null,
   ) {
     const edit = await start(ctx, me);
-    if (!Array.isArray(body.changes)) throw invalid("changes 需為陣列");
-    const given = body.changes as MemberChange[];
+    if (!Array.isArray(body.changes) || !body.changes.every(isObject))
+      throw invalid("changes 需為陣列");
+    const given = body.changes as unknown[] as MemberChange[];
     const changes =
       body.project === undefined
         ? given

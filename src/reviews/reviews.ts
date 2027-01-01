@@ -20,7 +20,7 @@ import {
   docs,
   messages,
 } from "../db/schema.ts";
-import { outsideTransaction } from "../request-transaction.ts";
+import { outsideTransaction, keepSoFar } from "../request-transaction.ts";
 import {
   DECLARATION,
   messageOf,
@@ -875,7 +875,8 @@ export function reviews(deps: Deps) {
       const authors = authorsOf(events, people);
       if (authors.some(({ id }) => id === me.id))
         throw refuse(403, "REVIEWER_IS_AUTHOR", "審查者不能是作者。");
-      await reportModel(me, model, "review"); // 審查者這一刻的模型（中途換了模型，這裡就會擋「同一個模型」）
+      await reportModel(me, model, "review");
+      keepSoFar(); // 審查者這一刻的模型（中途換了模型，這裡就會擋「同一個模型」）
       const info = atRequest(await aiInfo(), events);
       await loadRoles();
       const why = whyNot(people.get(me.id), {

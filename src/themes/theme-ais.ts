@@ -4,7 +4,7 @@ import { toolLabel } from "../ai/agent-tools.ts";
 import type { People, Person, RequestScope } from "../api.ts";
 import type { CloudAi } from "../cloud/cloud-ai.ts";
 import { anyOf, type Orm } from "../db/client.ts";
-import { model_connections, skill_syncs } from "../db/schema.ts";
+import { cloud_agents, model_connections, skill_syncs } from "../db/schema.ts";
 import { isOnline } from "../people/people.ts";
 
 /** 待命的 AI 多久沒回報就不算在線 */
@@ -41,12 +41,22 @@ export function themeAis({
       isOnline(ai, now) || (!!standby_at && now - standby_at <= STANDBY_MS)
     );
   }
-  /** 自己名下的，在線的、最近用過的在前面 */
+  /** 自己名下的，在線的、最近用過的在前面。雲端 AI 沒有交回配色的工具，不列 */
   async function listOwn(ctx: RequestScope, me: Person) {
-    const own = [...(await peopleMap(ctx)).values()].filter(
+    const mine = [...(await peopleMap(ctx)).values()].filter(
       ({ kind, owner_id, status }) =>
         kind === "ai" && owner_id === me.id && status === "active",
     );
+    const inCloud = await orm
+      .select({ id: cloud_agents.ai_id })
+      .from(cloud_agents)
+      .where(
+        anyOf(
+          cloud_agents.ai_id,
+          mine.map(({ id }) => id),
+        ),
+      );
+    const own = mine.filter(({ id }) => !inCloud.some((ai) => ai.id === id));
     const ids = own.map(({ id }) => id);
     const syncs = ids.length
       ? await orm

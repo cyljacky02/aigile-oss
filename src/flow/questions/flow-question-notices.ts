@@ -2,7 +2,7 @@
 import { and, eq, gt, ilike, max, not, sql, type SQL } from "drizzle-orm";
 import type { Db, People, Person } from "../../api.ts";
 import type { Card } from "../../cards/card-view.ts";
-import { asStatement, type Orm } from "../../db/client.ts";
+import { asStatement, type Orm, failureOf } from "../../db/client.ts";
 import { card_msgs, card_step_events } from "../../db/schema.ts";
 import type { StepEvent } from "../flow-card-types.ts";
 import {
@@ -103,7 +103,8 @@ export function flowQuestionNotices({
       { systemNotice: true },
     ).then(
       (sent) => linkToCard(card, sent),
-      (error: Error) => console.error("flow qa notice failed:", error.message),
+      (error: Error) =>
+        console.error("flow qa notice failed:", failureOf(error)),
     );
   }
   async function tell(

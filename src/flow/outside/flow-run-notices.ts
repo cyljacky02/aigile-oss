@@ -4,6 +4,7 @@ import type { Target } from "./flow-connection-store.ts";
 import type { FlowOutsideDeps } from "./flow-outside.ts";
 import type { Card } from "./flow-run-records.ts";
 import type { NewStep } from "../flow-types.ts";
+import { failureOf } from "../../db/client.ts";
 
 interface Notice {
   text: string;
@@ -94,7 +95,7 @@ export function flowRunNotices({
         needsReply: true,
       });
     } catch (error) {
-      console.error("flow ext notice failed:", (error as Error).message);
+      console.error("flow ext notice failed:", failureOf(error));
     }
   }
   return { resolve, send, askToDecide };

@@ -6,6 +6,7 @@ import { ApiError, type ApiEnv, type Person } from "../api.ts";
 import type { Actor as SignedIn } from "./authentication.ts";
 import type { Orm } from "../db/client.ts";
 import { devices, participants } from "../db/schema.ts";
+import { failureOf } from "../db/client.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -54,7 +55,7 @@ export function loginCodes({
       .set({ token: await tokenKey(code), updated_at: nowIso() })
       .where(eq(participants.id, me.id));
     await notify(me).catch((error: Error) => {
-      console.error("notice failed:", error.message);
+      console.error("notice failed:", failureOf(error));
     });
     return { code };
   }

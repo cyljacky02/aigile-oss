@@ -35,6 +35,7 @@ import type { CardTools, CreateMessage } from "./card-tools.ts";
 import { cardViews, type Card } from "./card-view.ts";
 import type { Orm } from "../db/client.ts";
 import { card_msgs, files } from "../db/schema.ts";
+import { failureOf } from "../db/client.ts";
 
 const MAX_NOTICE = 1900;
 const MAX_REQUEST_ID = 128;
@@ -160,10 +161,7 @@ export function registerCards(deps: Deps) {
         .values({ card_seq: card.seq, message_id: message.messageId })
         .onConflictDoNothing();
     } catch (error) {
-      console.error(
-        "card notify failed:",
-        error instanceof Error ? error.message : error,
-      );
+      console.error("card notify failed:", failureOf(error));
     }
   }
   const claims = (seqs: number[]) => claimsOf(orm, seqs);

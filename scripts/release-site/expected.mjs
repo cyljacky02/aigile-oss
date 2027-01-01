@@ -12,6 +12,7 @@ export const EXPECTED = [
   { why: '模型設定只列自己工作區的專案（#138）：少了第二個工作區的那一個', page: /\/admin\/model-connections$/, at: /^\.body\.projects\.length$/, is: (a, b) => a - b === 1 },
   { why: '唯讀的專案、別的工作區的模型不拿來做風格（#138）', page: /^(Ivy|Boss@Team|Amy@Team) \/api\/me/, at: /\.(hasCloudAi|aiThemeReady)$/, is: has(true, false) },
   { why: 'API 自己標的 untrusted_content 也留著（#138）：成員自介、風格要求', page: /^(Bot|Helper) \/api\/(team-status|theme-jobs\/pending)/, at: /^\.body\.untrusted_content$/, is: (a, b) => a.every(key => b.includes(key)) && ['members.intro', 'prompt,refinePrompt'].includes(b.filter(key => !a.includes(key)).join()) },
+  { why: '雲端 AI 沒有交回配色的工具，不再列為可以做配色的 AI（#62）', page: /\/me\/custom-styles$/, at: /^\.body\.ais\.length$/, is: (a, b) => a - b === 1 },
   { why: '成員電腦上的腳本改版，雜湊跟著換', page: /\/api\/me\/watcher-env$/, at: /^\.body\.(setup|files\..+)$/, is: (a, b) => SCRIPT.test(a) && SCRIPT.test(b) },
   { why: '接入說明裡有同一個腳本的雜湊，長度不變', page: /\/api\/me\/reconnect$/, at: /^\.body$/, is: (a, b) => a.split(' ')[0] === b.split(' ')[0] },
   { why: '還沒開始的流程討論，每次讀都給新的代號', page: /\/flow-ai$/, at: /^\.body\.session\.id$/, is: (a, b) => /^fai_/.test(a) && /^fai_/.test(b) },

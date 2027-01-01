@@ -67,6 +67,7 @@ export function coreProjects(
     openToManage: (ctx, me, id) => managers.projectAccess(ctx, me, id, true),
     openForLead: managers.openForLead,
     canManage: managers.canManageProject,
+    canDiscover,
     loadProjects: projects.load,
     invalidateProjects,
     codeOf: (id) => projects.codes().current[id],

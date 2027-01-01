@@ -17,6 +17,7 @@ import {
   type FlowStage,
 } from "./flow-stage.ts";
 import type { SendMessage } from "../../messages/message-send.ts";
+import { keepSoFar } from "../../request-transaction.ts";
 
 interface Deps extends Pick<CardPeople, "peopleMap"> {
   orm: Orm;
@@ -103,6 +104,7 @@ export function flowStageBack({
         `[需確認] ${key} 想退回上一階段 ${sourceKey}，但已經退 ${used} 次（上限 ${max}）。理由：${reason}\n選項：\n- 照退：到上一階段的卡換流程版本或調高上限\n- 不退：照現在的內容做下去`,
         `stage_limit_${card.seq}_${used}`,
       );
+      keepSoFar();
       throw new ApiError(
         409,
         "BACK_LIMIT",

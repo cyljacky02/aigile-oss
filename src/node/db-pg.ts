@@ -12,9 +12,9 @@ import {
   type QueryResult,
 } from "../guarded-writes.ts";
 import {
+  inOrder,
   transactionOn,
   type Connection,
-  type OpenTransaction,
   type Query,
 } from "../request-transaction.ts";
 import { migratePg } from "./migrations.ts";
@@ -114,15 +114,17 @@ function checkSchemaName(schema: string) {
 }
 function createPool(url: string, { max, schema }: PoolOptions) {
   if (schema) checkSchemaName(schema);
-  const pool = new pg.Pool({
+  const options = {
     connectionString: url,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     connectionTimeoutMillis: 30_000,
     max: max ?? (Number(process.env.PG_POOL_MAX) || 20),
     types,
+    pipeline: true, // 幾句一起送，不用一句一句等回應
     ...(schema ? { options: `-c search_path="${schema}"` } : {}),
-  });
+  };
+  const pool = new pg.Pool(options);
   // 閒置連線斷掉不讓整個程式掛掉
   pool.on("error", (error) =>
     console.error(`Postgres 連線中斷（${describeUrl(url)}）：${error.message}`),
@@ -228,6 +230,8 @@ function clean(rows: QueryResult["rows"]) {
   for (const row of rows) if ("rowid" in row) delete row.rowid;
   return rows;
 }
+const isRejected = (each: PromiseSettledResult<unknown>) =>
+  each.status === "rejected";
 type SqlCheck = (sql: string) => void;
 /** 只有測試會裝檢查器 */
 const check = (sql: Sql) =>
@@ -238,52 +242,58 @@ const check = (sql: Sql) =>
 export function pgAdapter(pool: Pool) {
   const send = (client: Pick<Connection, "query">, sql: Sql, args: unknown[]) =>
     client.query(toQuery(sql, args));
-  /** 一條連線一次只能做一件事，照順序排 */
-  function next<Result>(t: OpenTransaction, work: () => Promise<Result>) {
-    const result = t.queue.then(work);
-    t.queue = result.catch(() => {});
-    return result;
-  }
-  /** 交易裡有一句失敗，之後的全部會被 Postgres 拒絕；包一層，讓程式可以接住錯誤（例如重複的 request_id）再繼續 */
+  /**
+   * 交易裡有一句失敗，之後的全部會被 Postgres 拒絕；包一層，讓程式可以接住錯誤（例如重複的 request_id）再繼續。
+   * 前後兩句跟 work 一起送，只等資料庫一次
+   */
   async function guarded<Result>(
     client: Connection,
     work: () => Promise<Result>,
   ) {
-    await client.query("SAVEPOINT step");
-    try {
-      const result = await work();
-      await client.query("RELEASE SAVEPOINT step");
-      return result;
-    } catch (error) {
-      await client.query("ROLLBACK TO SAVEPOINT step").catch(() => {});
-      throw error;
-    }
+    const [saved, result, released] = await Promise.allSettled([
+      client.query("SAVEPOINT step"),
+      work(),
+      client.query("RELEASE SAVEPOINT step"),
+    ]);
+    const failed = [saved, result, released].find(isRejected);
+    if (!failed) return (result as PromiseFulfilledResult<Result>).value;
+    await client.query("ROLLBACK TO SAVEPOINT step").catch(() => {});
+    throw failed.reason;
   }
   function one(sql: Sql, args: unknown[]): Promise<QueryResult> {
     check(sql);
     const t = transactionOn(pool);
     if (!t) return send(pool, sql, args);
-    return next(t, () =>
-      onlyReads(sql)
-        ? send(t.client, sql, args)
-        : guarded(t.client, () => send(t.client, sql, args)),
+    const isRead = onlyReads(sql);
+    return inOrder(
+      t,
+      () =>
+        isRead
+          ? send(t.client, sql, args)
+          : guarded(t.client, () => send(t.client, sql, args)),
+      isRead,
     );
   }
+  /** 全部一起送。有一句失敗，後面的 Postgres 都不會做；丟第一個錯誤 */
   async function steps(
     client: Connection,
     statements: Statement[],
     { restoreLock, rows, raw }: BatchOptions,
   ) {
-    if (restoreLock)
-      await client.query(
-        `SELECT pg_advisory_xact_lock${restoreLock === "shared" ? "_shared" : ""}(764138, hashtext(current_schema()))`,
-      );
-    const results: unknown[] = [];
-    for (const [sql, args] of statements) {
-      const result = await send(client, sql, args);
-      results.push(raw ? result : rows ? clean(result.rows) : result.rowCount);
-    }
-    return results;
+    const kind = restoreLock === "shared" ? "_shared" : "";
+    const lock = `SELECT pg_advisory_xact_lock${kind}(764138, hashtext(current_schema()))`;
+    const sent = await Promise.allSettled([
+      ...(restoreLock ? [client.query(lock)] : []),
+      ...statements.map(([sql, args]) => send(client, sql, args)),
+    ]);
+    const failed = sent.find(isRejected);
+    if (failed) throw failed.reason;
+    const results = (sent as PromiseFulfilledResult<QueryResult>[]).slice(
+      restoreLock ? 1 : 0,
+    );
+    return results.map(({ value }) =>
+      raw ? value : rows ? clean(value.rows) : value.rowCount,
+    );
   }
   return {
     pool,
@@ -306,7 +316,7 @@ export function pgAdapter(pool: Pool) {
       for (const [sql] of statements) check(sql);
       const t = transactionOn(pool);
       if (t)
-        return next(t, () =>
+        return inOrder(t, () =>
           guarded(t.client, () => steps(t.client, statements, options)),
         ) as Promise<Result[]>;
       const client = await pool.connect();

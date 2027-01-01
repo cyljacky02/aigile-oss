@@ -32,7 +32,7 @@ import { runtimeKey } from "./ai-presence.ts";
 import * as cardState from "../cards/card-state.ts";
 import { UNFINISHED, type Card } from "../cards/card-view.ts";
 import { MAX_SETTING, settingLabel } from "../access/custom-roles.ts";
-import { anyOf, asStatement, type Orm } from "../db/client.ts";
+import { anyOf, asStatement, type Orm, failureOf } from "../db/client.ts";
 import {
   ai_state,
   app_settings,
@@ -430,10 +430,7 @@ export function myAis({
       });
       return true;
     } catch (error) {
-      console.error(
-        "ai delete notify failed:",
-        error instanceof Error ? error.message : error,
-      );
+      console.error("ai delete notify failed:", failureOf(error));
       return false;
     }
   }

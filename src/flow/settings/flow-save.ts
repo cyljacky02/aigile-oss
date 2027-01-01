@@ -10,7 +10,7 @@ import {
   type RequestScope,
 } from "../../api.ts";
 import { isSetting } from "../../app-settings.ts";
-import { asStatement, type Orm } from "../../db/client.ts";
+import { asStatement, type Orm, failureOf } from "../../db/client.ts";
 import { app_settings, skill_syncs } from "../../db/schema.ts";
 import type { FlowAccess } from "../flow-access.ts";
 import { validateWorkflow } from "./flow-check.ts";
@@ -285,7 +285,7 @@ export function flowSave(deps: Deps) {
       await cards
         .notifyOwners(ctx, me, before, definition)
         .catch((error: Error) =>
-          console.error("flow newer notice failed:", error.message),
+          console.error("flow newer notice failed:", failureOf(error)),
         );
     return c.json(await respond(ctx, me, definition, people, warnings));
   });

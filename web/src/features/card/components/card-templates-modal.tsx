@@ -149,7 +149,7 @@ function TemplateEditorModal({
     await mutation.mutateAsync({
       method: isNew ? 'POST' : 'PATCH',
       templateId: template?.id,
-      body,
+      body: template ? { ...body, expectedUpdatedAt: template.updatedAt ?? null } : body,
     });
     toast(
       isNew ? t('已新增範本「{name}」', { name: body.name }) : t('已儲存範本「{name}」', { name: body.name }),

@@ -89,7 +89,7 @@ try {
   await matrix(boss, [{ id: lead.id, leaderOf: [A] }]);
   for (const changes of [[{ id: ben.id, projects: [A] }], [{ id: amy.id, projects: [A, B] }], [{ id: boss.id, projects: [B, C] }], [{ id: lead.id, projects: [B] }], [{ id: ben.id, projects: [A], leaderOf: [A] }], [{ id: po.id, projects: [B] }], [{ id: ben.id, projectRoles: { [A]: 'UX' } }], [{ id: lead.id, projectRoles: { [B]: 'UX' } }], [{ id: other.id, readOnlyIn: [A, B] }], [{ id: ben.id, readOnlyIn: [A] }], [{ id: ben.id, projects: [] }]]) await matrix(lead, changes);
   for (const [project, changes] of [[A, [{ id: ben.id, included: true, readOnly: true }]], [A, [{ id: ben.id, included: false }]], [B, [{ id: ben.id, included: true }]], [5, []], ['nope', []], [A, [{ id: 'nope', included: true }]], [A, [null]]]) await matrix(lead, changes, { project });
-  await saved('by the leader'); outcomes('ok×2 NOT_PROJECT_LEADER×5 ok NOT_PROJECT_LEADER×2 ok×4 NOT_ADMIN INVALID_REQUEST NOT_FOUND×3');
+  await saved('by the leader'); outcomes('ok×2 NOT_PROJECT_LEADER×5 ok NOT_PROJECT_LEADER×2 ok×4 NOT_ADMIN INVALID_REQUEST NOT_FOUND×2 INVALID_REQUEST');
   // 看不到的私人專案：不能加人進去，也不會被順手移出
   await db.run('UPDATE participants SET projects = projects || ? WHERE id IN (?, ?)', `,${secret}`, amy.id, bot.id); await db.run("UPDATE app_settings SET value = value || 'x' WHERE key = 'people_ver'"); await new Promise(done => setTimeout(done, 5));
   await ok(boss, '/api/members/matrix', 'PUT', { changes: [{ id: amy.id, leaderOf: [secret], readOnlyIn: [] }] });
@@ -103,7 +103,7 @@ try {
   // 負責人不能動另一位管理員
   await db.run('UPDATE participants SET is_admin = 1, projects = ? WHERE id = ?', `${A},${B}`, other.id); await db.run('UPDATE participants SET is_admin = 1 WHERE id = ?', boss.id); await reload();
   await matrix(lead, [{ id: other.id, projects: [B] }]); await db.run('UPDATE participants SET is_admin = 0 WHERE id = ?', other.id); await reload();
-  await saved('private project'); outcomes('ok NOT_PROJECT_LEADER×2 NOT_FOUND×3 ok×3 NOT_PROJECT_LEADER');
+  await saved('private project'); outcomes('ok NOT_PROJECT_LEADER NOT_FOUND×4 ok×3 NOT_PROJECT_LEADER');
 
   // ---------- 另一個工作區：只能設跨專案角色 ----------
   await kit.signIn(boss); const { id: team } = await ok(boss, '/api/workspaces', 'POST', { name: 'Team' }), inTeam = who => ({ ...who, name: `${who.name}@team`, headers: { 'x-aigile-workspace': team } }), chief = inTeam(boss);

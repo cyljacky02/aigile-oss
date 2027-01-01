@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 
@@ -16,7 +17,7 @@ const kit = await contractKit('flow-card-guards', config), { db, person, ai } = 
 let first = null;
 const before = (match, work) => { first = { match, work }; };
 const isHit = (sql, args) => first?.match(String(sql.text ?? sql).replaceAll('"', ''), args ?? []);
-const jump = async () => { const { work } = first; first = null; await work(); };
+const jump = async () => { const { work } = first; first = null; await work(); keepSoFar(); }; // 模擬別台伺服器做的，這次被拒絕也要留著
 const watched = { ...db,
   async batch(statements, options) { if (statements.some(([sql, args]) => isHit(sql, args))) await jump(); return db.batch(statements, options); },
   async run(sql, ...args) { if (isHit(sql, args)) await jump(); return db.run(sql, ...args); },
