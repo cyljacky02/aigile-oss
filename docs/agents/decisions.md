@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Test the 3.0 upgrade with a made-up site
+
+The owner chose a made-up 2.1.1 site over a copy of real data. The real 2.1.1 application creates it, so that stored formats are real. Reopen if someone reports an upgrade problem that this site does not show.
+
 ## 2027-01-01 — Node.js 24 or later
 
 The owner dropped support for Node.js 22. The server needs 24.11 or later, the first long-term release of 24. Node.js 26 is recommended and is what the Docker image uses, because it is supported longest (April 2029). CI runs the full suite on both. The launcher keeps 22, because it runs on people's own computers. Reopen before Node.js 24 reaches its end of life in April 2028.
