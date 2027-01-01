@@ -136,14 +136,15 @@ try {
   const sync = (from, more = {}) => call(from, '/api/launcher/scripts', 'POST', { scripts: [{ id: SCR, name: 'Tests', projects: [A], timeoutSec: 60, ...more }] }), scripts = async () => (await ok(lead, EXT)).scripts.map(each => each.id), claim = (runId, from) => call(from, `/api/launcher/runs/${runId}/claim`, 'POST', {});
   const pc = await pair(amy); await setReadOnly({ ...readOnly, [A]: [...(readOnly[A] ?? []), amy.id] }); assert.deepEqual((await sync(pc)).body, { accepted: [], skipped: [{ id: SCR, why: 'project' }] }, '唯讀的人不能登記'); await setReadOnly(readOnly);
   await sync(pc); assert.deepEqual(await scripts(), [SCR]);
-  // 主人停用、離開專案，電腦停用：都不能再用
+  // 主人停用、離開專案、變成唯讀，電腦停用：都不能再用
   const without = async (off, on) => { await off(); await refresh(); const seen = await scripts(); await on(); await refresh(); return seen; };
   assert.deepEqual([
     await without(() => db.run("UPDATE participants SET status = 'disabled' WHERE id = ?", amy.id), () => db.run("UPDATE participants SET status = 'active' WHERE id = ?", amy.id)),
     await without(() => db.run('UPDATE participants SET projects = ? WHERE id = ?', B, amy.id), () => db.run('UPDATE participants SET projects = ? WHERE id = ?', A, amy.id)),
     await without(() => db.run('UPDATE launchers SET revoked_at = 1 WHERE id = ?', pc.id), () => db.run('UPDATE launchers SET revoked_at = NULL WHERE id = ?', pc.id)),
+    await without(() => setReadOnly({ ...readOnly, [A]: [...(readOnly[A] ?? []), amy.id] }), () => setReadOnly(readOnly)),
     await scripts(),
-  ], [[], [], [], [SCR]]);
+  ], [[], [], [], [], [SCR]]);
   await setFlow(step('a', []), step('auto', ['a'], { auto: { type: 'script', script: SCR, retry: 1, timeoutMin: 30, fail: { kind: 'lead' } } }));
   // 這一步已經退回重來：舊的領不走。不是腳本的工作也領不走
   const old = await start(); run = await newest(); await back(old); assert.equal(said(await claim(run.id, pc)), '409 GONE'); assert.equal((await runOf(run.id)).result, '這一步已經作廢');

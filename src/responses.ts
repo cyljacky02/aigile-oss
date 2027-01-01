@@ -147,7 +147,11 @@ export function markUntrusted(body: unknown) {
     }
   };
   look(body);
+  const { untrusted_content: given } = body as { untrusted_content?: unknown };
   const written = WRITTEN_BY_PEOPLE.filter((key) => found.has(key));
+  // API 自己標好的也留著
+  if (Array.isArray(given))
+    written.push(...given.filter((key) => !written.includes(key)));
   return written.length ? { ...body, untrusted_content: written } : body;
 }
 

@@ -45,6 +45,8 @@ export interface ConnectionDeps {
     joined(person: Person): string[];
   };
   leadersOf(project: string): Promise<string[]>;
+  /** 專案跟他在同一個工作區 */
+  isNear(me: Person, project: string): boolean;
   /** 沒封存的專案 id，內容會原地更新 */
   PROJECTS: string[];
   invalidatePeople(): void;

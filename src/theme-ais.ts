@@ -16,6 +16,9 @@ export interface AiDeps {
   /** 管理員是全部專案 */
   projectsOf(person: Person): string[];
   isAdmin(ctx: RequestScope, me: Person): Promise<boolean>;
+  isNear(me: Person, project: string): boolean;
+  /** 他在這個專案是不是唯讀 */
+  roIn(me: Person, project: string): boolean;
   cloud: Pick<CloudAi, "usableModels" | "complete">;
 }
 
@@ -24,6 +27,8 @@ export function themeAis({
   peopleMap,
   projectsOf,
   isAdmin,
+  isNear,
+  roIn,
   cloud,
 }: AiDeps) {
   /** 現在叫得動 */
@@ -72,7 +77,7 @@ export function themeAis({
           a.name.localeCompare(b.name, "zh-Hant"),
       );
   }
-  /** 自己的專案裡第一個能用的模型；管理員再找其他專案 */
+  /** 自己的專案裡第一個能用的模型；管理員再找同工作區的其他專案。唯讀的專案不能花錢 */
   async function findModel(ctx: RequestScope, me: Person) {
     const projects = [...projectsOf(me)];
     if (await isAdmin(ctx, me)) {
@@ -84,7 +89,10 @@ export function themeAis({
         .orderBy(asc(project));
       projects.push(...rows.map((row) => row.project));
     }
-    for (const project of new Set(projects)) {
+    const usable = projects.filter(
+      (project) => isNear(me, project) && !roIn(me, project),
+    );
+    for (const project of new Set(usable)) {
       const [model] = await cloud.usableModels(project);
       if (model) return { project, ...model };
     }

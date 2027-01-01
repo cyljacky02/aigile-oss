@@ -107,7 +107,7 @@ export function flowScripts({
       return launcher ? scripts.map((script) => ({ ...script, launcher })) : [];
     });
   }
-  /** 這個專案可以用的：電腦的主人要還在專案裡 */
+  /** 這個專案可以用的：電腦的主人要還在專案裡，而且能寫入 */
   async function listFor(
     ctx: RequestScope,
     project: string,
@@ -120,7 +120,8 @@ export function flowScripts({
       if (
         !projects.includes(project) ||
         owner?.status !== "active" ||
-        !projectsOf(owner).includes(project)
+        !projectsOf(owner).includes(project) ||
+        isReadOnly(owner, project)
       )
         return [];
       const lastSeenAt = launcher.last_seen_at || 0;

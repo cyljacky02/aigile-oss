@@ -68,6 +68,7 @@ interface Deps {
   closeFlow: FlowClose["closeFlow"];
   readWorkflow(project: string): Promise<FlowDefinition>;
   v2On(project: string): Promise<boolean>;
+  projectsOf(person: Person): string[];
 }
 export function flowControl({
   orm,
@@ -83,6 +84,7 @@ export function flowControl({
   closeFlow,
   readWorkflow,
   v2On,
+  projectsOf,
 }: Deps) {
   /** 新卡照類型套流程，或人指定的；null 是不管流程 */
   async function createFlowLock(
@@ -203,8 +205,12 @@ export function flowControl({
       const reason = readText(body.reason);
       if (!reason) throw invalid("暫停一定要寫原因（reason）");
       const view = await cardWorkflow(card, ctx, loaded, me);
+      const isMember = (id: string) => {
+        const person = loaded.people.get(id);
+        return !!person && projectsOf(person).includes(card.project);
+      };
       const chosen = Array.isArray(notifyIds)
-        ? [...new Set(notifyIds.map(String).filter(Boolean))]
+        ? [...new Set(notifyIds.map(String))].filter(isMember)
         : null;
       await db.batch([
         asStatement(

@@ -256,6 +256,8 @@ try {
       'Ben（網頁）流程「LOOK」退回到「SPEC」（第 1 次）：Ask @Lead·<代碼>'
     ]
   ]);
+  // 帶著 AI Token 的內容一律不收，什麼都不寫
+  id = await ready(); await events(id); await logs(id); await sent(); const leak = { reason: `Use ${pga.token}` }; await no('400 SECRET_IN_TEXT', ...decide(ben, id, 'look', 'a1', 'reject', leak)); is([await events(id), await logs(id), await sent()], [[], [], []]);
 
   // 任一位、幾位；同一步兩關照順序；人不夠
   await flow(step('one', [], { pass: [approve('a1', [who(ben), who(cat)])] }), step('two', ['one'], { pass: [approve('a1', [who(ben), who(cat), who(lead)], { mode: 'count', count: 2 }), approve('a2', [LEAD, { kind: 'requester' }], { back: { to: 'prev', max: 5 } })] }));
@@ -384,7 +386,9 @@ try {
   ]); await ok(...protect(ben, id, 'withdraw')); is([await votes(message), await events(id), (await condOf(id, 'commit', 'sys')).approval.have], [ [ 'early commit <reply> Ben', 'typedOk - <reply> Ben', 'commit - a Lead' ], [ 'commit/sys withdraw a… by Ben' ], 0 ], '卡上撤回，訊息上的同意一起撤');
   // 現況：撤回之後同一版再同意，不會再通知做的人
   await sent(); await ok(...protect(ben, id, 'approve')); is([await events(id), await sent()], [ [ 'commit/sys approve a… by Ben' ], [] ]); await ok(...protect(ben, id, 'withdraw')); await events(id); await sent();
-  const other = await ask(id, `請同意 commit：${SHA('b')}`, pga); is(noteOf(await reply(cat, other, `同意 push：${SHA('b')}`)), null, '沒請的動作');
+  // 提交跟推、部署一樣比版本：卡上交的是 a，同意 b 不算；重新請示 a 才算
+  const other = await ask(id, `請同意 commit：${SHA('b')}`, pga); is(noteOf(await reply(ben, other, `同意 commit：${SHA('b')}`)), { notCounted: [ { cardId: '這張卡', stepId: 'commit', stepName: 'COMMIT', link: '/#card/這張卡?step=commit', reason: 'version', text: '版本對不上：請示的版本跟卡上這一步的不一樣' } ] }); is([(await condOf(id, 'commit', 'sys')).approval.have, (await condOf(id, 'commit', 'sys')).approval.done], [0, false]); is(noteOf(await reply(cat, other, `同意 push：${SHA('b')}`)), null, '沒請的動作');
+  const right = await ask(id, `請同意 commit：${SHA('a')}`, pga); await reply(ben, right, `同意 commit：${SHA('a')}`); is([(await condOf(id, 'commit', 'sys')).approval.have, (await condOf(id, 'commit', 'sys')).approval.done], [1, true]); await events(id);
   // 一般的點頭：那張卡只有一關在等你時，回「同意照辦」就替你按
   await flow(step('spec'), step('l1', ['spec'], { pass: [approve('a1', [who(ben)])] }), step('l2', ['spec'], { pass: [approve('a1', [who(ben), who(cat)])] })); id = await card(); message = await ask(id, 'ok?'); is(noteOf(await reply(ben, message, '同意照辦')), { notCounted: [ { cardId: '這張卡', stepId: null, stepName: '', link: '/#card/這張卡', reason: 'noMatchingStep', text: '目前沒有能用這則訊息同意的步驟，請查看卡片流程' } ] }, '兩關都還沒輪到'); await done(amy, id, 'spec'); await events(id); await logs(id); is([noteOf(await reply(ben, message, '同意照辦')), await events(id)], [
     { notCounted: [ { cardId: '這張卡', stepId: null, stepName: 'L1、L2', link: '/#card/這張卡', reason: 'two', text: '這張卡同時有兩關在等你，分不出是哪一關：請到卡片上按' } ] },
@@ -619,7 +623,7 @@ try {
     'paused'
   ]);
   // 現況：暫停中照樣可以標完成、點頭，再暫停一次也收；只是不通知下一個人，繼續時才補
-  await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [ben.id] })); await events(id); await sent(); await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [ben.id] })); await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [] })); is([await events(id), await sent()], [
+  await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [ben.id, out.id] })); is([await events(id), await sent()], [ [ '__flow__/__pause__ pause {notifyIds:[Ben]}「Again」 by Lead' ], [ 'Lead→Ben! [通知] 這張卡 流程已暫停（原因：Again），先不要往下做，等專案負責人繼續。' ] ], '不在專案的人不通知'); await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [ben.id] })); await ok(...pause(lead, id, true, { reason: 'Again', notifyIds: [] })); is([await events(id), await sent()], [
     [ '__flow__/__pause__ pause {notifyIds:[Ben]}「Again」 by Lead', '__flow__/__pause__ pause {notifyIds:[]}「Again」 by Lead' ],
     [ 'Lead→Ben! [通知] 這張卡 流程已暫停（原因：Again），先不要往下做，等專案負責人繼續。' ]
   ]);

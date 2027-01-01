@@ -1,6 +1,6 @@
 // 本機啟動器的電腦：配對時拿到一把 lk_ 金鑰，之後都用它呼叫，資料庫只存雜湊。
 // 安全設計：資料夾只能在那台電腦上登記；只有 AI 的主人本人能按「啟動」，管理員也不能代按
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, getColumns, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -15,6 +15,7 @@ import {
   launcher_jobs as jobs,
   launcher_regs as registrations,
   launchers,
+  participants,
 } from "./db/schema.ts";
 import { readSetting } from "./permission-lists.ts";
 
@@ -93,16 +94,22 @@ export function launcherDevices({
   sha256,
   requireHuman,
 }: Deps) {
-  /** 用金鑰認出是哪一台 */
+  /** 用金鑰認出是哪一台。主人停用時，他的電腦也不能用；恢復後照舊 */
   async function requireLauncher({ headers }: Request) {
     const given = (headers.get("authorization") ?? "").trim();
     const token = /^Bearer\s+(\S+)/i.exec(given)?.[1] ?? "";
     if (!token.startsWith("lk_"))
       throw new ApiError(401, "UNAUTHORIZED", "缺少啟動器裝置金鑰");
     const [launcher] = await orm
-      .select()
+      .select(getColumns(launchers))
       .from(launchers)
-      .where(eq(launchers.token_hash, await sha256(token)));
+      .innerJoin(participants, eq(participants.id, launchers.owner_id))
+      .where(
+        and(
+          eq(launchers.token_hash, await sha256(token)),
+          eq(participants.status, "active"),
+        ),
+      );
     if (!launcher || launcher.revoked_at)
       throw new ApiError(
         401,

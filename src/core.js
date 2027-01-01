@@ -451,6 +451,7 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     return !!row && workspaceOf(row) === workspaceOf(me) && (row.visibility !== 'private' || listOf(me).includes(row.id));
   }
   // 這位操作者看不到的專案（不屬於的私人專案）。成員批次寫入不能藉此加入，也不能順手清掉既有資格
+  const isNear = (me, id) => workspaceOf(projectsCache.find(id)) === workspaceOf(me);
   const hiddenFrom = (me, id) => !projectDiscoverable(projectsCache.find(id), me);
   function requireDiscoverable(row, me) {
     if (!projectDiscoverable(row, me)) throw new ApiError(404, 'NOT_FOUND', '找不到這個專案');
@@ -758,7 +759,9 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
     cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf,
     assertWritable, readJson, randId, nowIso, isManager: kbManager, roleNamesIn, memberReady });
   api.route('/', releaseBatches.routes);
-  const flowCardsApi = flowCards({ orm, db, readJson, nowIso, peopleMap, projectsOf, roIn, roleNamesIn, isManager: kbManager, projectName: id => nameOf(id), isOnline, folderOf, memberReady, loadProjects: () => loadProjects(), assertWritable,
+  // 寫進流程的字會進紀錄、發給別人：跟卡片一樣，帶著密鑰的不收
+  const readCardInput = async (...args) => { const body = await readJson(...args); await secretsApi.assertNone(JSON.stringify(body)); return body; };
+  const flowCardsApi = flowCards({ orm, db, readJson: readCardInput, nowIso, peopleMap, projectsOf, roIn, roleNamesIn, isManager: kbManager, projectName: id => nameOf(id), isOnline, folderOf, memberReady, loadProjects: () => loadProjects(), assertWritable,
     cardSeqByKey: numbers.seqOf, cardKey: numbers.shownOf, reposMap: reposApi.readAll, workflowOf: (projects, ctx) => workflow.forProjects(projects, ctx), readWorkflow: p => workflow.read(p), v2On: p => workflow.v2On(p), v2Projects: () => workflow.v2Projects(),
     releaseBatches, projectActionWaivers: approvalRules.protectedActionWaivers, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), createMessage, assertQuotable: sender.assertQuotable,
     cards: { closeSelection: (...args) => cardsApi.closeSelection(...args), afterClosedChange: (...args) => cardsApi.afterClosedChange(...args), resolveParentPrompt: c => cardsApi.resolveParentPrompt(c) },
@@ -766,11 +769,11 @@ export function createApp({ db, docText, apiRefText = '', flowsText = '', releas
   api.route('/', flowCardsApi.routes);
   const cardTemplatesApi = cardTemplates({ readJson, randId, nowIso, PROJECTS, projectsOf, isManager: kbManager, getJson, setJson });
   api.route('/', cardTemplatesApi.routes);
-  cloudApi = cloudAi({ orm, db, readJson, randId, nowIso, getJson, setJson, requireAdmin, requireHuman, peopleMap, invalidatePeople, adminOf, projectsOf, PROJECTS, nameOf, leadersOf: async id => (await loadLeaders())[id] || [],
-    newToken, createAi: ais.create, secrets: vault, fetchModel: config.cloudFetch, background, isAuto: config.cloudAuto !== '0', publicBase: config.publicBase, inner: (req, base) => handleInner(req, base) });
+  cloudApi = cloudAi({ orm, db, readJson, randId, nowIso, getJson, setJson, requireAdmin, requireHuman, peopleMap, invalidatePeople, adminOf, projectsOf, isNear, PROJECTS, nameOf, leadersOf: async id => (await loadLeaders())[id] || [],
+    newToken, tokenKey, createAi: ais.create, secrets: vault, fetchModel: config.cloudFetch, background, isAuto: config.cloudAuto !== '0', publicBase: config.publicBase, inner: (req, base) => handleInner(req, base) });
   api.route('/', cloudApi.routes);
   api.route('/', flowAi({ orm, db, readJson, randId, nowIso, getJson, setJson, projectsOf, isManager: kbManager, assertWritable, roIn, roleNamesIn, peopleMap, roleDefsMap, builtinRoles: ROLES.map(r => r.key), v2On: workflow.v2On, workflowRead: workflow.read, cloud: () => cloudApi, writeDm }).routes); // 跟 AI 討論流程
-  const themesApi = themeAi({ orm, readJson, randId, nowIso, getJson, setJson, peopleMap, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), cloud: cloudApi, writeDm, profile: profileApi });
+  const themesApi = themeAi({ orm, readJson, randId, nowIso, getJson, setJson, peopleMap, projectsOf, isAdmin: async (ctx, me) => adminOf.is(await peopleMap(ctx), me), isNear, roIn, cloud: cloudApi, writeDm, profile: profileApi });
   api.route('/', themesApi.routes);
   handle.cloudDrain = opts => cloudApi.drain({ maxSteps: 100, ...opts }); // 測試用：把排好的雲端 AI 跑完
   const cardsApi = registerCards({ orm, guard: guardCardRequest, board: projectBoard, workspaceOf, accessList: listOf, flowWarning: p => workflow.warningText(p), searchQuota, cardKey: numbers.keyOf, cardSeqByKey: numbers.seqByKey, createMessage, readReturn: filesApi.readReturn, storeReturnFile: filesApi.storeReturnFile, checkFiles: filesApi.check, filesText: (note, files) => filesText(note, files).slice(0, MAX_TEXT), isolatedFrom, canSeeMessage: access.canSee, reviewOf: (c, ctx) => reviewsApi.reviewOf(c, ctx), uploadsOf: (c, ctx) => reviewsApi.uploadsOf(c, ctx), workflowOf: (c, ctx, me) => flowCardsApi.cardWorkflow(c, ctx, null, me), flowViews: flowCardsApi.flowViews, flowSeqs: flowCardsApi.flowSeqs, isFlowManaged: flowCardsApi.flowManaged, syncFlow: flowCardsApi.syncFlow, createFlowLock: flowCardsApi.createFlowLock, manualFlowStatus: flowCardsApi.manualFlowStatus, assertWritable, templates: cardTemplatesApi, archiveEveryMs: config.archiveEveryMs !== undefined && config.archiveEveryMs !== '' ? Number(config.archiveEveryMs) : 10 * 60_000, projectName: id => nameOf(id), PROJECTS, projectsOf, projectsIn, db, readJson, peopleMap, randId, nowIso, parseLimit, invalidatePeople: invalidateTeam, staleMs: (config.cardStaleHours !== undefined && config.cardStaleHours !== '' && Number.isFinite(Number(config.cardStaleHours)) ? Number(config.cardStaleHours) : 24) * 3600_000, boardLimit: BOARD_LIMIT });

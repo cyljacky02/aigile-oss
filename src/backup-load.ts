@@ -17,13 +17,13 @@ import {
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
+  CARD_POINTERS,
   EXPORT_TABLES,
   fromBase64,
   isBinary,
   isExported,
   isLeftOut,
   isLocalSetting,
-  PARENT_KIND,
   type ExportTable,
 } from "./backup-tables.ts";
 import * as cardState from "./card-state.js";
@@ -139,9 +139,10 @@ export function backupLoad({
   /** 清掉新站自動建的資料；自己先留著，暫時改名，才不會跟備份裡的同名成員撞 */
   const clear = (me: Person, name: string) =>
     [
-      ...EXPORT_TABLES.filter((table) => table !== "participants").map(
-        (table) => orm.delete(schema[table]),
-      ),
+      // 倒著清：後面的表會指向前面的
+      ...EXPORT_TABLES.filter((table) => table !== "participants")
+        .reverse()
+        .map((table) => orm.delete(schema[table])),
       ...LOGIN_TABLES.map((table) =>
         orm.delete(table).where(ne(table.participant_id, me.id)),
       ),
@@ -271,14 +272,16 @@ export function backupLoad({
         token_expires_at: 1,
       });
     const statements: Statement[] = [];
-    // 母卡可能排在後面、甚至在下一批，現在接上去會違反外鍵：先記下來，結束時再接
-    if (name === "cards" && row.parent_seq != null) {
-      const key = `${PARENT_KIND}:${row.seq}`;
-      statements.push(
-        asStatement(saveSetting(orm, key, String(row.parent_seq))),
-      );
-      row.parent_seq = null;
-    }
+    // 母卡、發布卡可能排在後面、甚至在下一批，現在接上去會違反外鍵：先記下來，結束時再接
+    if (name === "cards")
+      for (const [column, kind] of Object.entries(CARD_POINTERS)) {
+        if (row[column] == null) continue;
+        const key = `${kind}:${row.seq}`;
+        statements.push(
+          asStatement(saveSetting(orm, key, String(row[column]))),
+        );
+        row[column] = null;
+      }
     if (Object.keys(row).length) statements.push(insertRow(name, row));
     return statements;
   }

@@ -1,6 +1,6 @@
 // 配對：網頁發一個八碼的一次性碼，綁目前登入的人；在電腦上輸入，就換到那台電腦的金鑰。
 // 十分鐘內有效，只能用一次。資料庫只存雜湊
-import { and, desc, eq, gt, isNull, lt, lte } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, lt, lte } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -17,6 +17,7 @@ import {
   launcher_pair_codes as codes,
   launcher_pair_workspaces as paired,
   launchers,
+  participants,
 } from "./db/schema.ts";
 import { isActiveOf, MACHINE, ONLINE_MS } from "./launcher-devices.ts";
 import { type LauncherFolders, readFolder } from "./launcher-folders.ts";
@@ -122,6 +123,17 @@ export function launcherPairing({
     const otp = typeof given === "string" ? given.trim().toUpperCase() : "";
     if (!CODE.test(otp)) throw await limit.fail();
     const hash = await sha256(otp);
+    const isOwnerActive = exists(
+      orm
+        .select({ id: participants.id })
+        .from(participants)
+        .where(
+          and(
+            eq(participants.id, codes.owner_id),
+            eq(participants.status, "active"),
+          ),
+        ),
+    );
     const [code] = await orm
       .update(codes)
       .set({ used_at: now })
@@ -131,6 +143,7 @@ export function launcherPairing({
           isNull(codes.used_at),
           gt(codes.expires_at, now),
           isNull(codes.browser_hash), // 舊流程留下的，不能用在這裡
+          isOwnerActive,
           limit.isAllowed,
         ),
       )

@@ -8,6 +8,8 @@ import type { MasterKey } from "./master-key.ts";
 export interface IdentityDeps {
   orm: Orm;
   newToken(): string;
+  /** 存進資料庫的樣子 */
+  tokenKey(token: string): Promise<string>;
   invalidatePeople(): void;
   /** core.js 處理一個請求 */
   inner(req: Request, base: string): Promise<Response>;
@@ -18,17 +20,19 @@ export interface IdentityDeps {
 export function cloudIdentity({
   orm,
   newToken,
+  tokenKey,
   invalidatePeople,
   inner,
   publicBase,
   secrets,
 }: IdentityDeps & { secrets: MasterKey }) {
   /** 不會過期 */
-  const saveToken = (ai: string, token: string) =>
-    orm
+  async function saveToken(ai: string, token: string) {
+    await orm
       .update(participants)
-      .set({ token, token_expires_at: 0 })
+      .set({ token: await tokenKey(token), token_expires_at: 0 })
       .where(eq(participants.id, ai));
+  }
   async function tokenOf(ai: string) {
     const isIt = eq(cloud_agents.ai_id, ai);
     const [agent] = await orm

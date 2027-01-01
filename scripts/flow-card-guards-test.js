@@ -221,6 +221,10 @@ try {
   each = await card({ ownerId: pga.id }); await done(pga, each, 'dev'); const round = await ok(...act(pga, each, 'review-request', { reviewerId: ben.id, version: SHA('a'), note: 'Look' }));
   await ok(...act(ben, each, 'review', { version: SHA('a'), roundId: round.messageId, result: 'changes', comment: 'Fix it' }));
   assert.deepEqual([await count("card_step_events WHERE card_seq = ? AND ev = 'back'", each.seq), await count("messages WHERE request_id LIKE 'flowv2_back_' || ? || '_%'", String(each.seq))], [1, 0]);
+  // ---------- 一步設了提醒，旁邊平行的那一步按同意（這種事件沒有內容） ----------
+  await flow(step('wait', [], { trouble: { timeout: { hours: 2, notify: who(ben) } } }), step('look', [], { pass: [approve('a', [who(ben)])] }), step('end', ['wait', 'look']));
+  each = await card(); await done(amy, each, 'look'); await ok(...act(ben, each, 'steps/look/decide', { conditionId: 'a', result: 'approve' }));
+  assert.deepEqual([(await stepOf(each, 'look')).status, (await stepOf(each, 'wait')).status, (await condOf(each, 'look', 'a')).state, await count("card_step_events WHERE card_seq = ? AND ev = 'approve'", each.seq)], ['done', 'ready', 'passed', 1]);
   console.log('flow-card-guards-test：全部通過');
 } finally { await kit.close(); }
 process.exit(0);
