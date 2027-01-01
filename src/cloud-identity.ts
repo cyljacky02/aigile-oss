@@ -4,6 +4,7 @@ import type { PlatformApi } from "./cloud-tools.ts";
 import type { Orm } from "./db/client.ts";
 import { cloud_agents, participants } from "./db/schema.ts";
 import type { MasterKey } from "./master-key.ts";
+import { ModelError } from "./model-client.ts";
 
 export interface IdentityDeps {
   orm: Orm;
@@ -33,14 +34,30 @@ export function cloudIdentity({
       .set({ token: await tokenKey(token), token_expires_at: 0 })
       .where(eq(participants.id, ai));
   }
-  async function tokenOf(ai: string) {
-    const isIt = eq(cloud_agents.ai_id, ai);
-    const [agent] = await orm
-      .select({ token_enc: cloud_agents.token_enc })
+  /** 存著的 Token 還能不能用；解不開（換過主密鑰）也算不能用 */
+  async function keptToken(ai: string) {
+    const [saved] = await orm
+      .select({
+        token_enc: cloud_agents.token_enc,
+        token: participants.token,
+        expiresAt: participants.token_expires_at,
+      })
       .from(cloud_agents)
-      .where(isIt);
-    if (agent?.token_enc) return secrets.decrypt(agent.token_enc);
-    // 從備份還原的沒有 Token：重發一組
+      .innerJoin(participants, eq(participants.id, cloud_agents.ai_id))
+      .where(eq(cloud_agents.ai_id, ai));
+    if (!saved?.token_enc || saved.expiresAt) return null;
+    const token = await secrets.decrypt(saved.token_enc).catch((error) => {
+      if (error instanceof ModelError && error.kind === "key") return null;
+      throw error;
+    });
+    if (!token) return null;
+    return [token, await tokenKey(token)].includes(saved.token) ? token : null;
+  }
+  async function tokenOf(ai: string) {
+    const kept = await keptToken(ai);
+    if (kept) return kept;
+    // 從備份還原、主人按過重發、停用過、設過期限的：只有伺服器在用，自己換一組就好
+    const isIt = eq(cloud_agents.ai_id, ai);
     const token = newToken();
     await saveToken(ai, token);
     const token_enc = await secrets.encrypt(token);

@@ -21,7 +21,6 @@ export async function firstAdmin(site, adminPassword) {
   return { name: 'chief', token };
 }
 const head = ({ info: { format, formatVersion, appVersion } }) => ({ format, formatVersion, appVersion });
-export const beginRestore = (site, who, backup) => site.call(who, '/api/admin/restore/begin', 'POST', head(backup));
 
 export async function importBackup(site, who, backup) {
   const { restoreId } = await site.ok(who, '/api/admin/restore/begin', 'POST', head(backup));

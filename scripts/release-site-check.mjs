@@ -18,7 +18,7 @@ import { fillComputers, fillLibrary, fillWorkspace, finishSite, lastMinute, week
 import { differences, pagesOf, signIn, unvisited, visitAll } from './release-site/pages.mjs';
 import { codeAs, outside, releasedCode, ROOT, startSite, stopAll } from './release-site/server.mjs';
 import { carryOn, carryOnInTeam, checkFiles, checkLogins } from './release-site/after.mjs';
-import { beginRestore, compareBackup, exportBackup, firstAdmin, importBackup } from './release-site/backup.mjs';
+import { compareBackup, exportBackup, firstAdmin, importBackup } from './release-site/backup.mjs';
 import { isWhole, judge } from './release-site/expected.mjs';
 import { catalog } from './pg-catalog.mjs';
 
@@ -137,15 +137,15 @@ try {
   };
   const client = await pool.connect(); // 結構跟全新安裝的一樣
   try {
-    const sameVersion = codeAs(code, backup.info.appVersion, path.join(temp, 'code-same')), first = await empty('from_old', sameVersion);
+    // 發布前 package.json 還是 2.1.1：裝成 3.0.0，才是使用者會遇到的
+    const next = version.startsWith('2.') ? codeAs(code, '3.0.0', path.join(temp, 'code-next')) : code, first = await empty('from_old', next);
     const wanted = await catalog(client, first.schema), got = await catalog(client, schema); for (const kind of Object.keys(wanted)) assert.deepEqual(got[kind], wanted[kind], `升級後的結構跟全新安裝不同：${kind}`);
     for (const [name, target, saved] of [['2.1.1 的備份', first, backup], ['這一版的備份', await empty('from_new', code), later]]) {
       await importBackup(target.site, target.admin, saved);
       const boss = { token: (await target.site.ok(null, '/api/auth/password', 'POST', { username: 'chief', password: PASSWORD })).token }; await target.site.ok(boss, '/api/auth/reauth', 'POST', { password: PASSWORD });
       problems.push(...compareBackup(saved, await exportBackup(target.site, boss)).map(each => `${name}：${each}`)); await target.site.stop();
     }
-    const next = await empty('next', codeAs(code, '3.0.0', path.join(temp, 'code-next'))), { status, body } = await beginRestore(next.site, next.admin, backup); await next.site.stop();
-    assert.deepEqual([status, body.error?.code], [400, 'BACKUP_MAJOR']); say(`備份匯入後一樣（現在是 ${version}）。2.1.1 的備份檔匯入 3.0.0：「${body.error.message}」`);
+    say('2.1.1 的備份匯進 3.0.0、這一版的備份匯進這一版，內容都一樣');
   } finally { client.release(); }
   report();
   if (args.includes('--large')) { const { large } = await import('./release-site/large.mjs'); await large({ old, code, env, pool, newSchema, temp, say, admin: common.ADMIN_PASSWORD }); }

@@ -33,6 +33,8 @@ import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
 import { APP_VERSION, cmpVersion } from "./version.ts";
 
 const { app_settings, participants, workspaces } = schema;
+/** 2.x 的備份格式都一樣，少的欄位用預設值（scripts/release-site-check.mjs 用真的 2.1.1 備份驗證） */
+const OLDEST_BACKUP = "2.0.0";
 const MAX_ROWS = 1000;
 /** file_chunks 一列 512 KB，base64 後約 700 KB */
 const MAX_BODY = 6 * 1024 * 1024;
@@ -128,11 +130,11 @@ export function backupLoad({
         "BACKUP_TOO_NEW",
         `備份是 ${appVersion} 版，比這個站（${APP_VERSION}）新；請先把這個站升級到 ${appVersion} 以上再匯入`,
       );
-    if (String(appVersion).split(".")[0] !== APP_VERSION.split(".")[0])
+    if (cmpVersion(appVersion, OLDEST_BACKUP) < 0)
       throw new ApiError(
         400,
-        "BACKUP_MAJOR",
-        `備份是 ${appVersion} 版，跟這個站（${APP_VERSION}）的主版本不同，不能直接匯入`,
+        "BACKUP_TOO_OLD",
+        `備份是 ${appVersion} 版，這個站只收 ${OLDEST_BACKUP} 以上的；請先匯入一個 2.1.1 的站，再從那裡重新匯出`,
       );
     return digest?.toLowerCase();
   }

@@ -170,9 +170,9 @@ export async function openPgDb(
       await pool.query(
         "INSERT INTO projects (id, name, archived, created_at) VALUES ('預設專案', '預設專案', 0, '2026-01-01T00:00:00.000Z'), ('第二專案', '第二專案', 0, '2026-01-01T00:00:01.000Z') ON CONFLICT DO NOTHING",
       );
-    // 邀請進來的人類建立時是 0，補成 24 小時後
+    // 邀請進來的人類建立時是 0，補成 24 小時後。雲端 AI 的 0 是不會過期，不能動
     await pool.query(
-      "UPDATE participants SET token_expires_at = $1 WHERE token_expires_at = 0",
+      "UPDATE participants SET token_expires_at = $1 WHERE token_expires_at = 0 AND kind = 'human'",
       [Date.now() + 24 * 3600_000],
     );
   } catch (error) {

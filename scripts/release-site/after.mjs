@@ -92,6 +92,9 @@ export async function carryOn(w) {
   // 排程：完成七天的卡會封存。邀請新的人
   await w.verified(Boss); const invited = await ok(Boss, '/api/invites', 'POST', { name: 'Late', projects: [{ project: main }] }); assert.ok((await ok(null, '/api/auth/invite', 'POST', { token: invited.token, name: 'Late' })).token);
   await patch(Lead, next, { status: '已完成' }); for (let day = 0; day < 8; day++) { await w.later(24 * HOUR); await w.site.tick(); } await until('封存', async () => (await ok(Amy, `/api/cards/${next}`)).status === '已封存');
+  // 八天後雲端 AI 還在：它的登入不會過期，重開也不會變成會過期
+  world.answers.push({ content: '八天後的雲端回答' }); await post(Amy, main, '@Cloudy 八天了', { recipientIds: [Cloudy.id], replyFrom: [Cloudy.id] });
+  await until('雲端 AI 八天後回答', async () => (await ok(Amy, '/api/messages?limit=20')).items.some(({ text }) => text.includes('八天後的雲端回答')));
   // 主人停用，他的電腦就不能用（#138）
   const catPc = await pairComputer(w, Cat, 'Cat PC'); await w.verified(Boss); await ok(Boss, `/api/participants/${Cat.id}/disable`, 'POST', {}); assert.equal(code(await call(catPc, '/api/launcher/me')), '401 LAUNCHER_DISABLED');
   await oversized(w);
