@@ -2,7 +2,9 @@
 // 可配置式 AD／LDAP 設定解析與舊格式相容測試。用法：node scripts/directory-config-test.js
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasDirectoryEnv, isDirectoryInsecureHttpAllowed, isDirectorySignInEnabled, parseDirectoryConfig, selectSrvCandidates, selectSrvCandidateSet, sanitizeDirectoryError } from '../src/directory-config.js';
+import { hasDirectoryEnv, isDirectoryInsecureHttpAllowed, isDirectorySignInEnabled, parseDirectoryConfig } from '../src/node/directory-config.ts';
+import { sanitizeDirectoryError } from '../src/node/directory-errors.ts';
+import { selectSrvCandidates, selectSrvCandidateSet } from '../src/node/directory-srv.ts';
 
 const baseNew = {
   AD_ENABLED: 'true',

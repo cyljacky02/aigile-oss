@@ -1,6 +1,6 @@
 // 建議的選項才是主按鈕：決策卡看「建議方案」、[需確認] 看「建議：A」或（我建議）
 // 規則：剛好只對到一個選項才標「建議」；對不到或對到多個就全部同一種樣式（不再是第一個選項當藍色主按鈕）
-// 用法：node --experimental-strip-types scripts/recommend-test.js（找不到 Chrome／Edge 就只跑比對規則）
+// 用法：node scripts/recommend-test.js（找不到 Chrome／Edge 就只跑比對規則）
 import assert from 'node:assert';
 import { startKit, findBrowser, until } from './browser-kit.js';
 import { recommendedOptionIndex as recommendedIndex } from '../web/src/shared/inline-answer/logic.ts';

@@ -7,7 +7,7 @@ import type { ApiEnv, Person, RequestScope } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import type { Orm } from "./db/client.ts";
 import { readSetting } from "./permission-lists.ts";
-import { APP_VERSION, cmpVersion } from "./version.js";
+import { APP_VERSION, cmpVersion } from "./version.ts";
 
 export const UPDATE_REPO = "cyljacky02/aigile-oss";
 const KEY = "update_check";

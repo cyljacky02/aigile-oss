@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    // 不放 node 型別：這裡的 .ts 只用 Web 標準 API
+    // 不放 node 型別：這裡的 .ts 只用 Web 標準 API。要用 Node 的放 node/，它有自己的 tsconfig
     "lib": ["ES2024", "WebWorker"],
     "types": [],
     "module": "ESNext",
@@ -17,5 +17,6 @@
     "checkJs": false,
     "skipLibCheck": true
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["node"]
 }

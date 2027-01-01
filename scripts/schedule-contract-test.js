@@ -2,7 +2,7 @@
 // 用法：node scripts/schedule-contract-test.js
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const RealDate = Date; let ahead = 0; const later = ms => { ahead += ms; }, MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;

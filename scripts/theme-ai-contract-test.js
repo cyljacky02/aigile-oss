@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { checkAndAdjustTheme } from '../src/theme-check.ts';
 import { COLOR_VARS, contrastRatio, VAR_USAGE } from '../src/theme-colors.ts';
 import { appCaller } from './test-call.js';

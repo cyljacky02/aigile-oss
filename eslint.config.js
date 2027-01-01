@@ -3,8 +3,33 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import hooks from "eslint-plugin-react-hooks";
 
+/** 不准 import 符合的路徑；import() 是另一種語法，要分開擋 */
+function noNode(pattern) {
+  const message =
+    "src/ 的功能只用 Web 標準 API。要用 Node 的放 src/node/，由 server-main.js 傳進來";
+  return {
+    "no-restricted-imports": [
+      "error",
+      { patterns: [{ regex: pattern.source, message }] },
+    ],
+    "no-restricted-syntax": [
+      "error",
+      { selector: `ImportExpression[source.value=${pattern}]`, message },
+    ],
+  };
+}
+
 export default tseslint.config(
-  { ignores: ["**/*", "!web/", "!web/**", "!src/", "!src/**/*.{ts,js}"] },
+  {
+    ignores: [
+      "**/*",
+      "!web/",
+      "!web/**",
+      "!src/",
+      "!src/**/",
+      "!src/**/*.{ts,js}",
+    ],
+  },
   // core.js 是一個大函式，搬走一段很容易留下沒定義的名稱，要執行到那一行才會壞
   {
     files: ["src/**/*.js"],
@@ -29,10 +54,30 @@ export default tseslint.config(
       ],
     },
   },
+  // 功能的程式只用 Web 標準 API：要用 Node 的放 src/node/，由 server-main.js 載入後傳進來（scripts/node-boundary-test.js 證明擋得住）
+  {
+    files: ["src/**/*.{ts,js}"],
+    ignores: ["src/node/**"],
+    rules: noNode(/^node:|(^|\/)node\//),
+  },
+  // 交易和還原鎖要知道「現在是哪個請求」，只有它們可以用 AsyncLocalStorage
+  {
+    files: ["src/request-transaction.ts", "src/restore-write-guard.ts"],
+    rules: noNode(/^node:(?!async_hooks$)|(^|\/)node\//),
+  },
+  // 兩份 tsconfig：src/ 沒有 Node 的型別，src/node/ 有
+  {
+    files: ["src/**/*.ts"],
+    ignores: ["src/node/**"],
+    languageOptions: { parserOptions: { project: "./src/tsconfig.json" } },
+  },
+  {
+    files: ["src/node/**/*.ts"],
+    languageOptions: { parserOptions: { project: "./src/node/tsconfig.json" } },
+  },
   // 忘了 await 的 Drizzle 查詢不會執行，也不會報錯
   {
     files: ["src/**/*.ts"],
-    languageOptions: { parserOptions: { project: "./src/tsconfig.json" } },
     rules: {
       "@typescript-eslint/no-floating-promises": [
         "error",

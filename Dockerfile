@@ -1,7 +1,7 @@
 # Aigile-Switch 的容器。資料庫是 PostgreSQL，連線用 DATABASE_URL；docker compose up -d 會連資料庫一起起來
 # 網頁是 React 版：第一段建置出 dist/，執行映像預設送它
 # 只複製靜態 dist，讓前端工具在建置主機原生執行，避免 QEMU 下 npm ci 失敗。
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,7 +11,7 @@ COPY public public
 COPY src/questions.ts src/legacy-git-approval.js src/
 RUN npm run web:build
 
-FROM node:22-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 # 照 package-lock 安裝執行要用的套件（hono、zod、pg）與選用的 PDF 抽字、公司目錄

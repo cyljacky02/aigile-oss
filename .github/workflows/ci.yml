@@ -58,7 +58,7 @@ jobs:
           if [ -n "$crlf" ]; then echo "Checked out with CRLF:"; echo "$crlf"; exit 1; fi
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: ${{ matrix.postgres == 17 && 24 || 26 }} # both supported lines get a full run
       - uses: ./.github/actions/postgres
         with:
           version: ${{ matrix.postgres }}
@@ -112,7 +112,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 26
       - uses: ./.github/actions/postgres
         with:
           version: ${{ matrix.postgres }}
@@ -122,7 +122,7 @@ jobs:
       - name: Database tests
         run: node scripts/run-all.js migrat schema- database- concurrent- server-lock write- backup
 
-  # package.json allows Node 22.13, which cannot run .ts files by itself (src/ts-loader.js fills in).
+  # The exact minimum of package.json's engines. Newer 24.x and 26.x run in the other jobs.
   oldest-node:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -130,13 +130,23 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22.13.0
+          node-version: 24.11.0
       - uses: ./.github/actions/postgres
         with:
           version: 18
       - run: npm ci --omit=dev
       - name: Start the server and call the API
         run: node scripts/run-all.js runtime-deps http-contract audit-log-test
+      # The launcher and the scripts it carries run on people's own computers and still support Node 22.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.0.0
+      - name: Load the launcher on Node 22
+        working-directory: packages/aigile-launcher
+        run: |
+          find . -name '*.js' -o -name '*.mjs' | xargs -n1 node --check
+          for file in src/*.js; do node --input-type=module -e "await import('file://$PWD/$file')"; done
+          node bin/aigile-launcher.mjs --help
 
   # The commands of docs/postgresql.md on a clean Windows: standalone binaries, a service, a role that is not a superuser.
   native-windows:
@@ -146,7 +156,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 26
       - run: pwsh -File scripts/ci/native-windows.ps1
 
   # main requires these three names. Each one passes only when every job below passed.
@@ -194,5 +204,5 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 26
       - run: node scripts/ci/docker.mjs

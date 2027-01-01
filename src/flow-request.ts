@@ -15,7 +15,7 @@ import {
 import type { FlowOutsideDeps } from "./flow-outside.ts";
 import { buildPayload, isTooLong, type PayloadValues } from "./flow-payload.ts";
 import { ModelError } from "./model-client.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 
 /** 這麼長的路徑片段可能是金鑰 */
 const LONG_PART = 12;

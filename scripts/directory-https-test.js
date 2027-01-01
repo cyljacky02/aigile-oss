@@ -18,7 +18,7 @@ const adapter = 'data:text/javascript,' + encodeURIComponent(`
 `);
 const loader = 'data:text/javascript,' + encodeURIComponent(`
   export async function resolve(specifier, context, next) {
-    if (specifier.endsWith('/src/directory-ldaps.js')) return { url: ${JSON.stringify(adapter)}, shortCircuit: true };
+    if (specifier.endsWith('/src/node/directory-ldaps.ts')) return { url: ${JSON.stringify(adapter)}, shortCircuit: true };
     return next(specifier, context);
   }
 `);

@@ -10,8 +10,8 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { adminSession } from './test-admin.js';
-import { connectPg, testSchemaFor } from '../src/db-pg.js';
-import { holdServerLock } from '../src/server-lock.js';
+import { connectPg, testSchemaFor } from '../src/node/db-pg.ts';
+import { holdServerLock } from '../src/node/server-lock.ts';
 import { TEST_PG_URL } from './test-db.js';
 import { freePort, until } from './browser-kit.js';
 import { stopChild } from './test-process.js';
@@ -116,7 +116,36 @@ try {
   const seen = new Set();
   await until(() => { seen.add(flaky.state()); return flaky.state() === 'active4'; }, 15000, '最後恢復');
   assert.ok(!seen.has('active3') && !seen.has('refused'), [...seen].join());
+  const before = [ghost, silent, flaky].map(one => one.state());
   await Promise.all([ghost, silent, flaky].map(({ lock }) => lock.close()));
+  await wait(1500);
+  assert.deepEqual([ghost, silent, flaky].map(one => one.state()), before, '自己關掉的不算斷線');
+  assert.deepEqual([await others('ghost'), await others('flaky')], [0, 0], '關掉後不會再拿鎖');
+
+  // 第一次核對途中鎖就沒了：不能生效。連線時請資料庫早點發現斷線
+  const asked = [];
+  const early = await holdServerLock({ schema: 'early', exclusive: true, connect: async () => {
+    const client = await connectPg(through.href), query = client.query.bind(client);
+    client.query = (...args) => { asked.push(args[0]); return query(...args); };
+    return client;
+  } });
+  let applied = 0;
+  await assert.rejects(early.whenHeld(async () => { if (!applied) { links.at(-1).client.resetAndDestroy(); await wait(200); } return () => { applied++; }; }), /鎖的連線中斷/);
+  assert.equal(applied, 0);
+  assert.ok(['idle = 10', 'interval = 5', 'count = 3'].every(text => asked.includes('SET tcp_keepalives_' + text)));
+  await early.close();
+
+  // 一般伺服器斷線後，發現別人已經獨占：說一次就停，不再重試
+  let refusals = 0, tries = 0;
+  const shared = await holdServerLock({ schema: 'taken', connect: () => { tries++; return connectPg(through.href); }, onRefused: () => { refusals++; } });
+  const [{ pid }] = (await pg.query("SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid::bigint = 764139 AND objid::bigint = hashtext('taken')::bigint & 4294967295")).rows;
+  await pg.query('SELECT pg_terminate_backend($1, 3000)', [pid]);
+  const taker = await holdServerLock({ schema: 'taken', exclusive: true, connect: () => connectPg(TEST_PG_URL) });
+  await until(() => refusals, 5000, '發現別人獨占');
+  const stoppedAt = tries;
+  await wait(2500);
+  assert.deepEqual([refusals, tries], [1, stoppedAt]);
+  await shared.close(); await taker.close();
   relay.close();
   for (const link of links) link.server.destroy();
   console.log('server-lock-test：獨占、互斥、斷線擋下與恢復都正常');

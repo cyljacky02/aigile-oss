@@ -1,11 +1,11 @@
-// 業務程式用的資料庫介面（src/db-pg.js 的 get／all／run／batch）在真的 Postgres 上的行為
+// 業務程式用的資料庫介面（src/node/db-pg.ts 的 get／all／run／batch）在真的 Postgres 上的行為
 // 用法：node scripts/db-pg-test.js
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { assertTestPgUrl, connectPg, pgTarget } from '../src/db-pg.js';
+import { assertTestPgUrl, connectDb, connectPg, openPgDb, pgTarget } from '../src/node/db-pg.ts';
 import { openTestDb, TEST_PG_URL } from './test-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-dbpg-'));
@@ -51,7 +51,22 @@ try {
     await wait(100); // 斷線的 error 事件比查詢失敗晚到
     assert.equal(await db.get("SELECT * FROM app_settings WHERE key = 'cut'"), null);
     assert.deepEqual(await db.batch([setting('again').map((part, i) => (i ? ['again'] : part.replace('k1', 'k2')))]), [1]);
+    // 閒置的連線被切斷：記一行，程式繼續跑
+    const { pid } = await db.get('SELECT pg_backend_pid() AS pid'), log = console.error, lines = [];
+    console.error = line => lines.push(line);
+    try {
+      await admin.query('SELECT pg_terminate_backend($1)', [pid]);
+      for (let i = 0; i < 100 && !lines.length; i++) await wait(20);
+    } finally { console.error = log; }
+    assert.match(lines[0] ?? '', /^Postgres 連線中斷（[^@]*）：/);
+    assert.deepEqual(await db.get('SELECT 1 AS x'), { x: 1 });
   } finally { await admin.end(); }
+
+  // schema 名稱會寫進 SQL，只准英文字母、數字、底線
+  for (const schema of ['a"; DROP SCHEMA public; --', '1a', 'a-b', 'x'.repeat(64)]) {
+    assert.throws(() => connectDb(TEST_PG_URL, { schema }), /DATABASE_SCHEMA/);
+    await assert.rejects(openPgDb('postgres://127.0.0.1:1/none', { schema }), /DATABASE_SCHEMA/, '連線前就檢查');
+  }
 
   // 連哪裡：DATABASE_URL 優先；測試網址只准本機；都沒設就說清楚
   assert.deepEqual(pgTarget({ DATABASE_URL: 'postgres://u@db/x', DATABASE_SCHEMA: 's', AIGILE_TEST_PG_URL: 'postgres://localhost/y' }, dir), { url: 'postgres://u@db/x', schema: 's', test: false });

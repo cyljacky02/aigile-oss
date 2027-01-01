@@ -17,8 +17,8 @@ import { createHash } from 'node:crypto';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { removeFixture, stopChild } from './test-process.js';
-import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-memory.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { memStorage } from '../src/storage-memory.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-review-script-'));
 const home = path.join(dataDir, 'home');

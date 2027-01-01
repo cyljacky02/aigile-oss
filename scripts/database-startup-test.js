@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectPg } from '../src/db-pg.js';
+import { connectPg } from '../src/node/db-pg.ts';
 import { freePort, until } from './browser-kit.js';
 import { TEST_PG_URL } from './test-db.js';
 import { stopChild } from './test-process.js';

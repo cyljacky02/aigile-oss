@@ -11,7 +11,7 @@ import {
   type ToolDefinition,
   type Turn,
 } from "./model-formats.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 
 /** 測試連線、讀模型清單：人在畫面上等 */
 export const QUICK_TIMEOUT_MS = 10_000;

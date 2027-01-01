@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
-import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/web-push.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/web-push.ts';
 import { pushContent } from '../src/push.ts';
 
 const enc = new TextEncoder();

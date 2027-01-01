@@ -8,7 +8,7 @@ import net from 'node:net';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseServerArgs, startupLines, ServerArgError } from '../src/server-args.js';
+import { parseServerArgs, startupLines, ServerArgError } from '../src/node/server-args.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const throwsArg = (fn, re, msg) => assert.throws(fn, e => e instanceof ServerArgError && re.test(e.message), msg);

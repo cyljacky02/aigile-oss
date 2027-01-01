@@ -10,7 +10,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { SKILL_TEMPLATES, templateIn, templateMarkOf } from '../src/skill-templates.js';
 import { parseFrontmatter, isScript } from '../src/skill-package.ts';
 

@@ -9,7 +9,7 @@ import path from 'node:path';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import assert from 'node:assert';
-import { acceptsGzip, etagMatches, cacheControlFor, createStaticCache, staticResponse } from '../src/static-files.js';
+import { acceptsGzip, etagMatches, cacheControlFor, createStaticCache, staticResponse } from '../src/node/static-files.ts';
 import { startServer } from './browser-kit.js';
 import { stopChild } from './test-process.js';
 

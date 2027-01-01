@@ -4,8 +4,8 @@
 //   npm run ad:check                        檢查設定、DNS SRV／DC、Port、TLS、服務帳號 bind 與搜尋能力
 //   npm run ad:check -- --auth              互動式輸入測試帳號與不回顯密碼，以正式登入相同的驗證流程測試
 //   npm run ad:check -- --auth --user 帳號   指定測試帳號，互動式不回顯輸入密碼
-import { sanitizeDirectoryError } from '../src/directory-config.js';
-import { diagnoseDirectory } from '../src/directory-ldaps.js';
+import { diagnoseDirectory } from '../src/node/directory-diagnosis.ts';
+import { sanitizeDirectoryError } from '../src/node/directory-errors.ts';
 
 const USAGE = `用法：
   npm run ad:check

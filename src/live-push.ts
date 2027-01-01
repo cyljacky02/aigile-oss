@@ -1,4 +1,4 @@
-// 推給畫面的即時通知（通道在 live.js）：只推給連著、而且看得到的人，只帶 ID。內容由各人自己用 API 讀
+// 推給畫面的即時通知（通道在 live.ts）：只推給連著、而且看得到的人，只帶 ID。內容由各人自己用 API 讀
 import { and, eq, ne } from "drizzle-orm";
 import type { Actor } from "./gate.ts";
 import type { People, Person, RequestScope } from "./api.ts";

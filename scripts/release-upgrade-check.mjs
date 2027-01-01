@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { assertTestPgUrl, openPgDb } from '../src/db-pg.js';
+import { assertTestPgUrl, openPgDb } from '../src/node/db-pg.ts';
 import { damage, describePg, seed, snapshot } from './migration-safety.mjs';
 import { catalog } from './pg-catalog.mjs';
 

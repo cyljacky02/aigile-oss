@@ -15,8 +15,8 @@ import {
   importVapid,
   sendPush,
   validKeys,
-} from "./web-push.js";
-import { outsideTransaction } from "./request-transaction.js";
+} from "./web-push.ts";
+import { outsideTransaction } from "./request-transaction.ts";
 
 const MAX_PER_PERSON = 10;
 const CARD_RE = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/;

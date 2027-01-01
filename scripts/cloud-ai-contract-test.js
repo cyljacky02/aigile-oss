@@ -10,8 +10,8 @@ import { cloudToolDefs } from '../src/cloud-tools.ts';
 import { addrRestricted, checkModelUrl } from '../src/model-addresses.ts';
 import { createModelClient, ModelError } from '../src/model-client.ts';
 import { isOfficial } from '../src/model-providers.ts';
-import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-memory.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { memStorage } from '../src/storage-memory.ts';
 import { appCaller } from './test-call.js';
 import { testToken } from './test-token.js';
 

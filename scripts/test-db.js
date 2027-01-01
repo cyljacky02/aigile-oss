@@ -2,7 +2,7 @@
 // 安全：AIGILE_TEST_PG_URL 只准本機（localhost、127.0.0.1）或 CI 的 postgres 服務，其他一律拒跑，絕不連正式庫。
 import path from 'node:path';
 import pg from 'pg';
-import { assertTestPgUrl, connectDb, openPgDb, testSchemaFor, types } from '../src/db-pg.js';
+import { assertTestPgUrl, connectDb, openPgDb, testSchemaFor, types } from '../src/node/db-pg.ts';
 
 export const TEST_PG_URL = process.env.AIGILE_TEST_PG_URL ? assertTestPgUrl(process.env.AIGILE_TEST_PG_URL) : '';
 if (!TEST_PG_URL) {

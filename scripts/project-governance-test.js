@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { defaultColumns } from '../src/project-board.ts';
 import { openTestDb, TEST_PG_URL } from './test-db.js';
 
@@ -31,7 +31,7 @@ async function call(actor, url, method = 'GET', body, status = 200) {
 /** 另一條連線先改了看板還沒提交；等請求真的被它擋住，再提交，看請求怎麼收尾 */
 async function competeWithBoardWrite(projectId, prepare, send) {
   const { default: pg } = await import('pg');
-  const { assertTestPgUrl, testSchemaFor } = await import('../src/db-pg.js');
+  const { assertTestPgUrl, testSchemaFor } = await import('../src/node/db-pg.ts');
   const writer = new pg.Client({ connectionString: assertTestPgUrl(TEST_PG_URL) });
   let competing, finished = false;
   await writer.connect();

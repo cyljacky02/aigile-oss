@@ -9,9 +9,9 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-memory.js';
-import { dirStorage } from '../src/storage-dir.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { memStorage } from '../src/storage-memory.ts';
+import { dirStorage } from '../src/node/storage-dir.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));

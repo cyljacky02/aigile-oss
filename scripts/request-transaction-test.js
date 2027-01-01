@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { afterCommit, afterSettled, outsideTransaction, requestTransactions } from '../src/request-transaction.js';
+import { afterCommit, afterSettled, outsideTransaction, requestTransactions } from '../src/request-transaction.ts';
 import { openTestDb } from './test-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-tx-')), file = path.join(dir, 'switch.db');
@@ -97,6 +97,34 @@ try {
   assert.equal(await value('alive'), '1');
   // 忘了離開交易就去等：資料庫會在上限後切斷，不會卡死全站
   await here.run(async () => assert.equal((await db.get("SELECT current_setting('idle_in_transaction_session_timeout') AS x")).x, '30s'));
+
+  // 沒有等的查詢也要在提交前做完；同時的幾句各自有保護，一句失敗不影響其他
+  await here.run(() => { for (const key of ['loose1', 'loose2', 'loose3']) void set(key, '1'); });
+  assert.deepEqual(await Promise.all(['loose1', 'loose2', 'loose3'].map(value)), ['1', '1', '1']);
+  const together = await here.run(() => Promise.allSettled([set('side1', '1'), db.run("INSERT INTO app_settings (key, value) VALUES ('kept', '2')"), set('side2', '1')]));
+  assert.deepEqual([together.map(one => one.status), await value('side1'), await value('side2')], [['fulfilled', 'rejected', 'fulfilled'], '1', '1']);
+
+  // 等外部服務會提交一次：那次的通知和清快取只做一次。丟出 undefined 也算失敗
+  const once = [];
+  await here.run(async () => {
+    afterCommit(() => once.push('sent')); afterSettled(() => once.push('settled'));
+    await outsideTransaction(() => {});
+    await set('twice', '1');
+  });
+  assert.deepEqual(once, ['settled', 'sent']);
+  await assert.rejects(here.run(async () => { await set('nothing', '1'); return Promise.reject(undefined); }));
+  assert.equal(await value('nothing'), null);
+
+  // 資料庫在開始或提交時出錯（假的連線）：丟掉那條連線、還位子；提交失敗不能通知，也不能當作成功
+  const broken = failing => {
+    const released = [], client = { on() {}, off() {}, release: error => released.push(error?.message), query: async sql => { if (sql.startsWith(failing)) throw new Error('down'); return { rows: [], rowCount: 0 }; } };
+    return { released, transactions: requestTransactions({ pool: { options: { max: 2 }, connect: async () => client } }) };
+  };
+  const begin = broken('BEGIN'), commit = broken('COMMIT'), told = [];
+  for (let i = 0; i < 2; i++) await assert.rejects(begin.transactions.run(() => told.push('ran')), /down/);
+  assert.deepEqual([begin.released, begin.transactions.busy()], [['down', 'down'], false]);
+  await assert.rejects(commit.transactions.run(() => { afterCommit(() => told.push('sent'), () => told.push('skipped')); afterSettled(() => told.push('settled')); }), /down/);
+  assert.deepEqual([told, commit.released], [['settled', 'skipped'], ['down']]);
   console.log('request-transaction-test：全部通過');
 } finally {
   await db.close(); await other.close();

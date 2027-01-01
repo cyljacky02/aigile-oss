@@ -10,8 +10,8 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-memory.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { memStorage } from '../src/storage-memory.ts';
 import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.ts';
 
 const KEY = 'ghp_fakeReadKeyXAAAAAAAAAAAAAAAAAAAA', KEY2 = 'github_pat_fakeKeySecondKeyBBBBBBBB', WRONG = 'ghp_wrongKeyX';

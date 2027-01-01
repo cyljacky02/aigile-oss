@@ -1,14 +1,14 @@
-// 安全標頭單元測試（src/security-headers.js、API 回應標頭）
+// 安全標頭單元測試（src/security-headers.ts、API 回應標頭）
 // 用法：node scripts/security-headers-test.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { CSP, PAGE_HEADERS, API_HEADERS } from '../src/security-headers.js';
+import { CSP, PAGE_HEADERS, API_HEADERS } from '../src/security-headers.ts';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 
 const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
 

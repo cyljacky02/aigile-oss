@@ -19,7 +19,7 @@ try { ldap = await import('ldapts'); } catch (e) {
   requireTool(false, 'install optional ldapts with npm ci');
 }
 requireTool(spawnSync('openssl', ['version']).status === 0, 'OpenSSL CLI is required for test certificates');
-const { createLdapsDirectory } = await import('../src/directory-ldaps.js');
+const { createLdapsDirectory } = await import('../src/node/directory-ldaps.ts');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-ldaps-'));
 const openssl = (...args) => {
   const r = spawnSync('openssl', args, { cwd: dir, encoding: 'utf8' });

@@ -35,7 +35,7 @@ import type { Invitations } from "./invites.ts";
 import type { LocalLogins } from "./local-logins.ts";
 import type { LoginLimits } from "./login-limits.ts";
 import type { LoginReset } from "./login-reset.ts";
-import { hashPassword } from "./password.js";
+import { hashPassword } from "./password.ts";
 import type { Sessions } from "./sessions.ts";
 import type { WorkspaceNames } from "./workspace-names.ts";
 

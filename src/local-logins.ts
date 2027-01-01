@@ -17,8 +17,8 @@ import {
   PASSWORD_MAX,
   validUsername,
   verifyPassword,
-} from "./password.js";
-import { RESCUE_SCOPE_SQL } from "./restore-write-guard.js";
+} from "./password.ts";
+import { RESCUE_SCOPE_SQL } from "./restore-write-guard.ts";
 import { DEVICE_PREFIX, type Sessions } from "./sessions.ts";
 
 type Body = Record<string, unknown>;

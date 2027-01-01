@@ -201,7 +201,7 @@ The knowledge base holds only the docs you put in it. People use "Docs › 📚 
 
 ## Run locally (without Docker)
 
-Requires Node.js 22.13+ (24 recommended) and PostgreSQL 17+ (18 recommended). On Windows the official zip is enough and works offline; see [Database](docs/postgresql.en.md#windows-without-docker). Once the database exists, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `ADMIN_PASSWORD`; `npm start` reads it.
+Requires Node.js 24 or later (24.11+, 26 recommended) and PostgreSQL 17+ (18 recommended). On Windows the official zip is enough and works offline; see [Database](docs/postgresql.en.md#windows-without-docker). Once the database exists, copy `.env.example` to `.env` and fill in `DATABASE_URL` and `ADMIN_PASSWORD`; `npm start` reads it.
 
 A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
 

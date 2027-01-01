@@ -49,7 +49,7 @@
 | 灌帳號、猜群組密碼 | 沒有次數限制 | 高 | 已修：每個 IP 註冊與猜錯次數限制；建議 Turnstile |
 | 預設 admin／admin | 新站誰先登入誰拿到管理員 | 高 | 維持（第一次登入強制改帳密）；README、本文件、啟動訊息都加警告——公開部署一定要設 `ADMIN_PASSWORD` |
 | 第一次改帳密 | 沒帶帳號（沿用 admin）也能過關 | 中 | 已修 |
-| 安全標頭 | 沒有 CSP、`nosniff`、禁止嵌入、Referrer-Policy | 中 | 已加（`src/security-headers.js`） |
+| 安全標頭 | 沒有 CSP、`nosniff`、禁止嵌入、Referrer-Policy | 中 | 已加（`src/security-headers.ts`） |
 | 請求大小 | 沒登入也能送超大請求，先整段讀進記憶體 | 中 | 已修：`MAX_BODY_MB`（預設 26）超過就 413 |
 | 連結用 Host 組 | 偽造 Host 標頭時，技能更新通知的連結指向別的網站 | 中 | 已修：設 `APP_URL` 就用它；沒設時只在 `TRUST_PROXY=1` 才信 `X-Forwarded-Proto` |
 | `?login=` 連結 | 已登入時打開別人給的連結會直接換成對方帳號 | 中 | 已修：已登入時先問 |

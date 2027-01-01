@@ -1,0 +1,9 @@
+{
+  // 伺服器自己的檔案：檔案系統、連線、資料庫驅動。規則跟 src/ 一樣，只多了 Node 的型別
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": []
+}

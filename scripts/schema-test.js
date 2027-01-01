@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
-import { listMigrations } from '../src/migrations.js';
+import { listMigrations } from '../src/node/migrations.ts';
 import { emptySchema } from './test-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-schema-'));

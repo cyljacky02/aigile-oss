@@ -8,7 +8,7 @@ import assert from 'node:assert';
 import { parseQuestions as serverParse, optionWarnings } from '../src/questions.ts';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 let db;
 
 // React 與伺服器共用解析器，確認網頁仍直接引用這一份。

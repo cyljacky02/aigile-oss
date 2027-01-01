@@ -13,7 +13,7 @@ import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
 

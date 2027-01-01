@@ -22,7 +22,7 @@ try { ldap = await import('ldapts'); } catch (e) {
 const pki = createTestPki();
 requireTool(Boolean(pki), 'OpenSSL CLI is required for test certificates');
 
-const { createLdapsDirectory } = await import('../src/directory-ldaps.js');
+const { createLdapsDirectory } = await import('../src/node/directory-ldaps.ts');
 
 const baseDN = 'DC=example,DC=test';
 const serviceDN = `CN=Service,${baseDN}`;
@@ -656,6 +656,75 @@ test('AD_DNS_SERVERS 使用獨立 DNS Resolver 完成真實 UDP SRV 與 DC 主�
   assert.ok(queries.some(q => q.name === '_ldap._tcp.dc._msdcs.dns-test.invalid' && q.qtype === 33), '應向自訂 DNS 查詢 SRV');
   assert.ok(queries.some(q => q.name === 'dc1.dns-test.invalid' && q.qtype === 1), '應向自訂 DNS 解析 DC 主機 A 紀錄');
   assert.deepEqual(dns.getServers(), globalServersBefore, '不得改動 Node 全域 DNS 設定');
+});
+
+test('搜尋到兩個人、結果被截斷都拒絕；空的帳密不連線；沒有時間就不開始', async t => {
+  const dc = await createMockLdapServer(ldap, { mode: 'ldaps', tlsCert: pki.localhostCert, entries: [makeEntry()] });
+  t.after(() => dc.close());
+  const creds = { login: 'worker@example.test', password: 'test-worker-secret' };
+  const directory = await createLdapsDirectory(baseEnv({ AD_PORT: String(dc.port) }));
+  for (const [behavior, code] of [['duplicate', 'AD_AMBIGUOUS_IDENTITY'], ['size-limit-one', 'AD_SIZE_LIMIT_EXCEEDED']]) {
+    dc.state.searchBehavior = behavior;
+    await assert.rejects(directory.verify(creds), { code });
+    await assert.rejects(directory.lookupById(workerGuid), { code });
+  }
+  assert.equal(dc.state.stats.userBinds, 0, '不確定是誰就不送密碼');
+
+  const before = dc.state.stats.connections;
+  for (const bad of ['', 'a\0b', undefined, 7]) {
+    assert.equal(await directory.verify({ ...creds, password: bad }), null);
+    assert.equal(await directory.verify({ ...creds, login: bad }), null);
+    assert.equal(await directory.lookupByLogin(bad), null);
+  }
+  assert.equal(dc.state.stats.connections, before, '空密碼在 LDAP 是匿名登入，不能送出去');
+
+  let clock = 0, asked = 0;
+  const late = await createLdapsDirectory(baseEnv({ AD_DISCOVERY_MODE: 'auto', AD_DOMAIN: 'example.test', AD_HOST: '' }),
+    { now: () => (clock += 10_000), resolveSrv: async () => { asked++; return []; } });
+  await assert.rejects(late.lookupByLogin('worker'), { code: 'ETIMEDOUT' });
+  assert.equal(asked, 0);
+});
+
+test('快取的 DC 全部故障、重新查到的 DC 說沒有這個人：不能當作不存在', async t => {
+  const dc = await createMockLdapServer(ldap, { mode: 'ldaps', tlsCert: pki.localhostCert, entries: [makeEntry()] });
+  t.after(() => dc.close());
+  let round = 0;
+  const directory = await createLdapsDirectory(baseEnv({ AD_DISCOVERY_MODE: 'auto', AD_DOMAIN: 'example.test', AD_HOST: '', AD_PORT: String(dc.port) }), {
+    resolveSrv: async () => { if (++round === 2) { dc.state.searchBehavior = 'ok'; dc.state.entries.length = 0; } return [{ name: 'localhost', port: 636, priority: 0, weight: 0 }]; },
+  });
+  assert.equal((await directory.lookupById(workerGuid)).id, workerGuid);
+  dc.state.searchBehavior = 'unavailable';
+  await assert.rejects(directory.lookupById(workerGuid), /unconfirmed/);
+  assert.equal(round, 2);
+});
+
+test('StartTLS 每一層都單獨擋得住明文：沒有真的升級、升級後斷線要重連、連線不再是加密的', async t => {
+  const dc = await createMockLdapServer(ldap, { mode: 'starttls', tlsCert: pki.localhostCert, entries: [makeEntry()] });
+  t.after(() => dc.close());
+  const creds = { login: 'worker@example.test', password: 'test-worker-secret' };
+  const directory = await createLdapsDirectory(baseEnv({ AD_PROTOCOL: 'starttls', AD_PORT: String(dc.port) }));
+  const { startTLS, bind } = ldap.Client.prototype;
+  /** 換掉 ldapts 的一步再登入；回傳錯誤和這次開了幾條連線 */
+  async function signIn(changes) {
+    const before = dc.state.stats.connections;
+    Object.assign(ldap.Client.prototype, changes);
+    try { await directory.verify(creds); return {}; }
+    catch ({ message, code }) {
+      await new Promise(resolve => setTimeout(resolve, 50)); // 等伺服器那邊算到連線
+      return { message, code, connections: dc.state.stats.connections - before };
+    }
+    finally { Object.assign(ldap.Client.prototype, { startTLS, bind }); }
+  }
+  assert.deepEqual(await signIn({ startTLS: async () => {} }), { message: 'AD StartTLS upgrade did not complete', code: undefined, connections: 1 });
+  assert.deepEqual(await signIn({ bind(...args) { // 斷線後 ldapts 會清掉 socket，下一個動作就重連
+    this.socket.destroy();
+    this.socket = undefined;
+    return bind.apply(this, args);
+  } }), { message: 'StartTLS client must not reconnect on plaintext socket', code: 'AD_STARTTLS_RECONNECT_BLOCKED', connections: 1 });
+  const unencrypted = await signIn({ bind(...args) { this.startTLSUpgraded = false; return bind.apply(this, args); } });
+  assert.equal(unencrypted.code, 'AD_STARTTLS_DOWNGRADE_BLOCKED');
+  assert.deepEqual([dc.state.stats.plaintextBinds, dc.state.stats.serviceBinds], [0, 0], '密碼沒有送出去');
+  assert.equal((await directory.verify(creds)).id, workerGuid, '沒有動手腳就能登入');
 });
 
 test.after(() => pki.cleanup());

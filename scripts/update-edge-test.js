@@ -18,11 +18,11 @@ process.env.COPILOT_HOME = path.join(isolatedHome, '.copilot');
 
 const { createApp } = await import('../src/core.js');
 const { openTestDb } = await import('./test-db.js');
-const { dbStorage } = await import('../src/storage-db.js');
+const { dbStorage } = await import('../src/storage-db.ts');
 const { updateCheck, UPDATE_REPO } = await import('../src/update.ts');
 const { openOrm } = await import('../src/db/client.ts');
 const { Hono } = await import('hono');
-const { APP_VERSION, cmpVersion } = await import('../src/version.js');
+const { APP_VERSION, cmpVersion } = await import('../src/version.ts');
 
 const DAY_MS = 24 * 3600_000;
 const origFetch = globalThis.fetch;

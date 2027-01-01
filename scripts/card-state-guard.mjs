@@ -32,7 +32,7 @@ function fromApp() {
   Error.stackTraceLimit = 40;
   const frames = new Error().stack.split('\n').slice(1);
   Error.stackTraceLimit = limit;
-  return frames.some(line => appRoots.some(root => line.includes(root) && !line.includes(root + 'db-')));
+  return frames.some(line => appRoots.some(root => line.includes(root) && !line.includes(root + 'node/db-')));
 }
 
 globalThis[Symbol.for('aigile.sqlCheck')] = sql => {

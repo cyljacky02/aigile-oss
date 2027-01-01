@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listMigrations, MIGRATION_RE, versionOf } from '../src/migrations.js';
+import { listMigrations, MIGRATION_RE, versionOf } from '../src/node/migrations.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const kitDir = path.join(root, 'node_modules/drizzle-kit'), { bin } = JSON.parse(fs.readFileSync(path.join(kitDir, 'package.json'), 'utf8'));

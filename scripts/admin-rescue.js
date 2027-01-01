@@ -7,8 +7,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectDb, describeUrl, pgTarget } from '../src/db-pg.js';
-import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.js';
+import { connectDb, describeUrl, pgTarget } from '../src/node/db-pg.ts';
+import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROD_URL = process.env.APP_URL || ''; // 正式環境的網址：APP_URL 或 --base

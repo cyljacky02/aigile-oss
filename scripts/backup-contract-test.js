@@ -4,8 +4,8 @@
 // 用法：node scripts/backup-contract-test.js
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
-import { APP_VERSION } from '../src/version.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { APP_VERSION } from '../src/version.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 import { testToken } from './test-token.js';

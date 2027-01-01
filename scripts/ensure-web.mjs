@@ -1,5 +1,6 @@
 // npm start 之前自動裝好伺服器要用的套件、把 React 網頁建好；失敗必須停止，不能啟動過期或缺少的畫面。
 // 不建置：設 AIGILE_SKIP_BUILD=1。Docker 的 CMD 直接跑 node server.js，不經過這裡。
+import './node-version.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

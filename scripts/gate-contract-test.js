@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { ApiError, createApp } from '../src/core.js';
-import { currentTransaction } from '../src/request-transaction.js';
-import { dbStorage } from '../src/storage-db.js';
+import { currentTransaction } from '../src/request-transaction.ts';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const EXPECTED = {

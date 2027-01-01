@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { createLiveHub } from '../src/live.js';
-import { dbStorage } from '../src/storage-db.js';
+import { createLiveHub } from '../src/live.ts';
+import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb, TEST_PG_URL } from './test-db.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-admission-'));
@@ -38,7 +38,7 @@ const join = name => call(null, '/api/join', 'POST', { name }, 201);
 
 async function queueApprovals(workspace, operations, beforeCommit) {
   const { default: pg } = await import('pg');
-  const { assertTestPgUrl, testSchemaFor } = await import('../src/db-pg.js');
+  const { assertTestPgUrl, testSchemaFor } = await import('../src/node/db-pg.ts');
   const locker = new pg.Client({ connectionString: assertTestPgUrl(TEST_PG_URL) });
   const runBatch = db.batch;
   const writing = Promise.withResolvers();

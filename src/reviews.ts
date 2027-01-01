@@ -20,7 +20,7 @@ import {
   docs,
   messages,
 } from "./db/schema.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 import {
   DECLARATION,
   messageOf,

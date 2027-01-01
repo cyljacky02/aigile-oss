@@ -27,7 +27,7 @@ import {
   USERNAME_RULE,
   validUsername,
   verifyPassword,
-} from "./password.js";
+} from "./password.ts";
 
 /** 救援登入的裝置，名稱用這個開頭 */
 export const RESCUE_DEVICE = "救援登入";

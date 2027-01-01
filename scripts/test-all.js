@@ -31,7 +31,7 @@ const step = (label, argv, env) => { const ok = run(label, argv, env); if (!ok) 
 const built = step('建置 React 版', [bin('vite', 'bin/vite.js'), 'build', '--config', 'web/vite.config.ts']);
 if (built && part !== 'browser') step('伺服器全套', ['scripts/run-all.js', ...args], { AIGILE_FLAKY_REPORT: flakyFile });
 if (!args.some(a => !a.startsWith('-'))) {
-  if (part !== 'browser') step('單元測試', ['--experimental-strip-types', '--test', 'web/src/**/*.test.ts']);
+  if (part !== 'browser') step('單元測試', ['--test', 'web/src/**/*.test.ts']);
   const playwright = [bin('@playwright/test', 'cli.js'), 'test', '-c', 'web/playwright.config.ts', '--retries=1', ...(shard ? [`--shard=${shard}`] : [])];
   if (built && part !== 'server') step('畫面測試（React 版）', playwright, { WEB: 'react' });
 }

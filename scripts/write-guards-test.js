@@ -10,10 +10,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
-import { APP_VERSION } from '../src/version.js';
+import { bindRestoreWrites } from '../src/restore-write-guard.ts';
+import { dbStorage } from '../src/storage-db.ts';
+import { APP_VERSION } from '../src/version.ts';
 import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
-import { bindWorkspaceWrites } from '../src/workspace-write-node.js';
+import { bindWorkspaceWrites } from '../src/node/workspace-write.ts';
 import { adminSession } from './test-admin.js';
 import { appCaller } from './test-call.js';
 import { openTestDb } from './test-db.js';
@@ -110,8 +111,39 @@ async function workspaceFence() {
   assert.deepEqual([late.status, late.body.error.code], [503, 'CLAIMS_REACTIVATION_REQUIRED']);
 }
 
+/** 還原鎖本身：每一種寫法都要檢查，而且要跟還原互相等 */
+async function restoreGuard() {
+  const raw = await openTestDb(path.join(dir, 'guard.db')), locks = [];
+  open.push(raw);
+  const guard = bindRestoreWrites({ ...raw, batch: (statements, options) => { locks.push(options?.restoreLock); return raw.batch(statements, options); } });
+  const insert = key => `INSERT INTO app_settings (key, value) VALUES ('${key}', '1')`;
+  const ways = {
+    run: key => guard.db.run(insert(key)),
+    batch: key => guard.db.batch([[insert(key), []]]),
+    get: key => guard.db.get(insert(key) + ' RETURNING key'),
+    all: key => guard.db.all(insert(key) + ' RETURNING key'),
+    query: key => guard.db.query({ text: insert(key) }),
+    with: key => guard.db.query({ text: `WITH saved AS (${insert(key)} RETURNING key) SELECT key FROM saved` }),
+  };
+  const saved = async () => (await raw.all("SELECT key FROM app_settings WHERE key LIKE 'try-%'")).length;
+  const generation = await guard.snapshot(), names = Object.keys(ways);
+  for (const name of names) await guard.run(generation, () => ways[name]('try-' + name));
+  assert.equal(await saved(), names.length);
+  assert.deepEqual(locks, names.map(() => 'shared'), '寫入時不准還原同時開始');
+  await raw.run("DELETE FROM app_settings WHERE key LIKE 'try-%'");
+
+  await raw.run("INSERT INTO app_settings (key, value) VALUES ('restore_state', 'mine')");
+  for (const name of names) {
+    await assert.rejects(guard.run(generation, () => ways[name]('try-' + name)), { code: 'RESTORE_IN_PROGRESS' }, name);
+    await assert.rejects(guard.run(generation, () => ways[name]('try-' + name), 'other'), { code: 'RESTORE_IN_PROGRESS' }, name + '：另一次還原的人');
+  }
+  assert.equal(await saved(), 0);
+  await guard.run(generation, () => ways.run('try-mine'), 'mine');
+  assert.equal(await saved(), 1, '正在匯入的人可以寫');
+}
+
 const failures = [];
-for (const [name, check] of [['還原鎖', () => restoreLock('plain', {})], ['還原鎖＋權限比對', () => restoreLock('shadow', { accessShadow: '1' })], ['次工作區', workspaceFence]]) {
+for (const [name, check] of [['還原鎖', () => restoreLock('plain', {})], ['還原鎖＋權限比對', () => restoreLock('shadow', { accessShadow: '1' })], ['次工作區', workspaceFence], ['還原鎖的每一種寫法', restoreGuard]]) {
   try { await check(); } catch (error) { failures.push(name); console.error(`write-guards-test 失敗（${name}）：`, error.stack); }
 }
 for (const db of open) await db.close();

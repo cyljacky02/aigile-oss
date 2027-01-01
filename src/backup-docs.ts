@@ -11,7 +11,7 @@ import {
 import { asStatement, type Orm } from "./db/client.ts";
 import { app_settings, docs } from "./db/schema.ts";
 import { readSetting } from "./permission-lists.ts";
-import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.js";
+import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 

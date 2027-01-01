@@ -39,7 +39,7 @@ import {
   FileRejected,
   formatBytes,
   inspectFile,
-} from "./files.js";
+} from "./files.ts";
 import {
   downloadUrl,
   firstStatus,
