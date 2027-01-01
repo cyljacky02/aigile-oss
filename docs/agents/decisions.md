@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Fixes before 3.0
+
+The owner approved merging the restore fix (#135), the approval fix (#137), and a set of stricter access checks for computers, model settings, addresses and card flows. They apply to these changes only. Approving a commit now compares versions, like push and deploy, when the card has one. Release 3.0 soon after; the release itself still needs the owner's approval. Reopen if the version check blocks a normal way of working.
+
 ## 2027-01-01 — Larger pull requests and fewer full test runs for #62
 
 The owner asked for bigger steps, because too much time went into full test runs and CI.
