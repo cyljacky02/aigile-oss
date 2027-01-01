@@ -4,6 +4,9 @@ import { failureOf, type Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 
 const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+/** 台灣時間凌晨三點 */
+const NIGHT_UTC_HOUR = 19;
 type Work<Result> = () => Promise<Result>;
 
 interface Deps {
@@ -43,29 +46,43 @@ export function schedule({
   jobs,
 }: Deps) {
   const every = heavyEvery === "" ? HOUR_MS : Number(heavyEvery);
-  /** 要掃過所有卡片的工作，全部伺服器合起來隔一段時間才做一次。先搶到的做 */
-  async function isDue(name: string, force: boolean) {
-    if (!(every > 0)) return true;
-    const now = Date.now();
-    const claimed = await orm
+  /**
+   * 全部伺服器合起來，上次做是在 before 之前才做，先搶到的做。哪一台當掉都沒關係，下次由別台搶。
+   * 回傳 first 是以前從來沒做過
+   */
+  async function claim(
+    name: string,
+    before: number,
+  ): Promise<"claimed" | "first" | null> {
+    const value = String(Date.now());
+    const [claimed] = await orm
       .insert(app_settings)
-      .values({ key: `sched_at:${name}`, value: String(now) })
+      .values({ key: `sched_at:${name}`, value })
       .onConflictDoUpdate({
         target: app_settings.key,
-        set: { value: String(now) },
-        setWhere: sql`cast(${app_settings.value} as bigint) <= ${now - every}`,
+        set: { value },
+        setWhere: sql`cast(${app_settings.value} as bigint) <= ${before}`,
       })
-      .returning({ key: app_settings.key })
-      .catch(() => [true]); // 時間壞掉就照做
-    return force || claimed.length > 0;
+      .returning({ isFirst: sql<number>`(xmax = 0)::int` })
+      .catch(() => [{ isFirst: 0 }]); // 時間壞掉就照做
+    if (!claimed) return null;
+    return claimed.isFirst ? "first" : "claimed";
   }
-  /** 台灣時間凌晨三點那一次 */
-  function isNight() {
-    const now = new Date();
-    return now.getUTCHours() === 19 && now.getUTCMinutes() < 10;
+  /** 要掃過所有卡片的工作，隔一段時間才做一次 */
+  async function isDue(name: string, force: boolean) {
+    if (!(every > 0)) return true;
+    const claimed = await claim(name, Date.now() - every);
+    return force || claimed !== null;
+  }
+  /** 一天一次，台灣時間凌晨三點之後的第一次。那時候沒開機就晚點做；新站從第二天開始 */
+  async function isNightDue() {
+    const today = new Date();
+    today.setUTCHours(NIGHT_UTC_HOUR, 0, 0, 0);
+    const last = today.getTime() - (today.getTime() > Date.now() ? DAY_MS : 0);
+    return (await claim("night", last - 1)) === "claimed";
   }
   const ackStale = async (force = false) =>
-    force || isNight() ? jobs.ackStale() : 0;
+    force || (await isNightDue()) ? jobs.ackStale() : 0;
   /** 失敗只記下來，其他照做 */
   const quietly = (name: string, work: Work<unknown>) =>
     inTransaction(work).catch((error: unknown) => {
@@ -73,10 +90,18 @@ export function schedule({
       return 0;
     });
 
-  /** force：伺服器啟動的那一次，重的工作一定做 */
-  async function run({ force = false } = {}) {
+  /**
+   * force：伺服器啟動的那一次，重的工作一定做。
+   * everyMs：每台伺服器多久叫一次；這段時間裡別台做過就不做
+   */
+  async function run({ force = false, everyMs = 0 } = {}) {
     const generation = await restore.snapshot();
     if (await restore.current()) return { skipped: "restore-in-progress" };
+    // 每台的計時器會差一點點，所以少算一成
+    if (everyMs > 0) {
+      const claimed = await claim("run", Date.now() - everyMs * 0.9);
+      if (!claimed && !force) return { skipped: "done-by-another-server" };
+    }
     return restore.guard(generation, async () => {
       const includeSecondary = !!(await isSecondaryReady());
       const isRemindDue = await isDue("flow-remind", force);

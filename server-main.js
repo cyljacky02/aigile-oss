@@ -131,9 +131,10 @@ const handle = createApp({
 
 // 每 10 分鐘：清除過期文件、Token 到期提醒
 const scheduled = opts => handle.runScheduled(opts).catch(e => console.error('scheduled', e));
-scheduled({ force: true }); // 啟動那一次全部都做；之後每 10 分鐘的輕工作，重的（逾時提醒、封存）每小時
 const scheduleMs = legacyProjects ? Number(process.env.SCHEDULE_EVERY_MS) : 0;
-setInterval(() => scheduled(), scheduleMs > 0 ? scheduleMs : 10 * 60_000).unref();
+const everyMs = scheduleMs > 0 ? scheduleMs : 10 * 60_000;
+scheduled({ force: true, everyMs }); // 啟動那一次全部都做；之後每 10 分鐘的輕工作，重的（逾時提醒、封存）每小時。好幾台時由先搶到的那台做
+setInterval(() => scheduled({ everyMs }), everyMs).unref();
 if (directory) {
   let checkingDirectory = false;
   const checkDirectory = async () => {
