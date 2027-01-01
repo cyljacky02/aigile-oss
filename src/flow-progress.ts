@@ -20,22 +20,20 @@ export const SHA40 = /^[0-9a-f]{40}$/;
 export const isSha = (value: unknown): value is string =>
   typeof value === "string" && SHA40.test(value);
 
-/** 沒有內容（null）時回 null，讀欄位會丟錯；下面沿用舊的行為，其他地方用 parseValue */
-function readFields<Fields>(value: string | null): Fields {
+/** 事件的 value。都是伺服器自己存的，讀的人指定裡面有什麼；沒有內容就是 {} */
+export function parseValue<Fields = Record<string, unknown>>(
+  value: string | null,
+): Partial<Fields> {
   try {
-    return JSON.parse(String(value));
+    return (JSON.parse(String(value)) as Partial<Fields> | null) || {};
   } catch {
-    return JSON.parse("{}");
+    return {};
   }
 }
-/** 事件的 value。都是伺服器自己存的，讀的人指定裡面有什麼；沒有內容就是 {} */
-export const parseValue = <Fields = Record<string, unknown>>(
-  value: string | null,
-): Partial<Fields> => readFields<Partial<Fields>>(value) || {};
 
 /** 退回、換版、跳步要重來的步驟 */
 const redoneSteps = (event: StepEvent) =>
-  readFields<{ range?: string[] }>(event.value).range ?? [];
+  parseValue<{ range?: string[] }>(event.value).range ?? [];
 
 /** 升級處理（再給一次、放行、停掉）只看重來之後的；停掉只有換版才清掉 */
 export function resetsOf(events: StepEvent[]): Resets {
@@ -127,7 +125,7 @@ export function choicesOf(
         item.ev === "choose" && item.step_id === step.id && isLive(item),
     );
     if (!event) continue;
-    const saved = readFields<Choice>(event.value);
+    const saved = parseValue<Choice>(event.value) as Choice;
     if (!step.decision.options.some(({ id }) => id === saved.optionId))
       continue;
     choices.set(step.id, {
@@ -178,7 +176,7 @@ export function autoState(
   const retryAt = mine.findLastIndex((event) => event.ev === "autoRetry");
   const current = mine.slice(retryAt + 1);
   const last = current.at(-1);
-  const fields: AutoFields = last ? readFields<AutoFields>(last.value) : {};
+  const fields: AutoFields = last ? parseValue<AutoFields>(last.value) : {};
   const starts = current.filter((event) => event.ev === "autoRun");
   const phase = (): AutoProgress["state"] => {
     switch (last?.ev) {
@@ -206,7 +204,7 @@ export function autoState(
     at: last?.at || null,
     byId: last?.by_id || null,
     run: lastStart
-      ? (readFields<AutoFields>(lastStart.value).run ?? null)
+      ? (parseValue<AutoFields>(lastStart.value).run ?? null)
       : null,
   };
 }
@@ -320,7 +318,7 @@ export function protectSha(
         (event) =>
           event.ev === "report" && event.step_id === id && isLive(event),
       )
-      .map((event) => readFields<{ key?: string; value?: string }>(event.value))
+      .map((event) => parseValue<{ key?: string; value?: string }>(event.value))
       .filter(({ key, value }) => key === "sha" && isSha(value))
       .at(-1)?.value ?? null;
   const own = reportedIn(step);
