@@ -45,24 +45,23 @@ node scripts/<name>-test.js  # Run one script test
 
 ## Backend code
 
-The backend is moving from JavaScript to TypeScript and Hono one feature at a time. The design, the reasons and what is left are in [Backend architecture](docs/backend-architecture.md) (in Chinese).
+The backend is TypeScript, Hono and Drizzle. Where files go, and why, is in [Backend architecture](docs/backend-architecture.md) (in Chinese).
 
-- Write new APIs with TypeScript, Hono and Drizzle, following `src/projects/project-templates.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`, mounted in `core.js` with `api.route('/', …)`. If other code needs more than the routes, return `{ routes, … }` (see `src/messages/push.ts`). Editing an existing JavaScript API does not mean you have to migrate it.
-- Sign-in, workspaces, project isolation and the restore lock are handled by `guard` in `core.js` for both styles. A module only checks its own permission (for example `requireAdmin`) and never parses tokens. TypeScript modules always require sign-in; for now an API without sign-in must use `route(…, { open: true })`.
-- Always return data with `c.json()`. `guard` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
-- To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `guard` checked the permissions of a different API, and answers 404 when no other path matches.
+- Write new APIs with TypeScript, Hono and Drizzle, following `src/projects/project-templates.ts`: one file per feature, exporting a function that takes its dependencies and returns a `new Hono<ApiEnv>()`. Connect its dependencies in `src/core/`, then add it to the list of APIs in `core.ts`, where the first one registered wins. If other code needs more than the routes, return `{ routes, … }` (see `src/messages/push.ts`).
+- Sign-in, workspaces, project isolation and the restore lock are handled by `src/gate.ts`. A module only checks its own permission (for example `requireAdmin`) and never parses tokens. Every API needs sign-in unless it is listed in the module's `OPEN_…_ROUTES`, in `OPEN_ROUTES` of `core.ts` and in `scripts/gate-contract-test.js`.
+- Always return data with `c.json()`. `src/gate.ts` uses it to remove other members' projects that the caller is not in, and to mark text written by people when an AI reads it. `new Response(JSON.stringify(…))` skips both. This is not a permission check: the query itself must still select only what the caller may see.
+- To fail, `throw new ApiError(status, code, message in Chinese)`. A module must not set `onError`, which would make a failed write count as a success, or use `app.all`, which may run after `src/gate.ts` checked the permissions of a different API, and answers 404 when no other path matches.
 - Read query parameters with `queryOf(c)` from `api.ts`, not `c.req.query()`. The two treat broken percent encoding differently.
-- Validate input that has a fixed shape with zod. When migrating an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first. With `scripts/contract-kit.mjs`, run it once on each version with `CONTRACT_LOG` set and compare the two logs.
+- Validate input that has a fixed shape with zod. When rewriting an API, keep its defaults, error codes and order of checks: write the test and run it against the old code first. With `scripts/contract-kit.mjs`, run it once on each version with `CONTRACT_LOG` set and compare the two logs.
 - The first registered path wins, so register fixed paths (`/api/files/audit`) before paths with parameters (`/api/files/:id`).
-- `src/*.ts` uses Web standard APIs only (Node types are not included). Code that needs files, sockets or the database driver goes in `src/node/`; `server-main.js` loads it and passes it to `createApp`. Lint rejects feature code that imports `src/node/` or a `node:` module.
+- Feature code in `src/` uses Web standard APIs only (Node types are not included). Code that needs files, sockets or the database driver goes in `src/node/`; `server-main.js` loads it and passes it to `createApp`. Lint rejects feature code that imports `src/node/` or a `node:` module.
 - Use type syntax that can simply be removed (no `enum` or constructor parameter properties), and write file extensions in imports.
-- `/api/response-items` calls the handlers of 8 other JavaScript APIs directly (see `source` in `core.js`). When you migrate one of them, extract its query into a function both can use (for example `pendingRequests` in `join.ts`).
-- Type rows with `Row<"table", "column" | …>` from `api.ts`, and wrap columns from a `LEFT JOIN` in `Joined<…>`. Do not write your own interface. This only guarantees that names and types match `schema.sql`, not that the SQL selects those columns, so a test has to run every statement.
-- `npm run server:check` checks types, lint and format, and finds undefined names in `src/*.js`.
+- `src/core/` only connects modules; rules belong in the modules.
+- `npm run server:check` checks types, lint and format.
 
 ## Queries: Drizzle
 
-The goal is Drizzle for every query (1.0 release candidate, pinned). New modules use it from the start; move an old module when you change it.
+Every query uses Drizzle (1.0 release candidate, pinned).
 
 - A module receives `orm` (`src/db/client.ts`) and imports tables from `src/db/schema.ts`. Write queries where they are used.
 - **There is no `db.transaction`**: the request already is a transaction. Drizzle statements run inside it and respect the restore lock.
@@ -73,14 +72,16 @@ The goal is Drizzle for every query (1.0 release candidate, pinned). New modules
 - Use `` sql`…` `` with a test when Drizzle would be harder to read. Add `.mapWith(Number)` to computed numbers.
 - To upgrade Drizzle, change `drizzle-orm` and `drizzle-kit` to the same version, run `npm run db:schema`, look for changes in `schema.sql`, then run all tests.
 
-## Modules that still use SQL text
+## Transactions and SQL text
 
-- Write PostgreSQL that runs on 16 and later. Always use `?` for parameters; never put values into the text. The adapter (`src/node/db-pg.ts`) only numbers the `?` and sends the rest as it is, so use `jsonb_exists()` instead of the jsonb operator `?`.
+Features use Drizzle and only receive `orm` and `db.batch`. The `?` parameters below are for tests and the database layer; the rules about transactions apply to every module.
+
+- Write PostgreSQL that runs on 17 and later. Always use `?` for parameters; never put values into the text. The adapter (`src/node/db-pg.ts`) only numbers the `?` and sends the rest as it is, so use `jsonb_exists()` instead of the jsonb operator `?`.
 - A list is one parameter: `id = ANY(?)` or `id <> ALL(?)` with an array. To insert many rows, use `FROM json_array_elements(?::json)` with JSON text.
 - Use `ILIKE` when case must not matter. It cannot use ordinary indexes, so use `LIKE` or a range (`key >= 'a:' AND key < 'a;'`) on large tables.
 - Skip existing rows with `ON CONFLICT DO NOTHING`. Read back a write with `RETURNING`.
 - Writes that belong together go into one `db.batch`. Do not open your own connection or pool: that goes around the restore lock and the workspace protection.
-- **A request that writes is one database transaction** (`src/request-transaction.ts`). Reading a value, changing it and saving it back is safe: the transaction takes a lock first, so one request writes at a time, even with two servers. To do this in a GET, add `{ queued: true }` to `route`.
+- **A request that writes is one database transaction** (`src/request-transaction.ts`). Reading a value, changing it and saving it back is safe: the transaction takes a lock first, so one request writes at a time, even with two servers. To do this in a GET, add it to `QUEUED_READS` (see `src/themes/theme-jobs.ts`).
 - Throwing an `ApiError` is a normal refusal and keeps what was already written. Any other error rolls everything back, so there is nothing to clean up.
 - When a request waits for something outside the database (HTTP, directory, model, password hash), wrap that in `outsideTransaction()`, or it blocks every other writer. It commits what was written so far and starts a new transaction afterwards, so read the data you change again. PostgreSQL ends a transaction that idles for more than 30 seconds.
 - Use `afterCommit()` for anything that cannot be taken back, such as notifications. `live`, doorbells and background work already do.

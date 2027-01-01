@@ -1,6 +1,6 @@
 # Target backend architecture (proposal)
 
-Status: **approved by the owner on 2026-12-30.** Agreed scope is in [decisions.md](agents/decisions.md). First prototype, scripts and logs: branch `research/request-transactions`, folder `lab/`.
+Status: **approved by the owner on 2026-12-30.** Steps 1 and 3 below are done and ship with 3.0; step 2 is next. Agreed scope is in [decisions.md](agents/decisions.md). First prototype, scripts and logs: branch `research/request-transactions`, folder `lab/`.
 
 ## The idea
 
@@ -75,9 +75,9 @@ The request transactions replace the write queue with a file about twice its siz
 
 ## Order
 
-1. **3.0, PostgreSQL only.** Merge the existing branch, remove what is listed in the decisions, replace the write queue with request transactions, start from the 2.1.1 baseline. Still one server.
+1. **3.0, PostgreSQL only (done).** Merge the existing branch, remove what is listed in the decisions, replace the write queue with request transactions, start from the 2.1.1 baseline. Still one server.
 2. **3.1, disposable servers.** `access_grants` as the only source, documents in PostgreSQL, events between servers, one scheduler. Then two servers are supported and a container needs no volume.
-3. **Target stack.** Move every feature to TypeScript, Hono and Drizzle, one per PR, and split `core.js` on the way ([#62](https://github.com/cyljacky02/aigile-oss/issues/62)).
+3. **Target stack (done).** Every feature moved to TypeScript, Hono and Drizzle, and `core.js` was split ([#62](https://github.com/cyljacky02/aigile-oss/issues/62)).
 
 Upgrades still stop the old server first: old code must not run on a newer schema.
 
