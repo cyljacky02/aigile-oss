@@ -38,6 +38,9 @@ try {
   let turns = 0; for (let i = 0; i < 6; i++) { later(TEN / 2); const [done] = did([await tick(three3[i % 2])]); turns += done; } assert.equal(turns, 3, '兩台錯開五分鐘，三十分鐘還是只做三次');
   later(TEN - 1000); assert.ok(!(await tick(three3[2])).skipped, '別台停了，下個時段換它；計時器早一點也算'); assert.ok(!(await three3[1].runScheduled({ force: true, everyMs: TEN })).skipped, '啟動那次一定做'); assert.ok((await tick(three3[2])).skipped, '啟動那次也算做過');
 
+  // 有一台的時鐘曾經快了一年：不能等到明年。只快一點點的照算
+  const clock = ms => db.run("UPDATE app_settings SET value = ? WHERE key IN ('sched_at:run', 'sched_at:archive')", String(Date.now() + ms)); await clock(365 * DAY); await finished(); const healed = await tick(three3[0]); assert.ok(!healed.skipped); assert.ok(healed.cardsArchived > 0); await clock(2 * MINUTE); assert.ok((await tick(three3[1])).skipped);
+
   // ---------- 還原備份中：整個不做 ----------
   await db.run("INSERT INTO app_settings (key, value) VALUES ('restore_state', ?)", JSON.stringify({ by: boss.id })); const waiting = await finished().catch(() => null); assert.deepEqual(await run({ force: true }), { skipped: 'restore-in-progress' }); await db.run("DELETE FROM app_settings WHERE key = 'restore_state'"); assert.equal(waiting, null);
   // 做到一半有人開始還原：之後的寫入擋下，不會寫進還原中的資料

@@ -109,7 +109,9 @@ try {
   const describe = ({ table, what, columns, before: a, after: b }) => `資料列 ${table} ${what} ${columns}：${short(columns.length ? columns.map(name => a[name]) : a)} → ${short(columns.length ? columns.map(name => b[name]) : b)}`;
   const upgraded = changedRows(oldRows, await settled(schema)), isMigration = ({ table, what }) => table === 'schema_migrations' && what === '多了';
   assert.deepEqual(upgraded.filter(isMigration).map(({ after: { name } }) => name), fs.readdirSync(path.join(code, 'migrations')).filter(name => name.endsWith('.sql')).sort(), '套用的升級檔');
-  problems.push(...upgraded.filter(each => !isMigration(each)).map(describe));
+  // 排程多記兩件事：這個時段做過了、今天的夜間整理做過了（#146）
+  const isTurn = ({ table, what, after: row }) => table === 'app_settings' && what === '多了' && ['sched_at:run', 'sched_at:night'].includes(row.key); assert.equal(upgraded.filter(isTurn).length, 2, '排程的紀錄');
+  problems.push(...upgraded.filter(each => !isMigration(each) && !isTurn(each)).map(describe));
   await signIn(site, pages); const after = await visitAll(site, pages);
   const found = [...before].flatMap(([page, answer]) => differences(answer, after.get(page), '', at => isWhole(page, at)).map(([at, a, b]) => ({ page, at, before: a, after: b }))), { unexpected, used } = judge(found);
   problems.push(...unexpected.map(({ page, at, before: a, after: b }) => `回應 ${page} ${at}：${short(a)} → ${short(b)}`));

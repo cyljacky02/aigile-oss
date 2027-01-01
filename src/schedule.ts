@@ -5,6 +5,8 @@ import { app_settings } from "./db/schema.ts";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+/** 每台伺服器的時鐘最多差這麼多 */
+const CLOCK_ERROR_MS = 5 * 60_000;
 /** 台灣時間凌晨三點 */
 const NIGHT_UTC_HOUR = 19;
 type Work<Result> = () => Promise<Result>;
@@ -54,14 +56,17 @@ export function schedule({
     name: string,
     before: number,
   ): Promise<"claimed" | "first" | null> {
-    const value = String(Date.now());
+    const now = Date.now();
+    const value = String(now);
+    const at = sql`cast(${app_settings.value} as bigint)`;
     const [claimed] = await orm
       .insert(app_settings)
       .values({ key: `sched_at:${name}`, value })
       .onConflictDoUpdate({
         target: app_settings.key,
         set: { value },
-        setWhere: sql`cast(${app_settings.value} as bigint) <= ${before}`,
+        // 比現在還晚：有一台的時鐘錯過，不能等到那時候
+        setWhere: sql`${at} <= ${before} or ${at} > ${now + CLOCK_ERROR_MS}`,
       })
       .returning({ isFirst: sql<number>`(xmax = 0)::int` })
       .catch(() => [{ isFirst: 0 }]); // 時間壞掉就照做
