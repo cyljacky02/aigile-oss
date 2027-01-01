@@ -1,6 +1,6 @@
 // 文件、知識庫、技能、電腦和視窗、推播、風格；第二個工作區；最後把時間往前走，讓該過期的過期。
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { VAR_USAGE } from '../../src/theme-colors.ts';
+import { VAR_USAGE } from '../../src/themes/theme-colors.ts';
 import { DAY, MINUTE, ODD, sha } from './fill.mjs';
 
 const text = value => new TextEncoder().encode(value);

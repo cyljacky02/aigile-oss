@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { freePort, startKit, until } from './browser-kit.js';
-import { MCP_TOOLS } from '../src/mcp.ts';
+import { MCP_TOOLS } from '../src/mcp/mcp.ts';
 
 const SHA_A = 'a'.repeat(40), SHA_B = 'b'.repeat(40);
 const kit = await startKit('workflow');

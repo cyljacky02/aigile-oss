@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { mcpDispatch } from '../src/mcp.ts';
+import { mcpDispatch } from '../src/mcp/mcp.ts';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
 

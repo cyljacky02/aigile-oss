@@ -8,7 +8,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { ROLES } from '../src/roles.ts';
+import { ROLES } from '../src/access/roles.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 3997;

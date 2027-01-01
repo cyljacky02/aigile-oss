@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { assertTestPgUrl, testSchemaFor } from '../src/node/db-pg.ts';
-import { generateVapidKeys } from '../src/web-push.ts';
+import { generateVapidKeys } from '../src/messages/web-push.ts';
 import { fillCards, fillMessages, fillPeople, roster, DAY, PASSWORD } from './release-site/fill.mjs';
 import { fillFlows } from './release-site/fill-flows.mjs';
 import { fillComputers, fillLibrary, fillWorkspace, finishSite, lastMinute, weekLater } from './release-site/fill-more.mjs';

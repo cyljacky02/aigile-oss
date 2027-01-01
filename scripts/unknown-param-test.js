@@ -66,10 +66,10 @@ try {
     }
   }
   // MCP 用 qs({ … }) 組參數
-  const mcp = read('src/mcp-messages.ts'); // 工具讀訊息、通知的地方
+  const mcp = read('src/mcp/mcp-messages.ts'); // 工具讀訊息、通知的地方
   for (const [, ep, obj] of mcp.matchAll(/`(\/api\/(?:messages|notifications))\$\{qs\(\{([^}]*)\}\)\}`/g)) {
     const keys = obj.split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean);
-    await ok(ep, keys, 'src/mcp-messages.ts'); combos++; fromMcp++;
+    await ok(ep, keys, 'src/mcp/mcp-messages.ts'); combos++; fromMcp++;
   }
   assert.equal(fromMcp, 3, 'MCP 的三個呼叫都抽得到');
   assert.ok(combos >= 10, `抽到的呼叫組合太少（${combos}），正規式可能失效`);

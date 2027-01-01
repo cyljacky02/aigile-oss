@@ -13,7 +13,7 @@ import { createApp } from '../src/core.ts';
 import { bindRestoreWrites } from '../src/restore-write-guard.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { APP_VERSION } from '../src/version.ts';
-import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
+import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/projects/workspace-activation.ts';
 import { bindWorkspaceWrites } from '../src/node/workspace-write.ts';
 import { adminSession } from './test-admin.js';
 import { appCaller } from './test-call.js';

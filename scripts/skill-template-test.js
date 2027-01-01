@@ -11,8 +11,8 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { SKILL_TEMPLATES, templateIn, templateMarkOf } from '../src/skill-templates.ts';
-import { parseFrontmatter, isScript } from '../src/skill-package.ts';
+import { SKILL_TEMPLATES, templateIn, templateMarkOf } from '../src/knowledge/skill-templates.ts';
+import { parseFrontmatter, isScript } from '../src/knowledge/skill-package.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-tpl-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));

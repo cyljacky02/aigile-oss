@@ -14,8 +14,8 @@ import {
 import type { Orm } from "./db/client.ts";
 import { app_settings, cards, type projects } from "./db/schema.ts";
 import * as rules from "./gate-rules.ts";
-import { mustChangeKey } from "./new-people.ts";
-import { normUsername } from "./password.ts";
+import { mustChangeKey } from "./people/new-people.ts";
+import { normUsername } from "./login/password.ts";
 import {
   hideProjects,
   JSON_HEADERS,

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { createApp } from '../src/core.ts';
-import { ModelError } from '../src/model-client.ts';
+import { ModelError } from '../src/cloud/model-client.ts';
 import { currentTransaction } from '../src/request-transaction.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';

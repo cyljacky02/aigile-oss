@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { canonical } from '../src/skill-package.ts';
+import { canonical } from '../src/knowledge/skill-package.ts';
 
 const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-skills-'));

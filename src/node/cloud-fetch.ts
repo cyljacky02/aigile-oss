@@ -6,8 +6,8 @@ import http from "node:http";
 import https from "node:https";
 import type { LookupFunction } from "node:net";
 import { Readable } from "node:stream";
-import { addrRestricted, classifyHost } from "../model-addresses.ts";
-import { ModelError } from "../model-client.ts";
+import { addrRestricted, classifyHost } from "../cloud/model-addresses.ts";
+import { ModelError } from "../cloud/model-client.ts";
 
 const BLOCKED = "EBLOCKED_ADDRESS";
 type Resolve = (

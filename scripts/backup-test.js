@@ -15,7 +15,7 @@ import { createApp } from '../src/core.ts';
 import { openTestDb, tableNames } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { EXPORT_TABLES, SKIP_TABLES } from '../src/backup-tables.ts';
+import { EXPORT_TABLES, SKIP_TABLES } from '../src/backup/backup-tables.ts';
 import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.ts';
 import { APP_VERSION } from '../src/version.ts';
 import { testToken } from './test-token.js';

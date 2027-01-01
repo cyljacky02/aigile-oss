@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { checkAndAdjustTheme, sanitizeStoredCustomStyles } from '../src/theme-check.ts';
-import { COLOR_VARS, contrastRatio, normalizeHex, normalizeRadius } from '../src/theme-colors.ts';
+import { checkAndAdjustTheme, sanitizeStoredCustomStyles } from '../src/themes/theme-check.ts';
+import { COLOR_VARS, contrastRatio, normalizeHex, normalizeRadius } from '../src/themes/theme-colors.ts';
 
 // 1. Hex & radius normalization
 assert.equal(normalizeHex('#ABC'), '#aabbcc');

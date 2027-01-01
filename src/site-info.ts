@@ -8,11 +8,11 @@ import {
   type Person,
   type RequestScope,
 } from "./api.ts";
-import type { CardNumbers } from "./card-numbers.ts";
+import type { CardNumbers } from "./cards/card-numbers.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
-import { mustChangeKey } from "./new-people.ts";
-import { ROLES, SETTING_FIELDS } from "./roles.ts";
+import { mustChangeKey } from "./people/new-people.ts";
+import { ROLES, SETTING_FIELDS } from "./access/roles.ts";
 import { UPDATE_REPO } from "./update.ts";
 
 /** 不用登入的 */

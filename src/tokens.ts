@@ -1,5 +1,5 @@
 // 編號、Token、雜湊和時間
-import { DEVICE_PREFIX } from "./sessions.ts";
+import { DEVICE_PREFIX } from "./login/sessions.ts";
 
 const LETTERS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.ts';
-import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
+import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/projects/workspace-activation.ts';
 import { bindWorkspaceWrites } from '../src/node/workspace-write.ts';
 import { openTestDb } from './test-db.js';
 

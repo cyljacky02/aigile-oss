@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { startKit, until } from './browser-kit.js';
-import { selectWorkflow } from '../src/flow-select.ts';
+import { selectWorkflow } from '../src/flow/flow-select.ts';
 const kit = await startKit('workflow');
 try {
   const pj = '預設專案';

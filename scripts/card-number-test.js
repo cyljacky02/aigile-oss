@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.ts';
-import { mcpDispatch } from '../src/mcp.ts';
+import { mcpDispatch } from '../src/mcp/mcp.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 const OLD1 = 'C-' + (100 + 1), OLD2 = 'C-' + (100 + 2); // 舊編號＝C-(seq+100)

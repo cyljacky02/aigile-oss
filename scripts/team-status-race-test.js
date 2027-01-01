@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
-import { ROLES } from '../src/roles.ts';
+import { ROLES } from '../src/access/roles.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-race-'));
 const rawDb = await openTestDb(path.join(dir, 'switch.db'));

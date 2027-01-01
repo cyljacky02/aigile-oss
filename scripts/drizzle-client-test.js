@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { touchesAccess } from '../src/access-shadow.ts';
+import { touchesAccess } from '../src/access/access-shadow.ts';
 import { anyOf, databaseError, openOrm } from '../src/db/client.ts';
 import * as schema from '../src/db/schema.ts';
 import { requestTransactions } from '../src/request-transaction.ts';

@@ -15,7 +15,7 @@ import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { scriptHashes } from './script-hashes.mjs';
-import { ROLES } from '../src/roles.ts';
+import { ROLES } from '../src/access/roles.ts';
 import { testToken } from './test-token.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-p364-'));

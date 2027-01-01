@@ -7,8 +7,8 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { evaluateTemplateChecks } from '../src/card-template-checks.ts';
-import { mcpDispatch } from '../src/mcp.ts';
+import { evaluateTemplateChecks } from '../src/cards/card-template-checks.ts';
+import { mcpDispatch } from '../src/mcp/mcp.ts';
 import { testToken } from './test-token.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-ctpl-oss-'));

@@ -13,10 +13,10 @@ import { createStaticCache, staticResponse, bufferEntry } from './src/node/stati
 import { dirStorage } from './src/node/storage-dir.ts'; // 專案文件區
 import { bindWorkspaceWrites } from './src/node/workspace-write.ts';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.ts';
-import { createLiveHub } from './src/live.ts'; // 內建即時通道
+import { createLiveHub } from './src/messages/live.ts'; // 內建即時通道
 import { PAGE_HEADERS } from './src/security-headers.ts';
 import { dbStorage } from './src/storage-db.ts';
-import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.ts';
+import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/projects/workspace-activation.ts';
 import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
 

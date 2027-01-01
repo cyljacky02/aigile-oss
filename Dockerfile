@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund
 COPY web web
 COPY public public
 # 網頁跟伺服器共用選項和舊式 Git 請示的解析
-COPY src/questions.ts src/legacy-git-approval.ts src/
+COPY src/messages/questions.ts src/messages/legacy-git-approval.ts src/messages/
 RUN npm run web:build
 
 FROM node:26-alpine

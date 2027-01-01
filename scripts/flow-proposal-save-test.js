@@ -31,8 +31,8 @@ try {
   const say = v => js(`(() => { const f = document.querySelector('.fai-in'); const input=f.querySelector("textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input, ${JSON.stringify(v)}); input.dispatchEvent(new Event("input",{bubbles:true})); return true; })()`);
 
   const ai = await call(owner, '/api/my-ais', 'POST', {name:'小程', projects:[pj], roleKey:'PG',role:'PG',duties:'d',style:'s',autonomy:'a',mustConfirm:'m',handoff:'h'},201);
-  const {buildProposal}=await import('../src/flow-ai-proposal.ts');
-  const {flowBrief}=await import('../src/flow-ai-brief.ts');
+  const {buildProposal}=await import('../src/flow/ai/flow-ai-proposal.ts');
+  const {flowBrief}=await import('../src/flow/ai/flow-ai-brief.ts');
   const people=[{id:me,name:'昱志',kind:'human'},{id:ai.participantId,name:'小程',kind:'ai'}];
   const draft=[{name:'路線',kind:'decision',lines:['@昱志 選','@小程 直接選'],answers:['快','慢']},{name:'提交',kind:'commit',lines:['@PO 做','檢查文件','要交 版本']}];
   const steps=buildProposal({steps:draft},{people,humans:new Set([me]),roles:['PO','PG'],roleNamesIn:p=>p.kind==='ai'?['PG']:['PO'],newId:()=>crypto.randomUUID()}).steps;

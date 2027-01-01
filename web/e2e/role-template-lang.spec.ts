@@ -1,6 +1,6 @@
 // 原 scripts/role-template-lang-ui-test.js：角色範本照介面語言預填（新增 AI 表單、第一次設定引導的第一隻 AI）
 import { expect, type Page } from '@playwright/test';
-import { ROLES, SETTING_FIELDS } from '../../src/roles.ts';
+import { ROLES, SETTING_FIELDS } from '../../src/access/roles.ts';
 import { react, test } from './server';
 import { ok, tokenLogin } from './settings-helpers';
 

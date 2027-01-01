@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startLine } from '../src/start-line.ts';
+import { startLine } from '../src/ai/start-line.ts';
 
 const marker = 'https://example.test/api/setup/agent.SYNTHETIC_SECRET';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-start-argv-'));

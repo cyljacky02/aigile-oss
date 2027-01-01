@@ -4,7 +4,7 @@
 //   - 50 多個測試沒有單一入口，容易漏跑
 //   - 規格與 README 寫「15 分鐘」標可能斷線／尚未回應，程式是 20 分鐘；README 寫邀請連結 15 分鐘， 起預設 24 小時
 // 用法：node scripts/script-hashes-test.js
-import { INVITE_TTL_DEFAULT } from '../src/invite-records.ts';
+import { INVITE_TTL_DEFAULT } from '../src/people/invite-records.ts';
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,7 +27,7 @@ const node = (...args) => spawnSync(process.execPath, args, { cwd: root, encodin
 
 try {
   // C4：core.ts 不再手寫雜湊；雜湊從 public/ 的實際檔案算
-  for (const f of fs.readdirSync(path.join(root, 'src')).filter(f => f.startsWith('core'))) assert.doesNotMatch(read('src/' + f), /['"][0-9a-f]{64}['"]/, `${f} 沒有手寫的 SHA-256`);
+  for (const f of fs.readdirSync(path.join(root, 'src'), { recursive: true }).filter(f => path.basename(f).startsWith('core') && f.endsWith('.ts'))) assert.doesNotMatch(read('src/' + f), /['"][0-9a-f]{64}['"]/, `${f} 沒有手寫的 SHA-256`);
   const h = scriptHashes();
   assert.deepEqual(Object.keys(h), HASHED_SCRIPTS, '四個腳本都有雜湊');
   for (const f of HASHED_SCRIPTS) assert.equal(h[f], crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'public', f))).digest('hex'), `${f} 雜湊等於檔案內容`);

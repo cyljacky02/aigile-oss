@@ -10,7 +10,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.ts';
 import { explain, fullReads, openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { ROLES } from '../src/roles.ts';
+import { ROLES } from '../src/access/roles.ts';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-readcost-cards-'));

@@ -12,7 +12,7 @@ import {
   MAX_TOTAL_BYTES,
   ALLOWED,
   ALLOWED_LIST,
-} from '../src/files.ts';
+} from '../src/files/files.ts';
 
 function test(name, fn) {
   try {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.ts';
-import { createLiveHub } from '../src/live.ts';
+import { createLiveHub } from '../src/messages/live.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb, TEST_PG_URL } from './test-db.js';
 

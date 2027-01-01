@@ -19,7 +19,7 @@ const LANGS = args.filter(a => a === 'zh' || a === 'en');
 const ONLY = args.filter(a => ALL.includes(a));
 const want = n => !ONLY.length || ONLY.includes(n);
 
-// 每種語言的示範文字（人名一律假名；示範專案的成員與內容由 src/demo.ts 產生）
+// 每種語言的示範文字（人名一律假名；示範專案的成員與內容由 src/demo/demo.ts 產生）
 // question：「選項：」是 AI 協定的標籤（網頁靠它把選項變成按鈕），英文也照原文；英文版不寫「建議：」，少一行中文
 const T = {
   zh: {

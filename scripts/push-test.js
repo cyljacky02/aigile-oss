@@ -7,8 +7,8 @@ import path from 'node:path';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/web-push.ts';
-import { pushContent } from '../src/push.ts';
+import { allowedEndpoint, b64url, encryptPayload, generateVapidKeys, importVapid, sendPush, unb64url } from '../src/messages/web-push.ts';
+import { pushContent } from '../src/messages/push.ts';
 
 const enc = new TextEncoder();
 const concat = (...p) => Uint8Array.from(p.flatMap(x => [...x]));

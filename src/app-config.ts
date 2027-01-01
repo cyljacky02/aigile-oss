@@ -1,8 +1,8 @@
 // 伺服器的設定：多數來自環境變數，所以是文字；沒設或看不懂就用預設
-import type { CaptchaConfig } from "./captcha.ts";
-import type { companyDirectory } from "./directory.ts";
-import type { ModelFetch } from "./model-client.ts";
-import type { PushConfig } from "./push.ts";
+import type { CaptchaConfig } from "./login/captcha.ts";
+import type { companyDirectory } from "./login/directory.ts";
+import type { ModelFetch } from "./cloud/model-client.ts";
+import type { PushConfig } from "./messages/push.ts";
 import type { UpdateConfig } from "./update.ts";
 
 const HOUR = 3600_000;

@@ -15,7 +15,7 @@ import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { slimMessage } from '../src/mcp-slim.ts';
+import { slimMessage } from '../src/mcp/mcp-slim.ts';
 
 const PJ = '預設專案';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-msgdocs-'));

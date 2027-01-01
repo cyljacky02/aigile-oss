@@ -1,9 +1,9 @@
 import './test-home.mjs';
 import assert from 'node:assert/strict';
 import { startKit } from './browser-kit.js';
-import { backOf } from '../src/flow-back.ts';
-import { health } from '../src/flow-health.ts';
-import { parse } from '../src/flow-text-parse.ts';
+import { backOf } from '../src/flow/state/flow-back.ts';
+import { health } from '../src/flow/settings/flow-health.ts';
+import { parse } from '../src/flow/text/flow-text-parse.ts';
 
 const lines = [
   { id: 'approve', text: '@昱志 同意' },

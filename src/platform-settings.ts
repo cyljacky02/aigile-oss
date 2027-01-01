@@ -1,11 +1,11 @@
 // 平台設定：訊息附件保存多久、刪掉的東西幾天內能復原。只有平台管理員能看、能改
 import { Hono } from "hono";
 import { ApiError, type ApiEnv, type Person, type ReadJson } from "./api.ts";
-import type { AdminWrites } from "./admin-writes.ts";
+import type { AdminWrites } from "./access/admin-writes.ts";
 import { saveSetting } from "./app-settings.ts";
 import { asStatement, type Orm } from "./db/client.ts";
-import type { fileTtl } from "./file-ttl.ts";
-import { readDays, type RecoveryPolicy } from "./recovery-policy.ts";
+import type { fileTtl } from "./files/file-ttl.ts";
+import { readDays, type RecoveryPolicy } from "./access/recovery-policy.ts";
 
 interface Deps {
   orm: Orm;

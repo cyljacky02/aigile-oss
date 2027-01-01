@@ -6,10 +6,10 @@
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 import { createApp } from '../src/core.ts';
-import { cloudToolDefs } from '../src/cloud-tools.ts';
-import { addrRestricted, checkModelUrl } from '../src/model-addresses.ts';
-import { createModelClient, ModelError } from '../src/model-client.ts';
-import { isOfficial } from '../src/model-providers.ts';
+import { cloudToolDefs } from '../src/cloud/cloud-tools.ts';
+import { addrRestricted, checkModelUrl } from '../src/cloud/model-addresses.ts';
+import { createModelClient, ModelError } from '../src/cloud/model-client.ts';
+import { isOfficial } from '../src/cloud/model-providers.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
 import { appCaller } from './test-call.js';

@@ -20,8 +20,8 @@ import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { MCP_TOOLS } from '../src/mcp.ts';
-import { HIST_CHARS } from '../src/mcp-slim.ts';
+import { MCP_TOOLS } from '../src/mcp/mcp.ts';
+import { HIST_CHARS } from '../src/mcp/mcp-slim.ts';
 import { testToken } from './test-token.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');

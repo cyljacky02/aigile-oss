@@ -1,29 +1,29 @@
 // 整個後端：把各部分接起來，掛上 API，回傳處理請求的函式。server.js 和測試都從這裡開始。
 // core-*.ts 各接一類功能，照順序建立；前面的要用到後面的，就傳一個晚點才呼叫的函式。規則都在各自的模組
-import { OPEN_SETUP_ROUTES } from "./ai-onboarding.ts";
-import { HEARTBEATS } from "./ai-presence.ts";
-import { openAccess } from "./core-access.ts";
-import { type Activity, coreActivity } from "./core-activity.ts";
-import { type Ais, coreAis } from "./core-ais.ts";
-import { type AppOptions, openBase } from "./core-base.ts";
-import { type Cards, coreCards } from "./core-cards.ts";
-import { type Flows, coreFlows } from "./core-flows.ts";
-import { type Knowledge, coreKnowledge } from "./core-knowledge.ts";
-import { coreLogins, type Logins } from "./core-logins.ts";
-import { coreMessages } from "./core-messages.ts";
-import { corePeople, type PeopleParts } from "./core-people.ts";
-import { coreProjects, type Projects } from "./core-projects.ts";
-import { coreSite } from "./core-site.ts";
-import { OPEN_FLOW_ROUTES } from "./flow-outside.ts";
+import { OPEN_SETUP_ROUTES } from "./ai/ai-onboarding.ts";
+import { HEARTBEATS } from "./ai/ai-presence.ts";
+import { openAccess } from "./core/core-access.ts";
+import { type Activity, coreActivity } from "./core/core-activity.ts";
+import { type Ais, coreAis } from "./core/core-ais.ts";
+import { type AppOptions, openBase } from "./core/core-base.ts";
+import { type Cards, coreCards } from "./core/core-cards.ts";
+import { type Flows, coreFlows } from "./core/core-flows.ts";
+import { type Knowledge, coreKnowledge } from "./core/core-knowledge.ts";
+import { coreLogins, type Logins } from "./core/core-logins.ts";
+import { coreMessages } from "./core/core-messages.ts";
+import { corePeople, type PeopleParts } from "./core/core-people.ts";
+import { coreProjects, type Projects } from "./core/core-projects.ts";
+import { coreSite } from "./core/core-site.ts";
+import { OPEN_FLOW_ROUTES } from "./flow/outside/flow-outside.ts";
 import { gate } from "./gate.ts";
-import { OPEN_GROUP_ROUTES } from "./group-settings.ts";
-import { OPEN_LAUNCHER_ROUTES } from "./launcher-devices.ts";
-import { OPEN_LOGIN_ROUTES } from "./logins.ts";
-import { mcpEndpoint } from "./mcp-endpoint.ts";
-import { OPEN_JOIN_ROUTES } from "./new-people.ts";
+import { OPEN_GROUP_ROUTES } from "./people/group-settings.ts";
+import { OPEN_LAUNCHER_ROUTES } from "./launcher/launcher-devices.ts";
+import { OPEN_LOGIN_ROUTES } from "./login/logins.ts";
+import { mcpEndpoint } from "./mcp/mcp-endpoint.ts";
+import { OPEN_JOIN_ROUTES } from "./people/new-people.ts";
 import { apiRoutes, requestHandler } from "./request-handler.ts";
 import { OPEN_SITE_ROUTES } from "./site-info.ts";
-import { QUEUED_READS } from "./theme-jobs.ts";
+import { QUEUED_READS } from "./themes/theme-jobs.ts";
 
 /** 不用登入的 API；其他都要 */
 const OPEN_ROUTES = [

@@ -13,7 +13,7 @@ import assert from 'node:assert';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { openOrm } from '../src/db/client.ts';
-import { peopleCache } from '../src/people.ts';
+import { peopleCache } from '../src/people/people.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { adminSession } from './test-admin.js';
 

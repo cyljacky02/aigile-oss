@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { handoffWarning } from '../src/wake-hint.ts';
+import { handoffWarning } from '../src/messages/wake-hint.ts';
 
 const ai = { id: 'worker', code: 'RVVW', kind: 'ai', status: 'active' };
 const human = { id: 'owner', kind: 'human', status: 'active' };

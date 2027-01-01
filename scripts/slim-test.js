@@ -1,7 +1,7 @@
-// 給 AI 的精簡回應（src/slim.ts，純函式）：留哪些、最多幾筆、空的不帶。MCP 和 brief=1 的行為在 mcp-slim-test。
+// 給 AI 的精簡回應（src/mcp/slim.ts，純函式）：留哪些、最多幾筆、空的不帶。MCP 和 brief=1 的行為在 mcp-slim-test。
 // 用法：node scripts/slim-test.js
 import assert from 'node:assert/strict';
-import { isBrief, slimCard, slimCardList, slimMe, slimTeam } from '../src/slim.ts';
+import { isBrief, slimCard, slimCardList, slimMe, slimTeam } from '../src/mcp/slim.ts';
 
 /** 跟送出去的 JSON 一樣，連欄位順序都比 */
 const same = (got, wanted, message) => assert.equal(JSON.stringify(got), JSON.stringify(wanted), message);

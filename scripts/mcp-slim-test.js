@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { slimContext, slimPost, CTX_CHARS, CTX_TOTAL, LINE_CHARS } from '../src/mcp-slim.ts';
+import { slimContext, slimPost, CTX_CHARS, CTX_TOTAL, LINE_CHARS } from '../src/mcp/mcp-slim.ts';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
 

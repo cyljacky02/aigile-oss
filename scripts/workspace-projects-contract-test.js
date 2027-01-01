@@ -1,4 +1,4 @@
-// 工作區、建案政策、建立專案的申請（src/workspaces.ts、src/project-requests.ts）：誰能用、檢查的順序、清單的範圍和分頁、寫入當下重查資格、
+// 工作區、建案政策、建立專案的申請（src/projects/workspaces.ts、src/projects/project-requests.ts）：誰能用、檢查的順序、清單的範圍和分頁、寫入當下重查資格、
 // 同一個申請重送、核准和拒絕搶在一起。workspace-admission-test 走一遍真的使用流程，這裡看細節。
 // 用法：node scripts/workspace-projects-contract-test.js
 import assert from 'node:assert/strict';

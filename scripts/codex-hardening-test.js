@@ -10,7 +10,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from '../src/core.ts';
-import { createLiveHub } from '../src/live.ts';
+import { createLiveHub } from '../src/messages/live.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';

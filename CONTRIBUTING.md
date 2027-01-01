@@ -47,7 +47,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 
 API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`。做法和原因見[後端架構](docs/backend-architecture.md)。
 
-- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core-*.ts` 接好相依項目，再加進 `core.ts` 的 API 清單（先註冊的優先）。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。
+- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/projects/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core-*.ts` 接好相依項目，再加進 `core.ts` 的 API 清單（先註冊的優先）。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/messages/push.ts`）。
 - 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.ts` 的 `OPEN_ROUTES` 和 `scripts/gate-contract-test.js`。
 - 回傳資料一律用 `c.json()`。`src/gate.ts` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `src/gate.ts` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。

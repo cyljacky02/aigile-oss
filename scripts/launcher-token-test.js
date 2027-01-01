@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
 import { tokenKey } from '../src/tokens.ts';
 import { openOrm } from '../src/db/client.ts';
-import { onboardingInstructions } from '../src/onboarding-facts.ts';
+import { onboardingInstructions } from '../src/ai/onboarding-facts.ts';
 
 const kit = await contractKit('launcher-token');
 const { db, ok, person, ai } = kit;

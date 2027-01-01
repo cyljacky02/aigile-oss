@@ -2,7 +2,7 @@
 // 下一步給誰、缺件、要先符合、自動步驟失敗、卡片大小、換流程版本、叫醒 AI、上一階段和上游改版、逾時提醒。
 // 每個動作都看：誰可以做、順序錯了回什麼、被拒絕時資料庫一個字都沒動、同一個動作做兩次、兩個人同時做、寫到一半斷掉、
 // 留下哪些步驟事件和紀錄、通知了誰、沒變的時候不再通知。標「現況」的是看起來怪、但搬的時候要先照舊的行為。
-// 對應 src/flow-cards.ts 接起來的模組、src/approval-*.ts、src/flow-delegation.ts。
+// 對應 src/flow/cards/flow-cards.ts 接起來的模組、src/approval-*.ts、src/flow/cards/flow-delegation.ts。
 // 已經有別的測試、這裡不重測的：請示的寫法和版本怎麼比（commit-approval-gate、project-approvals、protect-approver、message-card-approve）、審查退件（flow-v2）、
 // 不用先問的設定（commit-waiver、flow-close-waiver）、換流程時步驟怎麼對應（switch-flow）、跳到另一條分支（flow-jump-branch）、技能回報（workflow-skill）、
 // 母卡一起結案（card-parents）、外面觸發（flow-trigger）、收掉過期的通知（flow-ask-clear）。

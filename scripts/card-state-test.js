@@ -8,10 +8,10 @@ import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { appRoots, BYPASS, writesCardState } from './card-state-guard.mjs';
 import { and, eq, sql } from 'drizzle-orm';
-import * as cardState from '../src/card-state.ts';
+import * as cardState from '../src/cards/card-state.ts';
 import { openOrm } from '../src/db/client.ts';
 import { cards } from '../src/db/schema.ts';
-import { CARD_STATUSES } from '../src/card-fields.ts';
+import { CARD_STATUSES } from '../src/cards/card-fields.ts';
 import { pgAdapter } from '../src/node/db-pg.ts';
 import { emptySchema, openTestDb } from './test-db.js';
 

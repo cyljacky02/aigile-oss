@@ -2,7 +2,7 @@
 // 用法：node scripts/flow-guards-contract-test.js
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
-import { transition } from '../src/card-state.ts';
+import { transition } from '../src/cards/card-state.ts';
 import { openOrm } from '../src/db/client.ts';
 import { cards } from '../src/db/schema.ts';
 import { createApp } from '../src/core.ts';
