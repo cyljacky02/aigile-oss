@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
+// 有 CI 這個環境變數時，typescript-eslint 改讀磁碟上的檔案，不看這裡給的內容
+process.env.TSESTREE_SINGLE_RUN = 'false';
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const { ESLint } = await import('eslint').catch(() => { console.log('node-boundary-test：沒有裝 eslint，略過'); process.exit(0); });
 const eslint = new ESLint({ cwd });
