@@ -14,7 +14,7 @@ const textOf = sql => String(sql.text ?? sql).replaceAll('"', '');
 /** 另一台伺服器。reads：這段期間讀了哪幾份名單 */
 function server() {
   let seen = [];
-  const hook = { after: null }, spied = method => async (sql, ...args) => { const text = textOf(sql); if (/^\s*select/i.test(text)) for (const key of LISTS) if (text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`)) seen.push(key); const result = await db[method](sql, ...args); await hook.after?.(text, args); return result; };
+  const hook = { after: null }, spied = method => async (sql, ...args) => { const text = textOf(sql); if (/^\s*select/i.test(text) && !/\.xmin\b/.test(text)) for (const key of LISTS) if (text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`)) seen.push(key); const result = await db[method](sql, ...args); await hook.after?.(text, args); return result; };
   const send = appCaller(createApp({ db: { ...db, get: spied('get'), all: spied('all'), query: spied('query') }, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } }));
   return { hook, call: (who, url, method, body) => send(who?.token, encodeURI(url), method, body), async reads(work) { seen = []; await work(); return [...new Set(seen)].sort(); } };
 }
@@ -48,12 +48,12 @@ try {
   for (const broken of ['{', 'null', '']) { for (const key of ['read_only', 'project_leaders', 'project_roles']) await put(key, broken); const it = server(); for (const url of ['/api/me', '/api/projects', '/api/roster', '/api/members/matrix']) note(`broken ${broken} ${url}`, code(await it.call(boss, url))); assert.equal(code(await it.call(amy, '/api/messages', 'POST', { project: A, text: 'hi', requestId: `broken${broken}` })), 'ok'); }
   for (const key of ['read_only', 'project_leaders', 'project_roles']) await put(key, {}); await put('cross_roles', '{'); await server().call(boss, '/api/projects'); assert.match((await list('cross_roles')).frozen, /^\d{4}-/); await put('cross_roles', { add: [], remove: [], frozen: 'x' });
 
-  // ---------- 快取：十秒內用現有的，管理的動作一定讀最新的 ----------
+  // ---------- 快取：別台改了，下一個請求就重讀；沒改就用現有的 ----------
   later(60_000); await kit.app.runScheduled?.({ force: false }); const one = server(), post = (who, n) => one.call(who, '/api/messages', 'POST', { project: A, text: 'hello', requestId: `c${n}` });
-  assert.equal(code(await post(amy, 1)), 'ok'); await put('read_only', { [A]: [amy.id] }); assert.equal(code(await post(amy, 2)), 'ok', '十秒內不知道別台改了'); later(9_000); assert.equal(code(await post(amy, 3)), 'ok'); later(2_000); assert.equal(code(await post(amy, 4)), 'READ_ONLY'); assert.equal(code(await post(bot, 5)), 'READ_ONLY', 'AI 跟著主人');
-  await put('read_only', {}); assert.equal(code(await post(amy, 6)), 'READ_ONLY'); later(11_000); assert.equal(code(await post(amy, 7)), 'ok');
+  assert.equal(code(await post(amy, 1)), 'ok'); await put('read_only', { [A]: [amy.id] }); assert.equal(code(await post(amy, 2)), 'READ_ONLY', '馬上知道別台改了'); assert.equal(code(await post(amy, 4)), 'READ_ONLY'); assert.equal(code(await post(bot, 5)), 'READ_ONLY', 'AI 跟著主人');
+  await put('read_only', {}); assert.equal(code(await post(amy, 7)), 'ok');
   const rename = (who, name) => one.call(who, `/api/projects/${A}`, 'PATCH', { name }); assert.equal(code(await rename(lead, 'One')), 'NOT_ADMIN'); await put('project_leaders', { [A]: [lead.id] }); assert.equal(code(await rename(lead, 'One')), 'ok', '馬上看得到新的負責人');
-  await put('read_only', { [A]: [lead.id] }); assert.equal(code(await rename(lead, 'Two')), 'READ_ONLY', '馬上看得到唯讀'); await put('read_only', {}); await put('project_leaders', {}); assert.equal(code(await rename(lead, 'Two')), 'READ_ONLY', '在所有專案都唯讀的人，先被用快取的那一關擋下'); later(11_000); assert.equal(code(await rename(lead, 'Two')), 'NOT_ADMIN'); await rename(boss, A);
+  await put('read_only', { [A]: [lead.id] }); assert.equal(code(await rename(lead, 'Two')), 'READ_ONLY', '馬上看得到唯讀'); await put('read_only', {}); await put('project_leaders', {}); assert.equal(code(await rename(lead, 'Two')), 'NOT_ADMIN'); await rename(boss, A);
   // 每一頁在快取還新、過期之後各讀哪幾份名單
   for (const url of ['/api/me', '/api/projects', '/api/roster', '/api/members/matrix', '/api/cards', '/api/messages?limit=1', '/api/inbox', '/api/my-ais']) { for (const page of ['/api/me', '/api/projects', '/api/roster']) await one.call(boss, page); const fresh = await one.reads(() => one.call(boss, url)); later(11_000); note(`lists read by ${url}`, { fresh, expired: await one.reads(() => one.call(boss, url)) }); }
   await one.call(boss, '/api/me'); assert.deepEqual(await one.reads(() => one.call(boss, '/api/me')), [], '十秒內不讀');
@@ -88,7 +88,7 @@ try {
   // 名單裡原本的人都還在
   assert.deepEqual(named(await list('read_only')), { [A]: [], [B]: ['Ivy', 'Liz'] }); assert.deepEqual(named(await list('project_leaders'))[A], ['Liz']);
   // 名單在接受邀請的途中被改掉：不能蓋掉別人的，請他再試一次
-  const made = await ok(boss, '/api/invites', 'POST', { name: 'Max', projects: [{ project: A, role: 'viewer' }] }); await put('read_only', { [B]: [ivy.id] }); const busy = server(); busy.hook.after = async (text, args) => { if (!/^\s*select/i.test(text) || !LISTS.slice(1).every(key => text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`))) return; busy.hook.after = null; await put('project_leaders', { [A]: [lead.id] }); };
+  const made = await ok(boss, '/api/invites', 'POST', { name: 'Max', projects: [{ project: A, role: 'viewer' }] }); await put('read_only', { [B]: [ivy.id] }); const busy = server(); busy.hook.after = async (text, args) => { if (!/^\s*select/i.test(text) || /\.xmin\b/.test(text) || !LISTS.slice(1).every(key => text.includes(`'${key}'`) || JSON.stringify(args).includes(`"${key}"`))) return; busy.hook.after = null; await put('project_leaders', { [A]: [lead.id] }); };
   const refused = await busy.call(null, '/api/auth/invite', 'POST', { token: made.token, name: 'Max' }); assert.equal(busy.hook.after, null, '有改到'); note('changed while accepting', { status: refused.status, code: code(refused) }); await saved('Max refused');
   assert.equal(refused.status, 409); assert.equal(await db.get("SELECT 1 FROM participants WHERE name = 'Max'") ?? null, null); await call(null, '/api/auth/invite', 'POST', { token: made.token, name: 'Max' }); byId[(await db.get("SELECT id FROM participants WHERE name = 'Max'")).id] = 'Max'; await saved('Max'); outcomes('ok×3 READ_ONLY ok×8 READ_ONLY×2 ok×2');
   // ---------- 名單的內容：誰看到什麼、還沒載入過的伺服器 ----------

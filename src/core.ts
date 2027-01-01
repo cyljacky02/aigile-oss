@@ -2,7 +2,9 @@
 // core-*.ts 各接一類功能，照順序建立；前面的要用到後面的，就傳一個晚點才呼叫的函式。規則都在各自的模組
 import { OPEN_SETUP_ROUTES } from "./ai/ai-onboarding.ts";
 import { HEARTBEATS } from "./ai/ai-presence.ts";
+import { readRound } from "./backup/backup-round.ts";
 import { openAccess } from "./core/core-access.ts";
+import { RESTORE_GENERATION, RESTORE_ROUND } from "./restore-write-guard.ts";
 import { type Activity, coreActivity } from "./core/core-activity.ts";
 import { type Ais, coreAis } from "./core/core-ais.ts";
 import { type AppOptions, openBase } from "./core/core-base.ts";
@@ -123,7 +125,14 @@ export function createApp(options: AppOptions) {
     assertKnown: login.assertKnown,
     authenticate: login.authenticate,
     prepare: {
-      loadProjects: () => rows.load(),
+      async start() {
+        const saved = await access.syncCaches();
+        await rows.load();
+        return {
+          generation: saved.get(RESTORE_GENERATION) ?? "",
+          restoring: readRound(saved.get(RESTORE_ROUND)),
+        };
+      },
       async rest() {
         await access.sessions.hashOld();
         await people.prepareAdmin?.();

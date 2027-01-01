@@ -1,4 +1,5 @@
 // 匯入的一個回合：從「開始」到「結束」，記在 app_settings 的 restore_state。重新開始就是新的回合，舊回合的寫入都不算
+import { RESTORE_ROUND as ROUND } from "../restore-write-guard.ts";
 import { eq, exists, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { ApiError, type Person, type Statement } from "../api.ts";
 import { hasSetting } from "../app-settings.ts";
@@ -14,7 +15,6 @@ import {
 } from "../db/schema.ts";
 import { readSetting } from "../access/permission-lists.ts";
 
-const ROUND = "restore_state";
 /** 空站不能有這些 */
 const CONTENT = [messages, dms, cards, skills, docs];
 
@@ -45,19 +45,21 @@ export interface BackupDb {
 export const roundChanged = () =>
   new ApiError(409, "RESTORE_CHANGED", "還原回合已變更");
 
+export function readRound(
+  record: string | null | undefined,
+): CurrentRound | null {
+  if (!record) return null;
+  try {
+    const round = JSON.parse(record) as Round | null;
+    return round ? { ...round, record } : null;
+  } catch {
+    return null;
+  }
+}
 export function backupRounds(orm: Orm, requireHuman: (me: Person) => void) {
   const isRound = eq(app_settings.key, ROUND);
   /** 正在進行的回合；沒有是 null */
-  async function current(): Promise<CurrentRound | null> {
-    const record = await readSetting(orm, ROUND);
-    if (!record) return null;
-    try {
-      const round = JSON.parse(record) as Round | null;
-      return round ? { ...round, record } : null;
-    } catch {
-      return null;
-    }
-  }
+  const current = async () => readRound(await readSetting(orm, ROUND));
   /** 只認開始匯入的那位：備份的成員寫進來後，最早的人類會變成管理員，不能再看誰是管理員 */
   async function mine(me: Person) {
     requireHuman(me);

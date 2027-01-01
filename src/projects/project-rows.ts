@@ -8,7 +8,7 @@ import { app_settings, projects } from "../db/schema.ts";
 import type { Project } from "./project-names.ts";
 import { projectCodes } from "./workspace-activation.ts";
 
-const VERSION = "projects_ver";
+export const PROJECTS_VERSION = "projects_ver";
 /** 沒換記號也要整張重讀，以防有人直接改資料庫 */
 const MAX_AGE_MS = 10 * 60_000;
 
@@ -47,7 +47,7 @@ export function projectRows({ orm, checkEveryMs, createFirst }: Deps) {
     const [row] = await orm
       .select({ value: app_settings.value })
       .from(app_settings)
-      .where(eq(app_settings.key, VERSION));
+      .where(eq(app_settings.key, PROJECTS_VERSION));
     return row?.value ?? "";
   }
   const readRows = () =>
@@ -130,10 +130,12 @@ export function projectRows({ orm, checkEveryMs, createFirst }: Deps) {
     if (!isTouched) return;
     isTouched = false;
     const next = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-    await saveSetting(orm, VERSION, next).catch(() => {});
+    await saveSetting(orm, PROJECTS_VERSION, next).catch(() => {});
     version = next;
   }
   return {
+    /** 別台伺服器改過：下一次整張重讀 */
+    forget,
     PROJECTS,
     rows: () => rows,
     codes: () => codes,

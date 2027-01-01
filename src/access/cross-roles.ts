@@ -13,7 +13,7 @@ import {
 } from "./permission-lists.ts";
 import { workspaceOf } from "./workspace-admins.ts";
 
-const KEY = "cross_roles";
+export const CROSS = "cross_roles";
 interface Saved {
   add?: string[];
   remove?: string[];
@@ -45,7 +45,7 @@ export function crossRoles({
   inTransaction,
   invalidatePeople,
 }: Deps) {
-  const read = async () => parseList<Saved>(await readSetting(orm, KEY));
+  const read = async () => parseList<Saved>(await readSetting(orm, CROSS));
   /** 第一次載入：照以前的規則寫成固定名單，現有的人不變，之後加入的人不再自動跨專案 */
   const freeze = () =>
     inTransaction(async () => {
@@ -65,7 +65,7 @@ export function crossRoles({
       for (const person of active)
         if (wasCross(person) && !removed.has(person.id)) add.add(person.id);
       const next: Saved = { add: [...add], remove: [], frozen: nowIso() };
-      await saveSetting(orm, KEY, JSON.stringify(next));
+      await saveSetting(orm, CROSS, JSON.stringify(next));
       invalidatePeople();
       return next;
     });

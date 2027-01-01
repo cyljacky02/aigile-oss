@@ -13,7 +13,7 @@ import {
   participants,
 } from "../db/schema.ts";
 
-const VERSION = "people_ver";
+export const PEOPLE_VERSION = "people_ver";
 const MINUTE = 60_000;
 /** 沒換記號也要整張重讀，以防有人直接改資料庫；找不到的人也這麼久才再找一次 */
 const MAX_AGE_MS = 10 * MINUTE;
@@ -86,7 +86,7 @@ export function peopleCache({ orm, checkEveryMs, onForget }: Deps) {
     const [row] = await orm
       .select({ value: app_settings.value })
       .from(app_settings)
-      .where(eq(app_settings.key, VERSION));
+      .where(eq(app_settings.key, PEOPLE_VERSION));
     return row?.value ?? "";
   }
   async function readCloud() {
@@ -196,6 +196,8 @@ export function peopleCache({ orm, checkEveryMs, onForget }: Deps) {
   }
   return {
     read,
+    /** 別台伺服器改過：下一次整張重讀 */
+    forget,
     /** 這個請求改了成員：下一次整張重讀 */
     invalidate() {
       changes.mark();
@@ -207,7 +209,7 @@ export function peopleCache({ orm, checkEveryMs, onForget }: Deps) {
       if (!isTouched && !force) return;
       isTouched = false;
       const next = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-      await saveSetting(orm, VERSION, next).catch(() => {});
+      await saveSetting(orm, PEOPLE_VERSION, next).catch(() => {});
     },
     /** 這個人登入了，但快取裡沒有他（別台剛加的）：只有這台要重讀 */
     expect(id: string) {

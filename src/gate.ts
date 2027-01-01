@@ -69,8 +69,15 @@ interface Deps {
     /** 有寫入在排隊 */
     busy(): boolean;
   };
-  /** 每個請求開始時：載入專案、舊 Token 轉雜湊、建預設管理員 */
-  prepare: { loadProjects(): Promise<unknown>; rest(): Promise<unknown> };
+  prepare: {
+    /** 別台伺服器改過的重讀、載入專案，順便看有沒有在還原備份 */
+    start(): Promise<{
+      generation: string;
+      restoring: { by: string; record: string } | null;
+    }>;
+    /** 舊 Token 轉雜湊、建預設管理員 */
+    rest(): Promise<unknown>;
+  };
   assertKnown(req: Request): Promise<unknown>;
   authenticate(req: Request): Promise<Viewer>;
   /** listOnly：只是要列出工作區，不是成員也可以 */
@@ -88,11 +95,9 @@ interface Deps {
     write<Result>(workspace: string, work: Work<Result>): Promise<Result>;
   };
   restore: {
-    current(): Promise<{ by: string; record: string } | null>;
-    snapshot(): Promise<string>;
     /** 做到一半資料被還原的話，寫入會失敗 */
     guard<Result>(
-      generation: string | null,
+      generation: string,
       work: Work<Result>,
       record?: string,
     ): Promise<Result>;
@@ -292,8 +297,7 @@ export function gate(deps: Deps): MiddlewareHandler<GateEnv> {
     const { timing } = c.env;
     const { method, path, isRead } = route;
     const ctx: Scope = { mark: timing.mark };
-    const generation = isRead ? null : await restore.snapshot();
-    await deps.prepare.loadProjects();
+    const { generation, restoring } = await deps.prepare.start();
     timing.mark("proj");
     await deps.prepare.rest();
     keepSoFar();
@@ -303,7 +307,6 @@ export function gate(deps: Deps): MiddlewareHandler<GateEnv> {
     if (me) await deps.compareAccess(me, path);
     if (me && isElsewhere(me) && !workspaces.areOn)
       throw new ApiError(404, "NOT_FOUND", "找不到工作區");
-    const restoring = await restore.current();
     if (restoring) assertNotRestoring(me, route, restoring.by);
     if (me && isElsewhere(me) && !rules.isInWorkspaces(path))
       throw new ApiError(404, "NOT_FOUND", "這項功能目前僅在預設工作區提供");

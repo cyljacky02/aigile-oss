@@ -7,17 +7,24 @@ import { authentication } from "../login/authentication.ts";
 import { cardNumbers } from "../cards/card-numbers.ts";
 import { changeTracker } from "../change-tracker.ts";
 import type { Base } from "./core-base.ts";
-import { crossRoles } from "../access/cross-roles.ts";
+import { CROSS, crossRoles } from "../access/cross-roles.ts";
 import type { Directory } from "../login/directory.ts";
 import { peopleNames } from "../people/people-names.ts";
-import { peopleCache } from "../people/people.ts";
-import { permissionLists } from "../access/permission-lists.ts";
+import { PEOPLE_VERSION, peopleCache } from "../people/people.ts";
+import {
+  LEADERS,
+  permissionLists,
+  READ_ONLY,
+  ROLES,
+} from "../access/permission-lists.ts";
 import { personViews } from "../people/person-view.ts";
 import { projectManagers, requireHuman } from "../access/project-managers.ts";
-import { projectRows } from "../projects/project-rows.ts";
+import { PROJECTS_VERSION, projectRows } from "../projects/project-rows.ts";
 import { projectVisibility } from "../access/project-visibility.ts";
 import { readOnlyRules } from "../access/read-only.ts";
 import { secrets } from "../login/secrets.ts";
+import { sharedChanges } from "../access/shared-changes.ts";
+import { RESTORE_GENERATION, RESTORE_ROUND } from "../restore-write-guard.ts";
 import { sessions } from "../login/sessions.ts";
 import {
   adminOf,
@@ -69,6 +76,19 @@ export function openAccess(base: Base, later: Later) {
     createFirst: later.createFirstProject,
   });
   const { PROJECTS, nameOf } = projects;
+  /** 別台伺服器改過的，下一次用到時重讀 */
+  const syncCaches = sharedChanges(
+    orm,
+    {
+      [PEOPLE_VERSION]: people.forget,
+      [PROJECTS_VERSION]: projects.forget,
+      [LEADERS]: () => lists.leaders.forget(),
+      [READ_ONLY]: () => lists.readOnly.forget(),
+      [ROLES]: () => lists.roles.forget(),
+      [CROSS]: () => cross.forget(),
+    },
+    [RESTORE_ROUND, RESTORE_GENERATION],
+  );
 
   // ---------- 誰在哪些專案、是什麼角色 ----------
   const visibility = projectVisibility(projects);
@@ -153,6 +173,7 @@ export function openAccess(base: Base, later: Later) {
     });
 
   return {
+    syncCaches,
     changes,
     people,
     projects,
