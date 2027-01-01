@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Merge the cloud AI and backup fixes before 3.0
+
+The owner approved merging #140: cloud AIs keep working after a restart, 3.0 accepts backups from 2.0.0 and later, and CI checks the upgrade with a 2.1.1 site. Scope: that pull request only. Releasing 3.0 still needs the owner's approval.
+
 ## 2027-01-01 — Test the 3.0 upgrade with a made-up site
 
 The owner chose a made-up 2.1.1 site over a copy of real data. The real 2.1.1 application creates it, so that stored formats are real. Reopen if someone reports an upgrade problem that this site does not show.

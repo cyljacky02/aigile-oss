@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "3.0.0",
+      "at": "2027-01-01T08:00:00.000Z",
+      "title": "只用 PostgreSQL、安全修正、寫入不再互相蓋掉 · PostgreSQL only, security fixes and no more lost writes"
+    },
+    {
       "version": "2.1.1",
       "at": "2026-12-24T07:26:00.000Z",
       "title": "看板卡片可以手動排序、已加入的管理員算專案成員、專案清單自動更新 · Manual card order on the board, joined admins count as members and a live project list"
