@@ -101,7 +101,7 @@ export function scanWeb(root = ROOT) {
 export function scanServer(root = ROOT) {
   const keys = new Set();
   const re = /(?:ApiError\(\s*\d+\s*,\s*['"][A-Z_]+['"]\s*,\s*|addIssue\(\{\s*code:\s*"custom",\s*message:\s*|invalid\(\s*|fieldErr\(\s*'[a-zA-Z]+'\s*,\s*|reject\(\s*\d+\s*,\s*'[A-Z_]+'\s*,\s*)(['"`])/g; // .ts 用雙引號；addIssue 是 zod 的自訂錯誤
-  for (const f of fs.readdirSync(path.join(root, 'src')).filter(f => /\.[jt]s$/.test(f))) {
+  for (const f of fs.readdirSync(path.join(root, 'src'), { recursive: true }).filter(f => /\.[jt]s$/.test(f))) {
     const s = fs.readFileSync(path.join(root, 'src', f), 'utf8');
     for (const m of s.matchAll(re)) {
       const q = m[1]; let i = m.index + m[0].length, t = '', holes = 0;
@@ -113,7 +113,7 @@ export function scanServer(root = ROOT) {
       if (HAN.test(t)) keys.add(t.replace(/\s+/g, ' ').trim());
     }
     // 內建角色：名稱、下拉選項、六題設定的題目（畫面上會顯示）
-    if (f === 'roles.js') for (const v of s.matchAll(/(?:role|option|label): '([^'\n]*)'/g)) if (HAN.test(v[1])) keys.add(v[1]);
+    if (/^roles(-\w+)?\.ts$/.test(f)) for (const v of s.matchAll(/(?:role|option|label):\s*"([^"\n]*)"/g)) if (HAN.test(v[1])) keys.add(v[1]);
     // 錯誤訊息表（例：const FAIL_MSG = { password: '帳號或密碼不對。' }）
     for (const b of s.matchAll(/_MSG = \{([\s\S]*?)\};/g)) for (const v of b[1].matchAll(/['"]([^'"\n]*)['"]/g)) if (HAN.test(v[1])) keys.add(v[1]);
   }

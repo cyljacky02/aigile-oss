@@ -14,8 +14,8 @@ import {
 import type { Orm } from "./db/client.ts";
 import { app_settings, cards, type projects } from "./db/schema.ts";
 import * as rules from "./gate-rules.ts";
-import { mustChangeKey } from "./new-people.ts";
-import { normUsername } from "./password.ts";
+import { mustChangeKey } from "./people/new-people.ts";
+import { normUsername } from "./login/password.ts";
 import {
   hideProjects,
   JSON_HEADERS,
@@ -52,7 +52,7 @@ interface Reply {
   isJson: boolean;
   isDryRun: boolean;
 }
-interface GateEnv extends ApiEnv {
+export interface GateEnv extends ApiEnv {
   Bindings: ApiEnv["Bindings"] & { url: URL; timing: Timing };
   Variables: ApiEnv["Variables"] & { params: Record<string, string> };
 }
@@ -71,10 +71,10 @@ interface Deps {
   /** 每個請求開始時：載入專案、舊 Token 轉雜湊、建預設管理員 */
   prepare: { loadProjects(): Promise<unknown>; rest(): Promise<unknown> };
   assertKnown(req: Request): Promise<unknown>;
-  authenticate(req: Request): Promise<Person>;
+  authenticate(req: Request): Promise<Viewer>;
   /** listOnly：只是要列出工作區，不是成員也可以 */
   selectWorkspace(
-    person: Person,
+    person: Viewer,
     workspace: string | null,
     listOnly: boolean,
   ): Promise<Actor>;

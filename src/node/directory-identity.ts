@@ -1,7 +1,7 @@
 // Source: cyljacky02/aigile-oss v1.3.0-rc.4 (MIT).
 // 目錄的一筆使用者 → 這裡用的身分：objectGUID、顯示名稱、登入名稱、是否啟用
 import type { Entry } from "ldapts";
-import type { Identity } from "../directory.ts";
+import type { Identity } from "../login/directory.ts";
 import { NonRetryableDirectoryError } from "./directory-errors.ts";
 
 export const GUID =

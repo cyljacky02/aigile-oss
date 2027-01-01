@@ -1,5 +1,5 @@
-// 專案的流程設定（src/flow-settings.ts）、要先問的事（src/project-approval-rules.ts）、跟 AI 討論流程（src/flow-ai.ts）、
-// 流程步驟指定的技能（src/flow-skills.ts）、卡片範本（src/card-templates.ts）：
+// 專案的流程設定（src/flow/settings/flow-settings.ts）、要先問的事（src/flow/settings/project-approval-rules.ts）、跟 AI 討論流程（src/flow/ai/flow-ai.ts）、
+// 流程步驟指定的技能（src/flow/flow-skills.ts）、卡片範本（src/cards/card-templates.ts）：
 // 誰能看能改、先檢查哪一項、內容要對、存進資料庫的樣子、版本和衝突、兩個人同時存、兩台伺服器同時存、對話的上限和過期、什麼不給看。
 // 標「現況」的是看起來怪、但搬的時候要先照舊的行為。模型是假的（config.cloudFetch），不連外面。
 // 其他測試已經驗過、這裡不重複的：
@@ -9,7 +9,7 @@
 //   AI 提的流程轉成步驟：flow-proposal-roundtrip-test、flow-proposal-save-test；用範本建卡：card-templates-test
 // 用法：node scripts/flow-settings-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

@@ -16,11 +16,12 @@ import http from 'node:http';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { MCP_TOOLS, HIST_CHARS } from '../src/mcp.js';
+import { MCP_TOOLS } from '../src/mcp/mcp.ts';
+import { HIST_CHARS } from '../src/mcp/mcp-slim.ts';
 import { testToken } from './test-token.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');

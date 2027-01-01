@@ -12,13 +12,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
 import http from 'node:http';
-import { checkModelUrl } from '../src/model-addresses.ts';
-import { createModelClient, ModelError } from '../src/model-client.ts';
+import { checkModelUrl } from '../src/cloud/model-addresses.ts';
+import { createModelClient, ModelError } from '../src/cloud/model-client.ts';
 import { nodeModelFetch } from '../src/node/cloud-fetch.ts';
 
 // ---------- 1. 網址規則 ----------

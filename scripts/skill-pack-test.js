@@ -14,10 +14,10 @@ import assert from 'node:assert';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { canonical, isScript, runsScript } from '../src/skill-package.ts';
+import { canonical, isScript, runsScript } from '../src/knowledge/skill-package.ts';
 
 const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'))); // macOS 的 /var 其實是 /private/var，腳本印的是真實路徑

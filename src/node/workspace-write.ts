@@ -10,7 +10,7 @@ import {
 import {
   CLAIM_ACTIVATION_KEY,
   workspaceActivationMatches,
-} from "../workspace-activation.ts";
+} from "../projects/workspace-activation.ts";
 
 // 啟用記錄對不上時，會存一個 NULL 進不准 NULL 的欄位，整批就跟著失敗
 const fence = `INSERT INTO app_settings (key, value) SELECT 'workspace_write_guard', NULL

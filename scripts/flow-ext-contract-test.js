@@ -1,4 +1,4 @@
-// 流程的對外（src/flow-outside.ts）和投遞紀錄：連線、通知和呼叫 API、電腦上的腳本、對方回報、訊息事件、重試和排程。
+// 流程的對外（src/flow/outside/flow-outside.ts）和投遞紀錄：連線、通知和呼叫 API、電腦上的腳本、對方回報、訊息事件、重試和排程。
 // 誰能看能改、先檢查哪一項、金鑰怎麼存和遮、送出去的標頭和簽章、每一筆從排進去到結束、晚到和重複、多久過期、兩台伺服器同時跑排程。
 // 標「現況」的是看起來怪、但搬的時候要先照舊的行為。對方是假的（config.flowFetch），不連外面；時鐘停住，不用真的等。
 // 其他測試已經驗過、這裡不重複的：
@@ -9,9 +9,9 @@
 // 用法：node scripts/flow-ext-contract-test.js
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { createApp } from '../src/core.js';
-import { checkFlowUrl, maskUrl } from '../src/flow-addresses.ts';
-import { checkTemplate } from '../src/flow-payload.ts';
+import { createApp } from '../src/core.ts';
+import { checkFlowUrl, maskUrl } from '../src/flow/outside/flow-addresses.ts';
+import { checkTemplate } from '../src/flow/outside/flow-payload.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

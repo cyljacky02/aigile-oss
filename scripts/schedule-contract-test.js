@@ -1,7 +1,7 @@
 // 排程：每十分鐘跑一次的工作各在什麼時候做、一項失敗影響誰、還原備份中、好幾台伺服器一起跑。
 // 用法：node scripts/schedule-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 

@@ -4296,7 +4296,7 @@ window.AIGILE_EN = {
     "備份失敗：": "Backup failed: ",
     "備份完成：{0} 位成員、{1} 則訊息、{2} 張卡{3}。": "Backup complete: {0} members, {1} messages, {2} cards{3}.",
     "備份是 {0} 版，比這個站（{1}）新；請先把這個站升級到 {2} 以上再匯入": "The backup is version {0}, newer than this site ({1}). Upgrade this site to {2} or later before importing",
-    "備份是 {0} 版，跟這個站（{1}）的主版本不同，不能直接匯入": "The backup is version {0}, a different major version from this site ({1}); it can't be imported directly",
+    "備份是 {0} 版，這個站只收 {1} 以上的；請先匯入一個 2.1.1 的站，再從那裡重新匯出": "The backup is version {0}; this site accepts {1} or later. Import it into a 2.1.1 site first, then export it again from there",
     "備註": "Note",
     "最上層": "Top level",
     "最上層要有 SKILL.md": "SKILL.md is required at the top level",

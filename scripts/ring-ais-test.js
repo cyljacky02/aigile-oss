@@ -1,7 +1,7 @@
 // 門鈴：同一隻 AI 只叫一次；「停下來」的通知要送到，但不能反過來叫醒雲端 AI；讀不到名單、叫醒失敗都不影響別的事。
 // 用法：node scripts/ring-ais-test.js
 import assert from 'node:assert/strict';
-import { doorbell } from '../src/doorbell.ts';
+import { doorbell } from '../src/messages/doorbell.ts';
 
 const rung = [], woken = [], jobs = []; let stopped = async () => new Map([['b', { on: 1 }], ['c', { on: 0 }]]);
 const bell = doorbell({ live: { toPeople: (ids, type, data, workspace) => rung.push([ids, type, data, workspace]) }, background: work => { jobs.push(work().catch(() => {})); }, readStopped: () => stopped(), wakeCloud: async (ids, info) => { woken.push([ids, info]); } });

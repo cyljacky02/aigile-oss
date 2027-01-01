@@ -1,4 +1,4 @@
-// 測試用：伺服器程式（src/）寫 cards.status／status_id 時，SQL 不是 src/card-state.js 組的就丟錯。
+// 測試用：伺服器程式（src/）寫 cards.status／status_id 時，SQL 不是 src/cards/card-state.ts 組的就丟錯。
 // import 這個檔就生效，並經 NODE_OPTIONS 帶進之後開的子程序（測試起的伺服器）。測試自己直接塞資料不受限。
 import fs from 'node:fs';
 
@@ -37,7 +37,7 @@ function fromApp() {
 
 globalThis[Symbol.for('aigile.sqlCheck')] = sql => {
   if (!writesCardState(sql) || globalThis[Symbol.for('aigile.cardStateSql')]?.has(sql) || !fromApp()) return;
-  const message = `${BYPASS}：卡片狀態要經 src/card-state.js 寫入：${sql.replace(/\s+/g, ' ').slice(0, 200)}`;
+  const message = `${BYPASS}：卡片狀態要經 src/cards/card-state.ts 寫入：${sql.replace(/\s+/g, ' ').slice(0, 200)}`;
   // 呼叫端可能把錯誤吞掉，所以另外記一筆給 run-all 檢查
   if (process.env.AIGILE_CARD_STATE_REPORT) fs.appendFileSync(process.env.AIGILE_CARD_STATE_REPORT, message + '\n');
   console.error(message);

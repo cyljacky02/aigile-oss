@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { loadEn } from './i18n-scan.js';
@@ -57,7 +57,7 @@ try {
   });
   const sources = [...webSources('web/src'), 'public/watcher.mjs', 'public/aigile-wait.mjs', 'public/poll.mjs', 'public/aigile-opencode.mjs', 'public/aigile-antigravity.mjs', 'public/aigile-setup.mjs',
     'docs/ai-integration.md', 'docs/connect-your-ai.md', 'docs/connect-your-ai.en.md', 'README.md', 'README.en.md'];
-  let combos = 0;
+  let combos = 0, fromMcp = 0;
   for (const f of sources) {
     const text = read(f).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     for (const [, ep, q] of text.matchAll(/(\/api\/(?:messages|notifications)(?:\/count)?)\?([A-Za-z][^'"`\s)|]*)/g)) {
@@ -66,11 +66,12 @@ try {
     }
   }
   // MCP 用 qs({ … }) 組參數
-  const mcp = read('src/mcp.js');
+  const mcp = read('src/mcp/mcp-messages.ts'); // 工具讀訊息、通知的地方
   for (const [, ep, obj] of mcp.matchAll(/`(\/api\/(?:messages|notifications))\$\{qs\(\{([^}]*)\}\)\}`/g)) {
     const keys = obj.split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean);
-    await ok(ep, keys, 'src/mcp.js'); combos++;
+    await ok(ep, keys, 'src/mcp/mcp-messages.ts'); combos++; fromMcp++;
   }
+  assert.equal(fromMcp, 3, 'MCP 的三個呼叫都抽得到');
   assert.ok(combos >= 10, `抽到的呼叫組合太少（${combos}），正規式可能失效`);
   // 特別點名：MCP 對通知帶 brief=1、等待腳本 wake=1、舊 watcher 什麼都不帶
   await ok('/api/notifications', ['status', 'limit', 'brief'], 'MCP aigile_inbox');

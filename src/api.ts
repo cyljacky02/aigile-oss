@@ -1,7 +1,6 @@
 // TypeScript 後端模組共用的型別與錯誤。模組寫法照 audit-log.ts，規則見 CONTRIBUTING.md「後端程式」
 import type { Context } from "hono";
-import type { Table as DrizzleTable, View } from "drizzle-orm";
-import type * as schema from "./db/schema.ts";
+import type { participants } from "./db/schema.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -22,37 +21,13 @@ export class ApiError extends Error {
 export const invalid = (message: string) =>
   new ApiError(400, "INVALID_REQUEST", message);
 
-type Tables = {
-  [
-    Name in keyof typeof schema as (typeof schema)[Name] extends
-      DrizzleTable | View
-      ? Name
-      : never
-  ]: (typeof schema)[Name] extends { $inferSelect: infer Columns }
-    ? Columns
-    : never;
-};
-/**
- * 還在用 SQL 文字的模組：一張表的一列，或只有 SELECT 的那幾欄：Row<"cards", "seq" | "title">。
- * 只保證欄位名稱和型別跟 db/schema.ts 一致，不檢查 SQL 真的選了這些欄位。用 Drizzle 的查詢不需要它。
- */
-export type Row<
-  Table extends keyof Tables,
-  Column extends keyof Tables[Table] = keyof Tables[Table],
-> = Pick<Tables[Table], Column>;
-/** LEFT JOIN 過來的欄位：對不到時每一欄都是 null */
-export type Joined<Columns> = { [Key in keyof Columns]: Columns[Key] | null };
-
-/** 資料庫介面（node/db-pg.ts）。參數用 ?，陣列直接傳（= ANY(?)）。batch 是一個交易，回傳每句改了幾列；寫入要拿回資料用 get／all 加 RETURNING，一樣受還原鎖保護 */
+/** 幾句要一起成功或一起不算時用。是一個交易，回傳每句改了幾列；單獨一句直接用 Drizzle */
 export interface Db {
-  get<Result>(sql: string, ...args: unknown[]): Promise<Result | null>;
-  all<Result>(sql: string, ...args: unknown[]): Promise<Result[]>;
-  run(sql: Statement[0], ...args: unknown[]): Promise<{ changes: number }>;
   batch(statements: Statement[]): Promise<number[]>;
 }
 
 /** 成員 */
-export interface Person extends Omit<Row<"participants">, "kind"> {
+export interface Person extends Omit<typeof participants.$inferSelect, "kind"> {
   kind: "human" | "ai" | "system";
 }
 
@@ -70,12 +45,12 @@ export type ByProject<Value> = Record<string, Value | undefined>;
 /** db.batch 的一句。文字用 ? 放參數；{ text } 是 Drizzle 的，參數已經編好號（asStatement） */
 export type Statement = [sql: string | { text: string }, args: unknown[]];
 
-/** 這次請求的範圍，原樣傳給 core.js 的權限函式 */
+/** 這次請求的範圍，原樣傳給 core.ts 的權限函式 */
 export interface RequestScope {
   mark(stage: string): void;
 }
 
-/** core.js 的 readJson：空的內容是 {}，太大或不是 JSON 會丟 ApiError */
+/** core.ts 的 readJson：空的內容是 {}，太大或不是 JSON 會丟 ApiError */
 export type ReadJson = (req: Request) => Promise<Record<string, unknown>>;
 
 export interface ApiEnv {

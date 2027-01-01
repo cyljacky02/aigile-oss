@@ -6,7 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { CSP, PAGE_HEADERS, API_HEADERS } from '../src/security-headers.ts';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 
@@ -90,7 +90,7 @@ assert.equal(API_HEADERS['Referrer-Policy'], 'no-referrer');
 assert.equal(API_HEADERS['X-Content-Type-Options'], PAGE_HEADERS['X-Content-Type-Options']);
 assert.equal(API_HEADERS['Referrer-Policy'], PAGE_HEADERS['Referrer-Policy']);
 
-// 4. 整合驗證：core.js 的 API 回應帶有 API_HEADERS 與 Cache-Control: no-store
+// 4. 整合驗證：core.ts 的 API 回應帶有 API_HEADERS 與 Cache-Control: no-store
 {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-sec-headers-'));
   let db;

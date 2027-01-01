@@ -1,7 +1,7 @@
 // 權限名單：負責人、唯讀、專案角色、跨專案角色。第一次載入怎麼從舊資料建立、壞掉的內容、快取多久、改到一半失敗、邀請帶進來的設定、誰因此能做什麼。
 // 用法：node scripts/permission-lists-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

@@ -31,7 +31,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 - 需要兩個專案的測試會設 `AIGILE_TEST_PROJECTS=1`，讓伺服器先建「預設專案」「第二專案」兩個固定代號的專案。
 - 檔名結尾是 `-ui-test.js` 的是畫面測試，會用無頭的 Chrome 或 Edge；本機找不到瀏覽器時測試會印出略過原因，並在結尾明確印出「略過 N 支畫面測試」。
 - 測試都在真的 PostgreSQL 上跑。`AIGILE_TEST_PG_URL` 只准指到本機，每支測試用自己的 schema，跑完刪掉。
-- `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。改到升級或部署時跑。
+- `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。`node scripts/release-site-check.mjs`：真的執行 2.1.1，用它的 API 填滿一個站，升級後比對每一種人看到的，並接著用；加 `--large` 量大站的時間。改到升級或部署時跑。
 - 測試只呼叫測試環境的程式與資料庫。
 
 ## 送 PR 前
@@ -45,23 +45,23 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 
 ## 後端程式
 
-API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`；少數不是 API 的檔案還是 JavaScript。做法和原因見[後端架構](docs/backend-architecture.md)。
+後端是 TypeScript＋Hono＋Drizzle。檔案放哪裡、為什麼這樣做，見[後端架構](docs/backend-architecture.md)。
 
-- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。
-- 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.js` 的 `openRoutes` 和 `scripts/gate-contract-test.js`。
+- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/projects/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `src/core/` 接好相依項目，再加進 `core.ts` 的 API 清單（先註冊的優先）。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/messages/push.ts`）。
+- 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.ts` 的 `OPEN_ROUTES` 和 `scripts/gate-contract-test.js`。
 - 回傳資料一律用 `c.json()`。`src/gate.ts` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `src/gate.ts` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
 - 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
-- 輸入有固定格式時用 zod 檢查。搬既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再搬（用 `scripts/contract-kit.mjs`，新舊各跑一次、設 `CONTRACT_LOG` 就能逐字比對）。
+- 輸入有固定格式時用 zod 檢查。大改既有 API 時，預設值、錯誤代碼和檢查順序都要一樣；先寫測試在舊程式上跑過，再改（用 `scripts/contract-kit.mjs`，新舊各跑一次、設 `CONTRACT_LOG` 就能逐字比對）。
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
-- `src/*.ts` 只用 Web 標準 API（沒有放 Node 的型別）。要用檔案系統、連線、資料庫驅動的放 `src/node/`，由 `server-main.js` 載入後傳給 `createApp`；功能的程式不能 import `src/node/` 或 `node:` 模組，lint 會擋。唯一的例外是 `AsyncLocalStorage`（`src/async-hooks.d.ts`），只給交易和還原鎖用。
+- `src/` 的功能只用 Web 標準 API（沒有放 Node 的型別）。要用檔案系統、連線、資料庫驅動的放 `src/node/`，由 `server-main.js` 載入後傳給 `createApp`；功能的程式不能 import `src/node/` 或 `node:` 模組，lint 會擋。唯一的例外是 `AsyncLocalStorage`（`src/async-hooks.d.ts`），只給交易和還原鎖用。
 - 型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
-- 還在用 SQL 文字的模組：資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`。它不檢查 SQL 有沒有選這些欄位。
-- `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
+- `src/core/` 只接模組，不寫規則。可以把 `shared` 整份傳進去，但各模組意思不同的（`loadProjects`、`cardKey`、`isAdmin`、`access`）一定要寫出來。
+- `npm run server:check` 檢查型別、lint 和格式。
 
 ## 查詢：Drizzle
 
-目標是所有查詢都用 Drizzle（1.0 候選版，鎖定版本）。新的模組直接用，改到舊模組時一起搬。
+所有查詢都用 Drizzle（1.0 候選版，鎖定版本）。
 
 - 模組收 `orm`（`src/db/client.ts`），資料表從 `src/db/schema.ts` import。查詢直接寫在用到的地方。
 - **不能用 `db.transaction`**，也沒有開放：請求本身就是交易。Drizzle 的語句自動在裡面，一樣受還原鎖保護。
@@ -72,14 +72,16 @@ API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`；
 - 複雜到 Drizzle 寫不清楚的，用 `` sql`…` `` 加測試。算出來的數字要 `.mapWith(Number)`。
 - 升級 Drizzle：`drizzle-orm` 和 `drizzle-kit` 一起換成同一版，跑 `npm run db:schema` 看 `schema.sql` 有沒有變，再跑全部測試。
 
-## 還沒搬的模組：SQL 文字
+## 交易和 SQL 文字
+
+功能都用 Drizzle，只收 `orm` 和 `db.batch`。下面 `?` 參數的寫法只剩測試和資料庫那一層會用到；交易的規則每個模組都要遵守。
 
 - 直接寫 PostgreSQL，要能在 17 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/node/db-pg.ts`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
 - 一串值用一個參數：`id = ANY(?)`、`id <> ALL(?)`，直接傳陣列。一次插入很多列用 `FROM json_array_elements(?::json)`，傳 JSON 文字。
 - 不分大小寫比對用 `ILIKE`。它用不到一般索引，資料多的表用 `LIKE` 或範圍條件（`key >= 'a:' AND key < 'a;'`）。
 - 已經有就不寫：`ON CONFLICT DO NOTHING`。寫入要拿回資料用 `RETURNING`。
 - 要一起成功或一起失敗的寫入放進同一個 `db.batch`。不要自己開連線或 `pool`，那樣會繞過還原鎖和次工作區保護。
-- **一個會寫入的請求就是一個資料庫交易**（`src/request-transaction.ts`）。先讀再寫是安全的：交易一開始就拿鎖，一次只有一個請求在寫，兩個伺服器也一樣。GET 裡要這樣做時，`route` 加 `{ queued: true }`。
+- **一個會寫入的請求就是一個資料庫交易**（`src/request-transaction.ts`）。先讀再寫是安全的：交易一開始就拿鎖，一次只有一個請求在寫，兩個伺服器也一樣。GET 裡要這樣做時，把它加進 `QUEUED_READS`（見 `src/themes/theme-jobs.ts`）。
 - 丟出 `ApiError` 是正常的拒絕，前面寫的會留下；其他錯誤整個回復，不用自己補救。
 - 要等外部服務（HTTP、目錄、模型、密碼雜湊）時，包在 `outsideTransaction()` 裡，不然會擋住全站的寫入。它會先提交前面寫的，回來再開新的交易，所以要改的資料重新讀一次。超過 30 秒沒離開，資料庫會切斷這個交易。
 - 送出去就收不回來的事（即時通知、推播）用 `afterCommit()`。`live`、門鈴和背景工作已經包好了。

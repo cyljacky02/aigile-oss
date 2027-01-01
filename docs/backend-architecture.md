@@ -1,104 +1,63 @@
-# 後端架構：TypeScript 與 Hono
+# 後端架構
 
-狀態：第一階段已實作（PR #45），第 5 節的第 1、2 組也搬完了。都在 `integrate/backend-modernization`，第二階段（第 6 節）做完後由負責人決定合進 main，剩下的之後邊開發邊搬。開發規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份記錄決定、原因、還沒搬的部分和第二階段的資料庫計畫。
+後端是 Node.js 24 以上、TypeScript、[Hono](https://hono.dev/)、[Drizzle ORM](https://orm.drizzle.team/) 和 PostgreSQL 17 以上。沒有編譯步驟，Node 直接執行 TypeScript。寫程式的規則在 [CONTRIBUTING.md](../CONTRIBUTING.md#後端程式)，這份說明東西放在哪裡、為什麼這樣做。之後的方向見[目標架構](backend-target.md)。
 
-## 1. 決定
-
-**Hono 取代 `core.js` 自製的路由比對，447 支 API 都從同一個 Hono 進來（MCP 入口和規格文件照舊在它前面處理）。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
+## 一個請求怎麼走
 
 ```text
-server.js                      檢查 Node 版本和套件，載入下一個（不變的啟動指令）
-server-main.js                 HTTP：代理標頭、請求大小、SSE、靜態檔、排程（不變）
-  └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
-      └ Hono
-          ├ gate.ts            登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
-          └ api.route('/', …)  每個功能一個 TypeScript 模組
+server.js              檢查 Node 版本和套件，再載入下一個。啟動指令是 node server.js
+server-main.js         HTTP：代理標頭、請求大小、即時連線、靜態檔、排程
+  └ src/core.ts        把各部分接起來；所有 API 的清單在這裡，先註冊的優先
+      ├ MCP、規格文件   先處理（request-handler.ts）
+      └ gate.ts        每支 API 都先過：登入、工作區、還原鎖、專案隔離、唯讀、流量限制
+          └ 各功能的模組
 ```
 
-第一個搬過來的是 `GET /api/audit-log`（管理稽核查詢）。它唯讀、要登入、要管理員權限、受工作區與專案隔離，也有 7 個查詢參數，剛好用到架構的每一部分。網址、參數、錯誤和回應都沒變。
+- **會寫入的請求是一個資料庫交易**（`request-transaction.ts`）。一開始就拿資料庫的鎖，一次只有一個請求在寫，做到一半失敗會整個回復。
+- **通知等提交之後才送**。等外部服務時先放開交易，不然會擋住別人。
+- **錯誤只在一個地方變成回應**（`request-handler.ts`）。模組只要丟 `ApiError`。
 
-### 為什麼不選其他做法
+## 檔案放哪裡
 
-| 做法 | 結果 |
+| 位置 | 內容 |
 | --- | --- |
-| A. Hono 當入口，沒搬的轉給舊程式 | **採用，但不留舊路由器。** 舊路由器只有一個迴圈和一條正規表示式，直接換掉比兩套並存簡單，也不會有「哪一套先比對」的問題 |
-| B. 舊入口不動，只有搬過的走 Hono | 兩套路由並存。`guard` 要抽出來給兩邊用，工作量跟 A 一樣，但舊路由器還在 |
-| C. 只上 TypeScript，之後再導入 Hono | 正式環境沒有用到 Hono，驗證不到這個架構能不能用 |
+| `src/core.ts`、`src/core/` | 接模組，不寫規則 |
+| `src/` 最上層 | 每個功能都用得到的：API 型別、關卡、交易、回應、設定 |
+| `src/db/` | 資料表（`schema.ts` 是唯一來源，`schema.sql` 由它產生）和 Drizzle 的入口 |
+| `src/node/` | 需要 Node 的：資料庫連線、升級、檔案、公司目錄（LDAP） |
+| `src/access/`、`login/`、`people/`、`projects/` | 誰能做什麼、登入、成員、專案和工作區 |
+| `src/messages/`、`files/`、`cards/`、`reviews/` | 訊息和通知、附件、卡片、審查 |
+| `src/flow/` | 流程：`settings/` 設定、`state/` 計算進度、`cards/` 卡片上的操作、`questions/` 問答、`outside/` 外部連線、`text/` 打字版、`ai/` 跟 AI 討論流程 |
+| `src/knowledge/`、`ai/`、`cloud/`、`launcher/`、`themes/`、`mcp/` | 文件、知識頁和技能；AI、雲端 AI 和模型、啟動器、配色、MCP 工具 |
+| `src/backup/`、`demo/` | 備份和匯入、示範資料 |
 
-A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑比對了 351,735 次，新舊結果完全相同；比對一次從約 12 微秒降到約 1 微秒。
+`src/node/` 以外只用 Web 標準 API，lint 會擋下其他寫法。這樣功能的程式不會不小心依賴某台伺服器的檔案或連線。
 
-### 換到了什麼，沒換到什麼
+`src/agent-scripts.js` 是唯一的 JavaScript：啟動器打包時讀這個路徑，下次發布啟動器時再刪。
 
-- 新功能可以照 Hono 官方文件的寫法寫，有完整型別，權限檢查自動套用。
-- 自製的路由比對沒有了。路徑參數仍由 `guard` 解碼，因為壞掉的 % 編碼要照舊回 400。
-- `core.js` 沒有變短（多 19 行）。它大的原因是業務規則都在裡面，要靠之後一個一個功能搬出來。
+## 三個要知道的 Hono 行為
 
-## 2. 三個一定要知道的 Hono 行為
+都有測試（`http-contract-test`）守著，改 `gate.ts` 或 `request-handler.ts` 前先看。
 
-都有測試（`http-contract-test`）守著，改 `core.js` 的路由設定前先看。這支測試也在舊路由器上跑過，結果相同。
+1. **Hono 預設會直接把例外變成回應。** 這樣 `gate.ts` 會以為寫入成功，例如改密碼失敗卻解除「必須改預設密碼」。所以 `onError` 只把錯誤再丟出去。
+2. **Hono 會把 `HEAD` 當成 `GET`，也會先解碼網址再比對。** 這裡改成 `HEAD` 回 404、照原始路徑比對。
+3. **`gate.ts` 換掉了 `c.json`。** 它會拿掉看的人不在的專案，並在 AI 讀取時標示人寫的內容。用 `c.json` 回傳就會套用，自己 `new Response` 會漏掉。
 
-1. **Hono 預設會在 handler 那一層就把例外變成回應。** 這樣 `guard` 會以為寫入成功，例如改密碼失敗卻解除「必須改預設密碼」。所以 `onError` 只把錯誤再丟出去，由 `handleInner` 統一處理。
-2. **Hono 會把 `HEAD` 當成 `GET`，也會先解碼網址再比對。** 舊行為是 `HEAD` 回 404、照原始路徑比對。`guard` 和 `getPath` 維持舊行為。
-3. **`guard` 換掉了 `c.json`。** 平台回應要拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容。放在 `c.json` 裡，照一般 Hono 寫法就會套用，不會漏。
+## 為什麼這樣選
 
-## 3. TypeScript 怎麼執行
+| 選擇 | 原因 |
+| --- | --- |
+| HTTP 轉接自己寫，不用 `@hono/node-server` | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、即時連線斷線，都是這個平台的規則，換了還是要自己寫 |
+| 不用 `@hono/zod-validator` | 要先檢查權限，再檢查輸入；放在 middleware 會改變錯誤的順序 |
+| 自己的升級程式，不用 Drizzle 的 | 好幾台伺服器同時啟動時，Drizzle 的會失敗 |
+| 不開放 `db.transaction` | 請求本身就是交易，Drizzle 的會提早提交 |
+| 一次只有一個請求在寫 | 很多設定是整份讀出、改一格、整份寫回，兩個請求交錯會互相蓋掉。讀取不受影響 |
 
-沒有編譯步驟。Node 直接去掉型別執行。
+負責人的決定記在 [decisions.md](agents/decisions.md)。
 
-需要 Node 24.11 以上。`server.js` 先檢查版本和套件，再載入伺服器本體 `server-main.js`；版本太舊會印出需要的版本後停止。
+## 現在的限制
 
-**安裝方式有一個改變：** `hono` 和 `zod` 是必要套件，負責人已同意（見 [decisions.md](agents/decisions.md)，原則見 [CONTRIBUTING.md](../CONTRIBUTING.md#相依套件)）。`npm start` 和 Docker 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。沒裝套件就直接 `node server.js`，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
+- 一個資料庫只能有一台伺服器。權限快取和即時通知還在記憶體裡。
+- 專案文件存在伺服器的磁碟（`DATA_DIR`），不在資料庫。
 
-## 4. 保留與暫時的部分
-
-| 項目 | 處理 | 原因 |
-| --- | --- | --- |
-| `server-main.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
-| 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
-| MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
-| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.ts` |
-| `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
-
-## 5. 還沒搬的部分
-
-API 都搬完了，進度和剩下的清理見 #62。
-
-## 6. 第二階段：資料庫
-
-**只支援 PostgreSQL，後端只跑 Node.js（負責人 2026-12-23 決定，見 [decisions.md](agents/decisions.md)）。** SQLite、D1、Hyperdrive 和 Workers 停用。SQL 直接寫 PostgreSQL，不再由 `sql-pg.js` 從 SQLite 寫法翻譯。
-
-2.1 到 2.4 已完成：從 `schema.sql` 產生型別、升級檔安全測試、`RETURNING` 寫入也受還原鎖保護、第 5 節第 2 組搬到 TypeScript。先前在三種資料庫上比較的結果留作證據：[資料庫架構評估](research/database-architecture-evaluation.md)、[Kysely 比較](research/kysely-comparison.md)。
-
-| 步驟 | 內容 | 完成條件 |
-| --- | --- | --- |
-| 先決（完成） | PostgreSQL 補上 SQLite 原本就有的保證：同時寫入不互相覆蓋、次工作區寫入保護 | 修正前失敗、修正後通過的測試 |
-| 2.5 | 在只有 PostgreSQL 的條件下，重新比較原生 SQL、Drizzle ORM、Drizzle Kit。**由負責人決定** | ADR 核准 |
-| 2.6（完成） | 移除 Workers、D1、Hyperdrive 和部署工具 | 保留的功能測試全過 |
-| 2.7（完成） | 移除 SQLite 執行環境；SQL 改成原生 PostgreSQL；舊站有測過的搬家步驟 | 執行時不再翻譯 SQL；從歷史版本升級和搬家都測過 |
-| 2.8 | 照核准的 ADR 做 | 一份 schema、一套升級流程 |
-
-這些完成後，這個分支才由負責人決定合進 main。現有的 JavaScript 模組不用先全部改寫。
-
-量到的結果、驗證、已知限制和發布前要做的事，見[第二階段結果](backend-phase-2-results.md)。
-
-## 7. 第一階段的驗證結果（2026-12-23）
-
-| 項目 | 改之前（`dfcf27a`） | 改之後（`28fdf9a`） |
-| --- | --- | --- |
-| 伺服器測試 | 280／280 | 282／282（多 2 支新測試） |
-| 單元測試 | 132／132 | 132／132 |
-| 瀏覽器測試 | 462 過、28 略過 | 462 過、28 略過 |
-| Worker 打包大小（gzip） | 1,246 KiB | 約 1,311 KiB |
-
-- CI 全過：Linux、Windows、macOS、Postgres、Docker（含 Postgres compose、amd64／arm64）、Node 22.13.0、本機 workerd＋D1。
-- Docker 用同一份資料從舊版升到新版再換回舊版：資料表結構、升級紀錄和稽核查詢結果都一樣，在新版寫入的資料換回後還在。
-- 目前沒有已知的 API 行為差異。
-
-**沒有驗證：** 真正的 Cloudflare 部署（含 Hyperdrive 和一鍵部署按鈕）、真正的 Microsoft AD。
-
-## 8. 第一階段的回復方式
-
-這次沒有改資料庫、升級檔、Token 或對外介面，所以可以直接換回舊版程式，不用還原資料。
-
-- 程式：revert 這個分支的合併提交，或部署前一個映像。PR #40 自己的升級檔 051 不受影響。
-- 只回復稽核 API：把 `d17f40f` 之前 `recovery.js` 的舊寫法放回來，拿掉 `core.js` 的 `api.route('/', auditLog(…))`。
+兩項都列在[目標架構](backend-target.md)。

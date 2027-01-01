@@ -1,7 +1,7 @@
 // Source: cyljacky02/aigile-oss v1.3.0-rc.4 (MIT).
 // Node 的可配置式 LDAP／Active Directory 介接。支援 LDAPS、StartTLS、opt-in 明文 LDAP、DNS SRV 與 DC Failover。
 // 帳密只交給一次 simple bind，不追蹤轉介、不自動重新 bind、不自動降級加密。
-import type { Identity } from "../directory.ts";
+import type { Identity } from "../login/directory.ts";
 import { closeClient } from "./directory-connection.ts";
 import type { Resolution } from "./directory-dns.ts";
 import {

@@ -9,10 +9,10 @@ import http from 'node:http';
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { ROLES } from '../src/roles.js';
+import { ROLES } from '../src/access/roles.ts';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
 

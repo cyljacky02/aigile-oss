@@ -1,7 +1,7 @@
 // 成員的讀取與快取、在線狀態：什麼時候重讀、別台伺服器加人和有活動多久看得到、找不到的人、雲端 AI、多久寫一次在線時間、改到一半失敗。
 // 用法：node scripts/people-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

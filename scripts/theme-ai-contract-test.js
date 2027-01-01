@@ -5,10 +5,10 @@
 // 用法：AIGILE_TEST_PG_URL=… node scripts/theme-ai-contract-test.js
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
-import { checkAndAdjustTheme } from '../src/theme-check.ts';
-import { COLOR_VARS, contrastRatio, VAR_USAGE } from '../src/theme-colors.ts';
+import { checkAndAdjustTheme } from '../src/themes/theme-check.ts';
+import { COLOR_VARS, contrastRatio, VAR_USAGE } from '../src/themes/theme-colors.ts';
 import { appCaller } from './test-call.js';
 
 const A = '預設專案', B = '第二專案', MINUTE = 60_000, CLOUD = '__cloud__', STYLES = '/api/me/custom-styles', JOB = `${STYLES}/job`;

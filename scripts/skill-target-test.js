@@ -13,10 +13,10 @@ import http from 'node:http';
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
-import { targetOf, encTarget } from '../src/skill-package.ts';
+import { targetOf, encTarget } from '../src/knowledge/skill-package.ts';
 
 const pub = f => fileURLToPath(new URL('../public/' + f, import.meta.url));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-t1-'));

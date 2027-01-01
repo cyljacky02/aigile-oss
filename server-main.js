@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './src/core.js';
+import { createApp } from './src/core.ts';
 import { nodeModelFetch } from './src/node/cloud-fetch.ts'; // 雲端 AI：連線那一層擋雲端 metadata 位址
 import { connectPg, describeUrl, openPgDb, pgTarget } from './src/node/db-pg.ts';
 import { createLdapsDirectory } from './src/node/directory-ldaps.ts';
@@ -13,10 +13,10 @@ import { createStaticCache, staticResponse, bufferEntry } from './src/node/stati
 import { dirStorage } from './src/node/storage-dir.ts'; // 專案文件區
 import { bindWorkspaceWrites } from './src/node/workspace-write.ts';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.ts';
-import { createLiveHub } from './src/live.ts'; // 內建即時通道
+import { createLiveHub } from './src/messages/live.ts'; // 內建即時通道
 import { PAGE_HEADERS } from './src/security-headers.ts';
 import { dbStorage } from './src/storage-db.ts';
-import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/workspace-activation.ts';
+import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/projects/workspace-activation.ts';
 import { releaseData } from './scripts/release-data.mjs';
 import { scriptHashes } from './scripts/script-hashes.mjs';
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { testToken } from './test-token.js';
@@ -95,7 +95,7 @@ try {
   assert.equal(r.body.cardWaiting, `⏳ 這張還在等 ${api7.cardId}（待處理）。`);
   assert.equal(r.body.cardStatus, '進行中', '被擋照樣接單');
   // MCP 回覆也帶出
-  const { slimPost } = await import('../src/mcp.js');
+  const { slimPost } = await import('../src/mcp/mcp-slim.ts');
   assert.equal(slimPost(r.body, 201).cardWaiting, r.body.cardWaiting);
 
   // 7) 前置卡完成 → 通知被擋卡負責人一次（A 是 AI，要叫醒），看板標記拿掉，被擋卡狀態不變

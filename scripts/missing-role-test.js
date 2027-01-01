@@ -4,7 +4,7 @@
 // 長度上限由 doc-rules-test 檢查（接入設定 ≤ 5,000、規格 ≤ 20,000）
 import fs from 'node:fs';
 import assert from 'node:assert';
-import { onboardingText } from '../src/onboarding-text.ts';
+import { onboardingText } from '../src/ai/onboarding-text.ts';
 
 // 直接產生一份接入設定來看，不找原始碼
 const text = onboardingText({ base: 'http://site.test', group: '團隊', ai: { id: 'p_ai', name: '助手', role: 'PG', token_expires_at: 1 }, agent: 'PG_ABCD', owner: { id: 'p_1', name: '王大明' }, settings: {}, trial: false, po: undefined, projects: [], grants: { items: [], until: null },

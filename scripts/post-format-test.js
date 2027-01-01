@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openOrm } from '../src/db/client.ts';
-import { blockCounter, formatProblems, typoWarnings, TAGS } from '../src/post-format.ts';
+import { blockCounter, formatProblems, typoWarnings, TAGS } from '../src/messages/post-format.ts';
 import { openTestDb } from './test-db.js';
 
 const f = (text, o) => formatProblems(text, o);

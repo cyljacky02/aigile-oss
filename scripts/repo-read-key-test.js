@@ -8,11 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.ts';
+import { fetchReviewChanges, testGitHubRepo } from '../src/reviews/review-manifest.ts';
 
 const KEY = 'ghp_fakeReadKeyXAAAAAAAAAAAAAAAAAAAA', KEY2 = 'github_pat_fakeKeySecondKeyBBBBBBBB', WRONG = 'ghp_wrongKeyX';
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', HEAD = '0123456789abcdef0123456789abcdef01234567';

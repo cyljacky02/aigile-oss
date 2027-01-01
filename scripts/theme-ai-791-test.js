@@ -13,12 +13,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
 import { testToken } from './test-token.js';
-import { contrastRatio } from '../src/theme-colors.ts';
+import { contrastRatio } from '../src/themes/theme-colors.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-791-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));

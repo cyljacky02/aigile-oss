@@ -1,7 +1,7 @@
-// 卡片狀態的每一個寫入點：從什麼狀態、做什麼、變成什麼（把寫入收到 card-state.js 前先固定現況）。
+// 卡片狀態的每一個寫入點：從什麼狀態、做什麼、變成什麼（把寫入收到 card-state.ts 前先固定現況）。
 // 用法：node scripts/card-state-current-test.js
 import assert from 'node:assert/strict';
-import './card-state-guard.mjs'; // 下面起的伺服器：繞過 card-state.js 的狀態寫入直接失敗
+import './card-state-guard.mjs'; // 下面起的伺服器：繞過 card-state.ts 的狀態寫入直接失敗
 import { startKit, until } from './browser-kit.js';
 
 const kit = await startKit('card-state', { env: { ARCHIVE_EVERY_MS: '0' } });

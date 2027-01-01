@@ -1,4 +1,4 @@
-// 檢查 React 前端（web/）與後端的 TypeScript（src/*.ts）；後端既有的 JavaScript 只查沒定義的名稱
+// 檢查 React 前端（web/）與後端（src/）的 TypeScript
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import hooks from "eslint-plugin-react-hooks";
@@ -29,19 +29,6 @@ export default tseslint.config(
       "!src/**/",
       "!src/**/*.{ts,js}",
     ],
-  },
-  // core.js 是一個大函式，搬走一段很容易留下沒定義的名稱，要執行到那一行才會壞
-  {
-    files: ["src/**/*.js"],
-    languageOptions: {
-      globals: Object.fromEntries(
-        "AbortController AbortSignal Buffer CompressionStream DecompressionStream File FormData Headers ReadableStream Request Response TextDecoder TextEncoder TransformStream URL URLSearchParams WebSocket atob btoa clearInterval clearTimeout console crypto fetch performance process queueMicrotask setInterval setTimeout structuredClone"
-          .split(" ")
-          .map((name) => [name, "readonly"]),
-      ),
-    },
-    linterOptions: { reportUnusedDisableDirectives: "off" },
-    rules: { "no-undef": "error" },
   },
   {
     files: ["web/**/*.{ts,tsx}", "src/**/*.ts"],

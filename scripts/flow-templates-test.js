@@ -1,8 +1,8 @@
 // 內建新版流程範本：每個範本、組合與「從其他專案複製」的草稿都要過 validateWorkflow（跟手改存檔同一關）
 // 用法：node scripts/flow-templates-test.js
 import assert from 'node:assert/strict';
-import { FLOW_TEMPLATE_IDS, buildSet, buildTemplate, copyFlows } from '../src/flow-templates.ts';
-import { validateWorkflow } from '../src/flow-check.ts';
+import { FLOW_TEMPLATE_IDS, buildSet, buildTemplate, copyFlows } from '../src/flow/settings/flow-templates.ts';
+import { validateWorkflow } from '../src/flow/settings/flow-check.ts';
 
 const roles = new Set(['PO', 'PG', 'UX', 'QA', 'SRE']);
 const people = ['p_lead', 'p_pg'];

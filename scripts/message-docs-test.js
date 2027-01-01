@@ -10,12 +10,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
-import { slimMessage } from '../src/mcp.js';
+import { slimMessage } from '../src/mcp/mcp-slim.ts';
 
 const PJ = '預設專案';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-msgdocs-'));

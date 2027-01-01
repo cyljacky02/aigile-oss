@@ -1,4 +1,4 @@
-// 強制停止的 3 支 API，和 core.js 用到的心跳、重新接入：回應內容、錯誤代碼、同時寫入。真的跑接入程式的情境在 force-stop-test。
+// 強制停止的 3 支 API，和 core.ts 用到的心跳、重新接入：回應內容、錯誤代碼、同時寫入。真的跑接入程式的情境在 force-stop-test。
 // 用法：node scripts/force-stop-contract-test.js
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';

@@ -1,15 +1,15 @@
 // AI 工具定義、下載腳本清單、核准清單的一致性。
-// 伺服器端直接讀 src/agent-tools.js、src/agent-scripts.ts；使用者電腦上的腳本、啟動器、前端不能 import 它們，
+// 伺服器端直接讀 src/ai/agent-tools.ts、src/agent-scripts.js；使用者電腦上的腳本、啟動器、前端不能 import 它們，
 // 這裡逐檔比對，不一致時說出要改哪個檔。用法：node scripts/agent-tools-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_TOOLS, toolKeys } from '../src/agent-tools.js';
+import { AGENT_TOOLS, toolKeys } from '../src/ai/agent-tools.ts';
 import { AGENT_SCRIPTS, scriptFiles } from '../src/agent-scripts.ts';
-import { mcpDispatch } from '../src/mcp.js';
-import { createApp } from '../src/core.js';
+import { mcpDispatch } from '../src/mcp/mcp.ts';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';
@@ -46,7 +46,7 @@ const LISTS = [
 function mismatches() {
   const out = [];
   const check = (file, what, found, expected) => {
-    if (JSON.stringify(sorted(found)) !== JSON.stringify(sorted(expected))) out.push(`${file}：${what}是 [${found}]，src/agent-tools.js 是 [${expected}]`);
+    if (JSON.stringify(sorted(found)) !== JSON.stringify(sorted(expected))) out.push(`${file}：${what}是 [${found}]，src/ai/agent-tools.ts 是 [${expected}]`);
   };
   for (const [file, pattern, set] of LISTS) {
     const m = pattern.exec(read(file));

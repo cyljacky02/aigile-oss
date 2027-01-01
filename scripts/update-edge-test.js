@@ -16,7 +16,7 @@ process.env.CODEX_HOME = path.join(isolatedHome, '.codex');
 process.env.AIGILE_GEMINI_HOME = path.join(isolatedHome, '.gemini');
 process.env.COPILOT_HOME = path.join(isolatedHome, '.copilot');
 
-const { createApp } = await import('../src/core.js');
+const { createApp } = await import('../src/core.ts');
 const { openTestDb } = await import('./test-db.js');
 const { dbStorage } = await import('../src/storage-db.ts');
 const { updateCheck, UPDATE_REPO } = await import('../src/update.ts');

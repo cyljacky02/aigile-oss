@@ -1,7 +1,7 @@
 // 每人同意紀錄（伺服器算 1／2、還差誰）與每卡流程進度（card_get 的 workflow.next）
 import assert from 'node:assert/strict';
 import { startKit, until } from './browser-kit.js';
-import { askItems, repliedItems, typedOk } from '../src/approval-asks.ts';
+import { askItems, repliedItems, typedOk } from '../src/flow/cards/approval-asks.ts';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
 // 純函式：請示怎麼拆項目、回覆同意了哪幾項

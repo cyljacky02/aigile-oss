@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { startLine } from '../src/start-line.ts';
+import { startLine } from '../src/ai/start-line.ts';
 
 const dir = path.join('.aigile', 'watcher');
 fs.mkdirSync(dir, { recursive: true });

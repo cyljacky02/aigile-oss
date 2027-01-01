@@ -11,7 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { scriptHashes } from './script-hashes.mjs';
