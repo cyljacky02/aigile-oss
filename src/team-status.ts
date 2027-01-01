@@ -36,7 +36,7 @@ import {
   responseItem,
 } from "./response-items.js";
 import type { reviews } from "./reviews.ts";
-import { isBrief, slimTeam } from "./slim.js";
+import { isBrief, slimTeam } from "./slim.ts";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86400_000;

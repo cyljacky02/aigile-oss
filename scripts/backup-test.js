@@ -15,7 +15,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb, tableNames } from './test-db.js';
 import { dbStorage } from '../src/storage-db.js';
 import { memStorage } from '../src/storage-memory.js';
-import { EXPORT_TABLES, SKIP_TABLES } from '../src/backup.js';
+import { EXPORT_TABLES, SKIP_TABLES } from '../src/backup-tables.ts';
 import { RESCUE_SCOPE_SQL } from '../src/restore-write-guard.js';
 import { APP_VERSION } from '../src/version.js';
 import { testToken } from './test-token.js';
@@ -352,7 +352,7 @@ try {
   const runBatch = D.db.batch;
   let replacementRestore;
   D.db.batch = async (statements, options) => {
-    if (statements.some(([sql]) => sql.includes('UPDATE workspaces SET create_projects ='))) {
+    if (statements.some(([sql]) => (sql.text ?? sql).replaceAll('"', '').toLowerCase().includes('update workspaces set create_projects ='))) {
       D.db.batch = runBatch;
       const begun = await D.call(writer.token, start, 'POST', meta);
       assert.equal(begun.status, 200, JSON.stringify(begun.body));

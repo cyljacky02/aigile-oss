@@ -100,7 +100,8 @@ try {
   // 同一個縫隙一直插，順序仍然正確
   const first = await create('底'), pair = [await create('一'), await create('二')];
   await place(first, { after: a });
-  for (let i = 0; i < 120; i++) await place(pair[i % 2], { before: first });
+  const answers = []; for (let i = 0; i < 120; i++) answers.push(await place(pair[i % 2], { before: first }));
+  assert.ok(answers.some(({ respaced }) => respaced === true) && answers.some(card => !('respaced' in card)), '其他卡的順序值也換了的時候才說');
   assert.equal(await titles(), 'BXCA一二底', '重複插入不會擠在一起');
 
   // 同一毫秒建立的卡也排得開
@@ -108,6 +109,10 @@ try {
   await place(first, { before: a });
   const tied = await titles();
   assert.equal(tied.indexOf('底') + 1, tied.indexOf('A'), '順序值相同時也能插入');
+
+  // 已封存的、自己原本的順序值都不算
+  const FAR = 9e15, archived = await create('封存'); await db.run("UPDATE cards SET status = '已封存', board_order = ? WHERE title = '封存'", FAR); await db.run("UPDATE cards SET board_order = ? WHERE title = 'A'", FAR);
+  assert.ok(archived && (await place(a, {})).boardOrder < FAR); await db.run("DELETE FROM card_log WHERE card_seq = (SELECT seq FROM cards WHERE title = '封存')"); await db.run("DELETE FROM cards WHERE title = '封存'");
 
   // 權限
   await place(a, {}, member.token);

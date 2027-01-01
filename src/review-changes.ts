@@ -22,7 +22,8 @@ import {
 } from "./db/schema.ts";
 import type { DocStorage } from "./kb-index.ts";
 import { outsideTransaction } from "./request-transaction.js";
-import { fetchReviewChanges, localSnapshot } from "./review-manifest.js";
+import { localSnapshot } from "./review-local.ts";
+import { fetchReviewChanges } from "./review-manifest.ts";
 import {
   areConfigured,
   canonicalRepo,

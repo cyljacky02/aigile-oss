@@ -21,6 +21,7 @@ import { stateOf } from "./message-rules.ts";
 import type { Message } from "./message-view.ts";
 import type { notificationCenter } from "./notifications.ts";
 import { collectResponseItems } from "./response-items.js";
+import type { projectRequests } from "./project-requests.ts";
 import type { reviews } from "./reviews.ts";
 import type { skillLibrary } from "./skills.ts";
 import type { TeamStatus } from "./team-status.ts";
@@ -46,7 +47,7 @@ interface Deps {
   cardSeqByKey(key: string): Promise<number | null>;
   /** 這支 API 在這個人目前的工作區有沒有開放 */
   isAvailable(me: Viewer, path: string): boolean;
-  /** 還沒搬的 API：流程的問題、逾時、代理，和建立專案的申請 */
+  /** 還沒搬的 API：流程的問題、逾時、代理 */
   readLegacy(
     path: string,
     scope: { ctx: RequestScope; me: Viewer; req: Request },
@@ -60,6 +61,7 @@ interface Deps {
   joins: Pick<ReturnType<typeof joinRequests>, "pendingRequests">;
   skills: Pick<ReturnType<typeof skillLibrary>, "overview">;
   reviews: Pick<ReturnType<typeof reviews>, "waitingFor">;
+  projectRequests: Pick<ReturnType<typeof projectRequests>, "waitingFor">;
   listSuggestions(ctx: RequestScope, me: Viewer): Promise<object[]>;
   invalidateTeam(): void;
   /** 推給正開著網頁、看得到這則的人 */
@@ -87,6 +89,7 @@ export function inbox({
   joins,
   skills,
   reviews,
+  projectRequests,
   listSuggestions,
   invalidateTeam,
   showResolved,
@@ -132,11 +135,10 @@ export function inbox({
       work: () => Promise<Item[]>,
       isWanted = true,
     ) => (isHuman && isWanted && isAvailable(me, path) ? work() : []);
-    const legacy = (path: string, params = "", isWanted = true) =>
+    const legacy = (path: string) =>
       forHuman(
         path,
-        async () => (await readLegacy(path + params, { ctx, me, req })).items,
-        isWanted,
+        async () => (await readLegacy(path, { ctx, me, req })).items,
       );
     const open = new URLSearchParams({
       limit: String(MAX_CARDS),
@@ -153,7 +155,7 @@ export function inbox({
       uploaded,
       reviewing,
       suggestions,
-      projectRequests,
+      requests,
     ] = await Promise.all([
       notifications.waitingForReply(ctx, me),
       isHuman ? team.view(ctx, me, null).then((view) => view.decisions) : [],
@@ -170,9 +172,9 @@ export function inbox({
       ),
       forHuman("/api/reviews/mine", () => reviews.waitingFor(ctx, me)),
       forHuman("/api/suggestions", () => listSuggestions(ctx, me)),
-      legacy(
+      forHuman(
         "/api/project-creation-requests",
-        "?scope=review&state=pending&limit=100",
+        () => projectRequests.waitingFor(me),
         isWorkspaceAdmin(me) && !project,
       ),
     ]);
@@ -202,7 +204,7 @@ export function inbox({
       ),
       reviews: reviewing,
       suggestions,
-      projectRequests,
+      projectRequests: requests,
     });
     return project ? items.filter((item) => item.project === project) : items;
   }

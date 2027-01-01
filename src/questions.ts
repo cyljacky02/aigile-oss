@@ -217,7 +217,7 @@ export function parseQuestions(text: string): Question[] {
 }
 
 // ---------- 提醒 ----------
-/** 發文時看到這句就擋下（post-format.js），其他的只提醒 */
+/** 發文時看到這句就擋下（post-format.ts），其他的只提醒 */
 export const NO_BUTTONS = "沒有變成按鈕";
 const NEEDS_CONFIRM = /^\s*(?:\[[^\]\n]{0,12}\]\s*)*\[需確認\]/;
 const HOW_TO =

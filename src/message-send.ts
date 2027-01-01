@@ -26,7 +26,7 @@ import {
   formatProblems,
   passWarning,
   typoWarnings,
-} from "./post-format.js";
+} from "./post-format.ts";
 import { optionWarnings } from "./questions.ts";
 import { handoffWarning, wakeHintWarnings } from "./wake-hint.js";
 

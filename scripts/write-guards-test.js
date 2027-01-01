@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createApp } from '../src/core.js';
 import { dbStorage } from '../src/storage-db.js';
 import { APP_VERSION } from '../src/version.js';
-import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.js';
+import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
 import { bindWorkspaceWrites } from '../src/workspace-write-node.js';
 import { adminSession } from './test-admin.js';
 import { appCaller } from './test-call.js';

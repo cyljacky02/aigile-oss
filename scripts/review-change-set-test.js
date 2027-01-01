@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { fetchReviewChanges, testGitHubRepo } from '../src/review-manifest.js';
+import { localSnapshot } from '../src/review-local.ts';
+import { fetchReviewChanges, includesCommit, testGitHubRepo } from '../src/review-manifest.ts';
 const repo = { url:'https://github.com/example/demo.git' };
 const version = '1'.repeat(40);
 const files = [{ filename:'example.js', status:'modified', additions:600, deletions:0, patch:'@@ -0,0 +1,600 @@\n' + '+fixture\n'.repeat(600) }];
@@ -24,6 +25,26 @@ assert.equal((await testGitHubRepo(repo.url,'topic/one',async url=>{
   return Response.json({full_name:'example/demo',default_branch:'main',commit:{sha:version}});
 })).branch,'topic/one');
 assert.equal(urls[1],'https://api.github.com/repos/example/demo/branches/topic%2Fone');
+{ // 上限：全部內容 2 MB、一行 60,000 位元組、GitHub 一次回應 8 MB；格式不對的不送出去
+  const big = Array.from({ length: 6 }, (_, i) => ({ filename: `f${i}`, status: 'added', additions: 1, deletions: 0, patch: Array(10).fill('x'.repeat(50_000)).join('\n') }));
+  const answer = body => async () => Response.json({ sha: version, files: big, ...body }), all = await fetchReviewChanges(repo, version, { allowContent: true, fetchImpl: answer({}) });
+  assert.deepEqual([all.manifest.byteLimit, all.patches.map(({ lines }) => lines.length), all.manifest.files.map(({ truncated }) => truncated)], [true, [10, 10, 10, 10, 1], [false, false, false, false, true, true]]);
+  const wide = await fetchReviewChanges(repo, version, { allowContent: true, fetchImpl: answer({ files: [{ ...big[0], patch: `a\n${'x'.repeat(60_000)}\nb` }] }) }); assert.deepEqual([wide.manifest.byteLimit, wide.patches], [false, [{ index: 0, lines: ['a'] }]]);
+  await assert.rejects(fetchReviewChanges(repo, version, { fetchImpl: answer({ pad: 'x'.repeat(8 * 1024 * 1024) }) }), /大小上限/);
+  await assert.rejects(fetchReviewChanges(repo, 'f'.repeat(64), { fetchImpl: () => assert.fail('不該送出去') }), /差異指紋/);
+  // 候選版本裡有沒有這個提交
+  const [child, target] = ['a'.repeat(40), 'b'.repeat(40)], compare = body => includesCommit(repo, child, target, { fetchImpl: async () => Response.json({ base_commit: { sha: child }, merge_base_commit: { sha: child }, status: 'ahead', ...body }) });
+  assert.deepEqual([await compare({}), await compare({ status: 'identical' }), await compare({ status: 'diverged' }), await compare({ merge_base_commit: { sha: target } }), await includesCommit(repo, child, child)], [true, true, false, false, true]); await assert.rejects(compare({ base_commit: { sha: target } }), /不符/); await assert.rejects(compare({ status: 'x' }), /不符/); await assert.rejects(includesCommit(repo, 'a', target), /完整的 commit SHA/);
+  // 本機算好的
+  const origin = 'o', file = { origin, name: 'a', status: 'M', added: 1, removed: 0 }, body = { version, files: [file], repositories: [{ origin, fingerprint: 'c'.repeat(64) }] }, invalid = message => new Error(message);
+  const read = (more = {}, content = true, origins = [origin]) => localSnapshot({ ...body, ...more }, version, origins, content, invalid), refused = (pattern, ...args) => assert.throws(() => read(...args), pattern);
+  assert.deepEqual(read({ files: [{ ...file, lines: ['x'], previousName: 'b', binary: true, totalLines: 1.5 }], byteLimit: true }), { manifest: { version, repositories: [{ origin, fingerprint: 'c'.repeat(64) }], source: 'local', byteLimit: true, files: [{ name: 'a', origin, status: 'M', added: 1, removed: 0, previousName: 'b', binary: true, truncated: false, totalLines: undefined }], contentAllowed: true }, patches: [{ index: 0, lines: ['x'] }] });
+  const at = (sha, base) => ({ repositories: [{ origin, fingerprint: 'c'.repeat(64), sha, base }] }); assert.equal(read(at(version, null)).manifest.base, null);
+  refused(/版本或檔案數/, { version: 'x' }); refused(/版本或檔案數/, { files: 'x' }); refused(/版本或檔案數/, { files: Array(3001).fill(file) });
+  for (const bad of [null, { origin: 'else' }, { name: '' }, { name: 'x'.repeat(2049) }, { status: 'X' }, { added: -1 }, { removed: 1.5 }]) refused(/統計格式/, { files: [bad && { ...file, ...bad }] });
+  refused(/不接受/, { files: [{ ...file, lines: [] }] }, false); refused(/不接受/, { files: [{ ...file, lines: Array(501).fill('x') }] }); refused(/差異格式/, { files: [{ ...file, lines: [1] }] }); refused(/單行/, { files: [{ ...file, lines: ['x'.repeat(60_000)] }] }); refused(/2 MB/, { files: Array(5).fill({ ...file, lines: Array(10).fill('x'.repeat(50_000)) }) });
+  refused(/指紋/, { repositories: [] }); refused(/指紋/, { repositories: [{ origin, fingerprint: 'x' }] }); refused(/提交範圍/, at('a'.repeat(40), null)); refused(/提交範圍/, at('x', null)); refused(/提交範圍/, at(version, 'x')); refused(/清單超過/, { files: Array(300).fill({ ...file, name: 'x'.repeat(2000) }) });
+}
 console.log('GitHub review snapshots, restricted statistics, error handling and connection checks passed');
 
 process.env.AIGILE_MCP_NO_MAIN = '1';

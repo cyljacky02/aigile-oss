@@ -176,7 +176,8 @@ try {
   const writeBatch = db.batch;
   let cancellationTried = false;
   db.batch = statements => writeBatch.call(db, statements.map(statement => {
-    if (!statement[0].includes("SET status = 'cancelled', decided_reason = '工作區政策已改變'")) return statement;
+    const [sql, args] = statement;
+    if (!/^update "project_creation_requests" set/.test(sql.text) || !args.includes('cancelled') || !args.includes('工作區政策已改變')) return statement;
     cancellationTried = true;
     return ['UPDATE project_creation_requests SET status = NULL WHERE id = ?', [second.id]];
   }));

@@ -34,13 +34,7 @@ import type { adminNotices } from "./admin-notices.ts";
 import type { AdminWrites } from "./admin-writes.ts";
 import { saveSetting } from "./app-settings.ts";
 import { UNFINISHED } from "./card-view.ts";
-import {
-  anyOf,
-  asStatement,
-  databaseError,
-  textCondition,
-  type Orm,
-} from "./db/client.ts";
+import { anyOf, asStatement, databaseError, type Orm } from "./db/client.ts";
 import {
   app_settings,
   approvals,
@@ -54,6 +48,7 @@ import {
   messages,
   notifications,
   participants,
+  project_creation_requests as requests,
   project_events,
   projects,
   skills,
@@ -73,11 +68,11 @@ import { readVisibility } from "./project-templates.ts";
 import type { RecoveryPolicy } from "./recovery-policy.ts";
 import { ROLES } from "./roles.js";
 
-/** 核准別人的建立申請；authority：核准當下雙方都還有資格的 SQL 條件 */
+/** 核准別人的建立申請；authority：核准當下雙方都還有資格 */
 interface Approval {
   reviewer: Viewer;
   request: { id: string };
-  authority: { condition: string; args: unknown[] };
+  authority: SQL | undefined;
 }
 interface Deps {
   orm: Orm;
@@ -232,17 +227,19 @@ export function projectLifecycle({
     project: string,
     at: string,
   ) {
-    const pending =
-      "id = ? AND workspace_id = ? AND requester_id = ? AND status = 'pending'";
-    const args = [request.id, workspaceOf(reviewer), applicant.id];
+    const isPending = and(
+      eq(requests.id, request.id),
+      eq(requests.workspace_id, workspaceOf(reviewer)),
+      eq(requests.requester_id, applicant.id),
+      eq(requests.status, "pending"),
+    );
     return {
       check: writes.assertEvent(
         and(
-          textCondition(
-            `EXISTS (SELECT 1 FROM project_creation_requests WHERE ${pending})`,
-            args,
+          exists(
+            orm.select({ id: requests.id }).from(requests).where(isPending),
           ),
-          textCondition(authority.condition, authority.args),
+          authority,
         ) as SQL,
         writes.event(
           reviewer,
@@ -253,10 +250,17 @@ export function projectLifecycle({
           at,
         ),
       ),
-      decide: [
-        `UPDATE project_creation_requests SET status = 'approved', decided_by = ?, decided_at = ?, project_id = ? WHERE ${pending}`,
-        [reviewer.id, at, project, ...args],
-      ] as Statement,
+      decide: asStatement(
+        orm
+          .update(requests)
+          .set({
+            status: "approved",
+            decided_by: reviewer.id,
+            decided_at: at,
+            project_id: project,
+          })
+          .where(isPending),
+      ),
     };
   }
   async function create(

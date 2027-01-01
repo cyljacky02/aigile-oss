@@ -29,7 +29,7 @@ import {
   totalsOf,
   type ChangesDeps,
 } from "./review-changes.ts";
-import { testGitHubRepo } from "./review-manifest.js";
+import { testGitHubRepo } from "./review-manifest.ts";
 import {
   byName,
   kindOf,

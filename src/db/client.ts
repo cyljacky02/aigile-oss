@@ -57,6 +57,10 @@ export function asStatement(query: {
   return [{ text }, params];
 }
 
+/** 同上，給表名、欄位要到執行時才知道的 sql`…` */
+export const asRawStatement = (orm: Orm, query: SQL) =>
+  asStatement({ toSQL: () => orm.execute(query).getQuery() });
+
 /** 條件成立才新增這一列：同一批裡，前一句真的存了，後面的紀錄才寫 */
 export const insertIf = <Into extends PgTable>(
   orm: Orm,

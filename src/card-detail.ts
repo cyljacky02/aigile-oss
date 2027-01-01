@@ -26,7 +26,7 @@ import {
 } from "./db/schema.ts";
 import { downloadUrl } from "./kb-index.ts";
 import type { projectBoard } from "./project-board.ts";
-import { isBrief, slimCard } from "./slim.js";
+import { isBrief, slimCard } from "./slim.ts";
 
 const MAX_LOG = 200;
 /** card_log.via 裡另外顯示的，不列在紀錄 */

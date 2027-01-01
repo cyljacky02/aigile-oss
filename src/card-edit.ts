@@ -29,7 +29,7 @@ import { assertOwnerAi, statusChange, type CardStatus } from "./card-status.ts";
 import { conflict, type CardStore } from "./card-store.ts";
 import type { CardTools } from "./card-tools.ts";
 import { DECISION, NOTE, type Card, type CardViews } from "./card-view.ts";
-import { typoWarnings } from "./post-format.js";
+import { typoWarnings } from "./post-format.ts";
 
 const TEXTS = ["title", "reason", "next", "blocker", "criteria"] as const;
 const DECISION_TEXTS = [
