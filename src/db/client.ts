@@ -26,7 +26,7 @@ const METHODS = [
 ] as const;
 export type Orm = Pick<NodePgDatabase, (typeof METHODS)[number]>;
 
-/** db：core.js 加過保護的資料庫介面，不是連線池 */
+/** db：core.ts 加過保護的資料庫介面，不是連線池 */
 export function openOrm(db: { query: unknown }): Orm {
   // 錯誤訊息會進日誌：只寫是哪一句，不寫值（訊息內容、密碼雜湊…）
   const orm = drizzle({ client: db as never, paramsInErrors: false });
@@ -81,13 +81,3 @@ export const insertIf = <Into extends PgTable>(
       .from(sql`(select 1) as one_row`)
       .where(condition) as never,
   );
-
-/** 還沒搬到 Drizzle 的模組給的條件：文字用 ? 放參數 */
-export function textCondition(text: string, args: unknown[]): SQL {
-  const parts = text.split("?");
-  return sql.join(
-    parts.flatMap((part, i) =>
-      i < args.length ? [sql.raw(part), sql.param(args[i])] : [sql.raw(part)],
-    ),
-  );
-}

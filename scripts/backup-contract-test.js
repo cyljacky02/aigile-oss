@@ -3,7 +3,7 @@
 // 標「現況」的是看起來怪、但搬的時候要先照舊的行為。
 // 用法：node scripts/backup-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { APP_VERSION } from '../src/version.ts';
 import { contractKit } from './contract-kit.mjs';

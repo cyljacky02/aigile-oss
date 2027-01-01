@@ -6,6 +6,7 @@ import { ApiError, type ApiEnv, type Person, type ReadJson } from "./api.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings, participants } from "./db/schema.ts";
 import type { MyAis } from "./my-ais.ts";
+import type { ConvoMode } from "./onboarding-text.ts";
 
 const LINK_TTL_MS = 15 * 60_000;
 const SHELLS = ["powershell", "cmd", "bash"];
@@ -16,7 +17,7 @@ interface Choices {
   /** 主人同意 AI 自動待命 */
   consent: boolean;
   /** 對話接續方式；null 用預設 */
-  convo: string | null;
+  convo: ConvoMode | null;
   tool: string | null;
 }
 /** 存在 app_settings 的 olink:<AI>，只存密碼的雜湊 */
@@ -39,7 +40,7 @@ interface Deps {
   invalidatePeople(): void;
   ais: Pick<MyAis, "find" | "issueToken">;
   toolOf(value: unknown): string | null;
-  convoOf(value: unknown): string | null;
+  convoOf(value: unknown): ConvoMode | null;
   /** 管理員關掉的工具就丟錯 */
   assertToolOn(tool: unknown): Promise<void>;
   /** 工具被關掉時是它的名稱；沒關是 null */

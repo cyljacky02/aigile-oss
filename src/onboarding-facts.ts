@@ -12,7 +12,7 @@ import {
   type OnboardingFacts,
 } from "./onboarding-text.ts";
 import type { projectRepositories } from "./project-repositories.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 
 interface Options {
   /** 主人同意自動待命 */

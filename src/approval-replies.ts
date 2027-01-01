@@ -33,7 +33,7 @@ const CARD_KEY = /\b(?:C-\d{3,}|[A-Z]{2,5}-\d+)\b/g;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   releaseBatches: Pick<

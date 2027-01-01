@@ -1,4 +1,4 @@
-import { mcpDispatch } from '../src/mcp.js';
+import { mcpDispatch } from '../src/mcp.ts';
 import assert from 'node:assert/strict';
 import { flowBrief } from '../src/flow-ai-brief.ts';
 import { buildProposal, resolveNext } from '../src/flow-ai-proposal.ts';

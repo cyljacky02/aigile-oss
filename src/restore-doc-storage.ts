@@ -1,5 +1,5 @@
 // 匯入備份的專案文件先存在別的位置，對照存在 app_settings；讀取和刪除時換成那個位置
-import type { Db } from "./api.ts";
+import type { TextDatabase } from "./guarded-writes.ts";
 
 export const RESTORED_DOC_PREFIX = "restore_doc_object:";
 
@@ -9,7 +9,7 @@ interface Storage {
 }
 
 export function resolveDocStorage<Base extends Storage>(
-  db: Pick<Db, "get">,
+  db: Pick<TextDatabase, "get">,
   storage: Base | null,
 ) {
   if (!storage) return null;

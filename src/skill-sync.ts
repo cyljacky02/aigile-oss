@@ -11,7 +11,7 @@ import {
   or,
 } from "drizzle-orm";
 import { Hono, type Context } from "hono";
-import { toolKeys } from "./agent-tools.js";
+import { toolKeys } from "./agent-tools.ts";
 import {
   ApiError,
   invalid,

@@ -3,7 +3,7 @@
 // 對方是假的（config.flowFetch），時鐘停住。用法：node scripts/flow-ext-safeguards-test.js
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { ModelError } from '../src/model-client.ts';
 import { currentTransaction } from '../src/request-transaction.ts';
 import { dbStorage } from '../src/storage-db.ts';

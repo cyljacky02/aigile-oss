@@ -82,7 +82,7 @@ export const cardConflict = () =>
 
 interface Deps extends Pick<CardPeople, "peopleMap"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   open: Pick<FlowStepOpen, "notify">;

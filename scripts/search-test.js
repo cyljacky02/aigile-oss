@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { testToken } from './test-token.js';

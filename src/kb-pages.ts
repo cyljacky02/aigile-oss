@@ -36,7 +36,7 @@ import {
   type Scope,
 } from "./kb-organize.ts";
 import { likeArg, snippet } from "./kb-search.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 
 const LIMITS = {
   title: 100,

@@ -43,7 +43,7 @@ export interface ProposalKind {
 interface Deps {
   orm: Orm;
   /** 私訊和通知要一起存；不一定在請求的交易裡 */
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   nowIso(): string;

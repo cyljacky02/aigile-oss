@@ -41,7 +41,7 @@ const MAX_FIX = 1000;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   nowIso(): string;
   cardKey(card: Card): string;

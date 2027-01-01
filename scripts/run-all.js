@@ -13,7 +13,7 @@ import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.j
 //   每次 runner 使用自己的 schema 前綴，跑完只清這次建立的 schema
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都擋繞過 card-state.js 的狀態寫入
+import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都擋繞過 card-state.ts 的狀態寫入
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';

@@ -20,7 +20,7 @@ import type { SendMessage } from "./message-send.ts";
 
 interface Deps extends Pick<CardPeople, "peopleMap"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   createMessage: SendMessage;

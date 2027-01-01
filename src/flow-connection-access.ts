@@ -31,7 +31,11 @@ export function connectionAccess({
     if (!isKnownProject(project) || !projectsOf(me).includes(project))
       throw new ApiError(404, "NOT_FOUND", "找不到這個專案");
   }
-  const canManage = async (ctx: RequestScope, me: Person, project: string) =>
+  const canManage = async (
+    ctx: Partial<RequestScope>,
+    me: Person,
+    project: string,
+  ) =>
     me.kind === "human" &&
     !isReadOnly(me, project) &&
     (await isManager(ctx, me, project));

@@ -66,7 +66,7 @@ import type { projectPurge } from "./project-purge.ts";
 import { readProjectName } from "./project-settings.ts";
 import { readVisibility } from "./project-templates.ts";
 import type { RecoveryPolicy } from "./recovery-policy.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 
 /** 核准別人的建立申請；authority：核准當下雙方都還有資格 */
 interface Approval {

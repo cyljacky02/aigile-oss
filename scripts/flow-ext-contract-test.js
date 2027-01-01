@@ -9,7 +9,7 @@
 // 用法：node scripts/flow-ext-contract-test.js
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { checkFlowUrl, maskUrl } from '../src/flow-addresses.ts';
 import { checkTemplate } from '../src/flow-payload.ts';
 import { dbStorage } from '../src/storage-db.ts';

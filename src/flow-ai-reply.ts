@@ -20,7 +20,7 @@ const MAX_OPTIONS = 4;
 
 /** 用了哪個工具；args 是 AI 寫的，還不能信 */
 export interface ToolCall {
-  name: string;
+  name?: string;
   args?: unknown;
 }
 export interface Answer {

@@ -9,7 +9,7 @@ import {
   type RequestScope,
   type Statement,
 } from "./api.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import { UNFINISHED, type Card } from "./card-view.ts";
 import { anyOf, asStatement, databaseError, type Orm } from "./db/client.ts";
 import { cards, participants, project_events, projects } from "./db/schema.ts";
@@ -50,7 +50,6 @@ interface Options {
 }
 interface Deps {
   orm: Orm;
-  /** 卡片狀態的 SQL 由 card-state.js 組，要跟成員一起存 */
   db: { batch(statements: Statement[]): Promise<unknown> };
   nowIso(): string;
   loadProjects(): Promise<unknown>;
@@ -317,6 +316,7 @@ export function membership({
       asStatement(update),
       ...returned.flatMap((card) =>
         returnCard(
+          orm,
           card,
           me,
           at,
@@ -404,16 +404,17 @@ export function membership({
 }
 /** 卡片退回待處理、改成沒人負責 */
 export function returnCard(
+  orm: Orm,
   card: Pick<Card, "seq">,
   me: Person,
   at: string,
   text: string,
 ): Statement[] {
   const reason = { by: me.id, via: "網頁", text };
-  const { update, log } = cardState.transition(card, "待處理", reason, {
+  const { update, log } = cardState.transition(orm, card, "待處理", reason, {
     at,
     set: { owner_id: null },
   });
-  return [update, log] as Statement[];
+  return [update, log];
 }
 export type Membership = ReturnType<typeof membership>;

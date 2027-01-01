@@ -45,7 +45,7 @@ interface Handed {
 }
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   open: Pick<FlowStepOpen, "start" | "openStep">;
   after(card: Card, ctx: object, me: Viewer): Promise<object>;

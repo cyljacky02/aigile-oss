@@ -81,7 +81,7 @@ interface Deps {
   projectsOf(person: Person): string[];
   reposMap(): Promise<ByProject<{ items: Repo[] }>>;
   workflowOf(projects: string[]): Promise<ByProject<FlowDefinition>>;
-  reviewOf(card: Card, ctx: Scope): Promise<Review | null>;
+  reviewOf(card: Card, ctx?: Partial<RequestScope>): Promise<Review | null>;
   cardSeqByKey(id: string): Promise<number | null>;
   cardKey(card: Card): string;
   isManager(ctx: Scope, me: Person, project: string): Promise<boolean>;

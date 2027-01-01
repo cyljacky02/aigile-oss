@@ -34,7 +34,7 @@ export interface QuestionPlace {
 
 interface Deps extends Pick<CardPeople, "projectsOf"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   createMessage: SendMessage;

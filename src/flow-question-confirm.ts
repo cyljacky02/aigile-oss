@@ -15,7 +15,7 @@ import type { FlowQuestionNotices } from "./flow-question-notices.ts";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   notices: Pick<
     FlowQuestionNotices,

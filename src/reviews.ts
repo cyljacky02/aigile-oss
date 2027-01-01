@@ -263,7 +263,7 @@ export function reviews(deps: Deps) {
 
   // ---------- 給別的模組用 ----------
   /** 卡片的審查欄（GET /api/cards/:id 與 aigile_card_get 會帶） */
-  async function reviewOf(card: Card, ctx: Scope) {
+  async function reviewOf(card: Card, ctx: Scope = {}) {
     const rules = await rulesOf(card, ctx);
     const all = await orm
       .select()

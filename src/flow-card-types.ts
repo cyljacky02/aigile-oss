@@ -282,7 +282,7 @@ export interface AutoState {
   deciders: string[];
   canDecide: boolean;
   // ---- 下面是 flow-outside.ts、flow-card-view.ts 補的
-  launcher?: { name: string; online: boolean };
+  launcher?: { name: string; online: boolean; lastSeenAt: number };
   lastError?: string;
   deciderNames?: Record<string, string>;
   /** 給 AI 看時，result 改放這裡 */

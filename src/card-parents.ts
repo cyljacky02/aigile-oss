@@ -12,7 +12,7 @@ import {
   type RequestScope,
   type Viewer,
 } from "./api.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import type { CardTools } from "./card-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import {
@@ -64,7 +64,6 @@ export function parentFlow<Any extends LegacyFlow | null | undefined>(
 
 interface Deps {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
   db: Db;
   readJson: ReadJson;
   /** 唯讀、密鑰、卡號：卡片的 API 都先過這關 */
@@ -491,7 +490,7 @@ export function cardParents({
             })),
           );
       }
-      const [text, args] = cardState.transition(null, "已完成", null, {
+      const { update } = cardState.transition(orm, null, "已完成", null, {
         at,
         set: {
           done_by: me.id,
@@ -499,9 +498,9 @@ export function cardParents({
           verified_by: me.id,
           verified_at: at,
         },
-        where: ["seq = ANY(?)", [closing]],
-      }).update;
-      await db.run(text, ...args);
+        where: anyOf(cards.seq, closing),
+      });
+      await db.batch([update]);
     }
     if (detach && left.length) {
       await log(

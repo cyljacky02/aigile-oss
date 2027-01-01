@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { projectAccess, roleOn } from '../src/access-policy.ts';
 import { createAccessShadow, touchesAccess } from '../src/access-shadow.ts';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
+import { openOrm } from '../src/db/client.ts';
+import { participants } from '../src/db/schema.ts';
 import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 
@@ -69,14 +72,14 @@ try {
   const shadow = createAccessShadow({ db });
   await shadow.reconcile();
   assert.equal(await shadow.reconcile(), 0);
-  await shadow.db.get("UPDATE participants SET platform_role = 'admin' WHERE id = ? RETURNING id", humans[5].id);
+  await openOrm(shadow.db).update(participants).set({ platform_role: 'admin' }).where(eq(participants.id, humans[5].id)).returning();
   assert.equal(await shadow.reconcile(), 1);
-  await shadow.db.all("UPDATE participants SET platform_role = 'none' WHERE id = ? RETURNING id", humans[5].id);
+  await shadow.db.query({ text: "UPDATE participants SET platform_role = 'none' WHERE id = $1 RETURNING id" }, [humans[5].id]);
   assert.equal(await shadow.reconcile(), 1);
 
   const grantsOf = async id => (await db.get('SELECT COUNT(*) AS n FROM access_grants WHERE subject_id = ?', id)).n; assert.ok(await grantsOf(humans[5].id) > 0);
-  await shadow.db.run("UPDATE participants SET status = 'deleted' WHERE id = ?", humans[5].id); await shadow.reconcile(); assert.equal(await grantsOf(humans[5].id), 0, '刪除的人沒有授權');
-  await shadow.db.run("UPDATE participants SET status = 'active' WHERE id = ?", humans[5].id); await shadow.reconcile();
+  await shadow.db.batch([["UPDATE participants SET status = 'deleted' WHERE id = ?", [humans[5].id]]]); await shadow.reconcile(); assert.equal(await grantsOf(humans[5].id), 0, '刪除的人沒有授權');
+  await shadow.db.batch([["UPDATE participants SET status = 'active' WHERE id = ?", [humans[5].id]]]); await shadow.reconcile();
 
   let decisions = 0, apiChecks = 0;
   for (let round = 0; round < 40; round++) {

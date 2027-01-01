@@ -11,7 +11,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { createLiveHub } from '../src/live.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';

@@ -47,7 +47,7 @@ export interface OrganizerDeps {
     },
     options: { systemNotice: true },
   ): Promise<{ message?: { messageId?: string } } | null>;
-  cardKey(card: Card): string;
+  cardKey(card: Card): string | null;
   cardsApi: {
     createCardBy(
       me: Person,
@@ -126,7 +126,7 @@ export function kbOrganizer({
   // ---------- 整理卡 ----------
   interface OpenCard {
     seq: number;
-    key: string;
+    key: string | null;
     count: number;
     fresh?: boolean;
   }

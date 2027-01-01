@@ -3,7 +3,8 @@
 // 清單只寫例外：新加的 API 預設要登入、只在預設工作區、唯讀的人不能寫。用法：node scripts/gate-contract-test.js
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { ApiError, createApp } from '../src/core.js';
+import { ApiError } from '../src/api.ts';
+import { createApp } from '../src/core.ts';
 import { currentTransaction } from '../src/request-transaction.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
@@ -243,7 +244,8 @@ const early = new Set(), passed = (name, { status, body }) => !!body?.reached ||
 function gate(config = {}, more = {}) {
   let api = null; const { route } = Hono.prototype;
   Hono.prototype.route = function (path, app) {
-    if (!api) { api = this; for (const { method, path } of this.routes) if (method !== 'ALL') early.add(`${method} ${path}`); const { on } = this; this.on = (method, pattern) => on.call(this, method, pattern, stub); }
+    if (!api && this.routes[0]?.method === 'ALL') { // 有關卡的那一個；功能自己的路由先組好
+      api = this; for (const { method, path } of this.routes) if (method !== 'ALL') early.add(`${method} ${path}`); const { on } = this; this.on = (method, pattern) => on.call(this, method, pattern, stub); }
     for (const each of app.routes) each.handler = stub;
     return route.call(this, path, app);
   };

@@ -9,13 +9,10 @@ import {
   queryOf,
   type ApiEnv,
   type ByProject,
-  type Db,
   type People,
   type Person,
   type ReadJson,
   type RequestScope,
-  type Row,
-  type Statement,
   type Viewer,
 } from "./api.ts";
 import { anyOf, databaseError, type Orm } from "./db/client.ts";
@@ -23,7 +20,10 @@ import {
   account_notices as notices,
   app_settings as settingsTable,
   join_requests as requests,
+  project_events,
+  type projects,
 } from "./db/schema.ts";
+import type { RolesByPerson } from "./permission-lists.ts";
 
 export type JoinSettings = Record<string, { open?: boolean; note?: string }>;
 /** 沒設過＝開放（新專案、預設專案、引導建的專案都一樣）；leader 關掉才存 open: false */
@@ -33,12 +33,10 @@ export const joinOpen = (settings: JoinSettings, project: string) =>
 const NOTE_MAX = 200;
 const DESCRIPTION_MAX = 100;
 
-type Project = Row<"projects">;
+type Project = typeof projects.$inferSelect;
 
 interface Deps {
   orm: Orm;
-  /** 只給 projEvent 用，它還是 SQL 文字 */
-  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   nowIso(): string;
@@ -61,8 +59,8 @@ interface Deps {
   workspaceOf(me: Viewer): string;
   loadLeaders(): Promise<ByProject<string[]>>;
   loadReadOnly(force: true): Promise<ByProject<string[]>>;
-  loadProjectRoles(force: true): Promise<Record<string, ByProject<string>>>;
-  saveProjectRoles(roles: Record<string, ByProject<string>>): Promise<void>;
+  loadProjectRoles(force: true): Promise<RolesByPerson>;
+  saveProjectRoles(roles: RolesByPerson): Promise<void>;
   readRole(value: unknown): string;
   applyMembership(
     ctx: RequestScope,
@@ -70,12 +68,6 @@ interface Deps {
     changes: { id: string; projects: string[] }[],
     options: { byLeader?: boolean; openJoinProject?: string },
   ): Promise<unknown>;
-  projEvent(
-    project: string,
-    actor: string,
-    text: string,
-    at: string,
-  ): Statement;
   invalidatePeople(): void;
   /** 內建即時通道（本機／Docker）：申請結果幾秒內推給申請人 */
   liveTo(ids: string[], type: string, data: object): void;
@@ -83,7 +75,6 @@ interface Deps {
 
 export function joinRequests({
   orm,
-  db,
   readJson,
   randId,
   nowIso,
@@ -105,7 +96,6 @@ export function joinRequests({
   saveProjectRoles,
   readRole,
   applyMembership,
-  projEvent,
   invalidatePeople,
   liveTo,
 }: Deps) {
@@ -135,10 +125,12 @@ export function joinRequests({
     detail: detail.slice(0, 200),
     created_at: Date.now(),
   });
-  async function record(...event: Parameters<Deps["projEvent"]>) {
-    const [sql, args] = projEvent(...event);
-    await db.run(sql, ...args);
-  }
+  const record = (
+    project_id: string,
+    actor_id: string,
+    text: string,
+    at: string,
+  ) => orm.insert(project_events).values({ project_id, actor_id, text, at });
   /** 只改還在審的；別人先處理掉就 409 */
   async function decide(
     id: string,

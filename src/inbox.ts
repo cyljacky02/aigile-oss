@@ -21,7 +21,11 @@ import type { MessageAccess } from "./message-access.ts";
 import { stateOf } from "./message-rules.ts";
 import type { Message } from "./message-view.ts";
 import type { notificationCenter } from "./notifications.ts";
-import { collectResponseItems } from "./response-items.js";
+import {
+  collectResponseItems,
+  type Decision,
+  type SuggestionRow,
+} from "./response-items.ts";
 import type { projectRequests } from "./project-requests.ts";
 import type { reviews } from "./reviews.ts";
 import type { skillLibrary } from "./skills.ts";
@@ -33,6 +37,7 @@ const ADMIN_DELAY_MS = 86400_000;
 
 interface Step {
   stepId: string;
+  decision?: Decision | null;
 }
 interface Deps {
   orm: Orm;
@@ -60,7 +65,7 @@ interface Deps {
   skills: Pick<ReturnType<typeof skillLibrary>, "overview">;
   reviews: Pick<ReturnType<typeof reviews>, "waitingFor">;
   projectRequests: Pick<ReturnType<typeof projectRequests>, "waitingFor">;
-  listSuggestions(ctx: RequestScope, me: Viewer): Promise<object[]>;
+  listSuggestions(ctx: RequestScope, me: Viewer): Promise<SuggestionRow[]>;
   invalidateTeam(): void;
   /** 推給正開著網頁、看得到這則的人 */
   showResolved(ctx: RequestScope, message: Message): void;

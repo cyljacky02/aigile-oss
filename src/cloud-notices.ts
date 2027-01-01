@@ -2,7 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import type { CloudIdentity } from "./cloud-identity.ts";
 import type { Agent, CloudQueue, Run } from "./cloud-queue.ts";
-import type { PlatformApi } from "./cloud-tools.ts";
+import type { PlatformApi } from "./mcp-tool.ts";
 import type { Person } from "./api.ts";
 import { messages, model_connections } from "./db/schema.ts";
 import type { ConnectionDeps } from "./model-connections.ts";

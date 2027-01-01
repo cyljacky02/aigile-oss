@@ -39,7 +39,7 @@ const STAGES = { ai: "AI 判", human: "人勾", self: "自己確認" };
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   open: Pick<FlowStepOpen, "start" | "openStep">;
   approve: FlowApprove["approve"];

@@ -10,8 +10,8 @@ import {
   lte,
   sql,
 } from "drizzle-orm";
-import type { Db, RequestScope, Statement } from "./api.ts";
-import * as cardState from "./card-state.js";
+import type { Db, RequestScope } from "./api.ts";
+import * as cardState from "./card-state.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { app_settings, card_flows, cards } from "./db/schema.ts";
 
@@ -20,7 +20,6 @@ const LAST_RUN = "archive_at"; // app_settings
 
 interface Deps {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
   db: Db;
   /** 讀卡片時順便封存，全站最多多久一次 */
   everyMs: number;
@@ -86,11 +85,15 @@ export function cardArchive({ orm, db, everyMs, retryNotices }: Deps) {
     const at = new Date(now).toISOString();
     await db.batch(
       due.flatMap((card) => {
-        const { update, log } = cardState.transition(card, "已封存", reason, {
-          at,
-          where: ["seq = ? AND status = '已完成'", [card.seq]],
-        });
-        return [update, log] as Statement[];
+        const where = and(eq(cards.seq, card.seq), eq(cards.status, "已完成"));
+        const { update, log } = cardState.transition(
+          orm,
+          card,
+          "已封存",
+          reason,
+          { at, where },
+        );
+        return [update, log];
       }),
     );
     return due.length;

@@ -11,7 +11,7 @@ import {
   type People,
   type Person,
 } from "./api.ts";
-import { markDbFromFiles } from "./card-db.js";
+import { markDbFromFiles } from "./card-db.ts";
 import type { Orm } from "./db/client.ts";
 import {
   card_reviews,
@@ -150,7 +150,6 @@ export function readRequest(body: Record<string, unknown>) {
 
 export interface ChangesDeps {
   orm: Orm;
-  /** 只給 card-db.js 組好的 SQL 用 */
   db: Db;
   readJson(req: Request, max?: number): Promise<Record<string, unknown>>;
   readBody(
@@ -268,10 +267,14 @@ export function reviewChanges(
     at: string,
     ctx: Scope,
   ) {
-    const mark: {
-      seqs: number[];
-      stmts: Parameters<Db["batch"]>[0];
-    } = await markDbFromFiles(db, card, keyOf(card), files, me.id, at);
+    const mark = await markDbFromFiles(
+      orm,
+      card,
+      keyOf(card),
+      files,
+      me.id,
+      at,
+    );
     if (mark.stmts.length) await db.batch(mark.stmts);
     for (const seq of [card.seq, ...mark.seqs]) await syncFlow(seq, ctx);
   }

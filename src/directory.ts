@@ -83,8 +83,8 @@ interface Deps {
   invalidatePeople(): void;
   /** 收掉他的即時連線 */
   dropPerson(id: string): void;
-  /** 一個人一個交易 */
-  inTurn<Result>(work: () => Promise<Result>): Promise<Result>;
+  /** 一個人一個交易；目前的請求回復了就不做，沒有結果 */
+  inTurn<Result>(work: () => Promise<Result>): Promise<Result | undefined>;
 }
 
 const notFound = (message: string) => new ApiError(404, "NOT_FOUND", message);

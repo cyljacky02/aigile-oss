@@ -5,7 +5,7 @@
 // 用法：AIGILE_TEST_PG_URL=… node scripts/theme-ai-contract-test.js
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { checkAndAdjustTheme } from '../src/theme-check.ts';
 import { COLOR_VARS, contrastRatio, VAR_USAGE } from '../src/theme-colors.ts';

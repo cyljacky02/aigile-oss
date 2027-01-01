@@ -3,7 +3,7 @@ import { parseQuestions, type Question } from '../../../../src/questions.ts';
 import { recommendedOptionIndex } from '../inline-answer/logic.ts';
 
 export { parseQuestions, type Question };
-export { parseGitAuth } from '../../../../src/legacy-git-approval.js';
+export { parseGitAuth } from '../../../../src/legacy-git-approval.ts';
 
 const TAG_RE = /^\s*\[(需確認|回覆|接單|進度|受阻|完成|通知|交接)\]/;
 

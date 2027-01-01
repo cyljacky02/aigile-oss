@@ -1,6 +1,6 @@
 // 誰能幫忙設計配色：自己名下的 AI，或專案連好的雲端模型
 import { asc, ne } from "drizzle-orm";
-import { toolLabel } from "./agent-tools.js";
+import { toolLabel } from "./agent-tools.ts";
 import type { People, Person, RequestScope } from "./api.ts";
 import type { CloudAi } from "./cloud-ai.ts";
 import { anyOf, type Orm } from "./db/client.ts";

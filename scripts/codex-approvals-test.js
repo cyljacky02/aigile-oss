@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { approvedAigileTools, missingToolApprovals } from '../public/aigile-codex-ui.mjs';
-import { mcpDispatch } from '../src/mcp.js';
+import { mcpDispatch } from '../src/mcp.ts';
 
 const { result: { tools } } = await mcpDispatch(
   { jsonrpc: '2.0', id: 1, method: 'tools/list' },

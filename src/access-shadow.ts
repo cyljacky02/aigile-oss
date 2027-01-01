@@ -22,7 +22,6 @@ import {
   projects,
   workspace_members,
 } from "./db/schema.ts";
-import { returnsRows } from "./guarded-writes.ts";
 import { grantKey, projectGrants } from "./access-grants.ts";
 import { LEADERS, parseList, READ_ONLY } from "./permission-lists.ts";
 
@@ -37,11 +36,8 @@ const MAX_SAMPLES = 20;
 type Sql = Statement[0];
 /** node/db-pg.ts，或包在它外面的保護 */
 interface Database {
-  get(text: Sql, ...args: unknown[]): Promise<unknown>;
-  all(text: Sql, ...args: unknown[]): Promise<unknown[]>;
-  run(text: Sql, ...args: unknown[]): Promise<{ changes: number }>;
   query(config: Sql, values?: unknown[]): Promise<unknown>;
-  batch(statements: Statement[], options?: object): Promise<unknown[]>;
+  batch(statements: Statement[], options?: object): Promise<number[]>;
 }
 type DifferenceType = "policy" | "projection" | "staleLegacy";
 interface Difference {
@@ -85,11 +81,11 @@ export function touchesAccess(statement: Sql, args: unknown[] = []) {
 }
 
 /** 回傳的 db 會記下授權的來源有沒有改過，其他模組都要用它 */
-export function createAccessShadow({
+export function createAccessShadow<Given extends Database>({
   db,
   onDifference = () => {},
 }: {
-  db: Database;
+  db: Given;
   onDifference?(item: Sample): void;
 }) {
   const orm = openOrm(db);
@@ -115,20 +111,11 @@ export function createAccessShadow({
         isDirty = true;
     }
   }
-  /** 讀取的裡面，只有用 RETURNING 的是寫入 */
-  const writesIn = (text: Sql, args: unknown[]): Statement[] =>
-    returnsRows(text) ? [[text, args]] : [];
-  const observed: Database = Object.assign(Object.create(db) as Database, {
-    run: (text: Sql, ...args: unknown[]) =>
-      watched([[text, args]], () => db.run(text, ...args)),
+  const observed: Given = Object.assign(Object.create(db) as Given, {
     query: (config: Sql, values?: unknown[]) =>
       watched([[config, values ?? []]], () => db.query(config, values)),
     batch: (statements: Statement[], options?: object) =>
       watched(statements, () => db.batch(statements, options)),
-    get: (text: Sql, ...args: unknown[]) =>
-      watched(writesIn(text, args), () => db.get(text, ...args)),
-    all: (text: Sql, ...args: unknown[]) =>
-      watched(writesIn(text, args), () => db.all(text, ...args)),
   });
 
   async function readExpected() {

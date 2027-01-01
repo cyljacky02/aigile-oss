@@ -81,7 +81,7 @@ export const lockLauncher = (orm: Orm, id: string) =>
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   sha256(text: string): Promise<string>;
   requireHuman(me: Person): void;

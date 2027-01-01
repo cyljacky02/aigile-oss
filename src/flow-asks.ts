@@ -31,7 +31,7 @@ interface Deps
     Pick<CardPeople, "projectsOf" | "roIn">,
     Pick<FlowStepOpen, "leadsOf" | "notify"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
 }

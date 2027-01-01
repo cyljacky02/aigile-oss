@@ -1,7 +1,7 @@
 // 卡片流程裡不容易碰到的保護：同意綁版本和時間、不能同意的人不算、唯讀、別人剛好搶先一步。
 // 一般的行為見 flow-cards-contract-test、flow-questions-contract-test。用法：node scripts/flow-card-guards-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

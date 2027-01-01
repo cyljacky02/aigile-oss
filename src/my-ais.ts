@@ -25,12 +25,11 @@ import {
   type Person,
   type ReadJson,
   type RequestScope,
-  type Statement,
 } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import { activeGrants, grantsKey, type SavedGrants } from "./ai-grants.ts";
 import { runtimeKey } from "./ai-presence.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import { UNFINISHED, type Card } from "./card-view.ts";
 import { MAX_SETTING, settingLabel } from "./custom-roles.ts";
 import { anyOf, asStatement, type Orm } from "./db/client.ts";
@@ -46,7 +45,7 @@ import {
 } from "./db/schema.ts";
 import type { forceStop } from "./force-stop.ts";
 import type { SendMessage } from "./message-send.ts";
-import { ROLES, SETTING_FIELDS } from "./roles.js";
+import { ROLES, SETTING_FIELDS } from "./roles.ts";
 
 const STALE_MS = 20 * 60_000; // 多久沒回報就不算待命、狀態不算數
 /** 等我回的只算最近幾天 */
@@ -60,8 +59,8 @@ type Role = { role: string; roleKey: string; avatar: string } & Record<
 >;
 interface Deps {
   orm: Orm;
-  /** 刪除時卡片、通知要一起改；卡片狀態的 SQL 由 card-state.js 組 */
-  db: Pick<Db, "batch">;
+  /** 刪除時卡片、通知要一起改 */
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   nowIso(): string;
@@ -121,7 +120,7 @@ interface Deps {
   cloud: {
     create(ctx: RequestScope, me: Person, body: Body): Promise<object>;
     /** 加上雲端 AI 的模型、用量 */
-    decorate(items: object[]): Promise<unknown>;
+    decorate(items: { participantId: string }[]): Promise<unknown>;
   };
   send: SendMessage;
   invalidatePeople(): void;
@@ -385,6 +384,7 @@ export function myAis({
       ),
       ...open.flatMap((card) => {
         const { update: change, log } = cardState.transition(
+          orm,
           card,
           "待處理",
           reason,
@@ -396,7 +396,7 @@ export function myAis({
             },
           },
         );
-        return [change, log] as Statement[];
+        return [change, log];
       }),
     ]);
     invalidatePeople();

@@ -9,7 +9,6 @@ import {
   type Person,
   type ReadJson,
   type RequestScope,
-  type Row,
   type Statement,
 } from "./api.ts";
 import { readSettingsOf, saveSetting } from "./app-settings.ts";
@@ -18,6 +17,7 @@ import {
   app_settings,
   project_events,
   project_identity_claims as claims,
+  type projects,
 } from "./db/schema.ts";
 import { CODE_RE, LEGACY_SLUGS, projectCodes } from "./workspace-activation.ts";
 
@@ -25,7 +25,7 @@ const MAX_SLUG = 40;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const RESERVED = ["cross", "p", "api", "hub"];
 
-export type Project = Row<"projects">;
+export type Project = typeof projects.$inferSelect;
 type ByText = Record<string, string | undefined>;
 interface Deps {
   orm: Orm;

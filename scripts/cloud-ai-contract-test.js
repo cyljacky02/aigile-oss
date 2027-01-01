@@ -5,7 +5,7 @@
 // 用法：AIGILE_TEST_PG_URL=… node scripts/cloud-ai-contract-test.js
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { cloudToolDefs } from '../src/cloud-tools.ts';
 import { addrRestricted, checkModelUrl } from '../src/model-addresses.ts';
 import { createModelClient, ModelError } from '../src/model-client.ts';

@@ -30,7 +30,7 @@ import {
   skill_uses as uses,
   skills,
 } from "./db/schema.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 import {
   canonical,
   encTarget,
@@ -55,7 +55,7 @@ import {
   TEMPLATE_CATEGORIES,
   templateIn,
   templateMarkOf,
-} from "./skill-templates.js";
+} from "./skill-templates.ts";
 
 const MAX_BODY_BYTES = 7 * 1024 * 1024; // 一般 API 上限 256 KB；技能放寬（技能包文字 5 MB，加上 JSON 跳脫）
 interface Deps extends CatalogDeps, Omit<SyncDeps, keyof CatalogDeps> {

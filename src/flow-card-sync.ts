@@ -1,7 +1,7 @@
 // 卡片在哪一欄、那一句話，由流程算好存起來（card_flows.state），看板直接讀。跟存的不一樣才寫，走完就自動結案
-import { and, eq, sql } from "drizzle-orm";
-import type { Db, Person, Statement } from "./api.ts";
-import * as cardState from "./card-state.js";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { Db, Person } from "./api.ts";
+import * as cardState from "./card-state.ts";
 import type { CloseSelection } from "./card-status.ts";
 import { everClaimed } from "./card-team.ts";
 import type { Card } from "./card-view.ts";
@@ -38,8 +38,7 @@ const NOT_STARTED = [
 
 interface Deps extends CardPeople {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
-  db: Pick<Db, "run">;
+  db: Db;
   nowIso(): string;
   upstreamWait: FlowStage["upstreamWait"];
   /** 欄換了：母子卡、關聯卡、通知 */
@@ -235,22 +234,22 @@ export function flowCardSync({
           done_at: endedAt,
           ...(isEnd ? {} : { verified_by: null, verified_at: null }),
         };
-    const unchanged = autoClose
-      ? "seq = ? AND status = ? AND verified_at IS NULL"
-      : "seq = ? AND status = ?";
+    const unchanged = and(
+      eq(cards.seq, seq),
+      eq(cards.status, from),
+      autoClose ? isNull(cards.verified_at) : undefined,
+    );
     const text = autoClose
       ? "流程走完自動結案"
       : `狀態 ${from} → ${to}（流程）`;
-    const { update, log } = cardState.transition(
-      card,
-      to,
-      { by: "system", via: "系統", text },
-      { at, set, where: [unchanged, [seq, from]] },
-    );
-    const [statement, args] = update as Statement;
-    const { changes } = await db.run(statement, ...args);
-    if (!changes) return false;
-    if (log) await addLog(orm, systemLog(seq, at, text));
+    const { update } = cardState.transition(orm, null, to, null, {
+      at,
+      set,
+      where: unchanged,
+    });
+    const [changed] = await db.batch([update]);
+    if (!changed) return false;
+    await addLog(orm, systemLog(seq, at, text));
     Object.assign(card, {
       status: to,
       ...set,

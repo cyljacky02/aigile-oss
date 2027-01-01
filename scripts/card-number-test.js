@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
+import { mcpDispatch } from '../src/mcp.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 const OLD1 = 'C-' + (100 + 1), OLD2 = 'C-' + (100 + 2); // 舊編號＝C-(seq+100)
@@ -75,8 +76,8 @@ try {
   // 8. 規格、MCP 工具說明只寫專案卡號
   const spec = (fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8'));
   assert.ok(!/\bC-\d{3}\b|C-xxx/.test(spec), '規格不再寫 C-xxx 範例');
-  const mcp = fs.readFileSync(new URL('../src/mcp.js', import.meta.url), 'utf8');
-  assert.ok(!/'[^'\n]*C-\d+[^'\n]*'/.test(mcp.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')), 'MCP 工具說明沒有 C-xxx');
+  const tools = (await mcpDispatch({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { me: { role_key: 'PG' }, flowV2: true })).result.tools;
+  assert.ok(tools.length > 25 && !/C-\d+/.test(JSON.stringify(tools)), 'MCP 工具說明沒有 C-xxx');
   console.log('card-number-test：伺服器部分通過');
 } catch (e) {
   console.error('card-number-test 失敗：', e.message, (e.stack.split('\n').find(l => l.includes('card-number-test.js')) || '').trim());

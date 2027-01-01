@@ -34,7 +34,7 @@ import type { FlowWarning } from "./flow-warning.ts";
 
 type Connections = Pick<NonNullable<StepRules["ext"]>, "conns" | "scripts">;
 interface Deps extends SaveCardsDeps, Pick<FlowPeople, "roIn" | "roleNamesIn"> {
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   nowIso(): string;
   nameOf(project: string): string;

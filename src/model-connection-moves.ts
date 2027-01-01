@@ -41,7 +41,7 @@ export interface MoveDeps
       | "isNear"
       | "invalidatePeople"
     > {
-  db: Pick<Db, "batch">;
+  db: Db;
   nameOf(project: string): string;
   requireAdmin(ctx: RequestScope, me: Person, what: string): Promise<void>;
 }

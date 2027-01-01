@@ -1,10 +1,10 @@
 // 讀一張卡走流程要用的資料：鎖的那一版流程、發生過的事、請示和同意、審查。畫面和標步驟都用這一份，判斷才會一致
 import { and, asc, desc, eq } from "drizzle-orm";
 import type { People } from "./api.ts";
-import { DB_CHILD_SQL } from "./card-db.js";
+import { firstDbChild } from "./card-db.ts";
 import { parentFlow } from "./card-parents.ts";
 import type { Card } from "./card-view.ts";
-import { textCondition, type Orm } from "./db/client.ts";
+import type { Orm } from "./db/client.ts";
 import {
   card_flows,
   card_sizes,
@@ -118,16 +118,14 @@ export function flowCardLoad({
       .then((rows) => rows);
   /** 沒人設過就照「有動資料庫」走，結案的不算；子卡有動，這張一定有動 */
   async function readSize(card: Card): Promise<SavedSize> {
-    const [[row], { rows }] = await Promise.all([
+    const [[row], child] = await Promise.all([
       orm
         .select()
         .from(card_sizes)
         .where(eq(card_sizes.card_seq, card.seq))
         .orderBy(desc(card_sizes.seq))
         .limit(1),
-      orm.execute<Pick<Card, "seq" | "project" | "proj_no">>(
-        textCondition(DB_CHILD_SQL, [card.seq, card.project, card.project]),
-      ),
+      firstDbChild(orm, card),
     ]);
     const size: SavedSize = row
       ? {
@@ -142,7 +140,6 @@ export function flowCardLoad({
           touchesDb: !CLOSED.includes(card.status),
           set: false,
         };
-    const [child] = rows;
     return child ? { ...size, touchesDb: true, basis: cardKey(child) } : size;
   }
 

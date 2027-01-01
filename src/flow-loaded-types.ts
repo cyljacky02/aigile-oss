@@ -21,8 +21,11 @@ import type { Repo } from "./review-rules.ts";
 import type { reviews } from "./reviews.ts";
 
 /** 排程和背景重算沒有請求，是空的 */
-export type Scope = Partial<RequestScope>;
-/** core.js 給的：誰在專案裡、什麼角色、能不能管 */
+export type Scope = Partial<RequestScope> & {
+  /** 平台自己重算，不是這個人做的 */
+  system?: true;
+};
+/** core.ts 給的：誰在專案裡、什麼角色、能不能管 */
 export interface CardPeople {
   peopleMap(ctx: Scope): Promise<People>;
   projectsOf(person: Person): string[];

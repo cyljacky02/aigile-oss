@@ -1,7 +1,7 @@
 // 誰可以審：每隻 AI 的工具與模型、可審名單、手上還有幾件。規則的設定在 review-rules.ts
 import { asc, gte, sql } from "drizzle-orm";
 import type { People, Person } from "./api.ts";
-import { toolDef } from "./agent-tools.js";
+import { toolDef } from "./agent-tools.ts";
 import { anyOf, type Orm } from "./db/client.ts";
 import { ai_models, card_reviews, skill_syncs } from "./db/schema.ts";
 import {

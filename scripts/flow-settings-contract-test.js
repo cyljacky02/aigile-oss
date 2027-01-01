@@ -9,7 +9,7 @@
 //   AI 提的流程轉成步驟：flow-proposal-roundtrip-test、flow-proposal-save-test；用範本建卡：card-templates-test
 // 用法：node scripts/flow-settings-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

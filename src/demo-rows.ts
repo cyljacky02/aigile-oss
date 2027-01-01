@@ -1,7 +1,7 @@
 // 示範資料要寫進資料庫的列：專案、成員、卡片、訊息、送審紀錄、附件
 import { eq, sql } from "drizzle-orm";
-import type { Person, Statement } from "./api.ts";
-import * as cardState from "./card-state.js";
+import type { Person } from "./api.ts";
+import * as cardState from "./card-state.ts";
 import { asStatement, type Orm } from "./db/client.ts";
 import {
   card_attachments,
@@ -135,7 +135,7 @@ export function demoRows({ orm, randId, newToken, docStorage, sha256 }: Deps) {
       updated_at: card.updatedAt,
     };
     return [
-      cardState.insert(row) as Statement,
+      cardState.insert(orm, row),
       asStatement(
         orm.insert(card_log).values({
           card_seq: seqOf(card),

@@ -6,7 +6,7 @@ import { ModelError } from "./model-client.ts";
 const PATH = "_secrets/model-master-key";
 const VERSION = "v1";
 
-interface Files {
+export interface Files {
   read(path: string): Promise<Uint8Array | null>;
   /** 已經有就不動，兩台伺服器同時建才會拿到同一把 */
   create(path: string, bytes: Uint8Array): Promise<unknown>;

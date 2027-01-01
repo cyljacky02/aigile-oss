@@ -59,7 +59,7 @@ export const isMyVote = (
 
 interface Deps extends Pick<CardPeople, "peopleMap" | "projectsOf" | "roIn"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   open: FlowStepOpen;

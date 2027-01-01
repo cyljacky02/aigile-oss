@@ -1,8 +1,11 @@
 // 流程設定裡不容易碰到的保護：存到一半被別人改掉、AI 只能回自己的、舊的通過不能帶過去。
 // 用法：node scripts/flow-guards-contract-test.js
 import assert from 'node:assert/strict';
-import { transition } from '../src/card-state.js';
-import { createApp } from '../src/core.js';
+import { eq } from 'drizzle-orm';
+import { transition } from '../src/card-state.ts';
+import { openOrm } from '../src/db/client.ts';
+import { cards } from '../src/db/schema.ts';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
@@ -52,7 +55,7 @@ try {
   // 卡片剛好換了內容，或剛好結案：流程照存，那張卡不動
   before(WRITE, () => db.run("UPDATE card_flows SET snapshot = snapshot || ' ' WHERE card_seq = ?", seq)); assert.equal(said(await save(lead, [step('a', { name: 'two' })])), 'ok');
   assert.deepEqual([await applied(), (await lock(seq)).revision], [0, 1]);
-  before(WRITE, () => { const [sql, args] = transition(null, '已封存', null, { at: new Date().toISOString(), where: ['seq = ?', [seq]] }).update; return db.run(sql, ...args); }); assert.equal(said(await save(lead, [step('a', { name: 'three' })])), 'ok');
+  before(WRITE, () => db.batch([transition(openOrm(db), { seq }, '已封存', null, { at: new Date().toISOString(), where: eq(cards.seq, seq) }).update])); assert.equal(said(await save(lead, [step('a', { name: 'three' })])), 'ok');
   assert.deepEqual([await applied(), (await lock(seq)).revision], [0, 1]); void id;
   // 中間改過步驟的內容，就算後來改回來，也不會自己換上
   const other = await card(lead), start = (await lock(other.seq)).revision; assert.equal(said(await save(lead, [step('a', { name: 'three', notes: 'changed' })])), 'ok'); assert.equal(said(await save(lead, [step('a', { name: 'back' })])), 'ok');

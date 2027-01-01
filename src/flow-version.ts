@@ -36,7 +36,7 @@ import type { Flow, FlowDefinition, Step } from "./flow-types.ts";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   open: Pick<FlowStepOpen, "start" | "assertHumanLead">;
   load: FlowCardLoad["load"];

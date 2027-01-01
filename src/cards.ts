@@ -41,7 +41,7 @@ const MAX_REQUEST_ID = 128;
 
 type Scope = Partial<RequestScope>;
 type StoredFile = typeof files.$inferSelect;
-/** 每個部分各自要的東西，加起來就是 core.js 要給的 */
+/** 每個部分各自要的東西，加起來就是 core.ts 要給的 */
 type Needs<Part extends (deps: never) => unknown> = Parameters<Part>[0];
 type Given = Omit<
   Needs<typeof cardList> &

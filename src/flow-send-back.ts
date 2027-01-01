@@ -28,7 +28,7 @@ type Rejected = { id: string } & Partial<Pick<BackState, "back" | "backCount">>;
 
 interface Deps extends Pick<FlowStepOpen, "whoIds" | "leadsOf" | "notify"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   load: FlowCardLoad["load"];

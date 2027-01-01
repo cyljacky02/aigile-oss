@@ -1,7 +1,7 @@
 // 主人在網頁按「啟動」：選電腦和資料夾，留一筆等候中的啟動，那台電腦領走、在電腦上問過主人才開
 import { and, desc, eq, isNull, ne, notExists, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { toolDef } from "./agent-tools.js";
+import { toolDef } from "./agent-tools.ts";
 import {
   ApiError,
   type ApiEnv,
@@ -33,7 +33,7 @@ import type { Member } from "./people.ts";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   requireHuman(me: Person): void;

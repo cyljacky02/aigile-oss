@@ -221,7 +221,7 @@ export function flowRunQueue({
     card: Card,
     cardFlow: CardFlow,
     states: StepState[],
-    ctx: RequestScope,
+    ctx: Partial<RequestScope>,
     me: Person | null = null,
   ) {
     const { flow } = cardFlow;

@@ -26,7 +26,7 @@ const EXAMPLES = 2;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   nowIso(): string;
   getJson(key: string): Promise<unknown>;

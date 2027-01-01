@@ -34,7 +34,7 @@ import {
   legacyApprovalOwner,
   messageResponseItem,
   responseItem,
-} from "./response-items.js";
+} from "./response-items.ts";
 import type { reviews } from "./reviews.ts";
 import { isBrief, slimTeam } from "./slim.ts";
 
@@ -106,11 +106,11 @@ interface Deps {
   loadLeaders(): Promise<Record<string, string[] | undefined>>;
   adminIds(people: People, workspace: string): Set<string>;
   /** ?project= 時，人的角色換成在那個專案的，並拿掉沒加入的管理員 */
-  forProject<Member>(
-    items: Member[],
+  forProject<Item extends Identity>(
+    items: Item[],
     project: string | null,
     admins: Set<string>,
-  ): Member[];
+  ): Item[];
   /** 這次讀到的成員還是最新的，而且沒有別人正在改：結果可以留給下一個人 */
   isCurrent(ctx: RequestScope): boolean;
   access: MessageAccess;

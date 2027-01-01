@@ -4,14 +4,15 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   ne,
   notExists,
   or,
   sql,
 } from "drizzle-orm";
 import { ApiError, type Db, type Person, type Statement } from "./api.ts";
-import * as cardState from "./card-state.js";
-import type { Orm } from "./db/client.ts";
+import * as cardState from "./card-state.ts";
+import { asStatement, type Orm } from "./db/client.ts";
 import {
   app_settings,
   card_attachments,
@@ -30,10 +31,16 @@ export interface FlowLock {
 }
 const NOTE_LOG = "紀錄"; // card_log.via：卡上的人類紀錄
 /** 在專案裡拿下一個號。移走的卡用過的號不回收：pnomax:<專案> 記著用過的最大號 */
-const NEXT_NUMBER = `UPDATE cards SET proj_no = GREATEST(
-  (SELECT MAX(c.proj_no) FROM cards c WHERE c.project = cards.project),
-  (SELECT CAST(value AS BIGINT) FROM app_settings WHERE key = 'pnomax:' || cards.project), 0) + 1
-  WHERE uid = ? AND proj_no IS NULL`;
+const takeNumber = (orm: Orm, uid: string) =>
+  orm
+    .update(cards)
+    .set({
+      proj_no: sql`greatest(
+        (select max(c.proj_no) from cards c where c.project = ${cards.project}),
+        (select cast(value as bigint) from app_settings where key = 'pnomax:' || ${cards.project}),
+        0) + 1`,
+    })
+    .where(and(eq(cards.uid, uid), isNull(cards.proj_no)));
 
 export const notFound = () => new ApiError(404, "NOT_FOUND", "找不到這張卡片");
 export const conflict = (
@@ -44,7 +51,6 @@ export const viaOf = (me: Pick<Person, "kind">) =>
 
 interface Deps {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
   db: Db;
   nowIso(): string;
   workspaceOf(person: Person): string;
@@ -153,9 +159,8 @@ export function cardStore({
     me: Person,
     at: string,
   ) {
-    const [text, args] = cardState.edit(card, sets, at);
-    const { changes } = await db.run(text, ...args);
-    if (!changes) throw conflict();
+    const [changed] = await db.batch([cardState.edit(orm, card, sets, at)]);
+    if (!changed) throw conflict();
     await log(card, me, logs, at);
   }
   /** 刪掉卡上的人類紀錄和它們的附件 */
@@ -208,13 +213,13 @@ export function cardStore({
           },
         });
     }
-    await db.run(NEXT_NUMBER, uid);
+    await takeNumber(orm, uid);
   }
   /** 新增卡片、給專案卡號、套流程。silent：流程自己會通知 */
   async function add(row: NewCard & { uid: string }, flow: FlowLock | null) {
     await db.batch([
-      cardState.insert(row) as Statement,
-      [NEXT_NUMBER, [row.uid]],
+      cardState.insert(orm, row),
+      asStatement(takeNumber(orm, row.uid)),
       ...(flow ? [flow.statement] : []),
     ]);
     const [card] = await orm.select().from(cards).where(eq(cards.uid, row.uid));

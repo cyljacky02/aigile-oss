@@ -4,6 +4,9 @@ import { afterCommit } from "./request-transaction.ts";
 
 interface Info {
   workspace?: string;
+  /** 哪一則訊息、誰發的 */
+  messageId?: string;
+  authorId?: string;
   /** 通知的就是「停下來」，已經停的也要送 */
   forceStop?: boolean;
 }
@@ -11,7 +14,7 @@ interface Deps {
   live: LiveHub | null;
   background(work: () => Promise<unknown>): void;
   /** 被強制停止的 AI */
-  readStopped(): Promise<Map<string, { on: unknown }>>;
+  readStopped(): Promise<Map<string, { on: unknown } | null>>;
   wakeCloud(ids: string[], info: Info): Promise<unknown>;
 }
 

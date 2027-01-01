@@ -1,17 +1,18 @@
 // 訊息附件和技能包存在資料庫，切成 512 KB 一塊存放。
-import type { Db, Statement } from "./api.ts";
+import type { Statement } from "./api.ts";
+import type { Database } from "./guarded-writes.ts";
 
 const CHUNK = 512 * 1024;
 
 interface DbStorage {
   /** 同一種存放處，改用另一個（加了保護的）資料庫介面 */
-  forDatabase(db: Db): DbStorage;
+  forDatabase(db: Database): DbStorage;
   put(key: string, bytes: Uint8Array): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
 }
 
-export function dbStorage(db: Db): DbStorage {
+export function dbStorage(db: Database): DbStorage {
   return {
     forDatabase: dbStorage,
     async put(key, bytes) {

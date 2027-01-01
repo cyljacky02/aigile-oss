@@ -85,7 +85,7 @@ export interface CardTools {
   /** 現在誰正在做；沒有人認領是空的 */
   claimOf(seq: number): Promise<{ by: string; at: string } | null | undefined>;
 }
-/** core.js 的 createMessage；卡片動作用到的部分 */
+/** core.ts 的 createMessage；卡片動作用到的部分 */
 export type CreateMessage = (
   ctx: Scope,
   me: Person,

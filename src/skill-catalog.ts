@@ -18,7 +18,7 @@ import {
   skills,
 } from "./db/schema.ts";
 import type { DocStorage } from "./kb-index.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 import {
   encTarget,
   SHARED,
@@ -31,7 +31,7 @@ import {
   TEMPLATE_MARK,
   templateByName,
   templateMarkOf,
-} from "./skill-templates.js";
+} from "./skill-templates.ts";
 
 const OLD_ROLES = ["PO", "PG", "UX", "QA", "BA", "SM", "PM", "BU"]; // 以前固定這 8 種，舊資料要能存回
 export const LIVE = ["published", "pending"];

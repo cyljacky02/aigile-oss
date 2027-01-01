@@ -34,7 +34,7 @@ const EVERYONE = "launcher-pair:global";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   sha256(text: string): Promise<string>;
   requireAdmin(ctx: RequestScope, me: Person, what: string): Promise<void>;
 }

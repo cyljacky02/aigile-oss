@@ -37,7 +37,7 @@ const MAX_LOG = 500;
 
 interface Deps extends Pick<CardPeople, "peopleMap" | "roleNamesIn"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   load: FlowCardLoad["load"];
   readLock: FlowCardLoad["readLock"];

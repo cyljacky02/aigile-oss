@@ -567,6 +567,7 @@ export function memberMatrix({
         ),
         ...returned.flatMap((card) =>
           returnCard(
+            orm,
             card,
             me,
             at,

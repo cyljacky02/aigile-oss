@@ -1,6 +1,6 @@
 // 接入說明：貼給 AI、或 AI 自己讀的完整設定。這裡只負責寫字，不讀資料庫；要的資料由 onboarding-facts.ts 讀。
-// 照「什麼時候用到」排六節。有工作記憶的出「重新接上」，沒有的出「初次接入」；待命那一節每個工具不同，寫在 agent-tools.js
-import { toolDef } from "./agent-tools.js";
+// 照「什麼時候用到」排六節。有工作記憶的出「重新接上」，沒有的出「初次接入」；待命那一節每個工具不同，寫在 agent-tools.ts
+import { toolDef } from "./agent-tools.ts";
 import { NEVER_GRANT } from "./ai-grants.ts";
 import type { Person } from "./api.ts";
 import type { Repository } from "./project-repositories.ts";

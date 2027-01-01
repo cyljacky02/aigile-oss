@@ -1,6 +1,6 @@
 // 還原鎖（restore-write-guard.ts）和次工作區保護（node/workspace-write.ts）共用：讓每一種寫入都經過同一個 batch。
 // 用 RETURNING 拿回資料的寫入走的是 get／all，看 SQL 就認得出來，呼叫的地方不用另外處理。
-import type { Db, Statement } from "./api.ts";
+import type { Statement } from "./api.ts";
 
 type Sql = Statement[0];
 /** pg 原本的結果裡用到的部分 */
@@ -22,8 +22,14 @@ export type Batch = <Result = number>(
   statements: Statement[],
   options?: BatchOptions,
 ) => Promise<Result[]>;
+/** 直接寫 SQL 文字：參數用 ?，陣列直接傳（= ANY(?)）。只有這一層和測試用，功能都用 Drizzle */
+export interface TextDatabase {
+  get<Row>(sql: string, ...args: unknown[]): Promise<Row | null>;
+  all<Row>(sql: string, ...args: unknown[]): Promise<Row[]>;
+  run(sql: Sql, ...args: unknown[]): Promise<{ changes: number }>;
+}
 /** 資料庫介面的全部；一般的模組只用 api.ts 的 Db */
-export interface Database extends Omit<Db, "batch"> {
+export interface Database extends TextDatabase {
   batch: Batch;
   /** Drizzle 用 */
   query(config: Sql, values?: unknown[]): Promise<QueryResult>;

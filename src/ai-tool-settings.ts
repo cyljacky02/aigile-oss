@@ -9,7 +9,7 @@ import {
   type ReadJson,
   type RequestScope,
 } from "./api.ts";
-import { DEFAULT_TOOL, toolKeys, toolLabel } from "./agent-tools.js";
+import { DEFAULT_TOOL, toolKeys, toolLabel } from "./agent-tools.ts";
 
 export const toolOf = (value: unknown): string | null =>
   toolKeys().find((key: string) => key === value) ?? null;

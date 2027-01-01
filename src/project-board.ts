@@ -1,6 +1,6 @@
 // 專案的看板欄位。欄位只管顯示；流程看的是卡片狀態（類別），一個類別可以有好幾欄。
 // The source feature is from cyljacky02/aigile-oss v1.1.0, MIT.
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import {
   ApiError,
@@ -12,7 +12,7 @@ import {
   type Statement,
   type Viewer,
 } from "./api.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import { anyOf, asStatement, type Orm } from "./db/client.ts";
 import {
   cards,
@@ -138,7 +138,6 @@ const conflict = () =>
 
 interface Deps {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
   db: Db;
   readJson: ReadJson;
   nowIso(): string;
@@ -334,7 +333,7 @@ export function projectBoard({
         throw new ApiError(409, "STATUS_NOT_EMPTY", "請先移走此欄位的卡片");
       await startEdit(project);
       if (moving.length && target)
-        await moveCards(target.id, ["seq = ANY(?)", [moving]], true);
+        await moveCards(target.id, anyOf(cards.seq, moving), true);
       await orm.delete(statuses).where(isColumn(project, old.id));
       return c.json({
         ...(await finishEdit(c, project, `移除看板欄位「${old.name}」`)),
@@ -345,13 +344,13 @@ export function projectBoard({
   /** keepOrder：順序照舊；不然放到那一欄最上面 */
   async function moveCards(
     column: number,
-    where: Statement,
+    where: SQL | undefined,
     keepOrder: boolean,
   ) {
-    const [text, args] = cardState.moveColumn(column, nowIso(), where, {
-      keepOrder,
-    });
-    return (await db.run(text, ...args)).changes;
+    const [moved] = await db.batch([
+      cardState.moveColumn(orm, column, nowIso(), where, { keepOrder }),
+    ]);
+    return moved;
   }
 
   // ---------- 卡片用 ----------
@@ -404,7 +403,7 @@ export function projectBoard({
       throw invalid("只能選擇同專案、同類別的看板欄位");
     const moved = await moveCards(
       column.id,
-      ["seq = ? AND version = ?", [card.seq, card.version]],
+      and(eq(cards.seq, card.seq), eq(cards.version, card.version)),
       columnFor(card, columns) === column,
     );
     if (!moved) throw conflict();

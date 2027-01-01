@@ -41,7 +41,7 @@ const MAX_GENERATION = 100;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   requireLauncher: LauncherDevices["requireLauncher"];
   /** AI 的接入設定；current 是電腦上現有的 Token，還能用就沿用 */

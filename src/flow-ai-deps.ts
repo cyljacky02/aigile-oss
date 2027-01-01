@@ -1,4 +1,4 @@
-// 跟 AI 討論流程要用的相依項目，core.js 給
+// 跟 AI 討論流程要用的相依項目，core.ts 給
 import type { Person, Statement, Viewer } from "./api.ts";
 import type { ToolCall } from "./flow-ai-reply.ts";
 import type { SessionDeps } from "./flow-ai-session.ts";

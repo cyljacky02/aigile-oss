@@ -51,7 +51,7 @@ import type { Step } from "./flow-types.ts";
 
 interface Deps extends Pick<CardPeople, "projectsOf" | "roIn"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   peopleMap(ctx: Scope): Promise<People>;

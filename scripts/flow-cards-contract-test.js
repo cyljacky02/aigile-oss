@@ -8,7 +8,7 @@
 // 母卡一起結案（card-parents）、外面觸發（flow-trigger）、收掉過期的通知（flow-ask-clear）。
 // 用法：node scripts/flow-cards-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 

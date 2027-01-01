@@ -12,7 +12,7 @@ import type { CardNumbers } from "./card-numbers.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 import { mustChangeKey } from "./new-people.ts";
-import { ROLES, SETTING_FIELDS } from "./roles.js";
+import { ROLES, SETTING_FIELDS } from "./roles.ts";
 import { UPDATE_REPO } from "./update.ts";
 
 /** 不用登入的 */

@@ -22,7 +22,7 @@ type Definitions = Record<string, FlowDefinition>;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   /** 壞掉的當沒設定 */
   getJson(key: string): Promise<unknown>;

@@ -1,5 +1,5 @@
 // POST /api/messages：成員發訊息。帶 cardId 時掛到卡片，[接單]／[進度] 順便認領、開工
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   ApiError,
@@ -9,11 +9,10 @@ import {
   type Person,
   type ReadJson,
   type RequestScope,
-  type Statement,
   type Viewer,
 } from "./api.ts";
 import type { cardLinks } from "./card-links.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import { viaOf } from "./card-store.ts";
 import { CLAIM_LOG, claimsOf } from "./card-team.ts";
 import { DECISION, isClosed, NOTE, type Card } from "./card-view.ts";
@@ -33,7 +32,6 @@ const NOT_STARTED = ["待整理", "待處理"];
 type Body = Record<string, unknown>;
 interface Deps {
   orm: Orm;
-  /** 只給 card-state.js 組好的 SQL 用：卡片狀態的寫入都從那裡來 */
   db: Db;
   readJson: ReadJson;
   nowIso(): string;
@@ -178,6 +176,7 @@ export function messagePosts({
     )
       return false;
     const { update, log: entry } = cardState.transition(
+      orm,
       card,
       "進行中",
       {
@@ -187,10 +186,10 @@ export function messagePosts({
       },
       {
         at: nowIso(),
-        where: ["seq = ? AND status IN ('待整理', '待處理')", [card.seq]],
+        where: and(eq(cards.seq, card.seq), inArray(cards.status, NOT_STARTED)),
       },
     );
-    await db.batch([update, entry] as Statement[]);
+    await db.batch([update, entry]);
     invalidateTeam();
     return true;
   }

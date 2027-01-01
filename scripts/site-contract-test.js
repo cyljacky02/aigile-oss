@@ -1,7 +1,7 @@
 // 這個站的基本資訊（健康狀態、角色、意見回報、版本紀錄、流程圖、網頁標題），和推給畫面的即時通知、叫醒 AI 的門鈴：誰收得到、什麼時候送。
 // 用法：node scripts/site-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';

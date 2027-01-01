@@ -6,12 +6,10 @@ import {
   invalid,
   type ApiEnv,
   type ByProject,
-  type Db,
   type People,
   type Person,
   type ReadJson,
   type RequestScope,
-  type Statement,
   type Viewer,
 } from "./api.ts";
 import { anyOf, type Orm } from "./db/client.ts";
@@ -23,6 +21,7 @@ import {
   human_intro_suggestions as suggestions,
   messages,
   notifications,
+  project_events,
 } from "./db/schema.ts";
 
 /** 不分專案的欄位；responsibility 是各專案自己的分工 */
@@ -34,8 +33,6 @@ type Roles = Record<string, ByProject<string> | undefined>;
 
 interface Deps {
   orm: Orm;
-  /** 只給 projEvent 用，它還是 SQL 文字 */
-  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   nowIso(): string;
@@ -47,12 +44,6 @@ interface Deps {
   loadLeaders(force: true): Promise<ByProject<string[]>>;
   loadProjectRoles(force: true): Promise<Roles>;
   readRole(value: unknown): string;
-  projEvent(
-    project: string,
-    actor: string,
-    text: string,
-    at: string,
-  ): Statement;
   invalidatePeople(): void;
 }
 
@@ -77,7 +68,6 @@ function readEdit(edit: unknown, projects: string[]) {
 
 export function memberIntros({
   orm,
-  db,
   readJson,
   randId,
   nowIso,
@@ -89,7 +79,6 @@ export function memberIntros({
   loadLeaders,
   loadProjectRoles,
   readRole,
-  projEvent,
   invalidatePeople,
 }: Deps) {
   const forbidden = (message: string) =>
@@ -380,13 +369,12 @@ export function memberIntros({
             "CONFLICT",
             "Project roles changed. Reopen and retry.",
           );
-        const [event, args] = projEvent(
-          project,
-          me.id,
-          `${me.name} 更新 ${target.name} 的專案角色：${role}`,
+        await orm.insert(project_events).values({
+          project_id: project,
           at,
-        );
-        await db.run(event, ...args);
+          actor_id: me.id,
+          text: `${me.name} 更新 ${target.name} 的專案角色：${role}`,
+        });
       }
       await saveField(target.id, edit, me.id, at);
       if (!self) {

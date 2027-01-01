@@ -68,7 +68,7 @@ interface Deps extends Pick<
   "peopleMap" | "projectsOf" | "isManager"
 > {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   nowIso(): string;
@@ -182,10 +182,10 @@ export function projectApprovalRules({
     return waivers;
   }
   /** 同一個請求只讀一次 */
-  const loaded = new WeakMap<RequestScope, Map<string, Waivers>>();
+  const loaded = new WeakMap<Partial<RequestScope>, Map<string, Waivers>>();
   function protectedActionWaivers(
     project: string,
-    ctx?: RequestScope | null,
+    ctx?: Partial<RequestScope> | null,
   ): Waivers {
     if (!ctx) return loadWaivers(project);
     const cache = loaded.get(ctx) ?? new Map<string, Waivers>();

@@ -12,7 +12,7 @@ import {
 type Project = typeof projects.$inferSelect;
 type Message = Pick<
   typeof messages.$inferSelect,
-  "id" | "project" | "workspace_id"
+  "id" | "project" | "workspace_id" | "created_at"
 >;
 /** 即時通道 */
 export interface LiveHub {

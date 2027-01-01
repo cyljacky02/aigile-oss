@@ -2,7 +2,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { ApiError, invalid, type ApiEnv, type Db, type Person } from "./api.ts";
-import { dbAncestors } from "./card-db.js";
+import { dbAncestors } from "./card-db.ts";
 import type { CloseSelection } from "./card-status.ts";
 import type { FlowLock } from "./card-store.ts";
 import type { Card } from "./card-view.ts";
@@ -347,7 +347,7 @@ export function flowControl({
       const at = nowIso();
       const parents: Awaited<ReturnType<typeof dbAncestors>> =
         touchesDb && !before.touches_db
-          ? await dbAncestors(db, card, cardKey(card), me.id, at)
+          ? await dbAncestors(orm, card, cardKey(card), me.id, at)
           : { seqs: [], stmts: [] };
       const text = `卡片大小：${size === "major" ? "大改" : "小改"}、${touchesDb ? "有動資料庫" : "沒動資料庫"}${reason ? `：${reason}` : ""}`;
       await db.batch([

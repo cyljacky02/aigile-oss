@@ -37,7 +37,7 @@ import type {
   ReleaseBatches,
   Scope,
 } from "./flow-loaded-types.ts";
-import { flowProtect } from "./flow-protect.ts";
+import { type ESCALATION_CHOICES, flowProtect } from "./flow-protect.ts";
 import { flowQuestionConfirm } from "./flow-question-confirm.ts";
 import { flowQuestionEntry } from "./flow-question-entry.ts";
 import { flowQuestionNotices } from "./flow-question-notices.ts";
@@ -128,7 +128,7 @@ interface Deps extends Omit<CardPeople, "projectsOf"> {
       card: Card,
       step: NewStep,
       me: Person,
-      choice: string,
+      choice: (typeof ESCALATION_CHOICES)[number],
       reason: string,
     ): Promise<unknown>;
   };

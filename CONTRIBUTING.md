@@ -45,10 +45,10 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 
 ## 後端程式
 
-API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`；少數不是 API 的檔案還是 JavaScript。做法和原因見[後端架構](docs/backend-architecture.md)。
+API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`。做法和原因見[後端架構](docs/backend-architecture.md)。
 
-- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core.js` 用 `api.route('/', …)` 掛上。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。
-- 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.js` 的 `openRoutes` 和 `scripts/gate-contract-test.js`。
+- 新的 API 用 TypeScript、Hono 和 Drizzle 寫，照 `src/project-templates.ts`：一個檔案一個功能，匯出一個接收相依項目的函式，回傳 `new Hono<ApiEnv>()`，在 `core-*.ts` 接好相依項目，再加進 `core.ts` 的 API 清單（先註冊的優先）。模組還有功能要給別處用時，回傳 `{ routes, … }`（見 `src/push.ts`）。
+- 登入、工作區、專案隔離、還原鎖都由 `src/gate.ts` 處理。模組只做自己的權限（例如 `requireAdmin`），不要自己解析 Token。預設都要登入；不用登入的 API 列在模組匯出的 `OPEN_…_ROUTES`，並加進 `core.ts` 的 `OPEN_ROUTES` 和 `scripts/gate-contract-test.js`。
 - 回傳資料一律用 `c.json()`。`src/gate.ts` 會在裡面拿掉其他成員所屬、但看的人不在的專案，並在 AI 讀取時標示人寫的內容；自己 `new Response(JSON.stringify(…))` 會跳過。這不是權限檢查，查詢本身仍要只取看得到的資料。
 - 失敗就 `throw new ApiError(狀態, 代碼, 中文訊息)`。模組不要設 `onError`，也不要用 `app.all`：前者會讓失敗的寫入被當成成功；後者可能在 `src/gate.ts` 檢查另一支 API 的權限後執行，沒有其他路徑對得上時則回 404。
 - 查詢參數用 `api.ts` 的 `queryOf(c)` 讀，不用 `c.req.query()`，兩者對壞掉的 % 編碼結果不同。
@@ -56,7 +56,7 @@ API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`；
 - 路徑先註冊的優先，固定路徑（`/api/files/audit`）要寫在參數路徑（`/api/files/:id`）前面。
 - `src/*.ts` 只用 Web 標準 API（沒有放 Node 的型別）。要用檔案系統、連線、資料庫驅動的放 `src/node/`，由 `server-main.js` 載入後傳給 `createApp`；功能的程式不能 import `src/node/` 或 `node:` 模組，lint 會擋。唯一的例外是 `AsyncLocalStorage`（`src/async-hooks.d.ts`），只給交易和還原鎖用。
 - 型別語法要能直接去掉（不用 `enum`、建構子參數屬性），import 要寫副檔名。
-- 還在用 SQL 文字的模組：資料列的型別用 `api.ts` 的 `Row<"表名", "欄位" | …>`，`LEFT JOIN` 過來的欄位加 `Joined<…>`。它不檢查 SQL 有沒有選這些欄位。
+- `core-*.ts` 只接模組，不寫規則。可以把 `shared` 整份傳進去，但各模組意思不同的（`loadProjects`、`cardKey`、`isAdmin`、`access`）一定要寫出來。
 - `npm run server:check` 檢查型別、lint 和格式，也會找出 `src/*.js` 裡沒定義的名稱。
 
 ## 查詢：Drizzle
@@ -72,7 +72,9 @@ API 都是 TypeScript＋Hono＋Drizzle，用到 Node 的檔案在 `src/node/`；
 - 複雜到 Drizzle 寫不清楚的，用 `` sql`…` `` 加測試。算出來的數字要 `.mapWith(Number)`。
 - 升級 Drizzle：`drizzle-orm` 和 `drizzle-kit` 一起換成同一版，跑 `npm run db:schema` 看 `schema.sql` 有沒有變，再跑全部測試。
 
-## 還沒搬的模組：SQL 文字
+## 交易和 SQL 文字
+
+功能都用 Drizzle，只收 `orm` 和 `db.batch`。下面 `?` 參數的寫法只剩測試和資料庫那一層會用到；交易的規則每個模組都要遵守。
 
 - 直接寫 PostgreSQL，要能在 17 以上跑。參數一律用 `?`，不要把值拼進字串。轉接層（`src/node/db-pg.ts`）只把 `?` 編號，其他原樣送出；因此 jsonb 的 `?` 運算子要改用 `jsonb_exists()`。
 - 一串值用一個參數：`id = ANY(?)`、`id <> ALL(?)`，直接傳陣列。一次插入很多列用 `FROM json_array_elements(?::json)`，傳 JSON 文字。

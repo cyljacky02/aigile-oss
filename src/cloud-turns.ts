@@ -11,7 +11,8 @@ import {
   type CloudQueue,
   type Run,
 } from "./cloud-queue.ts";
-import { callTool, cloudToolDefs, type PlatformApi } from "./cloud-tools.ts";
+import { callTool, cloudToolDefs } from "./cloud-tools.ts";
+import type { PlatformApi } from "./mcp-tool.ts";
 import { cloud_agents, cloud_runs, model_connections } from "./db/schema.ts";
 import type { MasterKey } from "./master-key.ts";
 import { ModelError, type ModelClient } from "./model-client.ts";

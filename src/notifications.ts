@@ -47,7 +47,7 @@ import {
 import type { forceStop } from "./force-stop.ts";
 import type { MessageAccess } from "./message-access.ts";
 import { askOf, byPlatform, needsWake } from "./message-rules.ts";
-import { legacyApprovalOwner, messageResponseItem } from "./response-items.js";
+import { legacyApprovalOwner, messageResponseItem } from "./response-items.ts";
 
 const MAX_ACK = 100;
 const WAKE_BATCH = 200;

@@ -26,11 +26,15 @@ interface Checked {
   /** 查不到：畫面寫「查不到」，不寫「已經是最新版」 */
   failed: boolean;
 }
+export interface UpdateConfig {
+  updateCheck?: unknown;
+  updateFetch?: typeof fetch;
+}
 interface Deps {
   orm: Orm;
   requireAdmin(ctx: RequestScope, me: Person, what: string): Promise<void>;
   requireHuman(me: Person): void;
-  config: { updateCheck?: unknown; updateFetch?: typeof fetch };
+  config: UpdateConfig;
 }
 
 /** 候選版（2.1.0-rc.1）看到同號的正式版（2.1.0）也算有新版 */

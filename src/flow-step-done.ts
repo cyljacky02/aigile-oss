@@ -62,7 +62,7 @@ const OPERATIONS: Record<string, string> = {
 };
 interface Deps extends Pick<CardPeople, "roleNamesIn" | "isManager"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   open: Pick<FlowStepOpen, "readBody" | "cardOf" | "assertWritable">;
   load: FlowCardLoad["load"];

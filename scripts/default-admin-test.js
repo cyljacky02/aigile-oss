@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 const databases = [];
@@ -111,6 +111,11 @@ try {
   assert.equal(r.body.setup, false);
   assert.equal(r.body.defaultCredentials, true);
   assert.equal((await login(F.call, 'admin', 'admin')).status, 200);
+  // 其他不用登入的 API 也一樣：沒有管理員之前不能先有人註冊
+  const G = await mk('failed-join.db', { defaultAdmin: '1', openJoin: '1' }), { query: plain } = G.db;
+  G.db.query = (config, values) => (config.text.startsWith('insert into "credentials"') ? Promise.reject(new Error('disk full')) : plain(config, values));
+  for (const [path, method, body] of [['/api/group'], ['/api/join', 'POST', { name: '搶先', role: '' }]]) { r = await G.call(null, path, method, body); assert.deepEqual([r.status, r.body.error?.code], [503, 'ADMIN_SETUP_FAILED'], path); }
+  assert.equal((await G.db.get("SELECT COUNT(*) AS n FROM participants WHERE kind = 'human'")).n, 0);
 
   // 6. 已經有人類的站不建
   const D = await mk('d.db', { openJoin: '1' });

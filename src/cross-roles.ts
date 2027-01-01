@@ -1,6 +1,6 @@
 // 跨專案角色：固定屬於所有專案的人，由管理員在「成員與權限」開關
 import { and, eq, ne, sql } from "drizzle-orm";
-import type { Person } from "./api.ts";
+import type { People, Person } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings, participants, workspace_members } from "./db/schema.ts";
@@ -11,6 +11,7 @@ import {
   parseList,
   readSetting,
 } from "./permission-lists.ts";
+import { workspaceOf } from "./workspace-admins.ts";
 
 const KEY = "cross_roles";
 interface Saved {
@@ -100,15 +101,34 @@ export function crossRoles({
       );
     return rows.map(({ id }) => id);
   }
+  /** cross：還沒存的名單；沒有就用目前的 */
+  const has = ({ id, status, kind }: Person, cross = list.now()) =>
+    status === "active" &&
+    kind !== "system" &&
+    cross.add.has(id) &&
+    !cross.remove.has(id);
+  const isHere = (person: Person, workspace: string) =>
+    workspaceOf(person) === workspace && !person.workspace_removed_at;
+  /** 這個人在工作區裡有沒有跨專案角色 */
+  async function membersIn(workspace: string) {
+    await list.load();
+    if (workspace === "default")
+      return (person: Person) => isHere(person, workspace) && has(person);
+    const ids = new Set(await idsIn(workspace));
+    return ({ id }: Person) => ids.has(id);
+  }
   return {
     load: list.load,
     idsIn,
+    membersIn,
+    /** 同 idsIn，預設工作區從成員表找；名單要先載入 */
+    idsAmong: async (people: People, workspace: string) =>
+      workspace === "default"
+        ? [...people.values()]
+            .filter((person) => has(person) && isHere(person, workspace))
+            .map(({ id }) => id)
+        : idsIn(workspace),
     forget: list.forget,
-    /** cross：還沒存的名單；沒有就用目前的 */
-    has: ({ id, status, kind }: Person, cross = list.now()) =>
-      status === "active" &&
-      kind !== "system" &&
-      cross.add.has(id) &&
-      !cross.remove.has(id),
+    has,
   };
 }

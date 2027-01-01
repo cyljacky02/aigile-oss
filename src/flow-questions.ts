@@ -43,7 +43,7 @@ export const assertHuman = (me: Person) => {
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   open: Pick<

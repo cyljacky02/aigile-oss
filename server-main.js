@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './src/core.js';
+import { createApp } from './src/core.ts';
 import { nodeModelFetch } from './src/node/cloud-fetch.ts'; // 雲端 AI：連線那一層擋雲端 metadata 位址
 import { connectPg, describeUrl, openPgDb, pgTarget } from './src/node/db-pg.ts';
 import { createLdapsDirectory } from './src/node/directory-ldaps.ts';

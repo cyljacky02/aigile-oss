@@ -28,7 +28,6 @@ import {
   type ApiEnv,
   type ReadJson,
   type RequestScope,
-  type Row,
   type Statement,
   type Viewer,
 } from "./api.ts";
@@ -48,7 +47,7 @@ import type { RecoveryPolicy } from "./recovery-policy.ts";
 const PURGE_LIMIT = 50; // 排程每次最多清幾則
 const CLEARS_LIMIT = 50;
 
-type Message = Row<"messages">;
+type Message = typeof messages.$inferSelect;
 interface Permissions {
   canDelete: boolean;
   canRestore: boolean;
@@ -67,7 +66,7 @@ interface Deps {
     ctx: RequestScope,
     me: Viewer,
     project: string,
-  ): Promise<Row<"projects">>;
+  ): Promise<typeof projects.$inferSelect>;
   canSeeMessage(me: Viewer, message: Message): Promise<boolean>;
   serializeMessage(ctx: RequestScope, message: Message): Promise<object>;
   workspaceOf(me: Viewer): string;

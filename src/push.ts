@@ -76,14 +76,15 @@ interface VapidKeys {
   subject: string;
 }
 
+export interface PushConfig {
+  vapidPublicKey?: string;
+  vapidPrivateKey?: string;
+  vapidSubject?: string;
+  pushFetch?: typeof fetch; // 測試換成假的推播服務
+}
 interface Deps {
   orm: Orm;
-  config: {
-    vapidPublicKey?: string;
-    vapidPrivateKey?: string;
-    vapidSubject?: string;
-    pushFetch?: typeof fetch; // 測試換成假的推播服務
-  };
+  config: PushConfig;
   readJson: ReadJson;
   requireHuman(me: Viewer): void;
   randId(prefix: string): string;
@@ -298,3 +299,26 @@ export function push({
   }
   return { routes, notify };
 }
+
+interface AskedDeps {
+  /** push() 做好之後才有 */
+  notify: ReturnType<typeof push>["notify"];
+  background(work: () => Promise<unknown>): void;
+  find(project: string): { name: string } | undefined;
+}
+type Asked = Omit<
+  Parameters<typeof pushContent>[0],
+  "projectName" | "projectPath"
+> & { ids: string[]; project: string | null };
+/** 要人回覆的訊息，推播到他開了通知的裝置。背景送，不擋回應 */
+export const pushAsked =
+  ({ notify, background, find }: AskedDeps) =>
+  ({ ids, project, ...message }: Asked) => {
+    if (!ids.length) return;
+    const content = pushContent({
+      ...message,
+      projectName: (project && find(project)?.name) || "",
+      projectPath: project ? `/p/${encodeURIComponent(project)}` : "/cross",
+    });
+    background(() => outsideTransaction(() => notify(ids, content)));
+  };

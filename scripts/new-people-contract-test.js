@@ -2,7 +2,8 @@
 // 用法：node scripts/new-people-contract-test.js
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { createApp, tokenKey } from '../src/core.js';
+import { createApp } from '../src/core.ts';
+import { tokenKey } from '../src/tokens.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 

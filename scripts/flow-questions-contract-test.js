@@ -5,7 +5,7 @@
 // AI 的工具（flow-v2）。
 // 用法：node scripts/flow-questions-contract-test.js
 import assert from 'node:assert/strict';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 

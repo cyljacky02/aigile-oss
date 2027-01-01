@@ -1,6 +1,7 @@
 // 雲端 AI 能用的平台工具：跟一般 AI 的 MCP 工具一樣，只是沒有寫程式相關的
 import type { Person } from "./api.ts";
-import { MCP_TOOLS, mcpDispatch } from "./mcp.js";
+import { MCP_TOOLS, mcpDispatch } from "./mcp.ts";
+import type { PlatformApi, Schema } from "./mcp-tool.ts";
 import type { ToolDefinition } from "./model-formats.ts";
 
 const ALLOWED = [
@@ -21,21 +22,6 @@ const ALLOWED = [
 ];
 const MAX_DESCRIPTION = 600;
 const MAX_FIELD_DESCRIPTION = 300;
-
-/** 用這隻 AI 的身分呼叫平台的 API */
-export type PlatformApi = (
-  method: string,
-  path: string,
-  body?: unknown,
-) => Promise<{ status: number; body: unknown }>;
-interface Schema {
-  type?: string | string[];
-  description?: string;
-  enum?: unknown[];
-  properties?: Record<string, Schema>;
-  items?: Schema;
-  required?: string[];
-}
 
 /** 只留每一家都收的欄位，例如 Gemini 不收 additionalProperties、pattern */
 function plainSchema(schema: Schema | undefined): Schema {
@@ -67,7 +53,7 @@ export const cloudToolDefs = (): ToolDefinition[] =>
     ({ name, description, inputSchema }) => ({
       name,
       description: String(description).slice(0, MAX_DESCRIPTION),
-      schema: plainSchema(inputSchema as Schema),
+      schema: plainSchema(inputSchema),
     }),
   );
 
@@ -78,7 +64,7 @@ export async function callTool(
 ) {
   if (!ALLOWED.includes(name as string))
     return { text: `沒有這個工具：${name}`, isError: true };
-  const reply = (await mcpDispatch(
+  const reply = await mcpDispatch(
     {
       jsonrpc: "2.0",
       id: 1,
@@ -86,13 +72,11 @@ export async function callTool(
       params: { name, arguments: args || {} },
     },
     scope,
-  )) as {
-    result?: { content?: { text?: string }[]; isError?: boolean };
-    error?: { message?: string };
-  } | null;
-  const { result, error } = reply ?? {};
+  );
   return {
-    text: String(result?.content?.[0]?.text ?? error?.message ?? ""),
-    isError: !!(error || result?.isError),
+    text: String(
+      reply?.result?.content?.[0]?.text ?? reply?.error?.message ?? "",
+    ),
+    isError: !!(reply?.error || reply?.result?.isError),
   };
 }

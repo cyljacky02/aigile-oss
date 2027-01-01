@@ -25,7 +25,7 @@ interface Deps {
   /** needed：剛加入、可能還不在快取的成員 */
   peopleMap(ctx: Scope, needed?: string[]): Promise<People>;
   /** 成員在畫面上的樣子 */
-  identity(person: Person | undefined, people: People): object;
+  identity(person: Person, people: People): object;
   /** 請示的同意進度：訊息 id → 已同意幾位、還差誰 */
   approvalsFor(ctx: Scope, rows: Message[]): Promise<Map<string, object[]>>;
 }
@@ -196,7 +196,7 @@ export function messageViews({ orm, peopleMap, identity, approvalsFor }: Deps) {
       return {
         messageId: id,
         sequence: row.seq,
-        author: identity(people.get(row.author_id), people),
+        author: identity(people.get(row.author_id)!, people),
         ...(byPlatform(row) ? { byPlatform: true } : {}),
         text: row.text,
         ...(row.deleted_at

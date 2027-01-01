@@ -42,7 +42,7 @@ const YOU_MAY_WAIT = "你不用動";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
   cardKey(card: Card): string;
   open: FlowStepOpen;

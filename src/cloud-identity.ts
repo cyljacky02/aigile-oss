@@ -1,6 +1,6 @@
 // 雲端 AI 用自己的身分呼叫平台的 API，權限和流量限制都跟一般 AI 一樣。它的 Token 只有伺服器用，加密存著
 import { eq } from "drizzle-orm";
-import type { PlatformApi } from "./cloud-tools.ts";
+import type { PlatformApi } from "./mcp-tool.ts";
 import type { Orm } from "./db/client.ts";
 import { cloud_agents, participants } from "./db/schema.ts";
 import type { MasterKey } from "./master-key.ts";
@@ -12,7 +12,7 @@ export interface IdentityDeps {
   /** 存進資料庫的樣子 */
   tokenKey(token: string): Promise<string>;
   invalidatePeople(): void;
-  /** core.js 處理一個請求 */
+  /** core.ts 處理一個請求 */
   inner(req: Request, base: string): Promise<Response>;
   /** 排程叫的沒有請求，用設定的網址 */
   publicBase?: string;

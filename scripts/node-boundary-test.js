@@ -25,8 +25,8 @@ const wrong = {
   'import { AsyncLocalStorage } from "node:async_hooks";\nexport const store = new AsyncLocalStorage();\n': 'no-restricted-imports',
 };
 for (const [code, rule] of Object.entries(wrong))
-  for (const file of ['src/devices.ts', 'src/db/client.ts', 'src/core.js'])
-    if (!(file.endsWith('.js') && code.includes('type '))) assert.deepEqual(await refused(file, code.replace('./node', file.includes('/db/') ? '../node' : './node')), [rule], `${file} 要擋：${code}`);
+  for (const file of ['src/devices.ts', 'src/db/client.ts', 'src/core.ts'])
+    assert.deepEqual(await refused(file, code.replace('./node', file.includes('/db/') ? '../node' : './node')), [rule], `${file} 要擋：${code}`);
 
 const right = 'import { AsyncLocalStorage } from "node:async_hooks";\nexport const store = new AsyncLocalStorage();\n';
 const files = 'import { readFileSync } from "node:fs";\nexport const read = readFileSync;\n';

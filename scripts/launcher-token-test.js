@@ -2,7 +2,7 @@
 // 用法：node scripts/launcher-token-test.js
 import assert from 'node:assert/strict';
 import { contractKit } from './contract-kit.mjs';
-import { tokenKey } from '../src/core.js';
+import { tokenKey } from '../src/tokens.ts';
 import { openOrm } from '../src/db/client.ts';
 import { onboardingInstructions } from '../src/onboarding-facts.ts';
 

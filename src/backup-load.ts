@@ -26,7 +26,7 @@ import {
   isLocalSetting,
   type ExportTable,
 } from "./backup-tables.ts";
-import * as cardState from "./card-state.js";
+import * as cardState from "./card-state.ts";
 import { asRawStatement, asStatement, type Orm } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
 import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
@@ -240,9 +240,7 @@ export function backupLoad({
   /** 用 SQL 文字：表和欄位看備份裡有什麼，值照備份的原樣存，JSON 欄位不能再編碼一次 */
   function insertRow(name: ExportTable, row: Row): Statement {
     if (name === "cards")
-      return cardState.insert(row, {
-        tail: " ON CONFLICT DO NOTHING",
-      }) as Statement;
+      return cardState.insert(orm, row, { skipExisting: true });
     const list = (items: unknown[]) => sql.join(items as never[], sql`, `);
     const columns = Object.keys(row).map((column) => sql.identifier(column));
     const values = Object.values(row).map((value) => sql.param(value));

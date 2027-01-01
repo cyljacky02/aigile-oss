@@ -4,7 +4,7 @@ import type { Orm } from "./db/client.ts";
 import type { TextContext } from "./flow-mentions.ts";
 import { flowSkillCatalog } from "./flow-skills.ts";
 import type { FlowPeople } from "./flow-types.ts";
-import { ROLES } from "./roles.js";
+import { ROLES } from "./roles.ts";
 
 export interface RoleDefinition {
   key: string;

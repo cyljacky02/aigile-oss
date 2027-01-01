@@ -17,7 +17,7 @@ import {
   notifications,
   workspace_members,
 } from "./db/schema.ts";
-import { parseMentions } from "./mentions.js";
+import { parseMentions } from "./mentions.ts";
 import type { MessageAccess } from "./message-access.ts";
 import { isAnnouncement, needsWake, stateOf } from "./message-rules.ts";
 import type { Message, MessageView, messageViews } from "./message-view.ts";
@@ -28,7 +28,7 @@ import {
   typoWarnings,
 } from "./post-format.ts";
 import { optionWarnings } from "./questions.ts";
-import { handoffWarning, wakeHintWarnings } from "./wake-hint.js";
+import { handoffWarning, wakeHintWarnings } from "./wake-hint.ts";
 
 export const MAX_TEXT = 2000;
 const MAX_REQUEST_ID = 128;
@@ -62,7 +62,7 @@ export interface Sent {
 interface Deps {
   orm: Orm;
   /** 訊息、收件人、通知要一起存；平台代發的不一定在請求的交易裡 */
-  db: Pick<Db, "batch">;
+  db: Db;
   randId(prefix: string): string;
   nowIso(): string;
   sha256(text: string): Promise<string>;
@@ -458,10 +458,7 @@ export function messageSender({
     );
     const { codedIds, ambiguous } = parseMentions(text, members, {
       selfId: me.id,
-    }) as {
-      codedIds: string[];
-      ambiguous: { name: string; candidates: Person[] }[];
-    };
+    });
     if (audience) return codedIds;
     const chosen = new Set([...to, ...(asked ?? [])]);
     const unclear = ambiguous.find(

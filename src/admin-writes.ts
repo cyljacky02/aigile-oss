@@ -19,9 +19,9 @@ import { audit_log, participants, workspaces } from "./db/schema.ts";
 export type AuditEntry = typeof audit_log.$inferInsert;
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   nowIso(): string;
-  workspaceOf(me: Pick<Person, "id">): string;
+  workspaceOf(me: Pick<Person, "id"> & { workspace_id?: string }): string;
   conditions: AdminConditions;
 }
 interface AdminWriteOptions {

@@ -13,7 +13,8 @@ import {
 import { anyOf, type Orm } from "./db/client.ts";
 import { app_settings, project_events } from "./db/schema.ts";
 import type { DirectMessages, ProposalKind } from "./direct-messages.ts";
-import { ROLES, SETTING_FIELDS } from "./roles.js";
+import type { RolesByPerson } from "./permission-lists.ts";
+import { ROLES, SETTING_FIELDS } from "./roles.ts";
 
 export const MAX_SETTING = 1000;
 const MAX_NAME = 10; // 人類的專案角色最多 10 字，名稱跟著
@@ -63,10 +64,8 @@ interface Deps {
   /** 有幾個成員在用這個角色 */
   countInUse(ctx: RequestScope, project: string, key: string): Promise<number>;
   /** 人的專案角色：成員 → 專案 → 角色名稱 */
-  readPersonRoles(): Promise<Record<string, Record<string, string>>>;
-  savePersonRoles(
-    roles: Record<string, Record<string, string>>,
-  ): Promise<unknown>;
+  readPersonRoles(): Promise<RolesByPerson>;
+  savePersonRoles(roles: RolesByPerson): Promise<unknown>;
   invalidatePeople(): void;
   /** 改完回傳給畫面的專案清單 */
   projectsFor(ctx: RequestScope, me: Person): Promise<object>;
@@ -448,7 +447,7 @@ export function customRoles({
       Object.fromEntries(
         Object.entries(roles).map(([id, mine]) => [
           id,
-          mine[project] === from ? { ...mine, [project]: to } : mine,
+          mine?.[project] === from ? { ...mine, [project]: to } : mine,
         ]),
       ),
     );

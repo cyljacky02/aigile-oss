@@ -31,7 +31,7 @@ const CODE = /^[A-HJKMNP-Z2-9]{8}$/;
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   newToken(): string;

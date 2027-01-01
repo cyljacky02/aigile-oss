@@ -109,7 +109,7 @@ export function flowScripts({
   }
   /** 這個專案可以用的：電腦的主人要還在專案裡，而且能寫入 */
   async function listFor(
-    ctx: RequestScope,
+    ctx: Partial<RequestScope>,
     project: string,
   ): Promise<LauncherScript[]> {
     const all = await listAll();
@@ -177,7 +177,7 @@ export function flowScripts({
     return projects.length ? null : "project";
   }
   async function register(
-    ctx: RequestScope,
+    ctx: Partial<RequestScope>,
     launcher: Launcher,
     given: unknown[],
   ) {
@@ -247,7 +247,11 @@ export function flowScripts({
       return run;
     }
     /** 領走，回傳回報要用的鑰匙；資料庫只存雜湊 */
-    async function claim(ctx: RequestScope, launcher: Launcher, id: string) {
+    async function claim(
+      ctx: Partial<RequestScope>,
+      launcher: Launcher,
+      id: string,
+    ) {
       const run = await runOf(launcher, id);
       if (run.state !== "queued")
         throw new ApiError(409, "CLAIMED", "已經領過或結案");

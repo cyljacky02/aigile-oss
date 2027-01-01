@@ -27,7 +27,7 @@ import type { LauncherState } from "./launcher-state.ts";
 
 interface Deps {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   randId(prefix: string): string;
   requireHuman(me: Person): void;

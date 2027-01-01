@@ -463,7 +463,7 @@ export interface Repo {
   primary: boolean;
 }
 /** 專案的程式庫設定：主要的那個，加上全部 */
-export type RepoConfig = Repo & { items: Repo[] };
+export type RepoConfig = Partial<Repo> & { items: Repo[] };
 
 /** 比對用的網址：去掉結尾 / 與 .git，主機名稱小寫；路徑只有 GitHub 轉小寫（其他主機可能分大小寫，跟轉接端 originOf 一致） */
 export function canonicalRepo(url: unknown) {
@@ -496,7 +496,7 @@ export const areConfigured = (
       ORIGIN.test(origin) &&
       config?.items.some(({ url }) => canonicalRepo(url) === origin),
   );
-export function githubRepo(repo: Repo | null | undefined) {
+export function githubRepo(repo: Partial<Repo> | null | undefined) {
   const url = String(repo?.url || "").replace(/\.git$|\/$/g, "");
   return repo && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(url)
     ? { url, branch: repo.branch || "main" }
@@ -504,7 +504,7 @@ export function githubRepo(repo: Repo | null | undefined) {
 }
 /** GitHub 才有：有分支＝跟預設分支比；只有 SHA＝那個 commit */
 export function compareUrl(
-  repo: Repo | null | undefined,
+  repo: Partial<Repo> | null | undefined,
   version: string,
   branch: string | null,
 ) {

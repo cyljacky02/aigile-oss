@@ -35,7 +35,7 @@ const MAX_REASON = 300;
 
 interface Deps extends Pick<CardPeople, "projectsOf" | "isManager"> {
   orm: Orm;
-  db: Pick<Db, "batch">;
+  db: Db;
   readJson: ReadJson;
   cardSeqByKey(key: string): Promise<number | null>;
   assertWritable(me: Viewer, project: string): Promise<void>;

@@ -6,7 +6,7 @@ const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TIMEOUT_MS = 8000;
 const MAX_TOKEN = 2048;
 
-interface Config {
+export interface CaptchaConfig {
   turnstileSiteKey?: string;
   turnstileSecret?: string;
   /** 測試把驗證網址指到本機 */
@@ -20,7 +20,7 @@ export const clientIp = ({ headers }: Request) =>
   headers.get("x-forwarded-for")?.split(",")[0].trim() ||
   "";
 
-export function captcha(config: Config) {
+export function captcha(config: CaptchaConfig) {
   const siteKey = String(config.turnstileSiteKey || "");
   const secret = String(config.turnstileSecret || "");
   const url = String(config.turnstileVerifyUrl || VERIFY_URL);

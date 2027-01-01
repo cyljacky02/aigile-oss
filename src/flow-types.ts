@@ -343,7 +343,7 @@ export interface StoredFlows {
 export type Check = (condition: unknown, message: string) => asserts condition;
 
 // ---------- 流程模組共用的相依項目 ----------
-/** core.js 給的：誰在專案裡、什麼角色、能不能改 */
+/** core.ts 給的：誰在專案裡、什麼角色、能不能改 */
 export interface FlowPeople {
   peopleMap(ctx: RequestScope): Promise<People>;
   projectsOf(person: Person): string[];

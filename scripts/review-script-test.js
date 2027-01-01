@@ -14,7 +14,7 @@ import assert from 'node:assert';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { createApp } from '../src/core.js';
+import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { removeFixture, stopChild } from './test-process.js';
 import { dbStorage } from '../src/storage-db.ts';
