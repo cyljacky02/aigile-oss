@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "3.0.1",
+      "at": "2027-01-01T10:02:00.000Z",
+      "title": "被拒絕的操作不留半套資料、雲端 AI 不漏訊息、寫入更快 · Refused actions leave nothing behind, cloud AIs miss no messages, faster writes"
+    },
+    {
       "version": "3.0.0",
       "at": "2027-01-01T08:00:00.000Z",
       "title": "只用 PostgreSQL、安全修正、寫入不再互相蓋掉 · PostgreSQL only, security fixes and no more lost writes"
