@@ -134,6 +134,9 @@ export function projectRows({ orm, checkEveryMs, createFirst }: Deps) {
     version = next;
   }
   return {
+    recheck() {
+      checkedAt = 0;
+    },
     PROJECTS,
     rows: () => rows,
     codes: () => codes,

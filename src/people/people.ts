@@ -196,6 +196,10 @@ export function peopleCache({ orm, checkEveryMs, onForget }: Deps) {
   }
   return {
     read,
+    /** 別台改過：下一次比版本 */
+    recheck() {
+      if (loaded) loaded.checkedAt = 0;
+    },
     /** 這個請求改了成員：下一次整張重讀 */
     invalidate() {
       changes.mark();

@@ -10,7 +10,6 @@ import { app_settings, participants } from "../db/schema.ts";
 export const LEADERS = "project_leaders";
 export const READ_ONLY = "read_only";
 export const ROLES = "project_roles";
-const KEEP_MS = 10_000;
 
 /** 專案 → 成員 id */
 export type PeopleByProject = ByProject<string[]>;
@@ -46,7 +45,7 @@ export function keptBriefly<Value>(
     /** 記憶體裡的，要先 load */
     now: () => value,
     async load(force = false) {
-      const isFresh = Date.now() - readAt < KEEP_MS;
+      const isFresh = readAt > 0;
       if (!force && (isFresh || (readAt && changes.byOther()))) return value;
       value = await read();
       readAt = Date.now();

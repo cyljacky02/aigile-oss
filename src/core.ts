@@ -123,7 +123,10 @@ export function createApp(options: AppOptions) {
     assertKnown: login.assertKnown,
     authenticate: login.authenticate,
     prepare: {
-      loadProjects: () => rows.load(),
+      async loadProjects() {
+        await access.syncCaches();
+        return rows.load();
+      },
       async rest() {
         await access.sessions.hashOld();
         await people.prepareAdmin?.();

@@ -1,4 +1,5 @@
 // 人和權限：成員、專案的快取，誰是管理員、負責人、唯讀，名稱、登入狀態
+import { accessEpoch } from "../access/access-epoch.ts";
 import { accessCompare } from "../access/access-compare.ts";
 import { adminConditions } from "../access/admin-conditions.ts";
 import { adminWrites } from "../access/admin-writes.ts";
@@ -69,6 +70,14 @@ export function openAccess(base: Base, later: Later) {
     createFirst: later.createFirstProject,
   });
   const { PROJECTS, nameOf } = projects;
+  const syncCaches = accessEpoch(orm, {
+    people_ver: () => people.recheck(),
+    projects_ver: () => projects.recheck(),
+    project_leaders: () => lists.leaders.forget(),
+    read_only: () => lists.readOnly.forget(),
+    project_roles: () => lists.roles.forget(),
+    cross_roles: () => cross.forget(),
+  });
 
   // ---------- 誰在哪些專案、是什麼角色 ----------
   const visibility = projectVisibility(projects);
@@ -153,6 +162,7 @@ export function openAccess(base: Base, later: Later) {
     });
 
   return {
+    syncCaches,
     changes,
     people,
     projects,
