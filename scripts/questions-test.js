@@ -13,7 +13,7 @@ let db;
 
 // React 與伺服器共用解析器，確認網頁仍直接引用這一份。
 const src = fs.readFileSync(new URL('../web/src/shared/auth-reply/logic.ts', import.meta.url), 'utf8');
-assert.match(src, /import \{ parseQuestions, type Question \} from ['"]\.\.\/\.\.\/\.\.\/\.\.\/src\/questions\.ts['"]/);
+assert.match(src, /import \{ parseQuestions, type Question \} from ['"]\.\.\/\.\.\/\.\.\/\.\.\/src\/messages\/questions\.ts['"]/);
 assert.match(src, /export \{ parseQuestions, type Question \}/);
 const webParse = serverParse;
 const shape = qs => qs.map(q => `${q.named ? '問題' + q.no : '單題'}:${q.opts.map(o => o.key).join('')}`).join(' | ');
