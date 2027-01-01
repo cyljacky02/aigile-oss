@@ -36,6 +36,9 @@ interface Deps {
     runFlows: Work<unknown>;
     remindQuestions: Work<unknown>;
     runCloudAis: Work<unknown>;
+    /** 專案文件從磁碟搬進資料庫。自己一份一份提交，不拿寫入的鎖 */
+    moveDocuments: Work<unknown>;
+    removeLostDocuments: Work<unknown>;
   };
 }
 
@@ -89,11 +92,13 @@ export function schedule({
   const ackStale = async (force = false) =>
     force || (await isNightDue()) ? jobs.ackStale() : 0;
   /** 失敗只記下來，其他照做 */
-  const quietly = (name: string, work: Work<unknown>) =>
-    inTransaction(work).catch((error: unknown) => {
+  const noted = (name: string, done: Promise<unknown>) =>
+    done.catch((error: unknown) => {
       console.error(`${name} failed:`, failureOf(error));
       return 0;
     });
+  const quietly = (name: string, work: Work<unknown>) =>
+    noted(name, inTransaction(work));
 
   /**
    * force：伺服器啟動的那一次，重的工作一定做。
@@ -133,6 +138,10 @@ export function schedule({
           ? await quietly("flow qa", jobs.remindQuestions)
           : 0,
         cloudSteps: await quietly("cloud drain", jobs.runCloudAis),
+        documentsRemoved: isArchiveDue
+          ? await quietly("lost documents", jobs.removeLostDocuments)
+          : 0,
+        documentsMoved: await noted("document move", jobs.moveDocuments()),
       };
     });
   }

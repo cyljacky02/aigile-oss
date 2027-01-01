@@ -2,6 +2,10 @@
 // core-*.ts 各接一類功能，照順序建立；前面的要用到後面的，就傳一個晚點才呼叫的函式。規則都在各自的模組
 import { OPEN_SETUP_ROUTES } from "./ai/ai-onboarding.ts";
 import { HEARTBEATS } from "./ai/ai-presence.ts";
+import { ne } from "drizzle-orm";
+import { readSetting } from "./access/permission-lists.ts";
+import { model_connections } from "./db/schema.ts";
+import { KEY_FINGERPRINT } from "./cloud/master-key.ts";
 import { readRound } from "./backup/backup-round.ts";
 import { openAccess } from "./core/core-access.ts";
 import { RESTORE_GENERATION, RESTORE_ROUND } from "./restore-write-guard.ts";
@@ -252,6 +256,21 @@ export function createApp(options: AppOptions) {
   return Object.assign(handle, {
     pageHtml: people.page.render,
     refreshDirectory: logins.directory.refresh,
+    /** 啟動時確認主密鑰是這個站用的那一把。不對就回原因，不能啟動 */
+    async checkMasterKey(reset = false) {
+      const { orm } = base.tools;
+      const { key_enc } = model_connections;
+      const [saved] = await orm
+        .select({ sealed: key_enc })
+        .from(model_connections)
+        .where(ne(key_enc, ""))
+        .limit(1);
+      return base.vault.check({
+        fingerprint: await readSetting(orm, KEY_FINGERPRINT),
+        sealed: saved?.sealed,
+        reset,
+      });
+    },
     /** 排程：server.js 每十分鐘叫一次 */
     runScheduled: site.scheduled.run,
     autoAckPending: site.scheduled.ackStale,

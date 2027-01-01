@@ -1,5 +1,5 @@
 // 專案文件區：每個專案一個長期保存的文件區（不自動過期），有資料夾（最多兩層）。
-// 本體存 docStorage（DATA_DIR/docs 資料夾；測試用記憶體），目錄與中繼資料存資料庫的 docs／doc_folders。
+// 本體存 docStorage（document-storage.ts），目錄與中繼資料存資料庫的 docs／doc_folders。
 // 權限：只有該專案成員看得到（別專案的人一律 404，API 也一樣）；唯讀成員只能看、下載。
 // 上傳沿用訊息附件的規則：類型白名單、檔頭比對、Office 巨集檢查、必須聲明不含客戶個資；單檔上限 20 MB。
 // 每次上傳、下載、刪除、改名、搬移都記在 file_audit；放檔、改名、搬移、刪除、建資料夾也寫進專案異動紀錄。
@@ -50,6 +50,7 @@ import {
   type KbDeps,
 } from "./kb-index.ts";
 import { likeArg } from "./kb-search.ts";
+import { keepSoFar, outsideTransaction } from "../request-transaction.ts";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 9 * 1024 * 1024 * 1024; // 全部專案合計（DOC_MAX_TOTAL_MB 可調）
@@ -624,21 +625,24 @@ export function projectDocs(deps: Deps) {
       );
       const chosen = folderIdIn(query.get("folderId")) ?? null;
       notCardFiles(chosen);
-      if (chosen) await folderOf(project, chosen);
-      const before = await usageFor(bytes.length);
-      if (before.bytes + bytes.length > maxTotalBytes)
-        throw await rejected(
-          507,
-          "STORAGE_FULL",
-          `文件區總容量已達 ${formatBytes(maxTotalBytes)} 上限（已用 ${formatBytes(before.bytes)}），請先刪掉不用的文件`,
-        );
       const id = randId("doc");
       const at = nowIso();
-      const hash = await sha256(bytes);
-      await files.put(`docs/${id}`, bytes, { mime, name });
-      let doc: Doc;
-      try {
-        [doc] = await orm
+      // 先存本體，再拿寫入的鎖：大檔要存幾百毫秒，不能讓別人等
+      const hash = await outsideTransaction(async () => {
+        await files.put(`docs/${id}`, bytes, { mime, name });
+        return sha256(bytes);
+      });
+      /** 存檔的時候別人可能改過，資料夾和用量都是存完才看 */
+      async function register() {
+        if (chosen) await folderOf(project, chosen);
+        const before = await usageFor(bytes.length);
+        if (before.bytes + bytes.length > maxTotalBytes)
+          throw await rejected(
+            507,
+            "STORAGE_FULL",
+            `文件區總容量已達 ${formatBytes(maxTotalBytes)} 上限（已用 ${formatBytes(before.bytes)}），請先刪掉不用的文件`,
+          );
+        const [doc] = await orm
           .insert(docs)
           .values({
             id,
@@ -671,10 +675,13 @@ export function projectDocs(deps: Deps) {
             note_id: attached.noteId,
             human_only: attached.forHumans ? 1 : 0,
           });
-      } catch (error) {
-        await files.delete(`docs/${id}`).catch(() => {});
-        throw error;
+        return { doc, before };
       }
+      const { doc, before } = await register().catch(async (error: unknown) => {
+        await files.delete(`docs/${id}`).catch(() => {});
+        keepSoFar(); // 本體已經存了，拒絕也要刪掉
+        throw error;
+      });
       // 若期間已重新計算，用量可能已包含這份文件。讓下一次查詢重算，避免再加一次
       if (usageRead || usage !== before) invalidateUsage();
       else {

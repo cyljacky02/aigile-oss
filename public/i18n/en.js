@@ -5077,6 +5077,7 @@ window.AIGILE_EN = {
     "JSON 格式錯誤": "Invalid JSON",
     "請求內容要是 JSON 物件": "The request body must be a JSON object",
     "內容不能有 NUL 字元（\\u0000）": "The content cannot contain NUL characters (\\u0000)",
+    "這台伺服器的主密鑰跟這個站用的不同。開好幾台時，每一台都要設同一個 AIGILE_MASTER_KEY": "This server's master key is not the one this site uses. When you run several servers, set the same AIGILE_MASTER_KEY on each of them",
     "網址不能有 NUL 字元": "The address cannot contain NUL characters",
     "leader 只能是人類": "The project lead must be a human",
     "limit 需為 1～{0} 的整數": "limit must be an integer from 1 to {0}",

@@ -2,14 +2,16 @@
 
 [繁體中文](postgresql.md)
 
-Aigile stores its data in PostgreSQL: members, messages, cards, settings and message attachments. **Project documents** and the generated master key live in the folder `DATA_DIR/docs`. Back up both.
+Aigile stores its data in PostgreSQL: members, messages, cards, settings, message attachments and project documents. Only the **generated master key** is in `DATA_DIR/docs/_secrets`. It encrypts things like model keys, so it stays out of the database and needs its own backup.
+
+Up to 3.0, project documents were in `DATA_DIR/docs`. After the upgrade they move into the database by themselves and the old files stay. The log says how many were moved when it is done. Deleting a document also deletes the old file.
 
 - Version: 17 or later, 18 for new installations. CI tests 17 and 18.
 - An existing site must have started 2.1.1 once before it moves to 3.0. Older databases are refused and not touched.
 - The database needs UTF-8 and ICU. The official images, the official Windows builds and the common cloud services have both.
 - `DATABASE_URL` is the only connection setting. It works the same for Docker, a Windows service and a cloud database.
 - The first start creates the tables, and later starts apply upgrades. A failed upgrade is rolled back completely, prints the reason and stops.
-- Run one Aigile server per database. Two do not overwrite each other's data, and they share permissions, instant notifications and the schedule, but project documents and the master key are still in each server's own `DATA_DIR`. The second server prints a warning.
+- Several Aigile servers can share one database. See [Several servers](#several-servers).
 - Keep the database on the same machine or in the same data centre. Writes run one after another: with 5 ms added to every round trip, 20 people posting at once each wait almost 2 seconds.
 
 
@@ -93,13 +95,13 @@ docker compose -f docker-compose.yml -f docker-compose.external.yml up -d
 
 ## Backup and restore
 
-Back up the database and the documents folder together. `pg_dump` can run while the server is running.
+Back up the database, and keep a copy of the master key. `pg_dump` can run while the server is running. With many documents, `--compress=zstd` is several times faster than the default.
 
 Docker:
 
 ```bash
-docker compose exec -T postgres pg_dump -U aigile -Fc aigile > aigile.dump
-docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar
+docker compose exec -T postgres pg_dump -U aigile -Fc --compress=zstd aigile > aigile.dump
+docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar   # the master key; not needed if you set AIGILE_MASTER_KEY
 ```
 
 Restore into an empty site (new volumes):
@@ -118,9 +120,18 @@ C:\pgsql\bin\pg_dump.exe -h localhost -U aigile -Fc -f C:\backup\aigile.dump aig
 C:\pgsql\bin\pg_restore.exe -h localhost -U aigile -d aigile --no-owner --exit-on-error C:\backup\aigile.dump
 ```
 
-Copy the folder `data\docs` as well. The program must be the same version as the backup, or newer.
+Copy the folder `data\docs` as well: it holds the master key. The program must be the same version as the backup, or newer.
 
 "Download backup" on the admin page is something else: a JSON file for moving to another site, without sign-in data. Use the commands above for regular backups.
+
+## Several servers
+
+Connect them to the same database and put a load balancer in front. Permissions, instant notifications and the schedule work across servers, and project documents are in the database, so no shared folder is needed.
+
+- **Set the same `AIGILE_MASTER_KEY` on every server.** If you had one server and never set it, use the content of `DATA_DIR/docs/_secrets/model-master-key`. A server with a missing or wrong key says why and stops.
+- When you upgrade from 3.0, start only the original server first and add the others after the documents have moved.
+- Stop all servers before upgrading to a new version.
+- Limits on sign-in attempts and requests are counted per server. The attempts that lock an account are counted together.
 
 ## Moving to a new major version of PostgreSQL (for example 17 to 18)
 

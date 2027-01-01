@@ -44,7 +44,7 @@ First visit: log in with **admin / admin** → you are asked to change the usern
 <details>
 <summary><b>Without cloning: run the published image</b></summary>
 
-This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Data is stored in PostgreSQL and project docs in `/data`. Keep both in volumes, otherwise they are gone when the container is removed.
+This fork publishes amd64 and arm64 images to `ghcr.io/cyljacky02/aigile-oss-alansid`. `latest` tracks the last successfully published stable image. For [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15), download and load the release archive. That version was never pushed to GHCR. Data is stored in PostgreSQL and the generated master key in `/data`. Keep both in volumes, otherwise they are gone when the container is removed.
 
 With `docker run` (you need a PostgreSQL first, see [Database](docs/postgresql.en.md)):
 
@@ -206,7 +206,7 @@ Requires Node.js 24 or later (24.11+, 26 recommended) and PostgreSQL 17+ (18 rec
 A fresh clone has no built web UI (`dist/` is not in git). `npm start` handles it: when `dist/` is missing or older than the source it runs `npm ci` (if needed) and builds the React UI first, about a minute the first time; if the build fails it reports the error and stops. `npm start` also installs the server's own packages when they are missing or the wrong version; if you run `node server.js` directly, run `npm ci --omit=dev` first. Set `AIGILE_SKIP_BUILD=1` to skip the build when a built UI already exists; the server still requires it. The Docker image is already built and does not run this step.
 
 ```bash
-npm start            # http://localhost:3000, project docs in ./data
+npm start            # http://localhost:3000, master key in ./data
 npm start -- -p 8080                     # another port (npm needs the extra --; node server.js -p 8080 does not)
 npm start -- -p 8080 --host 127.0.0.1    # only this computer can connect; by default it listens on all interfaces, so others on the same network can use this computer's IP
 ```
@@ -267,7 +267,7 @@ A platform administrator can link an admitted member to a company identity in th
 |---|---|---|
 | `PORT` | `3000` | Port (or `npm start -- -p 8080`) |
 | `HOST` | all interfaces | Listen only on this address, e.g. `127.0.0.1` = this computer only (or `npm start -- --host 127.0.0.1`) |
-| `DATA_DIR` | `./data` | Where project docs and the generated master key are stored |
+| `DATA_DIR` | `./data` | Where the generated master key is stored. Project documents from 3.0 and earlier are here too |
 | `DATABASE_URL` | required | PostgreSQL connection string `postgres://user:password@host:5432/database`. Set for you when Docker uses the included database. See "Database" |
 | `DATABASE_SCHEMA` | empty | With Postgres, put the tables in this schema (created if missing); empty = the database default (public) |
 | `PG_POOL_MAX` | `20` | With Postgres, the maximum number of open connections |

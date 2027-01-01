@@ -111,7 +111,10 @@ try {
   assert.deepEqual(upgraded.filter(isMigration).map(({ after: { name } }) => name), fs.readdirSync(path.join(code, 'migrations')).filter(name => name.endsWith('.sql')).sort(), '套用的升級檔');
   // 排程多記兩件事：這個時段做過了、今天的夜間整理做過了（#146）
   const isTurn = ({ table, what, after: row }) => table === 'app_settings' && what === '多了' && ['sched_at:run', 'sched_at:night'].includes(row.key); assert.equal(upgraded.filter(isTurn).length, 2, '排程的紀錄');
-  problems.push(...upgraded.filter(each => !isMigration(each) && !isTurn(each)).map(describe));
+  // 文件從磁碟搬進資料庫，內容跟 2.1.1 存檔時記的 SHA-256 一樣；主密鑰只多一個指紋，它自己不在資料庫裡（3.1）
+  const isMoved = ({ table, what, after: row }) => table === 'file_chunks' && what === '多了' && /^(restore-)?docs\//.test(row.file_id), isPrint = ({ table, what, after: row }) => table === 'app_settings' && what === '多了' && row.key === 'master_key_fingerprint';
+  const { rows: documents } = await pool.query(`SELECT d.id, d.sha256, encode(sha256(string_agg(c.data, ''::bytea ORDER BY c.idx)), 'hex') AS moved FROM "${schema}".docs d LEFT JOIN "${schema}".file_chunks c ON c.file_id = 'docs/' || d.id WHERE d.deleted_at IS NULL GROUP BY d.id, d.sha256`); assert.ok(documents.length > 3); for (const { id, sha256, moved } of documents) assert.equal(moved, sha256, `文件 ${id} 搬完的內容`);
+  assert.equal(upgraded.filter(isPrint).length, 1, '主密鑰的指紋'); problems.push(...upgraded.filter(each => ![isMigration, isTurn, isMoved, isPrint].some(is => is(each))).map(describe));
   await signIn(site, pages); const after = await visitAll(site, pages);
   const found = [...before].flatMap(([page, answer]) => differences(answer, after.get(page), '', at => isWhole(page, at)).map(([at, a, b]) => ({ page, at, before: a, after: b }))), { unexpected, used } = judge(found);
   problems.push(...unexpected.map(({ page, at, before: a, after: b }) => `回應 ${page} ${at}：${short(a)} → ${short(b)}`));

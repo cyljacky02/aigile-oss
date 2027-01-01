@@ -584,7 +584,9 @@ export function reviewChanges(
       const at = nowIso();
       const name = `${cardId}-${version}.diff.txt`;
       const mime = "text/plain";
-      await docStorage.put(`docs/${id}`, bytes, { mime, name });
+      await outsideTransaction(() =>
+        docStorage.put(`docs/${id}`, bytes, { mime, name }),
+      );
       const [doc] = await orm
         .insert(docs)
         .values({

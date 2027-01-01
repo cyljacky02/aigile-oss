@@ -2,14 +2,16 @@
 
 [English](postgresql.en.md)
 
-Aigile 的資料存在 PostgreSQL。成員、訊息、卡片、設定、訊息附件都在資料庫裡；**專案文件**和自動產生的主密鑰在 `DATA_DIR/docs` 資料夾，備份時兩個都要帶。
+Aigile 的資料存在 PostgreSQL。成員、訊息、卡片、設定、訊息附件和專案文件都在資料庫裡。只有**自動產生的主密鑰**在 `DATA_DIR/docs/_secrets`，它用來加密模型金鑰這類資料，所以不放進資料庫，要另外備份。
+
+3.0 以前，專案文件存在 `DATA_DIR/docs`。升級後會自動搬進資料庫，原本的檔案留著；日誌寫「已把 … 份專案文件從磁碟搬進資料庫」就是搬完了。在文件區刪掉文件時，留著的那一份也會一起刪。
 
 - 版本：17 以上，新安裝用 18。CI 在 17 和 18 上測試。
 - 舊站要先用 2.1.1 啟動一次，再換成 3.0。更早的資料庫會被拒絕，不會被動到。
 - 需要 UTF-8 的資料庫和 ICU（官方映像、Windows 官方版本和常見的雲端服務都有）。
 - 連線只看 `DATABASE_URL`。資料庫在 Docker、Windows 服務或雲端，用法都一樣。
 - 第一次啟動自動建表，之後的升級也在啟動時自動套用。失敗會整個回復、印出原因並停止。
-- 一個資料庫只開一個 Aigile 伺服器。同時開兩個不會互相蓋掉資料，權限、即時通知和排程也會配合，但專案文件和主密鑰還存在各自的 `DATA_DIR`；後開的會提醒。
+- 一個資料庫可以開好幾個 Aigile 伺服器，做法見[好幾台伺服器](#好幾台伺服器)。
 - 資料庫放在同一台電腦或同一個機房。寫入是一個接一個做的，每次連線多 5 毫秒，20 個人同時發訊息時每則要等將近 2 秒。
 
 
@@ -93,13 +95,13 @@ docker compose -f docker-compose.yml -f docker-compose.external.yml up -d
 
 ## 備份和還原
 
-資料庫和文件資料夾一起備份。`pg_dump` 可以在伺服器開著時跑。
+備份資料庫，另外留一份主密鑰。`pg_dump` 可以在伺服器開著時跑。文件多的站用 `--compress=zstd`，比預設的壓縮快好幾倍。
 
 Docker：
 
 ```bash
-docker compose exec -T postgres pg_dump -U aigile -Fc aigile > aigile.dump
-docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar
+docker compose exec -T postgres pg_dump -U aigile -Fc --compress=zstd aigile > aigile.dump
+docker compose exec -T aigile tar -C /data -cf - docs > aigile-docs.tar   # 主密鑰；自己設 AIGILE_MASTER_KEY 的不用
 ```
 
 還原到一個空的站（新的 volume）：
@@ -118,9 +120,18 @@ C:\pgsql\bin\pg_dump.exe -h localhost -U aigile -Fc -f C:\backup\aigile.dump aig
 C:\pgsql\bin\pg_restore.exe -h localhost -U aigile -d aigile --no-owner --exit-on-error C:\backup\aigile.dump
 ```
 
-再複製 `data\docs` 資料夾。還原後的程式版本要等於或新於備份時的版本。
+再複製 `data\docs` 資料夾（主密鑰在裡面）。還原後的程式版本要等於或新於備份時的版本。
 
 管理頁的「下載備份」是另一種：搬到另一個站用的 JSON，不含登入資料。平常備份用上面的方法。
+
+## 好幾台伺服器
+
+都連到同一個資料庫，前面放一個負載平衡。權限、即時通知、排程會自己配合，專案文件在資料庫裡，不用共用資料夾。
+
+- **每一台都要設同一個 `AIGILE_MASTER_KEY`**。原本只有一台、沒設過的，用 `DATA_DIR/docs/_secrets/model-master-key` 的內容。漏設或設錯的那台會說明原因並停止。
+- 從 3.0 升級時，先只開原本那一台，等文件搬完再開其他台。
+- 升級版本時，先停掉全部的伺服器。
+- 登入和請求次數的限制是每台各自算。鎖住帳號的次數是一起算的。
 
 ## PostgreSQL 換大版本（例如 17 到 18）
 

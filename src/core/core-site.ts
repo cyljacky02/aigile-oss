@@ -16,6 +16,7 @@ import type { Projects } from "./core-projects.ts";
 import { demoData } from "../demo/demo.ts";
 import { LOGIN_METHODS } from "../login/logins.ts";
 import { platformSettings } from "../platform-settings.ts";
+import { documentUpkeep } from "../knowledge/document-storage.ts";
 import { schedule } from "../schedule.ts";
 import { siteInfo } from "../site-info.ts";
 import { updateCheck } from "../update.ts";
@@ -122,6 +123,10 @@ export function coreSite({
     snapshot: restoreWrites.snapshot,
     guard: restoreWrites.run,
   };
+  const upkeep = documentUpkeep({
+    ...shared,
+    disk: base.rawDocStorage?.onDisk ?? null,
+  });
   const scheduled = schedule({
     ...shared,
     heavyEvery: config.scheduleHeavyMs,
@@ -143,6 +148,8 @@ export function coreSite({
       runFlows: () => flows.outside.tick(),
       remindQuestions: () => flows.onCards.remindQuestions(),
       runCloudAis: () => ais.cloud.catchUp(3),
+      moveDocuments: upkeep.move,
+      removeLostDocuments: upkeep.removeLost,
     },
   });
   return {

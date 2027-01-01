@@ -44,7 +44,7 @@ docker compose up -d     # http://localhost:3000，帳號 admin、密碼是你�
 <details>
 <summary><b>不用 clone：直接用映像啟動</b></summary>
 
-本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料存在 PostgreSQL，專案文件存在 `/data`，兩個都要掛 volume，不然刪掉容器資料就沒了。
+本 fork 的 amd64 和 arm64 映像發布至 `ghcr.io/cyljacky02/aigile-oss-alansid`。`latest` 指向最近成功發布的正式版。使用 [v2.0.15](https://github.com/cyljacky02/aigile-oss/releases/tag/v2.0.15) 時請從該版附件下載並載入映像，該版沒有推送至 GHCR。資料存在 PostgreSQL，自動產生的主密鑰存在 `/data`，兩個都要掛 volume，不然刪掉容器資料就沒了。
 
 用 `docker run`（要先有 PostgreSQL，見[資料庫](docs/postgresql.md)）：
 
@@ -206,7 +206,7 @@ volumes:
 剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
 
 ```bash
-npm start            # http://localhost:3000，專案文件放 ./data
+npm start            # http://localhost:3000，主密鑰放 ./data
 npm start -- -p 8080                     # 換埠號（npm 要多一個 --；直接 node server.js -p 8080 不用）
 npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就聽所有網卡，同網段可以用這台的 IP 連進來
 ```
@@ -262,7 +262,7 @@ npm start -- -p 8080 --host 127.0.0.1    # 只給這台電腦連；沒指定就�
 |---|---|---|
 | `PORT` | `3000` | 服務埠號（也可以 `npm start -- -p 8080`） |
 | `HOST` | 所有網卡 | 只聽這個位址，例 `127.0.0.1`＝只給這台電腦連（也可以 `npm start -- --host 127.0.0.1`） |
-| `DATA_DIR` | `./data` | 專案文件和自動產生的主密鑰放這裡 |
+| `DATA_DIR` | `./data` | 自動產生的主密鑰放這裡；3.0 以前的專案文件也在這裡 |
 | `DATABASE_URL` | 必填 | PostgreSQL 的連線字串 `postgres://使用者:密碼@主機:5432/資料庫`。Docker 用內附的資料庫時自動帶入。見「資料庫」 |
 | `DATABASE_SCHEMA` | 空 | 把表放在這個 schema（沒有會自動建）；空＝資料庫預設的 public |
 | `PG_POOL_MAX` | `20` | 最多同時開幾條連線 |

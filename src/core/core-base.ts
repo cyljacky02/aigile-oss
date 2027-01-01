@@ -7,7 +7,8 @@ import { backgroundWork } from "../background-work.ts";
 import { databaseError, openOrm } from "../db/client.ts";
 import type { Database } from "../guarded-writes.ts";
 import type { LiveHub } from "../messages/live-push.ts";
-import { type Files, masterKey } from "../cloud/master-key.ts";
+import { type Files, KEY_FINGERPRINT, masterKey } from "../cloud/master-key.ts";
+import { app_settings } from "../db/schema.ts";
 import { readSetting } from "../access/permission-lists.ts";
 import { parseLimit, readBody, readJson } from "../request-body.ts";
 import {
@@ -15,6 +16,7 @@ import {
   type Pool,
   requestTransactions,
 } from "../request-transaction.ts";
+import type { Disk } from "../knowledge/document-storage.ts";
 import { resolveDocStorage } from "../backup/restore-doc-storage.ts";
 import { bindRestoreWrites } from "../restore-write-guard.ts";
 import type { Releases } from "../site-info.ts";
@@ -43,6 +45,8 @@ interface FileStorage extends Partial<Files> {
   delete(key: string): Promise<unknown>;
   /** 存在資料庫裡的，要改用加了保護的那一個 */
   forDatabase?(db: AppDatabase): FileStorage;
+  /** 還沒搬進資料庫的舊檔案在哪裡 */
+  onDisk?: Pick<Disk, "get"> | null;
 }
 /** src/messages/live.ts */
 export interface Live extends LiveHub {
@@ -153,7 +157,19 @@ export function openBase(options: AppOptions) {
     docStorage,
     /** 還原備份用：沒有把檔名換成還原後的那一份 */
     rawDocStorage,
-    vault: masterKey({ given: config.masterKey, storage: docStorage }),
+    vault: masterKey({
+      given: config.masterKey,
+      storage: docStorage,
+      async register(fingerprint, replace = false) {
+        if (replace) await saveSetting(orm, KEY_FINGERPRINT, fingerprint);
+        else
+          await orm
+            .insert(app_settings)
+            .values({ key: KEY_FINGERPRINT, value: fingerprint })
+            .onConflictDoNothing();
+        return (await readSetting(orm, KEY_FINGERPRINT)) ?? "";
+      },
+    }),
     live,
     background,
     flushBackground: flush,
