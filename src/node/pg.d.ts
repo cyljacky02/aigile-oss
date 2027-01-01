@@ -30,6 +30,10 @@ declare module "pg" {
     query(query: string | Query, values?: unknown[]): Promise<Result>;
     on(event: "error", listener: (error: Error) => void): this;
     on(event: "end", listener: () => void): this;
+    on(
+      event: "notification",
+      listener: (message: { payload?: string }) => void,
+    ): this;
     off(event: "error", listener: (error: Error) => void): this;
     end(): Promise<void>;
   }
