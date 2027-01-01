@@ -2,7 +2,7 @@
 // 一般的行為見 flow-cards-contract-test、flow-questions-contract-test。用法：node scripts/flow-card-guards-test.js
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 

@@ -1,5 +1,9 @@
 # Fork maintenance decisions
 
+## 2027-01-01 — Node.js 24 or later
+
+The owner dropped support for Node.js 22. The server needs 24.11 or later, the first long-term release of 24. Node.js 26 is recommended and is what the Docker image uses, because it is supported longest (April 2029). CI runs the full suite on both. The launcher keeps 22, because it runs on people's own computers. Reopen before Node.js 24 reaches its end of life in April 2028.
+
 ## 2027-01-01 — Fixes before 3.0
 
 The owner approved merging the restore fix (#135), the approval fix (#137), and a set of stricter access checks for computers, model settings, addresses and card flows. They apply to these changes only. Approving a commit now compares versions, like push and deploy, when the card has one. Release 3.0 soon after; the release itself still needs the owner's approval. Reopen if the version check blocks a normal way of working.

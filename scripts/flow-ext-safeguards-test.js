@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { createApp } from '../src/core.js';
 import { ModelError } from '../src/model-client.ts';
-import { currentTransaction } from '../src/request-transaction.js';
-import { dbStorage } from '../src/storage-db.js';
+import { currentTransaction } from '../src/request-transaction.ts';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 

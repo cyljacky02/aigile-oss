@@ -21,7 +21,7 @@ import {
   review_change_sets as sets,
 } from "./db/schema.ts";
 import type { DocStorage } from "./kb-index.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 import { localSnapshot } from "./review-local.ts";
 import { fetchReviewChanges } from "./review-manifest.ts";
 import {

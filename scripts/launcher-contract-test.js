@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createApp } from '../src/core.js';
-import { createLiveHub } from '../src/live.js';
-import { dbStorage } from '../src/storage-db.js';
+import { createLiveHub } from '../src/live.ts';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { testToken } from './test-token.js';
 

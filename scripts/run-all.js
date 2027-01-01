@@ -17,7 +17,7 @@ import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都�
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { connectPg, testSchemaPrefix } from '../src/db-pg.js';
+import { connectPg, testSchemaPrefix } from '../src/node/db-pg.ts';
 import { TEST_PG_URL } from './test-db.js';
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-run-')); // 這次全套專用的暫存資料夾：測試的暫存檔都放這裡，跑完找殘留程序只認這個資料夾（不會停到別人同時在跑的測試）
 const BYPASS_REPORT = path.join(RUN_TMP, 'card-state-bypass.txt');
@@ -26,9 +26,6 @@ const HOME_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-home-')); // 接�
 const CODEX_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-codexhome-')); // Codex 版會改 ~/.codex/config.toml，測試用暫存的
 const GEMINI_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-geminihome-')); // Antigravity CLI 的 ~/.gemini 也隔離
 const COPILOT_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-copilothome-')); // Copilot CLI 版會改 ~/.copilot/mcp-config.json，也隔離
-
-// Node 22.13–22.17 要加這個參數，測試才能直接 import src/ 的 .ts（伺服器自己有 src/ts-loader.js）
-if (!process.features.typescript) process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS} --experimental-strip-types`;
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const filters = process.argv.slice(2).filter(a => !a.startsWith('-'));
@@ -54,7 +51,7 @@ const run = f => new Promise(resolve => {
   const started = Date.now();
   const h = homesFor();
   let out = '', timedOut = false;
-  const p = spawn(process.execPath, [...(f === 'scripts/recommend-test.js' ? ['--experimental-strip-types'] : []), f], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, AIGILE_TEST_PG_RUN_ID: RUN_TMP, TEMP: RUN_TMP, TMP: RUN_TMP, TMPDIR: RUN_TMP, FORCE_COLOR: '0', AIGILE_HOME: process.env.AIGILE_HOME || h.home, AIGILE_TEST_CODEX_HOME: h.codex, CODEX_HOME: h.codex, COPILOT_HOME: h.copilot, AIGILE_TEST_COPILOT_HOME: h.copilot, AIGILE_TEST_GEMINI_HOME: h.gemini, AIGILE_GEMINI_HOME: h.gemini, AIGILE_CODEX_BIN: fileURLToPath(new URL('./fake-codex.mjs', import.meta.url)), AIGILE_ANTIGRAVITY_BIN: fileURLToPath(new URL('./fake-antigravity.mjs', import.meta.url)) } });
+  const p = spawn(process.execPath, [f], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, AIGILE_TEST_PG_RUN_ID: RUN_TMP, TEMP: RUN_TMP, TMP: RUN_TMP, TMPDIR: RUN_TMP, FORCE_COLOR: '0', AIGILE_HOME: process.env.AIGILE_HOME || h.home, AIGILE_TEST_CODEX_HOME: h.codex, CODEX_HOME: h.codex, COPILOT_HOME: h.copilot, AIGILE_TEST_COPILOT_HOME: h.copilot, AIGILE_TEST_GEMINI_HOME: h.gemini, AIGILE_GEMINI_HOME: h.gemini, AIGILE_CODEX_BIN: fileURLToPath(new URL('./fake-codex.mjs', import.meta.url)), AIGILE_ANTIGRAVITY_BIN: fileURLToPath(new URL('./fake-antigravity.mjs', import.meta.url)) } });
   const root = { at: started, f: f.replace(/^scripts\//, '') };
   if (p.pid) roots.set(p.pid, [...(roots.get(p.pid) || []), root]);
   p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });

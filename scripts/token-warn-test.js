@@ -7,7 +7,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-tokenwarn-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
@@ -43,7 +43,7 @@ try {
   assert.equal((await call(app, boss.token, '/api/team-status')).body.tokenWarnHours, 24, '回傳目前門檻（網頁說明用）');
 
   // server.js 接得到設定；規格寫明門檻
-  assert.match(fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8'), /tokenWarnHours: process\.env\.TOKEN_WARN_HOURS/, 'server.js 接 TOKEN_WARN_HOURS');
+  assert.match(fs.readFileSync(new URL('../server-main.js', import.meta.url), 'utf8'), /tokenWarnHours: process\.env\.TOKEN_WARN_HOURS/, 'server.js 接 TOKEN_WARN_HOURS');
   assert.match((fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8')), /到期前 24 小時[^\n]{0,20}Token 快到期/, '規格寫明 24 小時');
   console.log('token-warn-test：全部通過');
 } catch (e) {

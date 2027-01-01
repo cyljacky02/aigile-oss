@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
-import { createLiveHub } from '../src/live.js';
-import { dbStorage } from '../src/storage-db.js';
+import { createLiveHub } from '../src/live.ts';
+import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 

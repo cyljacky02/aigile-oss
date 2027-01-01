@@ -1,11 +1,11 @@
 // 驗收測試：Docker 與 docker compose 一行啟動、發佈映像、CI（檔案內容檢查；測試不跑 Docker、不連 GitHub）
 // 實際 build 與啟動在開發時驗過：docker compose up 後 admin 登入、非 root、資料在 volume、重啟資料還在、ADMIN_PASSWORD、健康檢查
-// 1. Dockerfile：Node 22 官方映像、非 root 執行、資料在 /data volume、啟動 server.js、有健康檢查；只裝執行要用的套件（npm ci 照 package-lock）
+// 1. Dockerfile：Node 26 官方映像、非 root 執行、資料在 /data volume、啟動 server.js、有健康檢查；只裝執行要用的套件（npm ci 照 package-lock）
 // 2. docker-compose.yml：3000 埠、volume、內附 PostgreSQL 18、環境變數有設才帶。實際安裝和升級由 scripts/ci/docker.mjs 用真的 Docker 跑
 // 3. .dockerignore 排除 data、.aigile、node_modules、密鑰檔
 // 4. README 的快速開始是 Docker，本機第二
 // 5. 打 v* 標籤自動建 amd64／arm64 映像推到 ghcr.io，標版本號與 latest；README 中英文都有「不用 clone 直接用映像」（docker run 與 compose，資料掛 volume）
-// 6. CI 在 ubuntu、windows 跑全部測試（Node 22），檢查 checkout 是 LF、找得到瀏覽器
+// 6. CI 在 ubuntu、windows 跑全部測試（Node 24 和 26），最低版本另外跑，檢查 checkout 是 LF、找得到瀏覽器
 // 用法：node scripts/docker-files-test.js
 import fs from 'node:fs';
 import assert from 'node:assert';
@@ -13,7 +13,7 @@ import assert from 'node:assert';
 const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 try {
   const df = read('Dockerfile');
-  assert.match(df, /^FROM node:22(-alpine|-slim)?\s*$/m, 'Node 22 官方映像');
+  assert.match(df, /^FROM node:26(-alpine|-slim)?\s*$/m, 'Node 26 官方映像');
   assert.match(df, /^USER node\s*$/m, '非 root 執行');
   assert.ok(df.indexOf('USER node') > df.indexOf('chown node:node /data'), '先把 /data 給 node 使用者再切換');
   assert.match(df, /DATA_DIR=\/data/, '資料放 /data');
@@ -60,9 +60,9 @@ try {
   for (const x of ['data/', '.aigile/', 'node_modules/', '.git/', '.env', '.dev.vars']) assert.ok(di.includes(x), '.dockerignore 排除 ' + x);
   // 測試、說明圖不進映像；伺服器執行時讀的 scripts／docs 檔、README 寫的管理工具要留下
   for (const x of ['scripts/*', 'docs/*', '.github/']) assert.ok(di.includes(x), '.dockerignore 排除 ' + x);
-  const server = read('server.js');
+  const server = read('server-main.js');
   const needed = new Set([
-    ...[...server.matchAll(/from '\.\/(scripts\/[^']+)'/g)].map(m => m[1]),
+    ...[...(read('server.js') + server).matchAll(/(?:from|import) '\.\/(scripts\/[^']+)'/g)].map(m => m[1]),
     ...[...server.matchAll(/path\.join\(ROOT, 'docs', '([^']+)'\)/g)].map(m => 'docs/' + m[1]),
     ...[...server.matchAll(/path\.join\(ROOT, '(docs\/[^']+)'\)/g)].map(m => m[1]),
     'scripts/ad-check.js', // README 教的 npm run ad:check
@@ -106,7 +106,11 @@ try {
   assert.match(ci, /runs-on: \$\{\{ matrix\.os \}\}/, 'CI：照 matrix 跑');
   assert.match(ci, /fail-fast: false/, 'CI：一個平台失敗其他照跑');
   assert.match(ci, /postgres: \[17, 18\]/, 'CI：最新和最舊支援的 PostgreSQL');
-  assert.match(ci, /node-version: 22/, 'CI：Node 22');
+  assert.match(ci, /node-version: \$\{\{ matrix\.postgres == 17 && 24 \|\| 26 \}\}/, 'CI：Node 24 和 26 都跑全部測試');
+  const [oldest] = pkg.engines.node.match(/\d+\.\d+/);
+  assert.match(ci, new RegExp(`oldest-node:[\\s\\S]*?node-version: ${oldest}\\.0\\n`), 'CI：package.json 寫的最低版本');
+  // 伺服器不再支援 22；只有啟動器（裝在每個人自己的電腦）還要能用
+  assert.equal(ci.match(/node-version: 22/g)?.length, 1); assert.match(ci, /node-version: 22\.0\.0\n\s+- name: Load the launcher on Node 22/);
   assert.match(ci, /git ls-files --eol[\s\S]*w\/crlf/, 'CI：檢查 checkout 是 LF');
   assert.match(ci, /findBrowser/, 'CI：找不到瀏覽器就失敗，不默默略過畫面測試');
   assert.match(ci, /npm test/);

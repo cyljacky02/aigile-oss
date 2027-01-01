@@ -9,7 +9,7 @@
 // 用法：node scripts/flow-cards-contract-test.js
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const A = '預設專案', SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;

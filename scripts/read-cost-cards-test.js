@@ -9,7 +9,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { explain, fullReads, openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { ROLES } from '../src/roles.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));

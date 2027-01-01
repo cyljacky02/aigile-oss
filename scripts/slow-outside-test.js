@@ -1,7 +1,7 @@
 // 外部服務很慢時，其他人照樣能寫：推播、公司目錄；新站第一次啟動時同時來的請求；沒登入的請求不能塞住別人。
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { generateVapidKeys } from '../src/web-push.js';
+import { generateVapidKeys } from '../src/web-push.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const SLOW = 2500, SOON = 1200;

@@ -11,7 +11,7 @@ import {
 import { saveSetting } from "./app-settings.ts";
 import type { Orm } from "./db/client.ts";
 import { app_settings, project_events } from "./db/schema.ts";
-import { hashPassword, verifyPassword } from "./password.js";
+import { hashPassword, verifyPassword } from "./password.ts";
 
 export const DEFAULT_NAME = "Aigile-Switch";
 /** 登入頁也要顯示群組名稱 */

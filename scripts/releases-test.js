@@ -10,7 +10,7 @@ import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 // 同號時候選版（2.1.0-rc.1）排在正式版之前
 const parts = v => { const [base, rc] = v.split('-rc.'); return [...base.split('.').map(Number), rc ? Number(rc) : 1e9]; };
 const byVersion = (x, y) => { const p = parts(x), q = parts(y); return p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]; };
@@ -34,7 +34,7 @@ try {
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rel-bare-'));
   for (const d of ['scripts', 'docs', 'public', 'src', 'migrations', 'dist']) fs.cpSync(new URL(d + '/', root), path.join(bare, d), { recursive: true });
   fs.copyFileSync(new URL('package.json', root), path.join(bare, 'package.json'));
-  fs.copyFileSync(new URL('server.js', root), path.join(bare, 'server.js'));
+  for (const f of ['server.js', 'server-main.js']) fs.copyFileSync(new URL(f, root), path.join(bare, f));
   fs.symlinkSync(new URL('node_modules', root), path.join(bare, 'node_modules'), 'junction'); // 這裡只測沒有 git；沒裝套件的情形在 runtime-deps-test
   const { startKit } = await import(pathToFileURL(path.join(bare, 'scripts/browser-kit.js')));
   const kit = await startKit('fresh-releases', { env: { DATABASE_URL: '' } });

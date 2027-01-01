@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { BASELINE, listMigrations, migratePg } from '../src/migrations.js';
+import { BASELINE, listMigrations, migratePg } from '../src/node/migrations.ts';
 import { damage, describePg, seed, snapshot } from './migration-safety.mjs';
 import { catalog } from './pg-catalog.mjs';
 import { emptySchema } from './test-db.js';

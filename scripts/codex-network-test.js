@@ -8,7 +8,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 let db;
 
 const js = fs.readFileSync(process.argv[2] || new URL('../web/src/features/my-ai/onboarding.ts', import.meta.url), 'utf8');

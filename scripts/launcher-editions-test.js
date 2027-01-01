@@ -37,8 +37,8 @@ const site = repo('site'), oss = repo('oss');
 const pkg = path.join(tmp, 'work', 'packages', 'aigile-launcher');
 fs.cpSync(path.join(here, 'packages', 'aigile-launcher'), pkg, { recursive: true, filter: p => !/[\\/]runtime([\\/]|$)/.test(p) });
 fs.cpSync(path.join(here, 'public'), path.join(tmp, 'work', 'public'), { recursive: true });
-// 打包清單從程式庫的 src/agent-scripts.js 讀
-const scriptList = dir => { fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); fs.copyFileSync(path.join(here, 'src', 'agent-scripts.js'), path.join(dir, 'src', 'agent-scripts.js')); fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); };
+// 打包清單從程式庫的 src/agent-scripts.ts 讀
+const scriptList = dir => { fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); for (const f of ['agent-scripts.js', 'agent-scripts.ts']) fs.copyFileSync(path.join(here, 'src', f), path.join(dir, 'src', f)); fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); };
 scriptList(path.join(tmp, 'work'));
 const pack = (env, ...args) => spawnSync(process.execPath, [path.join(pkg, 'scripts', 'pack-runtime.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, AIGILE_PACK_SITE: '', AIGILE_PACK_SITE_BASE: '', AIGILE_PACK_OSS: '', ...env } });
 const full = { AIGILE_PACK_SITE: site, AIGILE_PACK_SITE_BASE: SITE, AIGILE_PACK_OSS: oss };

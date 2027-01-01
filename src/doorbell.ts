@@ -1,6 +1,6 @@
 // 門鈴：有事要 AI 處理時叫醒他。連著的 AI 用即時通道，雲端 AI 由伺服器叫。都在背景送，不擋回應
 import type { LiveHub } from "./live-push.ts";
-import { afterCommit } from "./request-transaction.js";
+import { afterCommit } from "./request-transaction.ts";
 
 interface Info {
   workspace?: string;

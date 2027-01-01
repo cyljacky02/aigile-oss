@@ -1,15 +1,14 @@
-// 啟動與升級：伺服器要用的套件（package.json 的 dependencies）與 .ts 檔
+// 啟動與升級：伺服器要用的套件（package.json 的 dependencies）與 Node 版本
 // 1. 沒裝套件直接 node server.js：說清楚怎麼裝，不丟一長串錯誤
 // 2. npm start 前的 ensure-web：套件沒裝或版本不對（從舊版 git pull 上來）就自動裝，裝好的不重裝
-// 3. Node 22.13–22.17 不會直接執行 .ts：ts-loader.js 補上後照常啟動（用關掉內建支援的 Node 模擬）
+// 3. Node 比 package.json 的 engines 舊：一句話說要哪一版，不載入其他程式（真的舊版用 Docker 驗過）
 // 用法：node scripts/runtime-deps-test.js（用假的 npm，不連網路）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePort } from './browser-kit.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-runtime-deps-'));
@@ -19,7 +18,7 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 try {
   // ---------- 1. 沒裝套件 ----------
   const bare = path.join(temp, 'bare');
-  for (const f of ['server.js', 'src', 'package.json', 'scripts/release-data.mjs', 'scripts/script-hashes.mjs']) fs.cpSync(path.join(ROOT, f), path.join(bare, f), { recursive: true });
+  for (const f of ['server.js', 'server-main.js', 'src', 'package.json', 'scripts/node-version.mjs', 'scripts/release-data.mjs', 'scripts/script-hashes.mjs']) fs.cpSync(path.join(ROOT, f), path.join(bare, f), { recursive: true });
   const r = spawnSync(process.execPath, ['server.js'], { cwd: bare, encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /缺少執行需要的套件，請先執行 npm ci --omit=dev/);
@@ -27,8 +26,8 @@ try {
 
   // ---------- 2. ensure-web ----------
   const site = path.join(temp, 'site'), bin = path.join(temp, 'bin'), log = path.join(temp, 'npm.log');
-  write(path.join(site, 'package.json'), JSON.stringify({ dependencies: pkg.dependencies }));
-  fs.cpSync(path.join(ROOT, 'scripts/ensure-web.mjs'), path.join(site, 'scripts/ensure-web.mjs'));
+  write(path.join(site, 'package.json'), JSON.stringify({ dependencies: pkg.dependencies, engines: pkg.engines }));
+  for (const f of ['scripts/ensure-web.mjs', 'scripts/node-version.mjs']) fs.cpSync(path.join(ROOT, f), path.join(site, f));
   write(path.join(site, 'web/src/a.ts'), '');
   write(path.join(site, 'dist/index.html'), '');
   write(path.join(bin, 'npm'), `#!/bin/sh\necho "$@" >> "${log}"\n`);
@@ -57,24 +56,17 @@ try {
   fs.rmSync(path.join(site, 'node_modules'), { recursive: true });
   assert.deepEqual(ensure(), [everything, 'run web:build'], '全新 clone：安裝一次再建置');
 
-  // ---------- 3. 沒有內建 .ts 支援的 Node ----------
-  const flag = ['--no-experimental-strip-types', '--no-strip-types'].find(f => spawnSync(process.execPath, [f, '-e', '0']).status === 0);
-  const noTs = [flag, '-p', 'process.features.typescript'];
-  assert.equal(spawnSync(process.execPath, noTs, { encoding: 'utf8' }).stdout.trim(), 'false', '模擬舊版 Node');
-  for (const f of ['docs', 'migrations', 'public']) fs.cpSync(path.join(ROOT, f), path.join(bare, f), { recursive: true });
-  write(path.join(bare, 'dist/index.html'), '<!doctype html>'); // 不用先建置網頁
-  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(bare, 'node_modules'), 'junction');
-  const port = await freePort();
-  const server = spawn(process.execPath, [flag, 'server.js', '-p', String(port), '--host', '127.0.0.1'], { cwd: bare, stdio: 'pipe', env: { ...process.env, DATA_DIR: path.join(temp, 'data'), AIGILE_TEST_PROJECTS: '1', DATABASE_URL: '' } });
-  const closed = new Promise(resolve => server.on('close', resolve));
-  let out = ''; for (const s of [server.stdout, server.stderr]) s.on('data', d => { out += d; });
-  try {
-    const url = `http://127.0.0.1:${port}/api/audit-log`;
-    let status = 0;
-    for (let i = 0; i < 100 && !status && server.exitCode === null; i++) status = await fetch(url).then(x => x.status, () => new Promise(resolve => setTimeout(() => resolve(0), 100)));
-    assert.equal(status, 401, 'TypeScript 寫的 API 有回應\n' + out);
-  } finally { server.kill(); await closed; }
-  console.log('runtime-deps-test：全部通過（缺套件的提示、npm start 自動安裝、舊版 Node 執行 .ts）');
+  // ---------- 3. Node 太舊 ----------
+  const tooOld = (dir, file) => {
+    write(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, type: 'module', engines: { node: '>=99.1' } }));
+    const out = spawnSync(process.execPath, [file], { cwd: dir, encoding: 'utf8', env: { ...process.env, AIGILE_SKIP_BUILD: '1' } });
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /^需要 Node\.js 99\.1 以上[^\n]*目前是 [\d.]+[^\n]*\n$/, `${file}：只印一句`);
+  };
+  tooOld(bare, 'server.js');
+  tooOld(site, 'scripts/ensure-web.mjs');
+  assert.equal(pkg.engines.node, '>=24.11');
+  console.log('runtime-deps-test：全部通過（缺套件的提示、npm start 自動安裝、Node 太舊的提示）');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

@@ -16,7 +16,7 @@ import type { Orm } from "./db/client.ts";
 import type { Credentials } from "./credentials.ts";
 import { app_settings, credentials, participants } from "./db/schema.ts";
 import type { groupSettings } from "./group-settings.ts";
-import { hashPassword } from "./password.js";
+import { hashPassword } from "./password.ts";
 import { readPersonName, type peopleNames } from "./people-names.ts";
 
 /** 還沒有帳號的人用的 */

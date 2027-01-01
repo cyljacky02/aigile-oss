@@ -29,8 +29,8 @@ import {
 import * as cardState from "./card-state.js";
 import { asRawStatement, asStatement, type Orm } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
-import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.js";
-import { APP_VERSION, cmpVersion } from "./version.js";
+import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
+import { APP_VERSION, cmpVersion } from "./version.ts";
 
 const { app_settings, participants, workspaces } = schema;
 const MAX_ROWS = 1000;

@@ -7,7 +7,8 @@
 **Hono 取代 `core.js` 自製的路由比對，447 支 API 都從同一個 Hono 進來（MCP 入口和規格文件照舊在它前面處理）。原本每支 API 都要過的檢查只留一份，變成 Hono 的 middleware（`guard`）。**
 
 ```text
-server.js                      HTTP：代理標頭、請求大小、SSE、靜態檔、排程（不變）
+server.js                      檢查 Node 版本和套件，載入下一個（不變的啟動指令）
+server-main.js                 HTTP：代理標頭、請求大小、SSE、靜態檔、排程（不變）
   └ handle → handleInner       MCP、規格文件；所有錯誤在這裡轉成 JSON（不變）
       └ Hono
           ├ gate.ts            登入、工作區、還原鎖、專案隔離、唯讀、預設帳密
@@ -44,12 +45,7 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 沒有編譯步驟。Node 直接去掉型別執行。
 
-| 環境 | 做法 |
-| --- | --- |
-| Node 22.18 以上、Docker | 內建支援 |
-| Node 22.13–22.17 | 伺服器由 `src/ts-loader.js` 補上（用 Node 內建的 `stripTypeScriptTypes`），啟動時會多印一行實驗功能警告。`npm test` 由 `run-all.js` 補上 |
-
-最低版本提高到 22.18 之後，刪掉 `ts-loader.js` 和 `run-all.js` 的那一行，並把 `server.js` 的 `core.js` 改回一般 import。
+需要 Node 24.11 以上。`server.js` 先檢查版本和套件，再載入伺服器本體 `server-main.js`；版本太舊會印出需要的版本後停止。
 
 **安裝方式有一個改變：** `hono` 和 `zod` 是必要套件，負責人已同意（見 [decisions.md](agents/decisions.md)，原則見 [CONTRIBUTING.md](../CONTRIBUTING.md#相依套件)）。`npm start` 和 Docker 的用法不變，`npm start` 發現沒裝或版本不對會自動安裝。沒裝套件就直接 `node server.js`，會印出該執行的指令後停止。開發時單獨跑一支測試也要先 `npm install`。
 
@@ -57,11 +53,10 @@ A 的風險是路由行為改變。換之前用 447 支 API、70,347 條路徑�
 
 | 項目 | 處理 | 原因 |
 | --- | --- | --- |
-| `server.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
+| `server-main.js` 的 HTTP 轉接 | 保留 | 代理 IP、`Expect: 100-continue`、請求大小、公司登入要 HTTPS、SSE 斷線都是平台規則，換成 `@hono/node-server` 還是要自己寫 |
 | 登入、權限、流量限制、還原鎖 | 保留 | Aigile 自己的規則 |
 | MCP、SSE、Supabase 門鈴、排程 | 保留 | 第一階段不動 |
-| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.js` |
-| `src/ts-loader.js` | 暫時 | 見第 3 節 |
+| 安全標頭 | 保留 | 網頁和 API 共用 `security-headers.ts` |
 | `@hono/zod-validator` | 不用 | 稽核 API 要先檢查權限和專案，才檢查日期；放在 middleware 會改變錯誤的順序 |
 
 ## 5. 還沒搬的部分

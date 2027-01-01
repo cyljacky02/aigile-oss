@@ -1,7 +1,7 @@
 // API 的回應：JSON 標頭、錯誤格式、計時，以及每支 API 都套用的內容處理
 import { ApiError } from "./api.ts";
 import { databaseError } from "./db/client.ts";
-import { API_HEADERS } from "./security-headers.js";
+import { API_HEADERS } from "./security-headers.ts";
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",

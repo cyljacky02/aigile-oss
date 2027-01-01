@@ -12,7 +12,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { createApp } from '../src/core.js';
 import { checkFlowUrl, maskUrl } from '../src/flow-addresses.ts';
 import { checkTemplate } from '../src/flow-payload.ts';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 import { appCaller } from './test-call.js';
 

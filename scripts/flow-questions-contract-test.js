@@ -6,7 +6,7 @@
 // 用法：node scripts/flow-questions-contract-test.js
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const A = '預設專案', MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;

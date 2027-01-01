@@ -14,7 +14,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { BASELINE, migratePg, listMigrations, planMigrations, versionOf, MigrationError } from '../src/migrations.js';
+import { BASELINE, migratePg, listMigrations, planMigrations, versionOf, MigrationError } from '../src/node/migrations.ts';
 import { emptySchema, openTestDb, peekTestDb, tableNames } from './test-db.js';
 
 const file = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');

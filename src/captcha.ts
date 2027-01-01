@@ -1,6 +1,6 @@
 // 人機驗證（Cloudflare Turnstile）。兩個金鑰都設了才開：自己註冊一定要驗證，登入失敗太多次之後也要
 import { ApiError } from "./api.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TIMEOUT_MS = 8000;

@@ -8,7 +8,7 @@ import http from 'node:http';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 const databases = [];
 
 const SECRET = 'ts-secret-for-test-8841';

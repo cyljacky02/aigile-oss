@@ -1,4 +1,4 @@
-// Drizzle 的查詢入口。所有語句都經過 src/db-pg.js 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
+// Drizzle 的查詢入口。所有語句都經過 src/node/db-pg.ts 的 query：跟請求在同一個交易裡，也一樣受還原鎖和工作區保護。
 import {
   sql,
   type Column,
@@ -11,7 +11,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Statement } from "../api.ts";
 
-// transaction 不開放：請求本身就是交易（src/request-transaction.js），Drizzle 自己的 BEGIN／COMMIT 會提早提交它
+// transaction 不開放：請求本身就是交易（src/request-transaction.ts），Drizzle 自己的 BEGIN／COMMIT 會提早提交它
 const METHODS = [
   "select",
   "selectDistinct",

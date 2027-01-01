@@ -4,9 +4,9 @@ import { ApiError, invalid } from './api.ts';
 import { auditLog } from './audit-log.ts';
 import { accessReport, createAccessShadow } from './access-shadow.ts';
 import { toolDef } from './agent-tools.js';
-import { scriptDownloads } from './agent-scripts.js';
+import { scriptDownloads } from './agent-scripts.ts';
 import { flowSettings } from './flow-settings.ts';
-import { startLine } from './start-line.js';
+import { startLine } from './start-line.ts';
 import { forceStop } from './force-stop.ts';
 import { projectApprovalRules } from './project-approval-rules.ts';
 import { flowCards } from './flow-cards.ts';
@@ -40,8 +40,8 @@ import { workspaceNames } from './workspace-names.ts';
 import { pairCodes } from './pair-codes.ts';
 import { DEVICE_PREFIX, sessions } from './sessions.ts';
 import { workspaceActivationMatches } from './workspace-activation.ts';
-import { bindRestoreWrites } from './restore-write-guard.js';
-import { resolveDocStorage } from './restore-doc-storage.js';
+import { bindRestoreWrites } from './restore-write-guard.ts';
+import { resolveDocStorage } from './restore-doc-storage.ts';
 import { skillLibrary } from './skills.ts'; // 角色技能庫
 import { joinRequests } from './join.ts'; // 申請加入專案
 import { projectBoard as openProjectBoard } from './project-board.ts';
@@ -107,7 +107,7 @@ import { blockCounter } from './post-format.ts';
 import { mcpDispatch } from './mcp.js'; // 平台 MCP
 import { databaseError, openOrm } from './db/client.ts';
 import { participants } from './db/schema.ts';
-import { afterCommit, outsideTransaction, requestTransactions } from './request-transaction.js';
+import { afterCommit, outsideTransaction, requestTransactions } from './request-transaction.ts';
 import { errorResponse, json, serverTiming } from './responses.ts';
 import { gate } from './gate.ts';
 import { doorbell } from './doorbell.ts';
@@ -139,7 +139,7 @@ import { customRoles } from './custom-roles.ts';
 import { directMessages } from './direct-messages.ts';
 import { fileAudit } from './file-audit.ts';
 import { fileTtl } from './file-ttl.ts';
-import { MAX_TOTAL_BYTES } from './files.js';
+import { MAX_TOTAL_BYTES } from './files.ts';
 import { filesText, messageFiles } from './message-files.ts';
 import { messageAccess } from './message-access.ts';
 import { messageReader } from './message-list.ts';
@@ -177,7 +177,7 @@ async function sha256(data) {
 export { ApiError };
 // ---------- 應用程式 ----------
 // storage（選用，上傳文件用）：put(key, Uint8Array)、get(key) → Uint8Array|null、delete(key)
-export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.js）；LIVE=0 時沒有
+export function createApp({ db, docText, apiRefText = '', flowsText = '', releases = null, config = {}, storage = null, docStorage = null, scriptHashes = {}, live = null, workspaceDeployment = null }) { // live：內建即時通道（見 src/live.ts）；LIVE=0 時沒有
   const restoreWrites = bindRestoreWrites(db), transactions = requestTransactions(db, { expected: error => databaseError(error) instanceof ApiError });
   const hub = live;
   if (live) live = { ...live, toPeople: (...args) => afterCommit(() => hub.toPeople(...args)), dropPerson: (...args) => afterCommit(() => hub.dropPerson(...args)) }; // 提交之後才推

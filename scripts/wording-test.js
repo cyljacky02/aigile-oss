@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const files = [
-  ...['public', 'src', 'docs'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => /\.(js|mjs|html|css|md)$/.test(f)).map(f => path.join(d, f))),
+  ...['public', 'src', 'src/node', 'docs'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => /\.(js|mjs|ts|html|css|md)$/.test(f)).map(f => path.join(d, f))),
   'README.md', 'package.json',
 ];
 const BAD = [/要你做/, /等你處理/, /AI ?助手/];

@@ -16,12 +16,12 @@ const at = (rev, file) => {
   if (!rev) return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   try { return execFileSync('git', ['show', `${rev}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
 };
-// The list lives in src/agent-scripts.js; older revisions kept it inside pack-runtime.mjs.
+// The list lives in src/agent-scripts.ts; older revisions had it in agent-scripts.js, and before that inside pack-runtime.mjs.
 const packFiles = rev => {
-  const shared = at(rev, 'src/agent-scripts.js');
-  const list = shared ? /AGENT_SCRIPTS = \[([\s\S]*?)\n\];/.exec(shared) : /const files = \[([\s\S]*?)\];/.exec(at(rev, 'packages/aigile-launcher/scripts/pack-runtime.mjs') || '');
+  const shared = at(rev, 'src/agent-scripts.ts') ?? at(rev, 'src/agent-scripts.js');
+  const list = shared ? /AGENT_SCRIPTS(?:: AgentScript\[\])? = \[([\s\S]*?)\n\];/.exec(shared) : /const files = \[([\s\S]*?)\];/.exec(at(rev, 'packages/aigile-launcher/scripts/pack-runtime.mjs') || '');
   if (!list) throw new Error('Cannot find CLI runtime file list');
-  return [...list[1].matchAll(shared ? /file: '([^']+\.mjs)'/g : /["']([^"']+\.mjs)["']/g)].map(m => `public/${m[1]}`);
+  return [...list[1].matchAll(shared ? /file: ["']([^"']+\.mjs)["']/g : /["']([^"']+\.mjs)["']/g)].map(m => `public/${m[1]}`);
 };
 const paths = new Set([...packFiles(base), ...packFiles()]);
 const changed = git('diff', '--name-only', base, 'HEAD', '--', 'packages/aigile-launcher', 'public').trim().split('\n').filter(Boolean);

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { appRoots, BYPASS, writesCardState } from './card-state-guard.mjs';
 import { edit, insert, moveColumn, transition } from '../src/card-state.js';
 import { CARD_STATUSES } from '../src/card-fields.ts';
-import { pgAdapter } from '../src/db-pg.js';
+import { pgAdapter } from '../src/node/db-pg.ts';
 import { emptySchema, openTestDb } from './test-db.js';
 
 delete process.env.AIGILE_CARD_STATE_REPORT; // 這支會故意繞過，不記進全套的報告

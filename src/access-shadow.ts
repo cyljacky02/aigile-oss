@@ -22,7 +22,7 @@ import {
   projects,
   workspace_members,
 } from "./db/schema.ts";
-import { returnsRows } from "./guarded-writes.js";
+import { returnsRows } from "./guarded-writes.ts";
 import { grantKey, projectGrants } from "./access-grants.ts";
 import { LEADERS, parseList, READ_ONLY } from "./permission-lists.ts";
 
@@ -35,7 +35,7 @@ const BATCH = 500;
 const MAX_SAMPLES = 20;
 
 type Sql = Statement[0];
-/** src/db-pg.js，或包在它外面的保護 */
+/** node/db-pg.ts，或包在它外面的保護 */
 interface Database {
   get(text: Sql, ...args: unknown[]): Promise<unknown>;
   all(text: Sql, ...args: unknown[]): Promise<unknown[]>;

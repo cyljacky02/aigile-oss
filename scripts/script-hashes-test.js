@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { scriptHashes, HASHED_SCRIPTS } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
 let db;
@@ -32,7 +32,7 @@ try {
   assert.deepEqual(Object.keys(h), HASHED_SCRIPTS, '四個腳本都有雜湊');
   for (const f of HASHED_SCRIPTS) assert.equal(h[f], crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'public', f))).digest('hex'), `${f} 雜湊等於檔案內容`);
 
-  assert.match(read('server.js'), /scriptHashes: scriptHashes\(\)/, 'server.js 啟動時現算');
+  assert.match(read('server-main.js'), /scriptHashes: scriptHashes\(\)/, 'server-main.js 啟動時現算');
 
   // C4：API 回的就是傳進來的雜湊
   db = await openTestDb(path.join(dataDir, 'switch.db'));

@@ -1,6 +1,6 @@
 // 卡片順序（cards.board_order）：全專案共用一把尺，數字大的在欄內上面，同值時 seq 大的在上面。
 // 進到一欄就拿當下時間（微秒），所以新來的一定在最上面；手動擺放取上下兩張的中間值。
-// 一律用整數：Postgres 轉接層會把小數四捨五入（src/db-pg.js）。
+// 一律用整數：Postgres 轉接層會把小數四捨五入（node/db-pg.ts）。
 // 排序不算更新卡片：不動 updated_at、version，也不寫紀錄（docs/adr/0001-card-order-is-not-a-card-update.md）。
 import { and, asc, desc, eq, gt, lt, max, ne, or } from "drizzle-orm";
 import type { Statement } from "./api.ts";

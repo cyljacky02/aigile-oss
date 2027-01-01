@@ -40,7 +40,7 @@ import {
   formatBytes,
   inspectFile,
   MAX_FILE_BYTES,
-} from "./files.js";
+} from "./files.ts";
 
 const MAX_PER_MESSAGE = 4;
 const MAX_FORM_OVERHEAD = 16 * 1024;

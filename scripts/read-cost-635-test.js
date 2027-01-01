@@ -6,7 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rc635-'));
 const raw = await openTestDb(path.join(dataDir, 'switch.db'));

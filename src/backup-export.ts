@@ -19,7 +19,7 @@ import {
 import type { BackupRounds } from "./backup-round.ts";
 import type { Orm } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
-import { APP_VERSION } from "./version.js";
+import { APP_VERSION } from "./version.ts";
 
 interface Deps {
   orm: Orm;

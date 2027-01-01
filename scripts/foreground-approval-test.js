@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-foreground-approval-'));
 const db = await openTestDb(path.join(dir, 'switch.db'));

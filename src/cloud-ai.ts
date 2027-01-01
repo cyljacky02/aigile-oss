@@ -26,7 +26,7 @@ interface Deps
     Omit<MoveDeps, "projectsOf">,
     Omit<RunDeps, "projectsOf"> {
   secrets: MasterKey;
-  /** 測試換成假的；server.js 給會檢查連線位址的（cloud-fetch-node.js） */
+  /** 測試換成假的；伺服器給會檢查連線位址的（node/cloud-fetch.ts） */
   fetchModel?: ModelFetch;
 }
 

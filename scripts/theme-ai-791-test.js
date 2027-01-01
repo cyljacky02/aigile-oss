@@ -15,8 +15,8 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
-import { memStorage } from '../src/storage-memory.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { memStorage } from '../src/storage-memory.ts';
 import { testToken } from './test-token.js';
 import { contrastRatio } from '../src/theme-colors.ts';
 

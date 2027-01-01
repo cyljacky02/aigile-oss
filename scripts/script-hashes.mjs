@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { scriptFiles } from '../src/agent-scripts.js';
+import { scriptFiles } from '../src/agent-scripts.ts';
 
-export const HASHED_SCRIPTS = scriptFiles(); // 清單在 src/agent-scripts.js
+export const HASHED_SCRIPTS = scriptFiles(); // 清單在 src/agent-scripts.ts
 const pub = new URL('../public/', import.meta.url);
 
 export function scriptHashes() {

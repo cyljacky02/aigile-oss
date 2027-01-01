@@ -9,8 +9,8 @@ import { eq, sql } from 'drizzle-orm';
 import { touchesAccess } from '../src/access-shadow.ts';
 import { anyOf, databaseError, openOrm } from '../src/db/client.ts';
 import * as schema from '../src/db/schema.ts';
-import { requestTransactions } from '../src/request-transaction.js';
-import { bindRestoreWrites } from '../src/restore-write-guard.js';
+import { requestTransactions } from '../src/request-transaction.ts';
+import { bindRestoreWrites } from '../src/restore-write-guard.ts';
 import { openTestDb } from './test-db.js';
 
 const { app_settings: settings, avatars, cards, project_templates: templates } = schema;

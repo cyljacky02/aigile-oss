@@ -2,7 +2,7 @@
 import { ilike } from "drizzle-orm";
 import { file_chunks } from "./db/schema.ts";
 import * as schema from "./db/schema.ts";
-import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.js";
+import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
 
 export const BACKUP_FORMAT = "aigile-backup";
 export const BACKUP_FORMAT_VERSION = 1;

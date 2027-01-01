@@ -6,7 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { evaluateTemplateChecks } from '../src/card-template-checks.ts';
 import { mcpDispatch } from '../src/mcp.js';
 import { testToken } from './test-token.js';

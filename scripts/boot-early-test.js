@@ -6,7 +6,7 @@
 // 5. 再開一次：靜態檔直接用瀏覽器快取
 // 需要 Chrome 或 Edge；找不到就略過畫面部分。用法：node scripts/boot-early-test.js
 import assert from 'node:assert/strict';
-import { LONG_CACHE } from '../src/asset-versions.js';
+import { LONG_CACHE } from '../src/asset-versions.ts';
 import { startKit, findBrowser, until } from './browser-kit.js';
 
 const ASSET_FILES = ['/tour.js', '/style.css', '/early.js', '/i18n/i18n.js'];

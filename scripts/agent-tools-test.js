@@ -1,5 +1,5 @@
 // AI 工具定義、下載腳本清單、核准清單的一致性。
-// 伺服器端直接讀 src/agent-tools.js、src/agent-scripts.js；使用者電腦上的腳本、啟動器、前端不能 import 它們，
+// 伺服器端直接讀 src/agent-tools.js、src/agent-scripts.ts；使用者電腦上的腳本、啟動器、前端不能 import 它們，
 // 這裡逐檔比對，不一致時說出要改哪個檔。用法：node scripts/agent-tools-test.js
 import './test-home.mjs'; // 不寫到真的家目錄
 import assert from 'node:assert/strict';
@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT_TOOLS, toolKeys } from '../src/agent-tools.js';
-import { AGENT_SCRIPTS, scriptFiles } from '../src/agent-scripts.js';
+import { AGENT_SCRIPTS, scriptFiles } from '../src/agent-scripts.ts';
 import { mcpDispatch } from '../src/mcp.js';
 import { createApp } from '../src/core.js';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { AUTO_APPROVED_TOOLS, HUMAN_APPROVAL_TOOLS } from '../public/aigile-tool-approvals.mjs';

@@ -201,7 +201,7 @@ volumes:
 
 ## 本機啟動（不用 Docker）
 
-需要 Node.js 22.13 以上（建議 24）和 PostgreSQL 17 以上（建議 18）。Windows 用官方的免安裝版就可以，不用連網，步驟見[資料庫](docs/postgresql.md#windows不用-docker)。建好資料庫後，把 `.env.example` 複製成 `.env`，填 `DATABASE_URL` 和 `ADMIN_PASSWORD`；`npm start` 會讀它。
+需要 Node.js 24 以上（24.11 起，建議 26）和 PostgreSQL 17 以上（建議 18）。Windows 用官方的免安裝版就可以，不用連網，步驟見[資料庫](docs/postgresql.md#windows不用-docker)。建好資料庫後，把 `.env.example` 複製成 `.env`，填 `DATABASE_URL` 和 `ADMIN_PASSWORD`；`npm start` 會讀它。
 
 剛 clone 下來的程式沒有建好的網頁（`dist/` 不在 git 裡）。`npm start` 會自動處理：沒有 `dist/`、或程式比 `dist/` 新時，先 `npm ci`（需要時）與建置 React 網頁，第一次約一分鐘；建置失敗會顯示錯誤並停止啟動。伺服器用到的套件沒裝或版本不對時，`npm start` 也會自動安裝；直接跑 `node server.js` 要自己先 `npm ci --omit=dev`。已有建置產物時可設 `AIGILE_SKIP_BUILD=1` 跳過自動建置；沒有產物仍無法啟動。Docker 映像已建好，不經過這步。
 

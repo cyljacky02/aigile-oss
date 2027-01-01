@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/core.js';
 import { activateWorkspaceWrites, CLAIM_ACTIVATION_KEY } from '../src/workspace-activation.ts';
-import { bindWorkspaceWrites } from '../src/workspace-write-node.js';
+import { bindWorkspaceWrites } from '../src/node/workspace-write.ts';
 import { openTestDb } from './test-db.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-workspace-deployment-'));

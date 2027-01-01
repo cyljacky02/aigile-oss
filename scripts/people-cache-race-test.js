@@ -14,7 +14,7 @@ import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
 import { openOrm } from '../src/db/client.ts';
 import { peopleCache } from '../src/people.ts';
-import { dbStorage } from '../src/storage-db.js';
+import { dbStorage } from '../src/storage-db.ts';
 import { adminSession } from './test-admin.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-people-cache-'));

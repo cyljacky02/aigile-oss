@@ -1,4 +1,4 @@
-// 公司帳號（AD／LDAP，連線在 directory-ldaps.js）：用公司的帳號密碼登入、連結到這裡的帳號，
+// 公司帳號（AD／LDAP，連線在 node/directory-ldaps.ts）：用公司的帳號密碼登入、連結到這裡的帳號，
 // 並定期確認他在公司那邊還有效；停用了，他和他的 AI 立刻不能用
 import {
   and,
@@ -33,7 +33,7 @@ import {
   participants,
 } from "./db/schema.ts";
 import type { LoginLimits } from "./login-limits.ts";
-import { outsideTransaction } from "./request-transaction.js";
+import { outsideTransaction } from "./request-transaction.ts";
 
 /** 這麼久沒確認過，公司登入就要重新驗證 */
 const CONFIRMED_MS = 15 * 60_000;

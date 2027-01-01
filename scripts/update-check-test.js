@@ -10,8 +10,8 @@ import path from 'node:path';
 import assert from 'node:assert';
 import { createApp } from '../src/core.js';
 import { openTestDb } from './test-db.js';
-import { dbStorage } from '../src/storage-db.js';
-import { APP_VERSION, cmpVersion } from '../src/version.js';
+import { dbStorage } from '../src/storage-db.ts';
+import { APP_VERSION, cmpVersion } from '../src/version.ts';
 import { isNewer } from '../src/update.ts';
 const databases = [];
 
