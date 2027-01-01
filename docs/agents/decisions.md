@@ -1,5 +1,12 @@
 # Fork maintenance decisions
 
+## 2027-01-02 — The backup and restore pages stay in 3.1
+
+The owner approved this, and merging #147 and releasing 3.1.0 (#148).
+
+- 3.1 already changes where documents are stored, so a second way to back up is safer for now.
+- This postpones "`pg_dump` becomes the only backup in 3.1" (2026-12-30). Removing the pages is still the plan, in a later version, and needs the owner's approval then.
+
 ## 2027-01-02 — Project documents in PostgreSQL, and the master key stays optional for one server
 
 The owner approved both, and merging #145 and #146.
