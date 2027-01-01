@@ -42,7 +42,7 @@ try {
   assert.match(refused.failed ?? '', /還有其他伺服器在用這個資料庫/);
   // 兩個一般伺服器可以同時開，後開的會提醒
   const second = await start();
-  assert.match(second.output?.() ?? second.failed, /只留一個/);
+  assert.match(second.output?.() ?? second.failed, /每一台都要設同一個 AIGILE_MASTER_KEY/);
   await stopChild(second.child);
   await stopChild(plain.child);
   await until(async () => !(await holders()).length, 5000, '關掉後鎖要放掉');
