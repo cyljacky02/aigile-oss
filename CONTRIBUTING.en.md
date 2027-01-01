@@ -31,7 +31,7 @@ node scripts/<name>-test.js  # Run one script test
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
 - All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own schema, which is dropped afterwards.
-- `node scripts/release-upgrade-check.mjs` creates a site with the real 2.1.1, upgrades it to this version, and checks that older databases are refused (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. Run them when you change upgrades or deployment.
+- `node scripts/release-upgrade-check.mjs` creates a site with the real 2.1.1, upgrades it to this version, and checks that older databases are refused (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. `node scripts/release-site-check.mjs` runs the real 2.1.1, fills a site through its API, upgrades it, compares what every kind of person sees, and keeps using it; `--large` also measures a large site. Run them when you change upgrades or deployment.
 - Tests must only call local test code and local test databases.
 
 ## Before submitting a PR

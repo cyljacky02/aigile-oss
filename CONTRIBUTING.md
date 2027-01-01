@@ -31,7 +31,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 - 需要兩個專案的測試會設 `AIGILE_TEST_PROJECTS=1`，讓伺服器先建「預設專案」「第二專案」兩個固定代號的專案。
 - 檔名結尾是 `-ui-test.js` 的是畫面測試，會用無頭的 Chrome 或 Edge；本機找不到瀏覽器時測試會印出略過原因，並在結尾明確印出「略過 N 支畫面測試」。
 - 測試都在真的 PostgreSQL 上跑。`AIGILE_TEST_PG_URL` 只准指到本機，每支測試用自己的 schema，跑完刪掉。
-- `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。改到升級或部署時跑。
+- `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。`node scripts/release-site-check.mjs`：真的執行 2.1.1，用它的 API 填滿一個站，升級後比對每一種人看到的，並接著用；加 `--large` 量大站的時間。改到升級或部署時跑。
 - 測試只呼叫測試環境的程式與資料庫。
 
 ## 送 PR 前

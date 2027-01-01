@@ -119,6 +119,8 @@ jobs:
       - run: npm ci
       - run: npm run web:build
       - run: node scripts/release-upgrade-check.mjs
+      # Runs the real 2.1.1 server, fills a site through its API, upgrades it and compares every answer
+      - run: node scripts/release-site-check.mjs
       - name: Database tests
         run: node scripts/run-all.js migrat schema- database- concurrent- server-lock write- backup
 
