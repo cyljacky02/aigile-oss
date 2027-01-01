@@ -30,7 +30,16 @@ try {
 
   // ---------- 凌晨三點整理沒人確認的通知 ----------
   const pending = async () => Number((await db.get("SELECT COUNT(*) AS n FROM notifications WHERE status = 'pending' AND recipient_id = ?", amy.id)).n), notify = async () => { await ok(boss, '/api/messages', 'POST', { project: A, text: 'x', requestId: `n${++n}`, recipientIds: [amy.id] }); await db.run("UPDATE notifications SET created_at = '2020-01-01T00:00:00Z' WHERE status = 'pending'"); };
-  await notify(); assert.equal(await pending(), 1); for (const [hour, minute, done] of [[2, 59, false], [3, 0, true], [3, 9, true], [3, 10, false], [15, 5, false]]) { if (!await pending()) await notify(); goTo(hour, minute); const { pendingAutoAcked } = await run(); assert.deepEqual([pendingAutoAcked > 0, await pending() === 0], [done, done], `${hour}:${minute}`); } if (!await pending()) await notify(); assert.ok(await app.autoAckPending(true) > 0, '可以指定馬上做');
+  await notify(); assert.equal(await pending(), 1); for (const [hour, minute, done] of [[2, 59, false], [3, 0, true], [3, 9, false], [15, 5, false], [2, 59, false], [9, 30, true], [15, 5, false], [3, 10, true]]) { if (!await pending()) await notify(); goTo(hour, minute); const { pendingAutoAcked } = await run(); assert.deepEqual([pendingAutoAcked > 0, await pending() === 0], [done, done], `${hour}:${minute}`); } if (!await pending()) await notify(); assert.ok(await app.autoAckPending(true) > 0, '可以指定馬上做');
+
+  // ---------- 好幾台伺服器：一個時段只有一台做，那台停了由別台接手 ----------
+  const TEN = 10 * MINUTE, tick = each => each.runScheduled({ everyMs: TEN }), did = results => results.map(result => !result.skipped), three3 = [server(), server(), server()]; await db.run("DELETE FROM app_settings WHERE key = 'sched_at:run'"); later(TEN);
+  assert.equal(did(await Promise.all(three3.map(tick))).filter(Boolean).length, 1, '同時只有一台'); assert.deepEqual(await tick(three3[0]), { skipped: 'done-by-another-server' });
+  let turns = 0; for (let i = 0; i < 6; i++) { later(TEN / 2); const [done] = did([await tick(three3[i % 2])]); turns += done; } assert.equal(turns, 3, '兩台錯開五分鐘，三十分鐘還是只做三次');
+  later(TEN - 1000); assert.ok(!(await tick(three3[2])).skipped, '別台停了，下個時段換它；計時器早一點也算'); assert.ok(!(await three3[1].runScheduled({ force: true, everyMs: TEN })).skipped, '啟動那次一定做'); assert.ok((await tick(three3[2])).skipped, '啟動那次也算做過');
+
+  // 有一台的時鐘曾經快了一年：不能等到明年。只快一點點的照算
+  const clock = ms => db.run("UPDATE app_settings SET value = ? WHERE key IN ('sched_at:run', 'sched_at:archive')", String(Date.now() + ms)); await clock(365 * DAY); await finished(); const healed = await tick(three3[0]); assert.ok(!healed.skipped); assert.ok(healed.cardsArchived > 0); await clock(2 * MINUTE); assert.ok((await tick(three3[1])).skipped);
 
   // ---------- 還原備份中：整個不做 ----------
   await db.run("INSERT INTO app_settings (key, value) VALUES ('restore_state', ?)", JSON.stringify({ by: boss.id })); const waiting = await finished().catch(() => null); assert.deepEqual(await run({ force: true }), { skipped: 'restore-in-progress' }); await db.run("DELETE FROM app_settings WHERE key = 'restore_state'"); assert.equal(waiting, null);

@@ -2,7 +2,7 @@
 // - 只推「哪一類有變」與 ID，不推內容；網頁與 watcher 收到後再用自己的 Token 呼叫 API 拿資料（專案隔離由 API 照舊把關）
 // - 誰收得到由呼叫端決定（core 只推給看得到那則訊息、那張卡的人；門鈴只推給要叫醒的 AI）
 // - 連線數有上限（全站、每人）；每 25 秒送一行心跳；連太久（預設 1 小時）或寫不出去就關掉，用戶端自己重連
-// - 只推給連到這份程式的人；LIVE=0 關掉後只有巡檢
+// - 只推給連到這份程式的人；別台伺服器的由 node/live-relay.ts 轉。LIVE=0 關掉後只有巡檢
 interface Connection {
   person: string;
   kind: string;
@@ -24,6 +24,8 @@ export function createLiveHub({
   maxPerMember = 5,
   heartbeatMs = 25_000,
   maxAgeMs = 3600_000,
+  /** 有人連上或斷線 */
+  onChange = () => {},
 } = {}) {
   const connections = new Map<number, Connection>();
   let seq = 0;
@@ -50,6 +52,7 @@ export function createLiveHub({
       clearInterval(heartbeat);
       clearTimeout(expiry);
       connections.delete(id);
+      onChange();
       try {
         controller.close();
       } catch {
@@ -89,6 +92,7 @@ export function createLiveHub({
       close,
       at: Date.now(),
     });
+    onChange();
     return {
       response: new Response(stream, {
         headers: {
@@ -137,8 +141,16 @@ export function createLiveHub({
   const closeAll = () => {
     for (const connection of [...connections.values()]) connection.close();
   };
+  /** 連著的：「工作區/人」，兩個都不會有斜線 */
+  const connected = () =>
+    new Set(
+      [...connections.values()].map(
+        ({ workspace, person }) => `${workspace}/${person}`,
+      ),
+    );
   return {
     open,
+    connected,
     toPeople,
     connectedIds,
     dropPerson,

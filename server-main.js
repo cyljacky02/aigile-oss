@@ -14,6 +14,7 @@ import { dirStorage } from './src/node/storage-dir.ts'; // 專案文件區
 import { bindWorkspaceWrites } from './src/node/workspace-write.ts';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.ts';
 import { createLiveHub } from './src/messages/live.ts'; // 內建即時通道
+import { liveRelay } from './src/node/live-relay.ts';
 import { PAGE_HEADERS } from './src/security-headers.ts';
 import { dbStorage } from './src/storage-db.ts';
 import { activateWorkspaceWrites, claimActivationRequested, LOST_ACTIVATION, workspaceSelectionRequested } from './src/projects/workspace-activation.ts';
@@ -55,7 +56,7 @@ try {
     onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
     onRefused: refuse,
   }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
-  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。即時通知和權限變更不會馬上傳到另一個，請只留一個。');
+  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。專案文件還存在各自的資料夾，請只留一個，或讓它們共用同一個 DATA_DIR。');
   const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
   if (claimRequested) {
     pgDb.exclusive = true;
@@ -71,7 +72,12 @@ try {
   process.exit(1);
 }
 // 內建即時通道：LIVE=0 關掉（網頁與 watcher 會退回輪詢）
-const live = process.env.LIVE === '0' ? null : createLiveHub({ maxConnections: Number(process.env.LIVE_MAX_CONNECTIONS) || 500 });
+const live = process.env.LIVE === '0' ? null : await shareLive();
+/** 別台伺服器上的人也推得到 */
+async function shareLive() {
+  const target = pgTarget(process.env, DATA_DIR), relay = liveRelay({ connect: () => connectPg(target.url), schema: target.schema });
+  return relay.join(createLiveHub({ maxConnections: Number(process.env.LIVE_MAX_CONNECTIONS) || 500, onChange: relay.changed }));
+}
 const directory = await createLdapsDirectory(process.env);
 const handle = createApp({
   db,
@@ -131,9 +137,10 @@ const handle = createApp({
 
 // 每 10 分鐘：清除過期文件、Token 到期提醒
 const scheduled = opts => handle.runScheduled(opts).catch(e => console.error('scheduled', e));
-scheduled({ force: true }); // 啟動那一次全部都做；之後每 10 分鐘的輕工作，重的（逾時提醒、封存）每小時
 const scheduleMs = legacyProjects ? Number(process.env.SCHEDULE_EVERY_MS) : 0;
-setInterval(() => scheduled(), scheduleMs > 0 ? scheduleMs : 10 * 60_000).unref();
+const everyMs = scheduleMs > 0 ? scheduleMs : 10 * 60_000;
+scheduled({ force: true, everyMs }); // 啟動那一次全部都做；之後每 10 分鐘的輕工作，重的（逾時提醒、封存）每小時。好幾台時由先搶到的那台做
+setInterval(() => scheduled({ everyMs }), everyMs).unref();
 if (directory) {
   let checkingDirectory = false;
   const checkDirectory = async () => {
