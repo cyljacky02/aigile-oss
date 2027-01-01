@@ -4,6 +4,7 @@ import { saveSetting } from "../app-settings.ts";
 import type { Orm } from "../db/client.ts";
 import { readSetting } from "../access/permission-lists.ts";
 import { NO_BUTTONS, optionWarnings } from "./questions.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 export const TAGS = [
   "接單",
@@ -133,6 +134,7 @@ export function blockCounter(orm: Orm) {
     Object.assign(draft, { rid: requestId, head, at: now });
     const count = draft.n >= MAX_BLOCKS ? 0 : ++draft.n;
     await saveSetting(orm, key, JSON.stringify(drafts.slice(-MAX_DRAFTS)));
+    keepSoFar();
     return count;
   };
 }

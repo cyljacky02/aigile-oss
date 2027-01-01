@@ -18,6 +18,7 @@ import { app_settings, credentials, participants } from "../db/schema.ts";
 import type { groupSettings } from "./group-settings.ts";
 import { hashPassword } from "../login/password.ts";
 import { readPersonName, type peopleNames } from "./people-names.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 /** 還沒有帳號的人用的 */
 export const OPEN_JOIN_ROUTES = ["POST /api/join"];
@@ -214,6 +215,7 @@ export function newPeople({
       } catch (error) {
         // 帳號剛好被搶走：人不留，換一個帳號就能重來
         await orm.delete(participants).where(eq(participants.id, id));
+        keepSoFar(); // 算密碼雜湊時，人已經提交了
         invalidatePeople();
         throw error;
       }

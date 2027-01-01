@@ -63,7 +63,7 @@ export function pageHtml({ defaultName, readName }: Deps) {
       return page
         .split(defaultName)
         .join(name)
-        .replace("</title>", `</title>\n  ${previewOf(name, origin)}`);
+        .replace("</title>", () => `</title>\n  ${previewOf(name, origin)}`);
     },
   };
 }

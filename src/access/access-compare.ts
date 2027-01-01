@@ -7,6 +7,7 @@ import type { PermissionLists } from "./permission-lists.ts";
 import type { ProjectRows } from "../projects/project-rows.ts";
 import type { ProjectVisibility } from "./project-visibility.ts";
 import { type Someone, workspaceOf } from "./workspace-admins.ts";
+import { failureOf } from "../db/client.ts";
 
 const GAP_MS = 5_000;
 const MAX_REMEMBERED = 5_000;
@@ -84,7 +85,7 @@ export function accessCompare({
     try {
       await shadow.compare((fresh) => readLegacy(me, fresh));
     } catch (error) {
-      console.error("權限比對失敗", path, (error as Error).message);
+      console.error("權限比對失敗", path, failureOf(error));
     }
   };
 }

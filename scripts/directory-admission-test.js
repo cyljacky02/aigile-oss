@@ -112,7 +112,7 @@ try {
   await call(owner.token, `/api/projects/${open}/members`, 'POST', { participantIds: [lead.id], role: 'admin' }, 201);
   await call(owner.token, `/api/projects/${secret}/members`, 'POST', { participantIds: [taken.id], role: 'admin' }, 201);
   const matrix = change => ['/api/members/matrix', 'PUT', { changes: [change] }];
-  await call(lead.token, ...matrix({ id: lead.id, projects: [open, secret] }), 403);
+  await call(lead.token, ...matrix({ id: lead.id, projects: [open, secret] }), 404);
   await call(lead.token, ...matrix({ id: stale.id, readOnlyIn: [secret] }), 404);
   await call(lead.token, ...matrix({ id: stale.id, projectRoles: { [secret]: 'QA' } }), 404);
   await call(lead.token, ...matrix({ id: taken.id, projects: [open] }));

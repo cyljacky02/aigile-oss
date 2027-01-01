@@ -1,12 +1,15 @@
 // 門鈴：有事要 AI 處理時叫醒他。連著的 AI 用即時通道，雲端 AI 由伺服器叫。都在背景送，不擋回應
 import type { LiveHub } from "./live-push.ts";
 import { afterCommit } from "../request-transaction.ts";
+import { failureOf } from "../db/client.ts";
 
 interface Info {
   workspace?: string;
   /** 哪一則訊息、誰發的 */
   messageId?: string;
   authorId?: string;
+  /** 主人的私訊 */
+  isDirect?: boolean;
   /** 通知的就是「停下來」，已經停的也要送 */
   forceStop?: boolean;
 }
@@ -41,7 +44,7 @@ export function doorbell({ live, background, readStopped, wakeCloud }: Deps) {
           live?.toPeople(awake, "doorbell", { at }, info.workspace);
       })
       .catch((error: Error) => {
-        console.error("doorbell failed:", error.message);
+        console.error("doorbell failed:", failureOf(error));
       })
       .finally(() => pending.delete(sending));
     pending.add(sending);

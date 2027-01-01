@@ -5,7 +5,7 @@ import { isLauncherOnline } from "./launcher-devices.ts";
 export type Job = typeof launcher_jobs.$inferSelect;
 type Launcher = typeof launchers.$inferSelect;
 
-/** 多久沒動靜就算過期：電腦上正在問主人的時候，等久一點 */
+/** 從上一步算起，多久沒動靜就算過期：電腦上正在問主人的時候，等久一點 */
 export const JOB_TIMEOUT_MS = 30_000;
 export const CONSENT_TIMEOUT_MS = 120_000;
 export const TIMED_OUT = "電腦沒回應";
@@ -48,11 +48,10 @@ export const isWaiting = ({ status, setup_claimed_at }: Job) =>
   status === "pending" || (status === "opened" && setup_claimed_at === null);
 export function isLate(job: Job, now: number) {
   if (!isWaiting(job)) return false;
-  const { status, detail, created_at, updated_at } = job;
-  if (status === "pending" && detail === "awaiting_local_confirmation")
-    return updated_at < now - CONSENT_TIMEOUT_MS;
-  const isConfirmed = status === "pending" && detail === "local_confirmed";
-  return (isConfirmed ? updated_at : created_at) < now - JOB_TIMEOUT_MS;
+  const { status, detail, updated_at } = job;
+  const isAsking =
+    status === "pending" && detail === "awaiting_local_confirmation";
+  return updated_at < now - (isAsking ? CONSENT_TIMEOUT_MS : JOB_TIMEOUT_MS);
 }
 export const isWindowOpen = ({ status, window_closed_at }: Job) =>
   status === "opened" && window_closed_at === null;

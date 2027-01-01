@@ -9,7 +9,13 @@ import {
   type Statement,
 } from "../api.ts";
 import type { Credentials } from "../login/credentials.ts";
-import { anyOf, asStatement, databaseError, type Orm } from "../db/client.ts";
+import {
+  anyOf,
+  asStatement,
+  databaseError,
+  type Orm,
+  failureOf,
+} from "../db/client.ts";
 import {
   credentials,
   directory_identities,
@@ -520,7 +526,7 @@ export function inviteAccept(deps: Deps) {
     await deps
       .send(ctx, person, message, { systemNotice: true })
       .catch((error: Error) => {
-        console.error("join notice failed:", error.message);
+        console.error("join notice failed:", failureOf(error));
       });
   }
   async function acceptPlain(

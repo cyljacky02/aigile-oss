@@ -86,7 +86,7 @@ const afterCommitOnly = (live: Live): Live => ({
 export function openBase(options: AppOptions) {
   const { config = {}, scriptHashes = {} } = options;
   const restoreWrites = bindRestoreWrites(options.db);
-  // 丟出 ApiError 是正常的拒絕，前面寫的留下；其他錯誤整個回復
+  // 丟出 ApiError 是正常的拒絕，只留 keepSoFar 之前寫的；其他錯誤整個回復
   const transactions = requestTransactions(options.db, {
     expected: (error) => databaseError(error) instanceof ApiError,
   });

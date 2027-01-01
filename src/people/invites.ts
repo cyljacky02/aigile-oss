@@ -222,7 +222,12 @@ export function invitations({
       const outside = __ro.filter((project) => !given.includes(project));
       if (outside.length)
         throw invalid(`唯讀的專案要先勾選：${outside.map(nameOf).join("、")}`);
-      column = { ...(typeof column === "string" ? {} : column), __ro };
+      // 共用的角色改成每個專案各寫一次，才能跟唯讀放在一起
+      const roles =
+        typeof column === "string" && column
+          ? Object.fromEntries(given.map((project) => [project, column]))
+          : column || {};
+      column = { ...(roles as Texts), __ro };
     }
     if (typeof column === "string") return column;
     return Object.keys(column).length ? JSON.stringify(column) : "";

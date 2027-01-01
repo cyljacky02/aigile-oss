@@ -1,14 +1,28 @@
 // 雲端 AI 排隊要跑的輪（cloud_runs）。一隻一次只跑一輪；狀態都在資料庫，重開或換一台伺服器都能接著跑
-import { and, asc, eq, inArray, lt, lte } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  lt,
+  lte,
+  max,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { usageOf } from "./cloud-usage.ts";
 import type { Orm } from "../db/client.ts";
-import { cloud_agents, cloud_runs } from "../db/schema.ts";
+import { cloud_agents, cloud_runs, notifications } from "../db/schema.ts";
 
 /** 每隻每天最多跑幾輪 */
-const DAILY_RUNS = 30;
+export const DAILY_RUNS = 30;
 /** 一步最多佔多久；過了表示那台當掉，別台可以接手 */
 const STEP_MS = 120_000;
+const SETTLE_MS = 60_000;
 export const MAX_REASON = 80;
+/** running：正在跑，結束後再跑一輪；full：今天用完了 */
+export type Started = "started" | "running" | "full" | "off";
 
 export type Agent = typeof cloud_agents.$inferSelect;
 export type Run = typeof cloud_runs.$inferSelect;
@@ -27,29 +41,76 @@ export function cloudQueue({ orm, randId, invalidatePeople }: Deps) {
       .where(eq(cloud_agents.ai_id, ai));
     return agent as Agent | undefined;
   }
-  /** 回傳有沒有排進去。正在跑就記著，跑完再多跑一輪。isManual：人按的，不算每天的上限 */
-  async function start(ai: string, reason = "", { isManual = false } = {}) {
+  /** 排一輪。isManual：人按的，不算每天的上限 */
+  async function start(
+    ai: string,
+    reason = "",
+    { isManual = false } = {},
+  ): Promise<Started> {
     const agent = await agentOf(ai);
-    if (!agent || agent.state === "error") return false;
-    const isIt = eq(cloud_agents.ai_id, ai);
+    if (!agent || agent.state === "error") return "off";
+    const remember = (pending: number) =>
+      orm
+        .update(cloud_agents)
+        .set({ pending })
+        .where(eq(cloud_agents.ai_id, ai));
+    if (!isManual && (await usageOf(orm, ai)).runs >= DAILY_RUNS) return "full";
     const running = await orm.$count(
       cloud_runs,
       and(eq(cloud_runs.ai_id, ai), eq(cloud_runs.result, "running")),
     );
     if (running) {
-      await orm.update(cloud_agents).set({ pending: 1 }).where(isIt);
-      return false;
+      await remember(1);
+      return "running";
     }
-    const { runs } = await usageOf(orm, ai);
-    if (!isManual && runs >= DAILY_RUNS) return false;
     await orm.insert(cloud_runs).values({
       id: randId("run", 12),
       ai_id: ai,
       started_at: Date.now(),
       reason: reason.slice(0, MAX_REASON),
     });
-    await orm.update(cloud_agents).set({ pending: 0 }).where(isIt);
-    return true;
+    await remember(0);
+    return "started";
+  }
+  /**
+   * 該跑卻沒在跑的：有通知比上一輪還新。叫醒的時候剛好當機、昨天用完次數，都是這樣補回來。
+   * 剛到的先不算，正常的叫醒馬上就會來
+   */
+  async function findMissed(now = Date.now()) {
+    const { ai_id, started_at, result } = cloud_runs;
+    const { recipient_id, status, created_at } = notifications;
+    const rows = await orm
+      .select({
+        id: cloud_agents.ai_id,
+        newest: sql<string>`(${orm
+          .select({ at: max(created_at) })
+          .from(notifications)
+          .where(
+            and(eq(recipient_id, cloud_agents.ai_id), eq(status, "pending")),
+          )})`,
+        lastRun: sql<number>`(${orm
+          .select({ at: max(started_at) })
+          .from(cloud_runs)
+          .where(eq(ai_id, cloud_agents.ai_id))})`,
+      })
+      .from(cloud_agents)
+      .where(
+        and(
+          ne(cloud_agents.state, "error"),
+          notExists(
+            orm
+              .select({ id: cloud_runs.id })
+              .from(cloud_runs)
+              .where(and(eq(ai_id, cloud_agents.ai_id), eq(result, "running"))),
+          ),
+        ),
+      );
+    return rows
+      .filter(({ newest, lastRun }) => {
+        const at = Date.parse(newest); // 沒有通知是 NaN，比起來都不成立
+        return at > (lastRun ?? 0) && at < now - SETTLE_MS;
+      })
+      .map(({ id }) => id);
   }
   /** 拿最早的一輪來跑一步。沒有是 null；被別台搶走是 "taken" */
   async function claim() {
@@ -101,6 +162,6 @@ export function cloudQueue({ orm, randId, invalidatePeople }: Deps) {
       await start(id);
     }
   }
-  return { agentOf, start, claim, recover };
+  return { agentOf, start, findMissed, claim, recover };
 }
 export type CloudQueue = ReturnType<typeof cloudQueue>;

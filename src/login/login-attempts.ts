@@ -3,6 +3,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { ApiError } from "../api.ts";
 import type { Orm } from "../db/client.ts";
 import { login_fails } from "../db/schema.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 const MAX_FAILS = 5;
 const LOCK_MS = 15 * 60_000;
@@ -22,6 +23,7 @@ export function loginAttempts(orm: Orm) {
       .update(login_fails)
       .set({ locked_until: until })
       .where(eq(username, name));
+    keepSoFar();
     throw locked(until);
   }
   return {
@@ -42,6 +44,7 @@ export function loginAttempts(orm: Orm) {
           },
         })
         .returning({ count, until: locked_until });
+      keepSoFar(); // 之後回登入失敗，這次也要算
       // 偶爾清掉一天前的
       if (Math.random() < 0.05)
         await orm
@@ -57,6 +60,7 @@ export function loginAttempts(orm: Orm) {
     },
     async clear(name: string) {
       await orm.delete(login_fails).where(eq(username, name));
+      keepSoFar(); // 密碼對了就歸零，後面因為別的原因沒做成也一樣
     },
   };
 }

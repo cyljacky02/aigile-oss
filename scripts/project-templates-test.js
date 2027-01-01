@@ -37,7 +37,7 @@ try {
 
   // 欄位檢查：名稱 → 可見度 → 看板欄位，只回第一個錯
   const NAME = '範本名稱須為 1～30 字，不可換行', VISIBILITY = '可見度須為 open、review 或 private', COLUMNS = '看板需有 3～12 個欄位';
-  for (const [body, message] of [[{}, NAME], [[], NAME], ['text', NAME], [{ ...spec, name: 5 }, NAME], [{ ...spec, name: '  ' }, NAME], [{ ...spec, name: 'a\nb' }, NAME], [{ ...spec, name: '字'.repeat(31) }, NAME],
+  for (const [body, message] of [[{}, NAME], [[], '請求內容要是 JSON 物件'], ['text', '請求內容要是 JSON 物件'], [{ ...spec, name: 5 }, NAME], [{ ...spec, name: '  ' }, NAME], [{ ...spec, name: 'a\nb' }, NAME], [{ ...spec, name: '字'.repeat(31) }, NAME],
     [{ name: 'x', visibility: 'PRIVATE' }, VISIBILITY], [{ name: 'x' }, VISIBILITY], [{ ...spec, statuses: 'x' }, COLUMNS], [{ ...spec, statuses: undefined }, COLUMNS]]) {
     fails(await call(admin, PATH, 'POST', body), 400, 'INVALID_REQUEST', message);
   }

@@ -38,7 +38,7 @@ try {
   for (const body of [{}, { name: '' }, { name: 'x'.repeat(21) }, { name: 'a,b' }, { name: 'a\nb' }, { name: 'Secret' }, { name: B }, { name: 'Old' }, { name: A }, { name: ' Main ' }, { description: 5 }, { description: 'x'.repeat(41) }, { description: '👍'.repeat(40) }, { description: '' }, { description: ' About ' }, { description: 'About' }, { name: A, description: 'Both' }, { name: '', description: 'x' }]) await call(lead, project(A), 'PATCH', body);
   for (const visibility of [undefined, 'x', 'open', 'open', 'private', 'review']) await call(lead, project(A, 'visibility'), 'PUT', { visibility });
   for (const on of [undefined, 'x', 1, true, true, false]) await call(lead, project(A, 'dm'), 'PUT', { on });
-  await saved('names'); outcomes('INVALID_REQUEST×5 NAME_TAKEN×2 ok×3 INVALID_REQUEST×2 ok×5 INVALID_REQUEST×3 ok×4 INVALID_REQUEST×3 ok×3');
+  await saved('names'); outcomes('INVALID_REQUEST×5 ok NAME_TAKEN ok×3 INVALID_REQUEST×2 ok×5 INVALID_REQUEST×3 ok×4 INVALID_REQUEST×3 ok×3');
 
   // ---------- 收藏、異動紀錄 ----------
   for (const body of [{}, { starred: 'x' }, { visit: false }, { starred: true }, { visit: true }, { starred: false, visit: true }, { starred: true }]) await call(amy, project(A, 'preference'), 'PUT', body);

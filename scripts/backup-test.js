@@ -6,6 +6,7 @@
 // 5. 匯入後：資料一樣、匯入的人登入（密碼、裝置）改掛到備份裡的管理員、AI 的舊 Token 不能用
 // 6. 每張資料表都要決定匯不匯出（新增資料表忘了放清單會失敗）
 // 用法：node scripts/backup-test.js
+import { keepSoFar } from '../src/request-transaction.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -322,7 +323,7 @@ try {
   C.docs.put = async (...args) => {
     await putDoc(...args);
     C.docs.put = putDoc;
-    restartedWhileUploading = await C.call(owner.token, start, 'POST', meta);
+    restartedWhileUploading = await C.call(owner.token, start, 'POST', meta); keepSoFar(); // 模擬別台伺服器做的
   };
   const staleUpload = await C.call(owner.token, filePath + restoreId, 'POST', null, sent);
   assert.equal(restartedWhileUploading.status, 200, JSON.stringify(restartedWhileUploading.body));
@@ -333,7 +334,7 @@ try {
   let restarted;
   C.db.syncIds = async () => {
     C.db.syncIds = syncIds;
-    restarted = await C.call(owner.token, start, 'POST', meta);
+    restarted = await C.call(owner.token, start, 'POST', meta); keepSoFar();
   };
   const raced = await C.call(owner.token, finish, 'POST', { restoreId: restartedWhileUploading.body.restoreId });
   assert.equal(restarted.status, 200, JSON.stringify(restarted.body));

@@ -1,4 +1,4 @@
-// 專案的卡片範本：清單、新增、修改、回復預設、刪除。整份存成 app_settings 的一筆，沒有版本
+// 專案的卡片範本：清單、新增、修改、回復預設、刪除。整份存成 app_settings 的一筆。修改時帶 expectedUpdatedAt，別人先改過就不收
 import { Hono, type Context } from "hono";
 import {
   ApiError,
@@ -155,6 +155,9 @@ export function cardTemplates({
       const templates = await load(project);
       const index = indexOf(templates, c.req.param("template"));
       const template = { ...templates[index] };
+      const { expectedUpdatedAt: seen } = body;
+      if (seen !== undefined && seen !== (template.updatedAt ?? null))
+        throw new ApiError(409, "TEMPLATE_CHANGED", "範本已變更，請重新讀取");
       if (body.name !== undefined) {
         const name = readName(body.name);
         if (templates.some((item, i) => i !== index && hasName(item, name)))
@@ -183,7 +186,11 @@ export function cardTemplates({
       const templates = await load(project);
       const index = indexOf(templates, original.id); // 內建的一定在清單裡
       const { usedCount } = templates[index];
-      const template = { ...original, usedCount: usedCount || 0 };
+      const template = {
+        ...original,
+        usedCount: usedCount || 0,
+        updatedAt: nowIso(),
+      };
       templates[index] = template;
       await save(project, templates);
       return c.json({ template, templates });

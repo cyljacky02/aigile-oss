@@ -11,6 +11,7 @@ import type { FlowOutsideDeps } from "./flow-outside.ts";
 import { readText } from "./flow-payload.ts";
 import type { FlowRunRecords, Run } from "./flow-run-records.ts";
 import type { FlowRunResults } from "./flow-run-results.ts";
+import { keepSoFar } from "../../request-transaction.ts";
 
 export const MAX_REPORT_BYTES = 8192;
 const MAX_NOTE = 500;
@@ -67,12 +68,14 @@ export function flowCallbacks({
   async function assertStillWaiting(run: Run) {
     if ((run.next_at ?? 0) <= Date.now()) {
       await results.finish(run, "failed", "期限到了，外面沒有打進來");
+      keepSoFar();
       throw new ApiError(409, "CLOSED", "回報網址已過期");
     }
     await ready();
     const context = await records.contextOf(run);
     if (context && (await records.isCurrent(context, run))) return;
     await results.finish(run, "failed", "這一步已經重來，舊的網址不算");
+    keepSoFar();
     throw new ApiError(409, "CLOSED", "這一筆已經結案");
   }
   /** 紀錄寫不進去不影響回報 */

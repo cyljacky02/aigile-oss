@@ -283,9 +283,9 @@ export function projectLifecycle({
       body.statuses === undefined ? defaultColumns : readColumns(body.statuses);
     await loadProjects();
     const workspace = workspaceOf(me);
+    // 看不到的專案同名也沒關係；說「已有同名」等於告訴他有這個私人專案
     const isTaken = rows().some(
-      (row) =>
-        !row.archived && workspaceOf(row) === workspace && row.name === name,
+      (row) => !row.archived && row.name === name && canDiscover(row, me),
     );
     if (isTaken) throw new ApiError(409, "NAME_TAKEN", "已有同名的專案");
     const given = body.code ? names.readCode(body.code, null) : null;

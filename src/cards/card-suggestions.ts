@@ -11,7 +11,7 @@ import {
   type RequestScope,
 } from "../api.ts";
 import type { CardTools } from "./card-tools.ts";
-import { anyOf, type Orm } from "../db/client.ts";
+import { anyOf, type Orm, failureOf } from "../db/client.ts";
 import {
   card_log,
   card_msgs,
@@ -470,10 +470,7 @@ export function cardSuggestions({
           project: projects.length === 1 ? projects[0] : undefined,
         });
       } catch (error) {
-        console.error(
-          "batch notify failed:",
-          error instanceof Error ? error.message : error,
-        );
+        console.error("batch notify failed:", failureOf(error));
       }
     }
   }

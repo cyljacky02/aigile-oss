@@ -1,6 +1,7 @@
 // 訊息刪除、復原、清空和到期清除（recovery 的 8 支 API 和排程）：回應內容、錯誤代碼、檢查順序、同時修改。
 // 專案復原和次工作區的情境在 project-governance-test。用法：node scripts/message-recovery-contract-test.js
 import assert from 'node:assert/strict';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const kit = await contractKit('recovery-contract');
@@ -170,7 +171,7 @@ try {
   // 排程先做別的寫入，所以等到真的要清訊息的那一批才插進來；沒等到就是這個情境沒測到
   const purgeAfter = async work => {
     let hit = false;
-    db.batch = async (statements, ...args) => { if (!hit && statements.some(([sql]) => (sql.text ?? sql).includes('message.purge'))) { hit = true; await work(); } return plain(statements, ...args); };
+    db.batch = async (statements, ...args) => { if (!hit && statements.some(([sql]) => (sql.text ?? sql).includes('message.purge'))) { hit = true; await work(); keepSoFar(); } return plain(statements, ...args); };
     await kit.runScheduled(); db.batch = plain; assert.ok(hit); assert.equal((await message(rescued)).text, 'rescued');
   };
   await purgeAfter(() => db.run('UPDATE messages SET deleted_at = NULL, purge_at = NULL WHERE id = ?', rescued));
@@ -182,7 +183,7 @@ try {
 
   // 檢查完到寫入之間有變：整批取消
   const late = await post(amy, 'late'), batch = db.batch;
-  const interrupt = work => { db.batch = async (...args) => { db.batch = batch; await work(); return batch(...args); }; };
+  const interrupt = work => { db.batch = async (...args) => { db.batch = batch; await work(); keepSoFar(); return batch(...args); }; };
   interrupt(() => db.run('UPDATE messages SET deleted_at = ? WHERE id = ?', '2026-01-01T00:00:00.000Z', late));
   await fails(409, 'RECOVERY_CHANGED', ...remove(amy, late));
   assert.equal((await message(late)).deleted_by, null);

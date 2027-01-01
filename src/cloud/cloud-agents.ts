@@ -341,7 +341,8 @@ export function cloudAgents({
           `現在叫不醒：${agent.state_note}`,
         );
       const reason = `${me.name} 按了再跑一輪`;
-      const started = await queue.start(ai.id, reason, { isManual: true });
+      const result = await queue.start(ai.id, reason, { isManual: true });
+      const started = result === "started";
       kick(c.env.base);
       return c.json({ started, cloud: await info(ai.id) });
     });

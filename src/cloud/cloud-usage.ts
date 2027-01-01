@@ -16,6 +16,9 @@ function today() {
   const local = Date.now() + TAIPEI_MS;
   return local - (local % DAY_MS) - TAIPEI_MS;
 }
+/** 今天的日期，例如 2027-01-01 */
+export const dayOf = () =>
+  new Date(Date.now() + TAIPEI_MS).toISOString().slice(0, 10);
 const isToday = () => gte(cloud_runs.started_at, today());
 const totals = {
   runs: count(),

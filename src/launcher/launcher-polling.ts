@@ -112,6 +112,7 @@ export function launcherPolling({
         and(
           eq(jobs.launcher_id, launcher),
           eq(jobs.status, "pending"),
+          eq(participants.status, "active"),
           inArray(jobs.detail, canAsk ? ["", "local_consent_required"] : [""]),
           gt(jobs.created_at, now - MAX_AGE_MS),
         ),

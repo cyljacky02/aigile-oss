@@ -2,10 +2,11 @@
 import { and, eq, gt, lte } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ApiEnv, Person } from "../api.ts";
-import type { CloudNotices } from "./cloud-notices.ts";
+import type { Asked, CloudNotices } from "./cloud-notices.ts";
+import type { CloudIdentity } from "./cloud-identity.ts";
 import type { CloudQueue } from "./cloud-queue.ts";
 import type { CloudTurns } from "./cloud-turns.ts";
-import { anyOf } from "../db/client.ts";
+import { anyOf, failureOf } from "../db/client.ts";
 import { cloud_agents, cloud_runs } from "../db/schema.ts";
 import type { ConnectionDeps } from "./model-connections.ts";
 
@@ -26,6 +27,7 @@ export interface RunDeps extends Pick<
 interface Deps extends RunDeps {
   queue: CloudQueue;
   notices: CloudNotices;
+  identity: CloudIdentity;
   /** 跑一步之後要再 kick，互相要用，所以晚一點拿 */
   turns(): CloudTurns;
 }
@@ -38,6 +40,7 @@ export function cloudRuns({
   isAuto,
   queue,
   notices,
+  identity,
   turns,
 }: Deps) {
   /** 回傳跑了幾步 */
@@ -65,15 +68,27 @@ export function cloudRuns({
     }
     return steps;
   }
+  /** 排程呼叫：補上漏掉的，再接手沒跑完的 */
+  async function catchUp(maxSteps: number) {
+    const people = await peopleMap({});
+    for (const id of await queue.findMissed()) {
+      const ai = people.get(id);
+      if (ai?.status !== "active") continue;
+      // 有些通知不用處理，不為它跑一輪
+      const { status, body } = await identity.apiFor(ai)(
+        "GET",
+        "/api/notifications/count?wake=1",
+      );
+      const { wake = 0 } = (body ?? {}) as { wake?: number };
+      if (status < 300 && wake > 0) await queue.start(id);
+    }
+    return drain({ maxSteps });
+  }
   function kick(base?: string) {
     if (isAuto) background(() => drain({ base, maxSteps: BACKGROUND_STEPS }));
   }
-  /** 有訊息、私訊找它們。叫不醒的，告訴找它的人；私訊沒有 info */
-  async function wake(
-    ids: string[],
-    info: { messageId?: string; authorId?: string } = {},
-    base?: string,
-  ) {
+  /** 有訊息、私訊找它們。叫不醒、今天用完次數的，告訴找它的人 */
+  async function wake(ids: string[], info: Asked = {}, base?: string) {
     if (!ids.length) return;
     const agents = await orm
       .select()
@@ -82,13 +97,13 @@ export function cloudRuns({
       .catch(() => []);
     let isStarted = false;
     for (const agent of agents) {
-      if (agent.state === "error")
-        await notices
-          .tellRequester(agent, info, base)
-          .catch((error: Error) =>
-            console.error("cloud notice failed:", error.message),
-          );
-      else if (await queue.start(agent.ai_id)) isStarted = true;
+      const result = await queue.start(agent.ai_id);
+      if (result === "started") isStarted = true;
+      const notice = { off: notices.tellRequester, full: notices.tellFull };
+      if (result === "off" || result === "full")
+        await notice[result](agent, info, base).catch((error: unknown) =>
+          console.error("cloud notice failed:", failureOf(error)),
+        );
     }
     if (isStarted) kick(base);
   }
@@ -118,5 +133,5 @@ export function cloudRuns({
     const people = await peopleMap(c.get("ctx"));
     return c.json({ items: await busy(c.get("me"), people) });
   });
-  return { routes, wake, drain, kick };
+  return { routes, wake, drain, catchUp, kick };
 }

@@ -1,4 +1,4 @@
-// 請求＝交易：一次一個在寫（兩個伺服器也是）、錯誤整個回復、正常的拒絕保留已寫的、提交後才通知、
+// 請求＝交易：一次一個在寫（兩個伺服器也是）、錯誤整個回復、正常的拒絕也整個回復、只留 keepSoFar 之前的、提交後才通知、
 // 等外部服務時別人可以寫、背景工作等提交、讀取不會被等鎖的寫入擋住、忘了離開交易會被切斷
 // 用法：node scripts/request-transaction-test.js
 import './test-home.mjs';
@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { afterCommit, afterSettled, outsideTransaction, requestTransactions } from '../src/request-transaction.ts';
+import { afterCommit, afterSettled, keepSoFar, outsideTransaction, requestTransactions } from '../src/request-transaction.ts';
+import { openOrm } from '../src/db/client.ts';
+import { loginAttempts } from '../src/login/login-attempts.ts';
 import { openTestDb } from './test-db.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-tx-')), file = path.join(dir, 'switch.db');
@@ -35,9 +37,35 @@ try {
   }), /bug/);
   assert.deepEqual([await value('half'), await value('n'), heard], [null, '40', ['settled']]);
 
-  // 正常的拒絕：已經寫的留著
-  await assert.rejects(here.run(async () => { await set('fails', '1'); throw new Refused('401'); }), Refused);
-  assert.equal(await value('fails'), '1');
+  // 正常的拒絕也回復；keepSoFar 之前寫的和登記的通知留著。程式出錯時連它都不留
+  const told401 = [];
+  await assert.rejects(here.run(async () => { await set('fails', '1'); afterCommit(() => told401.push('fails')); keepSoFar(); await set('rest', '1'); afterCommit(() => told401.push('rest'), () => told401.push('no rest')); throw new Refused('401'); }), Refused);
+  assert.deepEqual([await value('fails'), await value('rest'), told401], ['1', null, ['fails', 'no rest']]);
+  await assert.rejects(here.run(async () => { await set('crash', '1'); keepSoFar(); throw new Error('bug'); }), /bug/); assert.equal(await value('crash'), null);
+  await assert.rejects(here.run(async () => { await set('a1', '1'); keepSoFar(); await set('a2', '1'); keepSoFar(); keepSoFar(); await outsideTransaction(() => {}); await set('a3', '1'); keepSoFar(); await set('a4', '1'); throw new Refused('x'); }), Refused);
+  assert.deepEqual(await Promise.all(['a1', 'a2', 'a3', 'a4'].map(value)), ['1', '1', '1', null], '等外部服務前後都算');
+
+  // 請求裡呼叫另一支 API：那一支失敗只回復它自己的，外面的照常；等過外部服務也一樣
+  const inner = [];
+  await here.run(async () => {
+    await set('outer', '1'); afterCommit(() => inner.push('outer'));
+    for (const error of [new Refused('x'), new Error('bug')]) await assert.rejects(here.run(async () => { await set('inner', '1'); afterCommit(() => inner.push('inner'), () => inner.push('no inner')); afterSettled(() => inner.push('forget')); throw error; }));
+    await assert.rejects(here.run(async () => { await set('inner1', '1'); keepSoFar(); await set('inner2', '1'); throw new Refused('x'); }), Refused);
+    await assert.rejects(here.run(async () => { await outsideTransaction(() => {}); await set('inner3', '1'); throw new Refused('x'); }), Refused);
+    await here.run(() => set('inner4', '1'));
+    assert.equal((await db.get("SELECT value FROM app_settings WHERE key = 'inner'")), null);
+    await set('outer2', '1');
+  });
+  assert.deepEqual(await Promise.all(['outer', 'inner', 'inner1', 'inner2', 'inner3', 'inner4', 'outer2'].map(value)), ['1', null, '1', null, null, '1', '1']);
+  await assert.rejects(here.run(async () => { await here.run(() => set('inner5', '1')); keepSoFar(); await set('outer3', '1'); throw new Refused('x'); }), Refused); assert.deepEqual([await value('inner5'), await value('outer3')], ['1', null], '外面留的包含裡面寫的');
+  assert.deepEqual(inner.filter(each => each !== 'forget'), ['no inner', 'no inner', 'outer']); assert.ok(inner.includes('forget'));
+
+  // 猜密碼：算過的每一次，就算接著馬上被拒絕也留著
+  const attempts = loginAttempts(openOrm(db)); for (let n = 1; n <= 3; n++) await assert.rejects(here.run(async () => { assert.equal(await attempts.reserve('guess'), n); throw new Refused('400'); }), Refused);
+
+  // 同時的幾個讀取一起送，但看得到前面寫的；後面的寫入等讀取做完
+  await here.run(async () => { const first = set('order', '1'), reads = [1, 2, 3].map(() => db.get("SELECT value FROM app_settings WHERE key = 'order'")), second = set('order', '2'); assert.deepEqual((await Promise.all(reads)).map(row => row.value), ['1', '1', '1']); await Promise.all([first, second]); });
+  assert.equal(await value('order'), '2');
 
   // 接住一句失敗的 SQL 之後可以繼續；提交前別人看不到，提交後才通知
   await here.run(async () => {

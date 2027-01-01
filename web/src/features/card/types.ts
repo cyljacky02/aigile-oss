@@ -404,6 +404,7 @@ export interface CardTemplate {
   enabled?: boolean;
   usedCount?: number;
   createdByName?: string;
+  updatedAt?: string;
 }
 
 export interface TemplateCheckFailure {

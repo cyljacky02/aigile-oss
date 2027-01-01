@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { ApiEnv, People, Person, RequestScope, Viewer } from "../api.ts";
 import type { Orm } from "../db/client.ts";
 import { docs, file_audit, files, messages, projects } from "../db/schema.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 type Entry = typeof file_audit.$inferInsert;
 /** 訊息附件，或專案文件 */
@@ -46,13 +47,13 @@ export function fileAudit({
   parseLimit,
 }: Deps) {
   /** actor＝null 是系統做的；被拒的上傳沒有檔案，資料寫在 extra */
-  const audit = (
+  async function audit(
     action: string,
     actor: Person | null,
     file: AuditedFile | null,
     extra: Pick<Entry, "name" | "size" | "declared" | "detail"> = {},
-  ) =>
-    orm.insert(file_audit).values({
+  ) {
+    await orm.insert(file_audit).values({
       id: randId("aud"),
       file_id: file?.id,
       workspace_id:
@@ -67,6 +68,8 @@ export function fileAudit({
       declared: file ? file.declared : extra.declared,
       detail: extra.detail,
     });
+    if (action === "reject") keepSoFar(); // 接著就會拒絕這個請求
+  }
 
   /**
    * 管理員看整個工作區；其他人看自己專案的檔案，和自己做的動作。

@@ -29,6 +29,7 @@ import {
   launcher_jobs as jobs,
   launcher_regs as registrations,
   launchers,
+  participants,
 } from "../db/schema.ts";
 import {
   isActiveOf,
@@ -97,9 +98,18 @@ export function launcherFolders({
     );
   }
 
-  /** 登記在這裡的 AI，剛好就是主人確認過的這些 */
+  /** 登記在這裡的 AI，剛好就是主人確認過的這些。刪掉的 AI 畫面上看不到，不算 */
   function areAll(place: Place, confirmed: string[]) {
-    const here = isIn(registrations, place);
+    const deleted = orm
+      .select({ id: participants.id })
+      .from(participants)
+      .where(
+        and(
+          eq(participants.id, registrations.ai_id),
+          eq(participants.status, "deleted"),
+        ),
+      );
+    const here = and(isIn(registrations, place), notExists(deleted));
     const total = orm
       .select({ total: count() })
       .from(registrations)

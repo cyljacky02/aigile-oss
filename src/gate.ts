@@ -22,6 +22,7 @@ import {
   markUntrusted,
   type Timing,
 } from "./responses.ts";
+import { keepSoFar } from "./request-transaction.ts";
 
 type Project = typeof projects.$inferSelect;
 type Scope = RequestScope & { viewer?: Actor | null };
@@ -140,6 +141,7 @@ export function gate(deps: Deps): MiddlewareHandler<GateEnv> {
   /** Hono 把 HEAD 當成 GET；這裡照原本的方法找，所以 HEAD 是 404 */
   function routeOf(c: Ctx): Route | null {
     const { method } = c.req.raw;
+    if (c.env.url.href.includes("%00")) throw invalid("網址不能有 NUL 字元");
     const path = matchedRoutes(c).find((each) => each.method === method)?.path;
     if (!path) return null;
     const parts = c.env.url.pathname.split("/");
@@ -294,6 +296,7 @@ export function gate(deps: Deps): MiddlewareHandler<GateEnv> {
     await deps.prepare.loadProjects();
     timing.mark("proj");
     await deps.prepare.rest();
+    keepSoFar();
 
     const me = await identify(c, route);
     ctx.viewer = me;
@@ -309,6 +312,7 @@ export function gate(deps: Deps): MiddlewareHandler<GateEnv> {
     await deps.assertNotReadOnly(me, method, path);
     timing.mark("auth");
     if (me) await assertPasswordChanged(me, route, c.req.raw);
+    keepSoFar(); // 上線時間、展延的登入
 
     c.set("params", route.params);
     c.set("me", me as Viewer); // 不用登入的 API 是 null，它們自己知道

@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import type { ApiEnv, Person, Statement } from "../api.ts";
 import { asStatement, type Orm } from "../db/client.ts";
 import { login_fails, pair_codes, participants } from "../db/schema.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 const VALID_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -72,6 +73,7 @@ export function pairCodes({ orm, db, randomBytes, requireHuman }: Deps) {
         },
       })
       .returning({ count });
+    keepSoFar(); // 之後回配對失敗，這次也要算
     return guess.count;
   }
   /** 作廢和歸零一起做，歸零後才來的就不會對到舊的碼 */
@@ -85,6 +87,7 @@ export function pairCodes({ orm, db, randomBytes, requireHuman }: Deps) {
         orm.delete(login_fails).where(eq(login_fails.username, GUESSES)),
       ),
     ]);
+    keepSoFar();
   }
   /** 對的那次不算猜。不能整個歸零：不然拿自己的碼配一次，就能重新開始猜 */
   async function takeBackGuess() {

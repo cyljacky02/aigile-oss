@@ -92,20 +92,15 @@ export function flowAiLocal(
       wait,
       messages: trimMessages([...session.messages, said]),
     };
-    const held = await turns.hold(turn, next);
-    try {
-      await writeDm({
-        human: me,
-        ai,
-        from: me.id,
-        project: id,
-        requestId: `flowai_${wait.id}`,
-        text: wakeText(id),
-      });
-    } catch (error) {
-      await sessions.replace(held, session);
-      throw error;
-    }
+    await turns.hold(turn, next);
+    await writeDm({
+      human: me,
+      ai,
+      from: me.id,
+      project: id,
+      requestId: `flowai_${wait.id}`,
+      text: wakeText(id),
+    });
     return project.view(ctx, me, id, next);
   }
 

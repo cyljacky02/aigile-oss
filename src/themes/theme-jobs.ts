@@ -33,6 +33,7 @@ import {
   type Job,
 } from "./theme-request.ts";
 import { askText, cancelText, CONTRAST_RULE, EXAMPLE } from "./theme-text.ts";
+import { keepSoFar } from "../request-transaction.ts";
 
 /** 讀取時會改任務狀態，要跟寫入一起排隊，才不會蓋掉同時按的取消 */
 export const QUEUED_READS = ["GET /api/theme-jobs/pending"];
@@ -129,19 +130,14 @@ export function themeJobs({
     };
     await save(job);
     await remember();
-    try {
-      await writeDm({
-        human: me,
-        ai,
-        from: me.id,
-        project: job.project,
-        requestId: `themeai_${job.id}`,
-        text: askText(job.id, prompt, refinePrompt),
-      });
-    } catch (error) {
-      await finish(job, { status: "cancelled" }).catch(() => {});
-      throw error;
-    }
+    await writeDm({
+      human: me,
+      ai,
+      from: me.id,
+      project: job.project,
+      requestId: `themeai_${job.id}`,
+      text: askText(job.id, prompt, refinePrompt),
+    });
     return job;
   }
 
@@ -172,6 +168,7 @@ export function themeJobs({
       status: "error",
       error: { code, message, missing, invalid },
     });
+    keepSoFar();
     throw new ApiError(
       400,
       "INVALID_THEME_FORMAT",

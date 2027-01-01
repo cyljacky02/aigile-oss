@@ -82,7 +82,9 @@ Features use Drizzle and only receive `orm` and `db.batch`. The `?` parameters b
 - Skip existing rows with `ON CONFLICT DO NOTHING`. Read back a write with `RETURNING`.
 - Writes that belong together go into one `db.batch`. Do not open your own connection or pool: that goes around the restore lock and the workspace protection.
 - **A request that writes is one database transaction** (`src/request-transaction.ts`). Reading a value, changing it and saving it back is safe: the transaction takes a lock first, so one request writes at a time, even with two servers. To do this in a GET, add it to `QUEUED_READS` (see `src/themes/theme-jobs.ts`).
-- Throwing an `ApiError` is a normal refusal and keeps what was already written. Any other error rolls everything back, so there is nothing to clean up.
+- Throwing an `ApiError` rolls everything back, like any other error, so there is nothing to clean up. For what must stay (wrong guesses, audit entries, a step already handed to a leader), call `keepSoFar()` right after writing it: everything up to there survives a later refusal. First check that no other write before it would be kept too.
+- When a request calls another API and that one fails, only its own writes roll back.
+- Background work starts after the commit, so it is lost if the server stops right then. If it must happen, make "should have been done" visible in the database and let the schedule catch up (see `catchUp` in `cloud-runs.ts`).
 - When a request waits for something outside the database (HTTP, directory, model, password hash), wrap that in `outsideTransaction()`, or it blocks every other writer. It commits what was written so far and starts a new transaction afterwards, so read the data you change again. PostgreSQL ends a transaction that idles for more than 30 seconds.
 - Use `afterCommit()` for anything that cannot be taken back, such as notifications. `live`, doorbells and background work already do.
 - Types do not check SQL text, so a test has to run every statement.

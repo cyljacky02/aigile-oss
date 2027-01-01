@@ -20,6 +20,7 @@ import {
 import { messageViews } from "../messages/message-view.ts";
 import { blockCounter } from "../messages/post-format.ts";
 import { type push, pushAsked } from "../messages/push.ts";
+import { failureOf } from "../db/client.ts";
 
 /** 後面的模組才有的 */
 interface Later {
@@ -78,7 +79,7 @@ export function coreMessages(base: Base, access: Access, later: Later) {
       pushed
         .message(...args)
         .catch((error: Error) =>
-          console.error("live push failed:", error.message),
+          console.error("live push failed:", failureOf(error)),
         ),
   });
   const createMessage: SendMessage = sender.send;

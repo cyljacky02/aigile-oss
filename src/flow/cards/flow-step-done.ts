@@ -53,6 +53,7 @@ import {
 } from "./flow-step-marking.ts";
 import type { FlowStepOpen } from "./flow-step-open.ts";
 import type { Step } from "../flow-types.ts";
+import { keepSoFar } from "../../request-transaction.ts";
 
 const OPERATIONS: Record<string, string> = {
   commit: "commit",
@@ -158,6 +159,7 @@ export function flowStepDone({
     const handled = acting
       ? await handleMissing(ctx, me, card, loaded, step, current, acting)
       : null;
+    keepSoFar(); // 已經退回或轉給負責人，標完成還是不收
     const checks = missing.filter((condition) => condition.type === "check");
     const mismatch = checks.find((check) => check.diffMismatch)?.diffMismatch;
     const isDiffMissing = checks.some((check) =>

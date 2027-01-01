@@ -2,6 +2,7 @@
 // 同一個申請重送、核准和拒絕搶在一起。workspace-admission-test 走一遍真的使用流程，這裡看細節。
 // 用法：node scripts/workspace-projects-contract-test.js
 import assert from 'node:assert/strict';
+import { keepSoFar } from '../src/request-transaction.ts';
 import { contractKit } from './contract-kit.mjs';
 
 const A = '預設專案', ASKS = '/api/project-creation-requests', SETTINGS = '/api/workspace/settings', WORKSPACES = '/api/workspaces';
@@ -17,7 +18,7 @@ const each = async (people, ...request) => { const answers = []; for (const who 
 /** 帶有這個值的寫入送出前，先做 work */
 const beforeWrite = (value, work) => {
   const { batch } = db; let isDone = false;
-  db.batch = async (statements, ...rest) => { if (!isDone && statements.some(([, args]) => args.includes(value))) { isDone = true; await work(); } return batch.call(db, statements, ...rest); };
+  db.batch = async (statements, ...rest) => { if (!isDone && statements.some(([, args]) => args.includes(value))) { isDone = true; await work(); keepSoFar(); } return batch.call(db, statements, ...rest); };
   return () => { db.batch = batch; assert.ok(isDone, `沒有遇到 ${value}`); };
 };
 const revision = async id => (await db.get('SELECT revision FROM workspaces WHERE id = ?', id)).revision;

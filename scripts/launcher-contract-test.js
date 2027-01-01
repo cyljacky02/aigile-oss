@@ -226,8 +226,8 @@ try {
   // 主人在電腦上按同意之前，拿不到設定，也不能說開好了；拒絕可以
   await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); assert.deepEqual([said(await setup(pc, next)), said(await ack(pc, next)), (await row(next)).status], ['410 SETUP_UNAVAILABLE', '409 REQUEST_EXPIRED', 'pending']);
   await claim(pc, next); assert.deepEqual([said(await setup(pc, next)), said(await ack(pc, next)), said(await ack(pc, next, 'refused', 'consent_denied')), (await row(next)).status], ['410 SETUP_UNAVAILABLE', '409 REQUEST_EXPIRED', 'ok', 'refused']); await db.run('UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL', clock);
-  // 現況：領走之後工具被關掉，這次就用掉了，打開也不能再拿
-  await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ok(boss, '/api/ai-tools', 'PUT', { off: ['codex'] }); const burnt = said(await setup(pc, next)); assert.match(burnt, /^4\d\d TOOL/); await ok(boss, '/api/ai-tools', 'PUT', { off: [] }); assert.deepEqual([said(await setup(pc, next)), (await row(next)).setup_claimed_at], ['410 SETUP_UNAVAILABLE', clock]); await db.run("UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL", clock); await ack(pc, next, 'refused');
+  // 領走之後工具被關掉：拿不到，但這次沒有用掉，打開就能拿
+  await opened(amy, bot, pc, KEY('c')); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ok(boss, '/api/ai-tools', 'PUT', { off: ['codex'] }); const burnt = said(await setup(pc, next)); assert.match(burnt, /^4\d\d TOOL/); await ok(boss, '/api/ai-tools', 'PUT', { off: [] }); assert.equal((await row(next)).setup_claimed_at, null); assert.deepEqual([said(await setup(pc, next)), (await row(next)).setup_claimed_at], ['ok', clock]); await renew(bot); await db.run("UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL", clock); await ack(pc, next, 'refused');
 
   // ---------- 過期 ----------
   // 沒人領：三十秒整還沒過期，再多一點就過期。電腦的輪詢給到六十秒，但三十秒後就領不到
@@ -237,8 +237,9 @@ try {
   // 電腦上在問：兩分鐘
   next = await launched(amy, bot, pc); await claim(pc, next); later(120 * SECOND - 1); await poll(pc); assert.equal((await statusOf(amy, next))[0], 'pending'); assert.equal(said(await accept(pc, next)), 'ok'); later(30 * SECOND); assert.equal((await statusOf(amy, next))[0], 'pending', '同意後三十秒內要開好'); later(1); assert.equal((await statusOf(amy, next))[0], 'timeout');
   await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); later(120 * SECOND); assert.equal(said(await accept(pc, next)), '409 REQUEST_EXPIRED'); assert.equal((await statusOf(amy, next))[0], 'pending'); later(1); assert.equal((await state(amy)).logs[0].status, 'timeout'); assert.equal((await row(next)).status, 'timeout');
-  // 現況：在電腦上想了超過三十秒才同意，開好後還沒拿設定，網頁一查就變成過期，設定也拿不到了
-  await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); later(40 * SECOND); assert.deepEqual(await all([() => accept(pc, next), () => ack(pc, next)]), ['ok', 'ok']); assert.equal((await row(next)).status, 'opened'); assert.deepEqual(await statusOf(amy, next), ['timeout', '電腦沒回應']); assert.equal(said(await setup(pc, next)), '410 SETUP_UNAVAILABLE');
+  // 在電腦上想了超過三十秒才同意：從開好那一刻算三十秒，網頁查了也不會過期
+  await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); later(40 * SECOND); assert.deepEqual(await all([() => accept(pc, next), () => ack(pc, next)]), ['ok', 'ok']); assert.equal((await row(next)).status, 'opened'); later(30 * SECOND); assert.equal((await statusOf(amy, next))[0], 'opened'); assert.equal((await state(amy)).ais[bot.id].pendingJob.id, next); assert.equal(said(await setup(pc, next)), 'ok'); await renew(bot);
+  await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ack(pc, next); later(30 * SECOND + 1); assert.deepEqual(await statusOf(amy, next), ['timeout', '電腦沒回應'], '開好了一直沒拿還是會過期');
   // 沒有人看的話，設定五分鐘內都拿得到；拿了就不會過期
   await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ack(pc, next); later(5 * MINUTE - 1); assert.equal(said(await setup(pc, next)), 'ok'); later(DAY); assert.equal((await statusOf(amy, next))[0], 'opened');
   await poll(pc); next = await launched(amy, bot, pc); await claim(pc, next); await accept(pc, next); await ack(pc, next); later(5 * MINUTE); assert.equal(said(await setup(pc, next)), '410 SETUP_UNAVAILABLE'); await state(amy); await db.run('UPDATE launcher_jobs SET window_closed_at = ? WHERE window_closed_at IS NULL', clock);
@@ -276,9 +277,9 @@ try {
   stopping = (await drop({ ...wanted, sessionIds: [open] })).body; await register(pc, { folder: SHOP, folderControl: 1 }); assert.equal(said(await receipt(stopping.removalId)), '404 NOT_FOUND', '電腦上重新登記也算撤回'); stopping = (await drop({ ...wanted, sessionIds: [open] })).body; await session(pc, open, KEY('4'), true); assert.equal(await count('launcher_folders', 'folder = ?', SHOP), 1); assert.ok((await poll(pc)).removals.some(each => each.id === stopping.removalId), '輪詢時完成'); assert.deepEqual([await count('launcher_folders', 'folder = ?', SHOP), await count('launcher_regs', 'folder = ?', SHOP)], [0, 0]); assert.deepEqual((await receipt(stopping.removalId)).body, { untied: 1 });
   // 等候中的啟動也擋著
   const third = (await register(pc, { folder: SHOP, folderControl: 1 })).body; next = await launched(amy, bot2, pc, { folder: SHOP }); assert.equal(said(await drop(unregister(SHOP, third.generation))), '409 FOLDER_CHANGED'); await cancel(amy, bot2, next);
-  // 現況：刪掉的 AI 還登記著，畫面上看不到它，照畫面按取消登記一直被拒絕；它等候中的啟動也還會給電腦
-  const doomed = await ai(amy, 'Doomed', [A]); await close(pc, await opened(amy, doomed, pc, null, { folder: SHOP })); next = await launched(amy, doomed, pc, { folder: SHOP }); await ok(amy, `/api/my-ais/${doomed.id}/delete`, 'POST', { confirmName: 'Doomed' }); assert.deepEqual((await poll(pc)).jobs.map(each => each.id), [next]); await db.run("UPDATE launcher_jobs SET status = 'cancelled' WHERE id = ?", next);
-  assert.deepEqual((await state(amy)).launchers.find(each => each.id === pc.id).ais.filter(each => each.folder === SHOP), []); assert.equal(said(await drop(unregister(SHOP, third.generation))), '409 FOLDER_CHANGED'); assert.deepEqual((await drop(unregister(SHOP, third.generation, { confirmedAiIds: [doomed.id] }))).body, { untied: 1 }, '知道代號才取消得掉');
+  // 刪掉的 AI 畫面上看不到，不擋取消登記；它等候中的啟動也不再給電腦
+  const doomed = await ai(amy, 'Doomed', [A]); await close(pc, await opened(amy, doomed, pc, null, { folder: SHOP })); next = await launched(amy, doomed, pc, { folder: SHOP }); await ok(amy, `/api/my-ais/${doomed.id}/delete`, 'POST', { confirmName: 'Doomed' }); assert.deepEqual((await poll(pc)).jobs, []); await db.run("UPDATE launcher_jobs SET status = 'cancelled' WHERE id = ?", next);
+  assert.deepEqual((await state(amy)).launchers.find(each => each.id === pc.id).ais.filter(each => each.folder === SHOP), []); assert.deepEqual((await drop(unregister(SHOP, third.generation))).body, { untied: 0 }, '照畫面按就好'); assert.equal(await count('launcher_regs', 'ai_id = ?', doomed.id), 0);
 
   // ---------- 請電腦選資料夾 ----------
   const picker = `/api/launchers/${pc.id}/folder-request`, request = () => call(amy, picker, 'POST'), chosen = () => ok(amy, picker), take = (who, requestId) => call(who, `/api/launcher/folder-request/${requestId}/claim`, 'POST'), result = (who, requestId, body) => call(who, `/api/launcher/folder-request/${requestId}/result`, 'POST', body);
@@ -361,7 +362,7 @@ try {
   // ==================== 不外流 ====================
   const secrets = [pc, spare, benPc, revoked, carlPc].map(each => each.token), hashes = (await db.all('SELECT token_hash FROM launchers')).map(each => each.token_hash), text = JSON.stringify(await snapshot()); for (const secret of [...secrets, issued.otp, good, ...['1', '2', '3', '4', '5', 'c'].map(KEY)]) assert.ok(!text.includes(secret), '資料庫沒有原文');
   await db.run('UPDATE participants SET token_expires_at = ? WHERE id IN (?, ?, ?)', clock + DAY, amy.id, ben.id, boss.id); await refresh(); const own = JSON.stringify(await state(amy)), theirs = JSON.stringify([await state(ben), (await call(boss, '/api/launcher')).body]); for (const secret of [...secrets, ...hashes, sha(KEY('5'))]) assert.ok(!own.includes(secret) && !theirs.includes(secret)); for (const hidden of [pc.id, spare.id, bot.id, 'E:/spare']) assert.ok(!theirs.includes(hidden), '別人的頁面看不到我的電腦');
-  // 現況：內容是 null 的 JSON 會變成 500，不是 400
-  console.error = () => {}; const empty = await kit.app(new Request('http://localhost/api/launcher/pair', { method: 'POST', body: 'null' }), 'http://localhost'); console.error = printError; assert.deepEqual([empty.status, (await empty.json()).error.code], [500, 'INTERNAL']);
+  // 內容要是 JSON 物件
+  console.error = () => {}; const empty = await kit.app(new Request('http://localhost/api/launcher/pair', { method: 'POST', body: 'null' }), 'http://localhost'); console.error = printError; assert.deepEqual([empty.status, (await empty.json()).error.code], [400, 'INVALID_REQUEST']);
   console.log('launcher-contract-test：全部通過');
 } finally { console.error = printError; await kit.close(); }

@@ -142,7 +142,7 @@ export function coreSite({
       remindTimeouts: () => flows.onCards.remindTimeouts(),
       runFlows: () => flows.outside.tick(),
       remindQuestions: () => flows.onCards.remindQuestions(),
-      runCloudAis: () => ais.cloud.drain({ maxSteps: 3 }),
+      runCloudAis: () => ais.cloud.catchUp(3),
     },
   });
   return {

@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, gt, ilike, inArray, not, sql } from "drizzle-orm";
 import type { People, Person } from "../../api.ts";
 import { UNFINISHED, type Card } from "../../cards/card-view.ts";
-import { anyOf, type Orm } from "../../db/client.ts";
+import { anyOf, type Orm, failureOf } from "../../db/client.ts";
 import { card_flows, card_step_events, cards } from "../../db/schema.ts";
 import type { FlowAdvance } from "./flow-advance.ts";
 import type { FlowCardLoad } from "./flow-card-load.ts";
@@ -123,11 +123,7 @@ export function flowReminders({
         const steps = await stepsOf(card, ctx, loaded, null);
         count += await work(card, loaded, steps, ctx);
       } catch (error) {
-        console.error(
-          `flow ${what} failed:`,
-          card.seq,
-          error instanceof Error ? error.message : error,
-        );
+        console.error(`flow ${what} failed:`, card.seq, failureOf(error));
       }
     return count;
   }
@@ -196,7 +192,7 @@ export function flowReminders({
         },
         { systemNotice: true },
       ).catch((error: Error) =>
-        console.error("flow timeout notice failed:", error.message),
+        console.error("flow timeout notice failed:", failureOf(error)),
       );
     return 1;
   }

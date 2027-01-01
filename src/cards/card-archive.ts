@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm";
 import type { Db, RequestScope } from "../api.ts";
 import * as cardState from "./card-state.ts";
-import { anyOf, type Orm } from "../db/client.ts";
+import { anyOf, type Orm, failureOf } from "../db/client.ts";
 import { app_settings, card_flows, cards } from "../db/schema.ts";
 
 const DAYS = 7;
@@ -125,7 +125,7 @@ export function cardArchive({ orm, db, everyMs, retryNotices }: Deps) {
       try {
         return await work();
       } catch (error) {
-        console.error(name, error instanceof Error ? error.message : error);
+        console.error(name, failureOf(error));
         return false;
       }
     };
