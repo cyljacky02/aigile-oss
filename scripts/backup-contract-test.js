@@ -105,7 +105,7 @@ try {
   const LOCAL = ['olink:x', 'repokeys:x', 'must_change_cred:x', 'relogin:x', 'unblockq:x', 'lock:x', 'flowExt:x', 'flowExtStat:x', 'launcherScripts:x', 'rescue_scope:x', 'restore_doc_object:x', 'restore_parent:x', 'restore_generation', 'project_claims_activation', 'update_check'];
   for (const key of LOCAL) await add('app_settings', { key, value: `local ${key}` });
   for (const key of ['olink', 'xolink:x', 'flowV2:x', 'update_check2']) await add('app_settings', { key, value: `kept ${key}` });
-  await db.run('UPDATE cards SET parent_seq = ? WHERE seq = ?', two, one); // 母卡比子卡晚建
+  await db.run('UPDATE cards SET parent_seq = ?, release_card_seq = ? WHERE seq = ?', two, two, one); // 母卡、發布卡比子卡晚建
   await a.refresh();
 
   const full = await exportAll(a, boss);
@@ -226,7 +226,7 @@ try {
   const old = { type: '工作', title: 'x', status: '待處理', created_by: 'p_x', project: A, created_at: AT, updated_at: AT };
   assert.deepEqual((await b.rows(chief, 'cards', [{ ...old, seq: 1, uid: 'c1', parent_seq: 3 }, { ...old, seq: 2, uid: 'c2', parent_seq: 99 }, { ...old, seq: 3, uid: 'c3', board_order: 5 }], first)).body, { table: 'cards', inserted: 5 });
   assert.deepEqual(await b.db.all('SELECT seq, parent_seq, board_order FROM cards ORDER BY seq'), [{ seq: 1, parent_seq: null, board_order: Date.parse(AT) * 1000 }, { seq: 2, parent_seq: null, board_order: Date.parse(AT) * 1000 }, { seq: 3, parent_seq: null, board_order: 5 }]); assert.deepEqual([await b.setting('restore_parent:1'), await b.setting('restore_parent:2'), await b.setting('restore_parent:3')], ['3', '99', null]);
-  const late = said(await b.rows(chief, 'cards', [{ ...old, seq: 4, uid: 'c4', release_card_seq: 5 }, { ...old, seq: 5, uid: 'c5' }], first)); b.note('release card later than its cards', late); assert.equal(late, '500 INTERNAL', '現況：發布卡排在後面的，匯不進去');
+  const late = said(await b.rows(chief, 'cards', [{ ...old, seq: 4, uid: 'c4', release_card_seq: 5 }, { ...old, seq: 5, uid: 'c5' }], first)); b.note('release card later than its cards', late); assert.equal(late, 'ok', '發布卡通常比它的卡片晚建'); assert.deepEqual([(await b.db.get('SELECT release_card_seq FROM cards WHERE seq = 4')).release_card_seq, await b.setting('restore_release:4')], [null, '5']);
 
   // ---------- 文件本體 ----------
   const doc = { project: A, name: 'x', ext: 'x', mime: 'x', size: 1, sha256: 'x', uploader_id: 'p_x', created_at: AT, updated_at: AT }; await send('docs', [{ ...doc, id: 'd1' }, { ...doc, id: 'd2', deleted_at: AT }]);
@@ -255,7 +255,7 @@ try {
   await b.db.run("INSERT INTO app_settings (key, value) VALUES ('restore_state', '{')"); assert.equal((await b.ok(chief, '/api/admin/backup/status')).restoring, false, '壞掉的標記當作沒有'); await b.db.run("UPDATE app_settings SET value = 'null' WHERE key = 'restore_state'"); assert.equal((await b.ok(chief, '/api/admin/backup/status')).restoring, false); await b.db.run("DELETE FROM app_settings WHERE key = 'restore_state'");
   // 已經匯了卡片關聯、附件才重來
   const third = (await b.begin(chief)).body.restoreId; await b.rows(chief, 'cards', [{ ...old, seq: 1, uid: 'c1' }, { ...old, seq: 2, uid: 'c2' }], third); assert.equal(said(await b.rows(chief, 'card_links', [{ ...full.tables.card_links[0], from_seq: 1, to_seq: 2 }], third)), 'ok');
-  const again = said(await b.begin(chief)); b.note('restart after links', again); assert.equal(again, '500 INTERNAL', '現況：已經匯了卡片關聯就不能重來'); assert.equal((await b.ok(chief, '/api/admin/backup/status')).restoreId, third, '沒重來成，原本的還在'); await b.db.run('DELETE FROM card_links');
+  const again = said(await b.begin(chief)); b.note('restart after links', again); assert.equal(again, 'ok', '匯了卡片關聯也能重來'); assert.notEqual((await b.ok(chief, '/api/admin/backup/status')).restoreId, third); assert.deepEqual([await b.count('cards'), await b.count('card_links')], [0, 0]);
 
   // ==================== 收尾 ====================
   // 兩個伺服器同時開始：後面那個算數，前面那個的回合就過期
@@ -283,7 +283,7 @@ try {
   assert.deepEqual(Object.fromEntries(Object.entries(decided).filter(([id]) => /^[a-z]+(_[a-z]+)?$/.test(id))), { keep_home: 'pending null false', keep_ws: 'pending null false', no_ws: 'cancelled restore_invalid true', no_person: 'cancelled restore_invalid true', by_ai: 'cancelled restore_invalid true', closed: 'cancelled policy_changed true', off: 'cancelled account_disabled true', out: 'cancelled workspace_member_removed true', deleted: 'cancelled workspace_member_removed true', ws_out: 'cancelled workspace_member_removed true', ws_gone: 'cancelled workspace_member_removed true', done: 'approved null false' });
   const { detail, target_id, actor_id, workspace_id, project } = await b.db.get("SELECT * FROM audit_log WHERE action = 'backup.restore'"); assert.deepEqual([detail, target_id, actor_id, workspace_id, project], ['{"cancelledRequests":9}', current, boss.id, 'default', null]);
   assert.deepEqual([await b.setting('restore_state'), await b.setting('restore_generation'), await b.count('app_settings', "key LIKE 'restore_parent:%'")], [null, current, 0]);
-  assert.deepEqual(await b.db.all("SELECT seq, parent_seq FROM cards ORDER BY seq"), await db.all('SELECT seq, parent_seq FROM cards ORDER BY seq')); assert.ok(await b.count('cards', 'parent_seq IS NOT NULL') === 2);
+  assert.deepEqual(await b.db.all('SELECT seq, parent_seq, release_card_seq FROM cards ORDER BY seq'), await db.all('SELECT seq, parent_seq, release_card_seq FROM cards ORDER BY seq')); assert.ok(await b.count('cards', 'release_card_seq > seq') > 0); assert.equal(await b.count('app_settings', "key LIKE 'restore_parent:%' OR key LIKE 'restore_release:%'"), 0, '暫存的都清掉'); assert.ok(await b.count('cards', 'parent_seq IS NOT NULL') === 2);
   assert.deepEqual(Object.fromEntries((await b.db.all("SELECT id, workspace_id FROM files WHERE id LIKE 'f\\_%'")).map(row => [row.id, row.workspace_id])), { f_moved: 'ws_x', f_lost: 'ws_k', f_free: 'ws_k' }); assert.deepEqual((await b.db.all("SELECT workspace_id FROM file_audit WHERE id LIKE 'fa_' ORDER BY id")).map(row => row.workspace_id), ['ws_x', 'ws_x', 'ws_old', 'ws_old']);
   // 登入跟著我走；其他人要重設；在線是舊站的狀態
   assert.deepEqual([await b.count('participants', 'id = ?', chief.id), await b.count('credentials', 'participant_id = ?', boss.id), await b.count('devices', 'participant_id = ?', boss.id) > 0, await b.count('account_notices', 'participant_id = ?', chief.id)], [0, 1, true, 0]);

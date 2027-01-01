@@ -138,12 +138,15 @@ const PAGES: Partial<Record<ExportTable, number>> = {
   avatars: 20,
   kb_pages: 50,
 };
-/** 匯入中暫存「這張子卡的母卡」 */
-export const PARENT_KIND = "restore_parent";
+/** 卡片指向別張卡的欄位。那張卡可能還沒匯入，先記在這種設定裡，收尾時再接上 */
+export const CARD_POINTERS = {
+  parent_seq: "restore_parent",
+  release_card_seq: "restore_release",
+} as const;
 /** 一次性的連結、用舊站主密鑰加密的、鎖、還沒送出的通知、這個站自己的標記 */
 const LOCAL_KINDS = [
   RESTORED_DOC_PREFIX,
-  `${PARENT_KIND}:`,
+  ...Object.values(CARD_POINTERS).map((kind) => `${kind}:`),
   "olink:",
   "repokeys:",
   "must_change_cred:",

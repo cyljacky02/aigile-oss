@@ -1,11 +1,11 @@
-// 匯入的收尾：接回母子卡、取消過時的建案申請、把你的登入交給備份裡的管理員，最後結束這個回合
+// 匯入的收尾：接回母卡和發布卡、取消過時的建案申請、把你的登入交給備份裡的管理員，最後結束這個回合
 import { and, eq, gte, isNotNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { ApiEnv, People, Person, RequestScope, Statement } from "./api.ts";
 import { saveSetting } from "./app-settings.ts";
 import type { BackupDb, BackupRounds, CurrentRound } from "./backup-round.ts";
-import { PARENT_KIND } from "./backup-tables.ts";
+import { CARD_POINTERS } from "./backup-tables.ts";
 import { asStatement, type Orm } from "./db/client.ts";
 import {
   account_notices,
@@ -90,29 +90,40 @@ export function backupFinish({
       at,
     });
   }
-  /** 卡片都匯完了，接回母子關係；備份裡沒有的母卡就不接 */
-  function linkParents() {
-    const parent = alias(cards, "parent");
+  /** 卡片都匯完了，接回母卡、發布卡；備份裡沒有的就不接。接完刪掉暫存的設定 */
+  function linkCards(column: keyof typeof CARD_POINTERS) {
+    const kind = CARD_POINTERS[column];
+    const target = alias(cards, "target");
     const isMine = eq(
       app_settings.key,
-      sql`${`${PARENT_KIND}:`}::text || ${cards.seq}`,
+      sql`${`${kind}:`}::text || ${cards.seq}`,
     );
-    const itsParent = orm
-      .select({ seq: parent.seq })
-      .from(parent)
+    const itsTarget = orm
+      .select({ seq: target.seq })
+      .from(target)
       .innerJoin(
         app_settings,
-        eq(parent.seq, sql`CAST(${app_settings.value} AS BIGINT)`),
+        eq(target.seq, sql`CAST(${app_settings.value} AS BIGINT)`),
       )
       .where(isMine);
     const noted = orm
       .select({ key: app_settings.key })
       .from(app_settings)
       .where(isMine);
-    return orm
-      .update(cards)
-      .set({ parent_seq: sql`(${itsParent})` })
-      .where(sql`EXISTS (${noted})`);
+    return [
+      orm
+        .update(cards)
+        .set({ [column]: sql`(${itsTarget})` })
+        .where(sql`EXISTS (${noted})`),
+      orm
+        .delete(app_settings)
+        .where(
+          and(
+            gte(app_settings.key, `${kind}:`),
+            lt(app_settings.key, `${kind};`),
+          ),
+        ),
+    ];
   }
   /** 附件和它的紀錄，跟著訊息、專案的工作區走 */
   function placeFiles() {
@@ -204,15 +215,8 @@ export function backupFinish({
         .update(requests)
         .set({ status: "cancelled", decided_reason: problem, decided_at: at })
         .where(isOutdated),
-      linkParents(),
-      orm
-        .delete(app_settings)
-        .where(
-          and(
-            gte(app_settings.key, `${PARENT_KIND}:`),
-            lt(app_settings.key, `${PARENT_KIND};`),
-          ),
-        ),
+      ...linkCards("parent_seq"),
+      ...linkCards("release_card_seq"),
     ];
     const after = [
       saveSetting(orm, "restore_generation", round.id || randId("restore")),
