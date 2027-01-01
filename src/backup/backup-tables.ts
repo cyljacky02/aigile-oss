@@ -1,5 +1,6 @@
 // 備份帶哪些表、哪些欄位、哪些設定。匯出（backup-export.ts）和匯入（backup-load.ts）用同一份
-import { ilike } from "drizzle-orm";
+import { KEY_FINGERPRINT } from "../cloud/master-key.ts";
+import { and, ilike, notLike } from "drizzle-orm";
 import { file_chunks } from "../db/schema.ts";
 import * as schema from "../db/schema.ts";
 import { RESTORED_DOC_PREFIX } from "./restore-doc-storage.ts";
@@ -164,6 +165,7 @@ const LOCAL_SETTINGS = [
   "restore_generation",
   "project_claims_activation",
   "update_check",
+  KEY_FINGERPRINT,
 ];
 export const isLocalSetting = (key: string) =>
   LOCAL_SETTINGS.includes(key) ||
@@ -173,11 +175,14 @@ export const isExported = (name: unknown): name is ExportTable =>
   EXPORT_TABLES.some((table) => table === name);
 export const isIncluded = (name: ExportTable, withFiles: boolean) =>
   withFiles || !FILE_TABLES.includes(name);
-/** 不含附件時，技能包還是要帶 */
-export const rowsIncluded = (name: ExportTable, withFiles: boolean) =>
-  name === "file_chunks" && !withFiles
-    ? ilike(file_chunks.file_id, "skillpack\\_%")
-    : undefined;
+/** 不含附件時，技能包還是要帶。專案文件另外一份一份匯出，不在這裡 */
+export function rowsIncluded(name: ExportTable, withFiles: boolean) {
+  if (name !== "file_chunks") return undefined;
+  const { file_id } = file_chunks;
+  return withFiles
+    ? and(notLike(file_id, "docs/%"), notLike(file_id, "restore-docs/%"))
+    : ilike(file_id, "skillpack\\_%");
+}
 export const pageOf = (name: ExportTable) => PAGES[name] ?? PAGE;
 export const isLeftOut = (name: ExportTable, column: string) =>
   !!LEFT_OUT[name]?.includes(column);

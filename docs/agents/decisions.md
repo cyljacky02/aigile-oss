@@ -1,5 +1,15 @@
 # Fork maintenance decisions
 
+## 2027-01-02 — Project documents in PostgreSQL, and the master key stays optional for one server
+
+The owner approved both, and merging #145 and #146.
+
+- **Documents** move into the table that already holds message attachments. The move runs by itself after the upgrade, and the files on disk stay. Accepted cost: a larger database backup, about 6 seconds for 300 MB with `zstd` and 33 with the default compression.
+- **The master key never goes into the database**, because a database backup would then open every saved key. The database holds a fingerprint, so a server with a missing or wrong key says so and stops. `AIGILE_MASTER_KEY_RESET=1` accepts a new key when the old one is lost.
+- **`AIGILE_MASTER_KEY` is only required with several servers.** This replaces "`AIGILE_MASTER_KEY` becomes required" (2026-12-30), which would have stopped existing sites from starting.
+
+Reconsider object storage at about 50 GB of documents, as before.
+
 ## 2027-01-01 — Permission caches are checked on every request, not removed
 
 The owner approved the approach in [the proposal after 3.0](../research/after-3.0-architecture.md), section 4: each request compares a fingerprint of the saved permission settings with the one in memory and reads them again when it differs.

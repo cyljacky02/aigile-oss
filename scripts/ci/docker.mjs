@@ -81,8 +81,8 @@ const scenarios = {
     await healthy();
     await until('資料庫重開後能寫', async () => { await check(site); return true; });
     // 備份：資料庫加文件資料夾。整個刪掉再還原
-    const dump = compose(['exec', '-T', 'postgres', 'pg_dump', '-U', 'aigile', '-Fc', 'aigile'], { encoding: 'buffer' }).out;
-    const files = compose(['exec', '-T', 'aigile', 'tar', '-C', '/data', '-cf', '-', 'docs'], { encoding: 'buffer' }).out;
+    const dump = compose(['exec', '-T', 'postgres', 'pg_dump', '-U', 'aigile', '-Fc', '--compress=zstd', 'aigile'], { encoding: 'buffer' }).out;
+    const files = compose(['exec', '-T', 'aigile', 'tar', '-C', '/data', '-cf', '-', '.'], { encoding: 'buffer' }).out;
     compose(['down', '-v']);
     compose(['up', '-d', '--wait', 'postgres']);
     compose(['exec', '-T', 'postgres', 'pg_restore', '-U', 'aigile', '-d', 'aigile', '--no-owner', '--exit-on-error'], { input: dump });

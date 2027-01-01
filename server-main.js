@@ -13,6 +13,7 @@ import { createStaticCache, staticResponse, bufferEntry } from './src/node/stati
 import { dirStorage } from './src/node/storage-dir.ts'; // 專案文件區
 import { bindWorkspaceWrites } from './src/node/workspace-write.ts';
 import { isHashedAsset, LONG_CACHE as LONG_CACHE_VALUE } from './src/asset-versions.ts';
+import { documentStorage } from './src/knowledge/document-storage.ts';
 import { createLiveHub } from './src/messages/live.ts'; // 內建即時通道
 import { liveRelay } from './src/node/live-relay.ts';
 import { PAGE_HEADERS } from './src/security-headers.ts';
@@ -56,7 +57,7 @@ try {
     onLost: () => { if (claimRequested) claimActivation = LOST_ACTIVATION; }, // 重新拿到鎖之前，次工作區的寫入回 503
     onRefused: refuse,
   }).catch(error => { if (error.code === 'SERVER_LOCKED') refuse(error); throw error; });
-  if (lock.others) console.warn('⚠ 還有其他伺服器在用同一個資料庫。專案文件還存在各自的資料夾，請只留一個，或讓它們共用同一個 DATA_DIR。');
+  if (lock.others && !process.env.AIGILE_MASTER_KEY) console.warn('⚠ 還有其他伺服器在用同一個資料庫。開好幾台時，每一台都要設同一個 AIGILE_MASTER_KEY。');
   const pgDb = db = await openPgDb(target.url, { legacyProjects, schema: target.schema });
   if (claimRequested) {
     pgDb.exclusive = true;
@@ -86,7 +87,7 @@ const handle = createApp({
   },
   live,
   storage: dbStorage(db),
-  docStorage: dirStorage(path.join(DATA_DIR, 'docs')),
+  docStorage: documentStorage(dbStorage(db), dirStorage(path.join(DATA_DIR, 'docs'))), // 資料夾：3.0 以前的文件，和自動產生的主密鑰
   docText: fs.readFileSync(path.join(ROOT, 'docs', 'ai-integration.md'), 'utf8'),
   apiRefText: fs.readFileSync(path.join(ROOT, 'docs', 'api-reference.md'), 'utf8'),
   flowsText: fs.readFileSync(path.join(ROOT, 'docs', 'flows.md'), 'utf8'),
@@ -134,6 +135,9 @@ const handle = createApp({
     feedbackRepo: process.env.FEEDBACK_REPO,
   },
 });
+
+const keyProblem = await handle.checkMasterKey(process.env.AIGILE_MASTER_KEY_RESET === '1');
+if (keyProblem) { console.error(`\n${keyProblem}。\n`); process.exit(1); }
 
 // 每 10 分鐘：清除過期文件、Token 到期提醒
 const scheduled = opts => handle.runScheduled(opts).catch(e => console.error('scheduled', e));

@@ -36,6 +36,13 @@ services:
       - LIVE_MAX_CONNECTIONS
       - UPDATE_CHECK
       - FEEDBACK_REPO
+      # 加密模型金鑰用的主密鑰。沒設會自動產生，存在 volume；開好幾台時每台都要設同一個（見 docs/postgresql.md）
+      - AIGILE_MASTER_KEY
+      - AIGILE_MASTER_KEY_RESET
+      # 推播通知：兩把金鑰都設才開
+      - VAPID_PUBLIC_KEY
+      - VAPID_PRIVATE_KEY
+      - VAPID_SUBJECT
       # 公司目錄登入（選用，見 README「公司目錄登入」）。AD_TLS_CA_PATH 是容器內的路徑，CA 檔要另外掛進容器
       - AD_ENABLED
       - AD_ADMISSION
