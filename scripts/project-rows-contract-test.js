@@ -15,7 +15,7 @@ const textOf = sql => String(sql.text ?? sql).replaceAll('"', '');
 /** 另一台伺服器，並數它讀了幾次專案表、幾次版本記號。after：每一句查詢做完之後要做的事 */
 function server(db) {
   const reads = { rows: 0, version: 0 };
-  const count = (sql, args) => { const text = textOf(sql); if (/^\s*select .* from projects where \(?(projects\.)?deleted_at is null\b/i.test(text)) reads.rows++; if (/^\s*select/i.test(text) && (/'projects_ver'/.test(text) || JSON.stringify(args).includes('projects_ver'))) reads.version++; };
+  const count = (sql, args) => { const text = textOf(sql); if (/\.xmin\b/.test(text)) return; /* 每個請求開始時看一次版本，不算 */ if (/^\s*select .* from projects where \(?(projects\.)?deleted_at is null\b/i.test(text)) reads.rows++; if (/^\s*select/i.test(text) && (/'projects_ver'/.test(text) || JSON.stringify(args).includes('projects_ver'))) reads.version++; };
   const hook = { after: null }, spied = method => async (sql, ...args) => { count(sql, args); const result = await db[method](sql, ...args); await hook.after?.(textOf(sql)); return result; };
   const spy = { ...db, get: spied('get'), all: spied('all'), query: spied('query') };
   const call = appCaller(createApp({ db: spy, storage: dbStorage(db), docText: '', config }));
@@ -39,7 +39,7 @@ try {
   await names(two); assert.equal((await two.call(boss.token, encodeURI(`/api/projects/${B}`), 'PATCH', { name: 'Renamed' })).status, 200);
   assert.deepEqual(await names(two), [A, 'Renamed'], '自己改的馬上看得到'); assert.deepEqual(await names(one), [A, 'Renamed'], '專案頁馬上看得到別台改的');
   await two.call(boss.token, encodeURI(`/api/projects/${B}`), 'PATCH', { name: 'Again' });
-  assert.deepEqual(await one.reads(() => usual(one)), [0, 0], '其他頁一分鐘內用舊的'); later(61_000); assert.deepEqual(await one.reads(() => usual(one)), [1, 1]);
+  assert.deepEqual(await one.reads(() => usual(one)), [1, 1], '別台改了，其他頁的下一個請求也重讀'); assert.deepEqual(await one.reads(() => usual(one)), [0, 0]);
   await db.run("UPDATE projects SET name = 'Quietly' WHERE id = ?", B); later(61_000); await usual(one); assert.deepEqual(await names(one), [A, 'Again'], '沒換版本記號就不知道'); later(601_000); assert.deepEqual(await names(one), [A, 'Quietly']);
   // ---------- 改到一半失敗：整個回復，快取也不能留下 ----------
   const { batch, query } = db; let broken = false;

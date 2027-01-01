@@ -9,7 +9,7 @@ Aigile stores its data in PostgreSQL: members, messages, cards, settings and mes
 - The database needs UTF-8 and ICU. The official images, the official Windows builds and the common cloud services have both.
 - `DATABASE_URL` is the only connection setting. It works the same for Docker, a Windows service and a cloud database.
 - The first start creates the tables, and later starts apply upgrades. A failed upgrade is rolled back completely, prints the reason and stops.
-- Run one Aigile server per database. Two do not overwrite each other's data, but instant notifications only reach people connected to the same server, and revoking access can take up to 10 seconds to apply. The second server prints a warning.
+- Run one Aigile server per database. Two do not overwrite each other's data, but instant notifications only reach people connected to the same server. Permission changes apply on both at once. The second server prints a warning.
 - Keep the database on the same machine or in the same data centre. Writes run one after another: with 5 ms added to every round trip, 20 people posting at once each wait almost 2 seconds.
 
 

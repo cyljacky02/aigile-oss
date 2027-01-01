@@ -9,11 +9,22 @@ import {
   workspaceOf,
 } from "./workspace-admins.ts";
 
-const split = (projects: string | null | undefined) =>
-  (projects ?? "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
+/** 拆好的留著：一則訊息要看每個成員在哪些專案，很多人在一樣的專案 */
+const lists = new Map<string, readonly string[]>();
+const MAX_LISTS = 5_000;
+function split(projects: string | null | undefined) {
+  const text = projects ?? "";
+  let ids = lists.get(text);
+  if (!ids) {
+    ids = text
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+    if (lists.size >= MAX_LISTS) lists.clear();
+    lists.set(text, ids);
+  }
+  return ids;
+}
 
 export function projectVisibility({
   PROJECTS,
@@ -59,15 +70,16 @@ export function projectVisibility({
   }
   const projectsOf = Object.assign(accessible, { joined, shown });
   /** 有他不在的專案：只看得到自己專案的，和發給全部專案的 */
-  const isolatedFrom = (me: Who) =>
-    !!me &&
-    me.kind !== "system" &&
-    PROJECTS.some((id) => !projectsOf(me).includes(id));
+  function isolatedFrom(me: Who) {
+    if (!me || me.kind === "system") return false;
+    const mine = new Set(projectsOf(me));
+    return PROJECTS.some((id) => !mine.has(id));
+  }
 
   // ---------- 同上，包含封存的 ----------
   const joinedList = (
     person: { projects?: string | null } | null | undefined,
-  ) => split(person?.projects);
+  ) => [...split(person?.projects)];
   const listOf = (person: Who) =>
     inherits(person)
       ? inWorkspace(workspaceOf(person)).map(({ id }) => id)

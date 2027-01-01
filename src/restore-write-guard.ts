@@ -11,6 +11,10 @@ export const RESCUE_SCOPE_SQL = `COALESCE(
   (SELECT 'restore:' || value FROM app_settings WHERE key = 'restore_state'),
   'generation:' || COALESCE((SELECT value FROM app_settings WHERE key = 'restore_generation'), '')
 )`;
+/** 正在進行的還原；沒有在還原就沒有這一筆 */
+export const RESTORE_ROUND = "restore_state";
+/** 最後一次還原是哪一次 */
+export const RESTORE_GENERATION = "restore_generation";
 type Saved = { value: string };
 const generation = async (db: Database) =>
   (

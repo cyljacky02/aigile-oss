@@ -1,5 +1,6 @@
 // 每個專案的負責人、唯讀成員，和每個人在各專案的角色。各是 app_settings 的一筆 JSON，
-// 幾乎每個請求都要看，所以在記憶體放十秒；要改、要管理的時候一定重讀
+// 幾乎每個請求都要看，所以放在記憶體。別台伺服器改過的話，請求開始時就會清掉（shared-changes.ts）；
+// 排程和背景工作不經過那裡，所以最多也只放十秒。要改、要管理的時候一定重讀
 import { and, eq } from "drizzle-orm";
 import type { ByProject, Person } from "../api.ts";
 import { saveSetting } from "../app-settings.ts";
@@ -42,15 +43,22 @@ export function keptBriefly<Value>(
 ) {
   let value = empty;
   let readAt = 0;
+  /** 清掉幾次。讀到一半被清掉的話，讀到的可能是舊的 */
+  let generation = 0;
   return {
     /** 記憶體裡的，要先 load */
     now: () => value,
     async load(force = false) {
       const isFresh = Date.now() - readAt < KEEP_MS;
       if (!force && (isFresh || (readAt && changes.byOther()))) return value;
-      value = await read();
-      readAt = Date.now();
-      return value;
+      for (;;) {
+        const started = generation;
+        const latest = await read();
+        if (started !== generation) continue;
+        value = latest;
+        readAt = Date.now();
+        return value;
+      }
     },
     /** 剛存好的 */
     set(next: Value) {
@@ -58,6 +66,7 @@ export function keptBriefly<Value>(
       readAt = Date.now();
     },
     forget() {
+      generation++;
       readAt = 0;
     },
   };

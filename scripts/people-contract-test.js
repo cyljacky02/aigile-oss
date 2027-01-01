@@ -14,7 +14,7 @@ const textOf = sql => String(sql.text ?? sql).replaceAll('"', '');
 /** 另一台伺服器。reads：這段期間整張重讀、讀版本記號、讀最近有活動的人各幾次 */
 function server() {
   let seen;
-  const hook = { after: null }, count = (text, args) => { if (!/^\s*select/i.test(text)) return; if (/from participants order by (participants\.)?rowid/i.test(text)) seen.all++; if (/'people_ver'/.test(text) || JSON.stringify(args).includes('"people_ver"')) seen.version++; if (/from participants where \(?(participants\.)?last_seen_at >/i.test(text)) seen.active++; };
+  const hook = { after: null }, count = (text, args) => { if (!/^\s*select/i.test(text) || /\.xmin\b/.test(text)) return; /* 每個請求開始時看一次版本，不算 */ if (/from participants order by (participants\.)?rowid/i.test(text)) seen.all++; if (/'people_ver'/.test(text) || JSON.stringify(args).includes('"people_ver"')) seen.version++; if (/from participants where \(?(participants\.)?last_seen_at >/i.test(text)) seen.active++; };
   const reset = () => { seen = { all: 0, version: 0, active: 0 }; }; reset();
   const spied = method => async (sql, ...args) => { const text = textOf(sql); count(text, args); const result = await db[method](sql, ...args); await hook.after?.(text, args); return result; };
   const app = createApp({ db: { ...db, get: spied('get'), all: spied('all'), query: spied('query') }, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
@@ -30,15 +30,14 @@ try {
   const page = it => it.call(boss, '/api/participants');
 
   // ---------- 什麼時候讀（整張、版本記號、最近有活動的人） ----------
-  await page(one); later(31_000); assert.deepEqual(await one.reads(() => page(one)), [1, 2, 0], '第一次會建立專案角色，換了版本記號'); assert.deepEqual(await one.reads(() => page(one)), [0, 0, 0], '三十秒內不讀'); later(29_000); assert.deepEqual(await one.reads(() => page(one)), [0, 0, 0]);
+  await page(one); later(31_000); assert.deepEqual(await one.reads(() => page(one)), [1, 1, 0], '建立專案角色換過版本記號，整張重讀一次'); assert.deepEqual(await one.reads(() => page(one)), [0, 0, 0], '三十秒內不讀'); later(29_000); assert.deepEqual(await one.reads(() => page(one)), [0, 0, 0]);
   later(2_000); assert.deepEqual(await one.reads(() => page(one)), [0, 1, 1], '三十秒後比版本、補在線時間'); assert.deepEqual(await one.reads(() => page(one)), [0, 0, 0]);
   later(10 * MINUTE); assert.deepEqual(await one.reads(() => page(one)), [1, 1, 0], '最多十分鐘整張重讀');
   for (let i = 0; i < 21; i++) { later(31_000); await page(one); } later(1_000); // 一直有人用，也要整張重讀
   await db.run("UPDATE participants SET name = 'Quiet' WHERE id = ?", ben.id); let waited = 0; while (!(await names(one)).includes('Quiet')) { later(31_000); waited++; assert.ok(waited < 25); } note('quiet change seen after', waited); assert.ok(waited > 10, '沒換版本記號，十分鐘內不知道'); await db.run("UPDATE participants SET name = 'Ben' WHERE id = ?", ben.id);
 
   // ---------- 照加入順序；別台伺服器加的人 ----------
-  await page(one); await page(two); const before = await version(); const joined = (await two.call(null, '/api/join', 'POST', { name: 'Cat' })).body, cat = { id: joined.participant.participantId, name: 'Cat', token: joined.token }; assert.notEqual(await version(), before, '加人換版本記號'); assert.deepEqual((await names(two)).at(-1), 'Cat', '自己加的馬上看得到'); assert.ok(!(await names(one)).includes('Cat'), '別台三十秒內不知道');
-  assert.deepEqual(await one.reads(() => one.call(cat, '/api/me')), [1, 1, 0], '他本人來了就重讀'); assert.ok((await names(one)).includes('Cat'));
+  await page(one); await page(two); const before = await version(); const joined = (await two.call(null, '/api/join', 'POST', { name: 'Cat' })).body, cat = { id: joined.participant.participantId, name: 'Cat', token: joined.token }; assert.notEqual(await version(), before, '加人換版本記號'); assert.deepEqual((await names(two)).at(-1), 'Cat', '自己加的馬上看得到'); assert.ok((await names(one)).includes('Cat'), '別台的下一個請求就知道');
   await db.run("UPDATE participants SET created_at = '2001-01-01T00:00:00Z' WHERE id = ?", cat.id); await db.run("UPDATE app_settings SET value = 'order' WHERE key = 'people_ver'"); later(31_000); assert.deepEqual((await one.call(boss, '/api/roster')).body.members.map(({ name }) => name), ['Boss', 'Amy', 'Ben', 'Bot', 'Cat'], '照存進去的順序，不看時間');
   assert.equal((await two.call(boss, `/api/participants/${cat.id}/projects`, 'PUT', { projects: [A] })).status, 200); later(31_000); assert.deepEqual((await find(one, cat)).projects, [A], '三十秒後看到別台改的');
   const same = await version(); await page(one); await one.call(boss, '/api/cards', 'POST', { project: A, title: 'x', requestId: 'same' }); assert.equal(await version(), same, '沒改成員不換版本記號');
