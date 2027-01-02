@@ -58,15 +58,22 @@ export function assertTestPgUrl(url: string) {
     );
   return url;
 }
-// 測試用：同一個資料夾＝同一個 schema（伺服器重開資料還在），不同資料夾互不影響
+// 測試用：同一個資料夾＝同一個資料庫（伺服器重開資料還在），不同資料夾互不影響。建立和刪除在 test-database.ts
 const testHash = (value: string) =>
   createHash("sha256").update(value).digest("hex").slice(0, 20);
-export const testSchemaPrefix = (runId = process.env.AIGILE_TEST_PG_RUN_ID) =>
-  runId ? `t_${testHash(runId)}_` : "t_";
-export const testSchemaFor = (dir: string) =>
-  testSchemaPrefix() + testHash(path.resolve(dir));
+export const testDatabasePrefix = (
+  runId = process.env.AIGILE_TEST_PG_RUN_ID,
+) => (runId ? `t_${testHash(runId)}_` : "t_");
+export const testDatabaseFor = (dir: string) =>
+  testDatabasePrefix() + testHash(path.resolve(dir));
+/** 同一台伺服器上的另一個資料庫 */
+export function testUrl(base: string, database: string) {
+  const url = new URL(assertTestPgUrl(base));
+  url.pathname = `/${database}`;
+  return url.href;
+}
 
-/** DATABASE_URL（正式）＞ AIGILE_TEST_PG_URL（測試，只准本機，每個資料夾一個 schema） */
+/** DATABASE_URL（正式）＞ AIGILE_TEST_PG_URL（測試，只准本機，每個資料夾一個資料庫） */
 export function pgTarget(env: NodeJS.ProcessEnv, dataDir: string) {
   if (env.DATABASE_URL) {
     if (!/^postgres(ql)?:\/\//i.test(env.DATABASE_URL))
@@ -79,8 +86,8 @@ export function pgTarget(env: NodeJS.ProcessEnv, dataDir: string) {
   }
   if (env.AIGILE_TEST_PG_URL)
     return {
-      url: assertTestPgUrl(env.AIGILE_TEST_PG_URL),
-      schema: testSchemaFor(dataDir),
+      url: testUrl(env.AIGILE_TEST_PG_URL, testDatabaseFor(dataDir)),
+      schema: undefined,
       test: true,
     };
   throw new Error(

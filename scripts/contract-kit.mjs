@@ -10,7 +10,7 @@ import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
 import { adminSession } from './test-admin.js';
 import { appCaller } from './test-call.js';
-import { openTestDb } from './test-db.js';
+import { dropTestDb, openTestDb } from './test-db.js';
 import { testToken } from './test-token.js';
 
 export async function contractKit(name, config = {}) {
@@ -66,10 +66,8 @@ export async function contractKit(name, config = {}) {
   const takePushed = type => pushed.splice(0).filter(item => !type || item.type === type);
   async function close() {
     if (process.env.CONTRACT_LOG) fs.writeFileSync(process.env.CONTRACT_LOG, log.map(entry => JSON.stringify(entry)).join('\n') + '\n');
-    // run-all 會清掉整輪的 schema；單獨執行時自己清，不然測試資料庫會一直變大
-    const { name } = await db.get('SELECT quote_ident(current_schema()) AS name');
-    await db.run(`DROP SCHEMA ${name} CASCADE`);
     await db.close?.();
+    await dropTestDb(path.join(dir, 'switch.db')); // 單獨執行時沒有 run-all 幫忙刪
     fs.rmSync(dir, { recursive: true, force: true });
   }
   /** 上次之後每一次呼叫的結果：成功是 ok，失敗是錯誤代碼，連續一樣的寫成「代碼×次數」。舊程式刪掉之後，靠這個擋住權限改壞 */

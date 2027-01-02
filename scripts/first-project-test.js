@@ -7,15 +7,14 @@ import path from 'node:path';
 import { createApp } from '../src/core.ts';
 import { dbStorage } from '../src/storage-db.ts';
 import { appCaller } from './test-call.js';
-import { openTestDb } from './test-db.js';
+import { dropTestDb, openTestDb } from './test-db.js';
 
 async function site(work) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-first-project-')), db = await openTestDb(path.join(dir, 'switch.db'), { legacyProjects: false });
   const server = (more = {}) => appCaller(createApp({ db: { ...db, ...more }, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000' } }));
   try { await work({ db, server, projects: () => db.all('SELECT id, name FROM projects') }); }
   finally {
-    const { name } = await db.get('SELECT quote_ident(current_schema()) AS name');
-    await db.run(`DROP SCHEMA ${name} CASCADE`); await db.close(); fs.rmSync(dir, { recursive: true, force: true });
+    await db.close(); await dropTestDb(path.join(dir, 'switch.db')); fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 for (const count of [1, 3]) await site(async ({ db, server, projects }) => {

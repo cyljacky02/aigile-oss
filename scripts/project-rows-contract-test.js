@@ -90,7 +90,7 @@ for (const [what, setup] of [['new site', async () => {}], ['while restoring a b
     const site = plain({ rows, events: await db.all('SELECT project_id, actor_id, text FROM project_events'), settings: await db.all("SELECT key, value FROM app_settings WHERE key ~ '^(slug|pcode):' ORDER BY key"), claims: await db.all('SELECT kind, value, project_id FROM project_identity_claims ORDER BY kind, value') });
     if (what === 'new site') assert.deepEqual(site, { rows: [{ id: '<id>', name: '預設專案', archived: 0, created_by: 'system', visibility: 'review', workspace_id: 'default' }], events: [{ project_id: '<id>', actor_id: 'system', text: '新站第一次啟動，系統自動建立' }], settings: [], claims: [] });
     else assert.deepEqual(site, { rows: [], events: [], settings: [], claims: [] }, what);
-  } finally { const { name } = await db.get('SELECT quote_ident(current_schema()) AS name'); await db.run(`DROP SCHEMA ${name} CASCADE`); await db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 Date.now = now;
 console.log('project-rows-contract-test：全部通過');

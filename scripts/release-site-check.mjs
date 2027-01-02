@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
-import { assertTestPgUrl, testSchemaFor } from '../src/node/db-pg.ts';
+import { assertTestPgUrl, testDatabaseFor } from '../src/node/db-pg.ts';
 import { generateVapidKeys } from '../src/messages/web-push.ts';
 import { fillCards, fillMessages, fillPeople, roster, DAY, PASSWORD } from './release-site/fill.mjs';
 import { fillFlows } from './release-site/fill-flows.mjs';
@@ -69,7 +69,7 @@ function report() {
 try {
   // ==================== 2.1.1 的站 ====================
   const old = releasedCode('v2.1.1', path.join(temp, 'v2.1.1')), dataDir = path.join(temp, 'data'); fs.mkdirSync(dataDir);
-  const schema = await newSchema(testSchemaFor(dataDir)); // 測試模式只認這個名稱
+  const schema = await newSchema(testDatabaseFor(dataDir)); // 2.1.1 的測試模式只認這個名稱的 schema
   const common = { SITE_OUTSIDE: world.url, DATA_DIR: dataDir, ADMIN_PASSWORD: 'first-password', OPEN_JOIN: '1', RATE_LIMIT_PER_MIN: '1000000', JOIN_LIMIT_PER_HOUR: '1000', UPDATE_CHECK: '0', TEAM_CACHE_MS: '0', PEOPLE_CHECK_MS: '1', VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: 'mailto:a@example.com' };
   const env = { ...common, DATABASE_URL: url, DATABASE_SCHEMA: schema, WORKSPACE_SELECTION: '1' };
   const start = Date.now() - 11 * DAY; // 填資料會往前走十一天多，走到現在：資料庫的觸發器看的是真的時間

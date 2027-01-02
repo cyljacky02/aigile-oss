@@ -10,14 +10,14 @@ import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.j
 // 環境變數 TEST_TIMEOUT_SEC：單一測試最多跑幾秒，預設 300；逾時算失敗
 // 環境變數 AIGILE_TEST_PG_URL（必填）：測試用的 Postgres，只准本機或 CI 的 postgres 服務，
 //   例：AIGILE_TEST_PG_URL=postgres://postgres:test@127.0.0.1:5432/aigile_test npm test
-//   每次 runner 使用自己的 schema 前綴，跑完只清這次建立的 schema
+//   每支測試用自己的資料庫，從範本複製，跑完就刪
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import './card-state-guard.mjs'; // 每支測試（和它起的伺服器）都擋繞過 card-state.ts 的狀態寫入
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { connectPg, testSchemaPrefix } from '../src/node/db-pg.ts';
+import { dropTestDatabases } from '../src/node/test-database.ts';
 import { TEST_PG_URL } from './test-db.js';
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-run-')); // 這次全套專用的暫存資料夾：測試的暫存檔都放這裡，跑完找殘留程序只認這個資料夾（不會停到別人同時在跑的測試）
 const BYPASS_REPORT = path.join(RUN_TMP, 'card-state-bypass.txt');
@@ -38,7 +38,7 @@ if (!files.length) { console.error(`沒有符合「${filters.join(' ')}」的測
 
 // run-all 自己與它開過的每支測試（PID → 開始、結束時間），全套跑完用來核對殘留程序是不是這次開的
 const roots = new Map([[process.pid, [{ at: Date.now() - process.uptime() * 1000, f: 'run-all' }]]]);
-let jobSeq = 0;
+let jobSeq = 0, runSeq = 0;
 const homesFor = () => { // 並行時每次執行各用一組家目錄；依序跑維持原本共用的
   if (JOBS === 1) return { home: HOME_TMP, codex: CODEX_TMP, gemini: GEMINI_TMP, copilot: COPILOT_TMP };
   const base = path.join(RUN_TMP, 'homes-' + ++jobSeq);
@@ -47,24 +47,21 @@ const homesFor = () => { // 並行時每次執行各用一組家目錄；依序�
 };
 const run = f => new Promise(resolve => {
   const started = Date.now();
-  const h = homesFor();
+  const h = homesFor(), runId = `${RUN_TMP}/${++runSeq}`;
   let out = '', timedOut = false;
-  const p = spawn(process.execPath, [f], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, AIGILE_TEST_PG_RUN_ID: RUN_TMP, TEMP: RUN_TMP, TMP: RUN_TMP, TMPDIR: RUN_TMP, FORCE_COLOR: '0', AIGILE_HOME: process.env.AIGILE_HOME || h.home, AIGILE_TEST_CODEX_HOME: h.codex, CODEX_HOME: h.codex, COPILOT_HOME: h.copilot, AIGILE_TEST_COPILOT_HOME: h.copilot, AIGILE_TEST_GEMINI_HOME: h.gemini, AIGILE_GEMINI_HOME: h.gemini, AIGILE_CODEX_BIN: fileURLToPath(new URL('./fake-codex.mjs', import.meta.url)), AIGILE_ANTIGRAVITY_BIN: fileURLToPath(new URL('./fake-antigravity.mjs', import.meta.url)) } });
+  const p = spawn(process.execPath, [f], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, AIGILE_TEST_PG_RUN_ID: runId, TEMP: RUN_TMP, TMP: RUN_TMP, TMPDIR: RUN_TMP, FORCE_COLOR: '0', AIGILE_HOME: process.env.AIGILE_HOME || h.home, AIGILE_TEST_CODEX_HOME: h.codex, CODEX_HOME: h.codex, COPILOT_HOME: h.copilot, AIGILE_TEST_COPILOT_HOME: h.copilot, AIGILE_TEST_GEMINI_HOME: h.gemini, AIGILE_GEMINI_HOME: h.gemini, AIGILE_CODEX_BIN: fileURLToPath(new URL('./fake-codex.mjs', import.meta.url)), AIGILE_ANTIGRAVITY_BIN: fileURLToPath(new URL('./fake-antigravity.mjs', import.meta.url)) } });
   const root = { at: started, f: f.replace(/^scripts\//, '') };
   if (p.pid) roots.set(p.pid, [...(roots.get(p.pid) || []), root]);
   p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
   const timer = setTimeout(() => { timedOut = true; killTree(p); }, TIMEOUT_MS);
-  p.on('close', code => { root.end = Date.now(); clearTimeout(timer); resolve({ f, ok: code === 0 && !timedOut, code, timedOut, sec: ((Date.now() - started) / 1000).toFixed(1), out }); });
+  p.on('close', async code => {
+    root.end = Date.now(); clearTimeout(timer);
+    const sec = ((Date.now() - started) / 1000).toFixed(1);
+    await dropTestDatabases(TEST_PG_URL, runId).catch(error => console.error(`刪不掉 ${f} 的資料庫：${error.message}`));
+    resolve({ f, ok: code === 0 && !timedOut, code, timedOut, sec, out });
+  });
 });
 
-// 子 runner 或其他平行測試各有自己的命名空間
-async function dropTestSchemas() {
-  const c = await connectPg(TEST_PG_URL);
-  try {
-    const { rows } = await c.query('SELECT nspname FROM pg_namespace WHERE nspname ~ $1', [`^${testSchemaPrefix(RUN_TMP)}[0-9a-f]{20}$`]);
-    for (const r of rows) await c.query(`DROP SCHEMA "${r.nspname}" CASCADE`);
-  } finally { await c.end(); }
-}
 const SLOW_FIRST = ['codex-hardening-test.js', 'user-text-i18n-ui-test.js', 'user-text-exact-i18n-ui-test.js', 'launcher-stop-ui-test.js', 'wait-no-exit-test.js', 'directory-admission-test.js', 'codex-reliability-test.js', 'flow-v2-test.js', 'launcher-machine-test.js']; // 2026-12-24 本機與 CI 最慢的幾支
 const failed = [], flaky = [], skippedBrowser = [];
 const t0 = Date.now();
@@ -90,7 +87,6 @@ const bypass = fs.existsSync(BYPASS_REPORT) ? [...new Set(fs.readFileSync(BYPASS
 for (const line of bypass) console.log(`  ✗ ${line}`);
 const left = await sweepLeftovers(t0);
 console.log(`\n${files.length - failed.length}/${files.length} 通過，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒${skippedBrowser.length ? `；略過 ${skippedBrowser.length} 支畫面測試（找不到 Chrome／Edge）` : ''}${failed.length ? `；沒過：${failed.join('、')}` : ''}${flaky.length ? `；偶發（重跑才過）：${flaky.join('、')}` : ''}${left}`);
-await dropTestSchemas();
 if (flaky.length && process.env.AIGILE_FLAKY_REPORT) fs.writeFileSync(process.env.AIGILE_FLAKY_REPORT, flaky.join('\n')); // 給 test-all.js 在最後列出
 process.exitCode = failed.length || bypass.length ? 1 : 0;
 
