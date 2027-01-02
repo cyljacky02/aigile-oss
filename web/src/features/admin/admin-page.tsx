@@ -85,8 +85,9 @@ export function AdminPage({
     secondaryWorkspace,
   };
 
-  // 兩份都到了才知道能看哪些區塊。只到一份就決定，會先閃過別的區塊
-  if (projQ.isPending || wsQ.isPending)
+  // 兩份都讀過才知道能看哪些區塊。只到一份就決定，會先閃過別的區塊。
+  // 不能用 isPending：讀取失敗後，裡面的元件一出現就會重讀，又變回 pending，畫面和請求會一直重複
+  if (!projQ.isFetched || !wsQ.isFetched)
     return (
       <div className="adm-shell">
         <p className="muted small">{L('載入中…', 'Loading…')}</p>

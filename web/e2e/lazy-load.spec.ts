@@ -260,6 +260,23 @@ test('an admin page does not show another section while the permissions load', a
   }
 });
 
+test('an admin page does not keep asking when the projects cannot be read', async ({ page, server }) => {
+  await setup(server);
+  await openApp(page, server);
+  let requests = 0;
+  await page.route(
+    url => url.pathname === '/api/projects',
+    route => {
+      requests++;
+      return route.fulfill({ status: 500, json: { error: { code: 'X', message: 'x' } } });
+    },
+  );
+  await page.goto(`${server.url}/members`);
+  await expect(page.getByTestId('admin-page')).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect(requests).toBeLessThan(10);
+});
+
 test('a direct link starts downloading its page before /api/me answers', async ({ browser, server }) => {
   test.setTimeout(90_000);
   const { token } = await setup(server);
