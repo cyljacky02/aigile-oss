@@ -148,6 +148,7 @@ export function coreSite({
       runFlows: () => flows.outside.tick(),
       remindQuestions: () => flows.onCards.remindQuestions(),
       runCloudAis: () => ais.cloud.catchUp(3),
+      indexAgain: knowledge.docs.catchUpKb,
       moveDocuments: upkeep.move,
       removeLostDocuments: upkeep.removeLost,
     },

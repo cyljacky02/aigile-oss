@@ -20,7 +20,7 @@ try {
   const app = server(), run = (options, on = app) => on.runScheduled(options);
 
   // ---------- 重的工作一小時一次，啟動那次一定做 ----------
-  const one = await finished(), first = await run({ force: true }); note('first run', first); assert.deepEqual(Object.keys(first).toSorted(), ['cardsArchived', 'cloudSteps', 'documentsMoved', 'documentsRemoved', 'filesCleaned', 'flowQa', 'flowRuns', 'flowTimeouts', 'messagesPurged', 'pendingAutoAcked', 'projectsPurged', 'proposalsExpired']); assert.equal(first.cardsArchived, 1); assert.ok(await one()); assert.deepEqual([Number(await dueAt('archive')) > Date.now() - MINUTE, Number(await dueAt('flow-remind')) > Date.now() - MINUTE], [true, true]);
+  const one = await finished(), first = await run({ force: true }); note('first run', first); assert.deepEqual(Object.keys(first).toSorted(), ['cardsArchived', 'cloudSteps', 'documentsIndexed', 'documentsMoved', 'documentsRemoved', 'filesCleaned', 'flowQa', 'flowRuns', 'flowTimeouts', 'messagesPurged', 'pendingAutoAcked', 'projectsPurged', 'proposalsExpired']); assert.equal(first.cardsArchived, 1); assert.ok(await one()); assert.deepEqual([Number(await dueAt('archive')) > Date.now() - MINUTE, Number(await dueAt('flow-remind')) > Date.now() - MINUTE], [true, true]);
   const two = await finished(); later(59 * MINUTE); assert.equal((await run()).cardsArchived, 0); assert.equal(await two(), false); later(2 * MINUTE); assert.equal((await run()).cardsArchived, 1); assert.ok(await two());
   const three = await finished(); assert.equal((await run({ force: true })).cardsArchived, 1, '啟動那次不看時間'); assert.ok(await three());
   // 三台同時：只有一台做重的
