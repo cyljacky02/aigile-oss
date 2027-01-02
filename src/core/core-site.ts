@@ -104,6 +104,23 @@ export function coreSite({
     flowsText: options.flowsText ?? "",
     feedbackRepo: config.feedbackRepo,
     live: base.live,
+    async changedSince(ctx, me, at) {
+      const latest = await activity.reader.list(
+        ctx,
+        me,
+        new URL("?limit=1", "http://x"),
+      );
+      const changed = await cards.cards.listCards(
+        ctx,
+        me,
+        new URLSearchParams({ since: at, limit: "1" }),
+      );
+      const hasMessage = (latest.items[0]?.createdAt ?? "") >= at;
+      return [
+        ...(hasMessage ? ["message"] : []),
+        ...(changed.items.length ? ["card"] : []),
+      ];
+    },
     hasDefaultAdmin: settings.hasDefaultAdmin,
     readJoinRules: people.group.joinRules,
     loginMethods: () => LOGIN_METHODS,

@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/api';
 import { keys } from '../api/keys';
 import { refreshProjects } from '../api/queries';
+import { afterFirstLoad } from '../api/query-client';
 import { grantAsks } from '../auth-reply/logic';
 import { workspaceHeaders } from '../auth/store';
 import { syncCardsIncremental } from '../cards/queries';
@@ -31,6 +32,9 @@ interface MessagesPageResponse {
   hasMore?: boolean;
 }
 
+/** 網路時快時慢，多往前看一點；太多的話，開頁前的變動也會讓頁面白讀一次 */
+const AGE_MARGIN_MS = 200;
+
 export interface LiveEngineContext {
   getToken: () => string | null;
 }
@@ -50,6 +54,8 @@ export class LiveEngine {
   private lastTeamPoll = 0;
   private lastInput = Date.now();
   private catching = 0;
+  /** 補抓的時候又有通知：抓完再抓一次 */
+  private catchAgain = false;
   private connFails = 0;
   private pullTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -59,6 +65,8 @@ export class LiveEngine {
   private sseKinds = new Set<string>();
   private sseCoalesceTimer: ReturnType<typeof setTimeout> | null = null;
   private sseNotSupported = false;
+  /** 從什麼時候起的更新可能沒收到（performance.now）：開頁，或上次斷線 */
+  private unseenFrom = 0;
 
   private started = false;
   private cleanupWindowListeners: (() => void) | null = null;
@@ -260,10 +268,18 @@ export class LiveEngine {
     const token = this.ctx.getToken();
     const cached = this.queryClient.getQueryData<MessagesCacheState>(keys.messages());
     const cursor = cached?.nextCursor;
-    if (!token || !cursor) return true;
-    if (this.catching && Date.now() - this.catching < CATCHUP_STUCK_MS) return true;
+    if (!token) return true;
+    if (!cursor) {
+      this.afterLoad(keys.messages(), () => void this.catchUp());
+      return true;
+    }
+    if (this.catching && Date.now() - this.catching < CATCHUP_STUCK_MS) {
+      this.catchAgain = true;
+      return true;
+    }
 
     const mine = (this.catching = Date.now());
+    this.catchAgain = false;
     let nextCursor = cursor;
     let openCardMentioned = false;
     const openCardId = this.openCardId;
@@ -303,8 +319,25 @@ export class LiveEngine {
       this.setStatus({ connDown: banner.down });
       return false;
     } finally {
-      if (this.catching === mine) this.catching = 0;
+      if (this.catching === mine) {
+        this.catching = 0;
+        // 失敗的話等下一次輪詢，不要一直試
+        if (this.catchAgain && !this.connFails) void this.catchUp();
+      }
     }
+  }
+
+  private readonly waiting = new Set<string>();
+  /** 清單第一次還在讀：讀完再做，正在讀的那份可能是舊的。同一份清單只排一次 */
+  private afterLoad(queryKey: readonly unknown[], work: () => void) {
+    const name = JSON.stringify(queryKey);
+    if (this.waiting.has(name)) return;
+    const query = this.queryClient.getQueryCache().find({ queryKey });
+    const isWaiting = afterFirstLoad(query, isLoaded => {
+      this.waiting.delete(name);
+      if (isLoaded && this.started) work();
+    });
+    if (isWaiting) this.waiting.add(name);
   }
 
   private async syncCardsNow() {
@@ -329,11 +362,13 @@ export class LiveEngine {
     this.sseRetry = null;
     this.sseCtl?.abort();
     this.sseCtl = null;
+    if (this.status.sseConnected) this.unseenFrom = performance.now();
     this.setStatus({ sseConnected: false });
   }
 
   private sseDown(gen: number, retryMs: number) {
     if (gen !== this.sseGen) return;
+    if (this.status.sseConnected) this.unseenFrom = performance.now();
     this.sseCtl = null;
     this.setStatus({ sseConnected: false });
     if (retryMs > 0 && this.started) {
@@ -357,8 +392,10 @@ export class LiveEngine {
     const ctl = (this.sseCtl = new AbortController());
     let response: Response;
     try {
+      // 請伺服器看看這段時間有沒有新的，有就馬上推
+      const age = Math.ceil(performance.now() - this.unseenFrom) + AGE_MARGIN_MS;
       response = await fetch('/api/live', {
-        headers: { ...workspaceHeaders(), Authorization: `Bearer ${token}` },
+        headers: { ...workspaceHeaders(), Authorization: `Bearer ${token}`, 'X-Aigile-Age': String(age) },
         signal: ctl.signal,
       });
     } catch {
@@ -407,6 +444,7 @@ export class LiveEngine {
     }
 
     if (kind === 'project-creation-requests') {
+      // 分頁的清單：可能正在讀下一頁，要先停掉再重讀，不然收不到更新（project-request-inbox 測試）
       const queryKey = keys.projectRequests();
       void this.queryClient
         .cancelQueries({ queryKey, exact: true })
@@ -469,8 +507,10 @@ export class LiveEngine {
       if (kinds.has('card')) {
         const cards = this.queryClient.getQueryData<CardsCacheState>(keys.cards());
         if (cards?.loaded) void this.syncCardsNow();
-        else if (this.openCardId) {
-          void this.queryClient.invalidateQueries({ queryKey: keys.cardDetail(this.openCardId) });
+        else {
+          this.afterLoad(keys.cards(), () => void this.syncCardsNow());
+          if (this.openCardId)
+            void this.queryClient.invalidateQueries({ queryKey: keys.cardDetail(this.openCardId) });
         }
       }
     }, SSE_COALESCE_MS);

@@ -7,9 +7,10 @@ import {
   type People,
   type Person,
   type RequestScope,
+  type Viewer,
 } from "./api.ts";
 import type { CardNumbers } from "./cards/card-numbers.ts";
-import type { Orm } from "./db/client.ts";
+import { failureOf, type Orm } from "./db/client.ts";
 import { app_settings } from "./db/schema.ts";
 import { mustChangeKey } from "./people/new-people.ts";
 import { ROLES, SETTING_FIELDS } from "./access/roles.ts";
@@ -24,6 +25,8 @@ export const OPEN_SITE_ROUTES = [
 /** 這個版本能搭配的啟動器 */
 export const LAUNCHER_VERSIONS = { min: "1.1.0", max: "1.4.9" };
 const HISTORY_KEPT_MS = 5 * 60_000;
+/** 更久以前的，網頁會自己整份重讀 */
+const MAX_AGE_MS = 10 * 60_000;
 const REPO =
   /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i;
 
@@ -49,8 +52,10 @@ interface Deps {
     open(
       me: Person,
       options: { signal: AbortSignal },
-    ): { response: Response } | { error: string };
+    ): { response: Response; send(type: string): unknown } | { error: string };
   } | null;
+  /** 這段時間裡有沒有他看得到的新訊息、改過的卡；回要推的種類 */
+  changedSince(ctx: RequestScope, me: Viewer, at: string): Promise<string[]>;
   peopleMap(ctx: RequestScope): Promise<People>;
   adminOf(people: People): Person | null;
   hasDefaultAdmin: boolean;
@@ -73,6 +78,7 @@ export function siteInfo({
   flowsText,
   feedbackRepo = UPDATE_REPO,
   live,
+  changedSince,
   peopleMap,
   adminOf,
   hasDefaultAdmin,
@@ -209,8 +215,23 @@ export function siteInfo({
           "LIVE_DISABLED",
           "這個環境沒有內建即時通道，請用輪詢",
         );
-      const opened = live.open(c.get("me"), { signal: c.req.raw.signal });
-      if ("response" in opened) return opened.response;
+      const me = c.get("me");
+      const opened = live.open(me, { signal: c.req.raw.signal });
+      if ("response" in opened) {
+        // 網頁先讀資料、後接上這條，中間的更新沒有人推。X-Aigile-Age 是多久以前開始讀的（毫秒）；先接上再查，才不會又漏掉
+        const age = Number(c.req.header("x-aigile-age"));
+        if (age > 0)
+          void changedSince(
+            c.get("ctx"),
+            me,
+            new Date(Date.now() - Math.min(age, MAX_AGE_MS)).toISOString(),
+          )
+            .then((types) => types.forEach((type) => opened.send(type)))
+            .catch((error: unknown) =>
+              console.error("live catch-up failed:", failureOf(error)),
+            );
+        return opened.response;
+      }
       throw new ApiError(
         503,
         "LIVE_FULL",
