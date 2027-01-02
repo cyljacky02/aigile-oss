@@ -260,6 +260,44 @@ test('an admin page does not show another section while the permissions load', a
   }
 });
 
+test('nothing is said about my projects before they arrive', async ({ page, server }) => {
+  await setup(server);
+  await openApp(page, server);
+  for (const [path, arrived] of [
+    ['/hub', '[data-testid="app"]'],
+    ['/p/main/messages', '.composer'],
+    ['/help/6', '[data-help-try="kb"]'],
+  ] as const) {
+    let arrive = () => {};
+    const late = new Promise<void>(done => (arrive = done));
+    await page.route(
+      url => url.pathname === '/api/projects',
+      async route => {
+        await late;
+        await route.continue();
+      },
+    );
+    await page.goto(server.url + path);
+    await expect(page.getByTestId('boot')).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('app')).toHaveCount(0);
+    arrive();
+    await expect(page.locator(arrived).first()).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
+test('the app opens even when the projects cannot be read', async ({ page, server }) => {
+  await setup(server);
+  await openApp(page, server);
+  await page.route(
+    url => url.pathname === '/api/projects',
+    route => route.fulfill({ status: 500, json: { error: { code: 'X', message: 'x' } } }),
+  );
+  await page.goto(`${server.url}/hub`);
+  await expect(page.getByTestId('app')).toBeVisible();
+});
+
 test('an admin page does not keep asking when the projects cannot be read', async ({ page, server }) => {
   await setup(server);
   await openApp(page, server);

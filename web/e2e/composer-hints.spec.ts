@@ -129,3 +129,28 @@ test('a mention menu opened before the members arrive fills in by itself', async
   arrive();
   await expect(names.filter({ hasText: 'MentionMember' })).toBeVisible();
 });
+
+test('moving away from @ while the members arrive closes the menu and keeps the text', async ({
+  page,
+  server,
+}) => {
+  await setup(server);
+  await openApp(page, server);
+  let arrive = () => {};
+  const late = new Promise<void>(done => (arrive = done));
+  await page.route(
+    url => url.pathname === '/api/participants',
+    async route => {
+      await late;
+      await route.continue();
+    },
+  );
+  await page.goto(`${server.url}/p/main/messages`);
+  const input = page.locator('#input');
+  await input.fill('Hello @');
+  await expect(page.locator('.mention-list:visible')).toBeVisible();
+  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  arrive();
+  await expect(page.locator('.mention-list:visible')).toHaveCount(0);
+  await expect(input).toHaveValue('Hello @');
+});

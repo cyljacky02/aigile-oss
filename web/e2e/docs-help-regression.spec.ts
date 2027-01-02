@@ -560,27 +560,6 @@ test('kb-setup-ui: 空知識庫教學連結、整理 AI 技能狀態警告與第
   });
 });
 
-test('the knowledge base chapter opens the knowledge base even before the projects arrive', async ({
-  page,
-  server,
-}) => {
-  const owner = await joinMember(server, '林志明', 'PO');
-  await tokenLogin(page, server, owner.token);
-  let arrive = () => {};
-  const late = new Promise<void>(done => (arrive = done));
-  await page.route(
-    url => url.pathname === '/api/projects',
-    async route => {
-      await late;
-      await route.continue();
-    },
-  );
-  await page.goto(`${server.url}/help/6`);
-  await page.locator('[data-help-try="kb"]').click();
-  arrive();
-  await expect(page).toHaveURL(/\/files\?tab=kb$/);
-});
-
 test('kb-retention-text-ui: 知識庫長期保存說明（空狀態隱藏、有檔顯示、管理員設定與第 6 章）', async ({
   page,
   server,

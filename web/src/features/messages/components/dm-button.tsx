@@ -30,16 +30,14 @@ function BubbleIcon() {
 interface Props {
   me: Me;
   view: string;
-  /** view 是用載入好的專案清單算的。還沒載入時 view 一律是總覽，不能拿來判斷這裡能不能私訊 */
-  viewKnown: boolean;
   mobile?: boolean;
 }
-export function DmButton({ me, view, viewKnown, mobile }: Props) {
+export function DmButton({ me, view, mobile }: Props) {
   const dm = useDmEntry(me, view);
   const { open, aiId } = useDmState();
   // 手機上方列的私訊每頁都在（人類）；這裡不能私訊就淡色，點了說明原因
   // 資料還沒到不先畫：否則窄版那顆會比桌面那顆早出現，而且先顯示成不能用
-  if (!viewKnown || !dm.ready || (mobile ? !dm.human : !dm.entry)) return null;
+  if (!dm.ready || (mobile ? !dm.human : !dm.entry)) return null;
   const className = mobile ? `top-btn dm-top-btn${dm.entry ? '' : ' off'}` : 'dm-btn';
   return (
     <button

@@ -184,7 +184,9 @@ export function SettingsMembershipSection({
         </div>
         {list.length === 0 ? (
           <div className="sm-row">
-            <span className="muted small">{L('目前沒有成員', 'No members')}</span>
+            <span className="muted small">
+              {partQ.isPending ? t('載入中…') : L('目前沒有成員', 'No members')}
+            </span>
           </div>
         ) : (
           list.map(p => {

@@ -159,8 +159,10 @@ export function MentionPicker({
       const chosen = current?.items[current.index]?.key;
       if (!textarea || !current) return;
       update(textarea);
-      const index = current.items.findIndex(({ key }) => key === chosen);
-      if (index > 0) show({ ...current, index });
+      // 游標已經不在 @ 後面：update 把選單關了
+      const next = current as Menu | null;
+      const index = next?.items.findIndex(({ key }) => key === chosen) ?? 0;
+      if (next && index > 0) show({ ...next, index });
     };
     const pick = (index: number) => {
       const textarea = field();
