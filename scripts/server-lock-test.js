@@ -133,7 +133,7 @@ try {
   const closing = leaving.close();
   letIn();
   await closing;
-  assert.equal(await others('leaving'), 0, '關閉時還在拿的鎖也要放掉');
+  await until(async () => !(await others('leaving')), 5000, '關閉時還在拿的鎖也要放掉'); // 連線關掉之後，資料庫要一下子才放
 
   // 第一次核對途中鎖就沒了：不能生效。連線時請資料庫早點發現斷線
   const asked = [];

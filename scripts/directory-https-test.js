@@ -5,10 +5,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { spawnLogged, untilStarted } from './browser-kit.js';
-import { listeningAt } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-directory-https-'));
 const server = fileURLToPath(new URL('../server.js', import.meta.url));
@@ -73,10 +72,6 @@ try {
   assert.equal((await (await signIn(internal, 'http')).json()).error.code, 'LOGIN_FAILED');
   console.log('directory-https-test: TLS before request content, trusted proxy and explicit intranet opt-in passed');
 } finally {
-  await Promise.all(children.map(async child => {
-    const exited = child.exitCode === null && once(child, 'exit');
-    child.kill();
-    if (exited) await exited;
-  }));
+  await Promise.all(children.map(stopChild));
   fs.rmSync(dir, { recursive: true, force: true });
 }

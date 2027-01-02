@@ -13,6 +13,7 @@ import { createApp } from '../src/core.ts';
 import { openTestDb } from './test-db.js';
 import { dbStorage } from '../src/storage-db.ts';
 import { memStorage } from '../src/storage-memory.ts';
+import { stopChild } from './test-process.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-rvbridge-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
@@ -153,7 +154,7 @@ try {
   console.error('review-bridge-test 失敗：', e.message);
   process.exitCode = 1;
 } finally {
-  if (bridge && bridge.exitCode === null) { const closed = new Promise(r => bridge.once('close', r)); bridge.kill(); await closed; }
+  await stopChild(bridge);
   await new Promise(r => server.close(r));
   await db.close();
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

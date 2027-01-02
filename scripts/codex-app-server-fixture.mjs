@@ -5,6 +5,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stopServer } from './test-process.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -255,7 +256,7 @@ export async function startCodexAppServerFixture({
     unpublishForeground();
     for (const s of sockets) try { s.destroy(); } catch {}
     sockets.clear();
-    await new Promise(resolve => server.close(() => resolve()));
+    await stopServer(server); // 剛連進來、還沒換成 WebSocket 的也要斷，不然會一直等
   }
 
   return { url, key, state, publishForeground, unpublishForeground, close };

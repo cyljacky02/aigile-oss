@@ -65,7 +65,7 @@ const len = s => [...s].length;
 const pidFiles = [];
 const killPid = pid => { try { if (pid > 0) process.kill(pid); } catch {} };
 const closeOf = (proc, label = 'process', ms = 15_000) => {
-  if (!proc || proc.exitCode !== null) return Promise.resolve(proc?.exitCode ?? 0);
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(proc?.exitCode ?? 0);
   return new Promise((ok, bad) => {
     const t = setTimeout(() => {
       try { proc.kill('SIGKILL'); } catch {}
