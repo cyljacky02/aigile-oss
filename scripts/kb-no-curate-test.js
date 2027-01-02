@@ -16,7 +16,8 @@ import { memStorage } from '../src/storage-memory.ts';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-kb-no-curate-'));
 const db = await openTestDb(path.join(dataDir, 'switch.db'));
 const docText = fs.readFileSync(new URL('../docs/ai-integration.md', import.meta.url), 'utf8') + '\n' + fs.readFileSync(new URL('../docs/api-reference.md', import.meta.url), 'utf8');
-const app = createApp({ db, storage: dbStorage(db), docStorage: memStorage(), docText, config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
+const files = memStorage();
+const app = createApp({ db, storage: dbStorage(db), docStorage: files, docText, config: { openJoin: '1', rateLimitPerMin: '100000', teamCacheMs: '0' } });
 const BASE = 'http://localhost';
 const req = async (token, p, method = 'GET', body, raw) => {
   const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(raw ? {} : { 'Content-Type': 'application/json' }) };
@@ -164,6 +165,18 @@ try {
       assert.equal(retry.body.started, 1);
       await flush();
       assert.equal((await docs()).get(name).kb.status, 'indexed');
+      // 沒有人按，排程自己再試一次；還在抽的不搶；第二次又中斷就不再自動試，只能由人補建
+      const cut = (status, minutes) => db.run('UPDATE docs SET kb_status = ?, kb_at = ? WHERE id = ?', status, new Date(Date.now() - minutes * 60000).toISOString(), doc.docId);
+      const tick = async () => { const { documentsIndexed } = await app.runScheduled({ force: true }); await flush(); return [documentsIndexed, (await docs()).get(name).kb.status]; };
+      await cut('pending', 5); assert.deepEqual(await tick(), [0, 'pending']);
+      // 讀原檔的時候就已經記成第二次：這時候當掉，下次開機不會又自動試
+      const { get } = files; let during; files.get = async key => { during = (await db.get('SELECT kb_status FROM docs WHERE id = ?', doc.docId)).kb_status; return get.call(files, key); };
+      await cut('pending', 11); assert.deepEqual(await tick(), [1, 'indexed']); files.get = get; assert.equal(during, 'pending_again'); assert.deepEqual(await hits('needle406'), [name]);
+      await cut('pending_again', 5); assert.deepEqual(await tick(), [0, 'pending']);
+      await cut('pending_again', 11); assert.deepEqual(await tick(), [0, 'failed']);
+      assert.equal((await req(lead.token, KB + '/reindex', 'POST', { docId: doc.docId })).body.started, 1); await flush(); assert.equal((await docs()).get(name).kb.status, 'indexed');
+      // 開始抽之前就要記成第二次：兩台同時接手也只有一台做
+      await cut('pending', 11); const both = await Promise.all([app.runScheduled({ force: true }), app.runScheduled({ force: true })]); assert.equal(both.reduce((sum, { documentsIndexed }) => sum + documentsIndexed, 0), 1); await flush();
     }
   }
 

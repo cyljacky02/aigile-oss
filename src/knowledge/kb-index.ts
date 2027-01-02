@@ -6,7 +6,9 @@ import {
   eq,
   gte,
   ilike,
+  inArray,
   isNull,
+  lt,
   ne,
   not,
   or,
@@ -46,7 +48,11 @@ export interface DocStorage {
 const KB_MAX_TOTAL_CHARS = 50_000_000;
 /** 專案超過這麼多段就不搜：每次都要整個掃過 */
 const KB_MAX_PROJECT_CHUNKS = 20_000;
-const STUCK_MS = 10 * 60_000; // 抽字中超過 10 分鐘還沒結束（背景工作被停掉）就當失敗，可以補建索引重試
+const STUCK_MS = 10 * 60_000; // 抽字中超過 10 分鐘還沒結束（背景工作被停掉）就當失敗，排程會再試一次，也可以補建索引
+/** kb_status：被中斷過，正在試第二次。又中斷就不再自動試，免得一份會讓伺服器當掉的檔案每次開機都再來一次 */
+const SECOND_TRY = "pending_again";
+/** 排程一次最多接手幾份 */
+const CATCH_UP = 10;
 const PDF_NOTE =
   "這台伺服器沒有裝 PDF 抽字套件，請執行 npm install；或讓 AI 整理";
 const NOTES: Record<string, string> = {
@@ -70,11 +76,10 @@ export const downloadUrl = (doc: Pick<Doc, "id" | "project">) =>
 /** pending 抽字中／indexed 已抽字／original 只有原檔／secret 含疑似密鑰／failed 抽字失敗／full 全站字數已滿／none 舊文件還沒建／off 不在知識庫 */
 function stateOf(doc: Doc) {
   if (!doc.in_kb) return "off";
-  if (
-    doc.kb_status === "pending" &&
-    Date.now() - Date.parse(doc.kb_at || "0") > STUCK_MS
-  )
-    return "failed";
+  if (doc.kb_status === "pending" || doc.kb_status === SECOND_TRY)
+    return Date.now() - Date.parse(doc.kb_at || "0") > STUCK_MS
+      ? "failed"
+      : "pending";
   if (doc.kb_status === "pdf_package_missing") return "original";
   return doc.kb_status || "none";
 }
@@ -193,7 +198,7 @@ export function kbIndex(
     await orm.delete(kb_chunks).where(anyOf(kb_chunks.doc_id, ids));
   };
   /** 抽字並寫入 kb_chunks（舊的先刪）。by：誰放進知識庫（負責人／管理員放的才自動排整理卡） */
-  async function indexDoc(doc: Doc, bytes: Uint8Array, by: Person) {
+  async function indexDoc(doc: Doc, bytes: Uint8Array, by?: Person) {
     try {
       await removeChunks(doc.id);
       if (!hasText(doc)) return await setStatus(doc.id, "original");
@@ -254,12 +259,38 @@ export function kbIndex(
     }
   }
   /** 從原檔抽字；原檔讀不到就標失敗 */
-  async function indexStored(doc: Doc, by: Person) {
+  async function indexStored(doc: Doc, by?: Person) {
     const bytes = await store()
       .get(`docs/${doc.id}`)
       .catch(() => null);
     if (bytes) await indexDoc(doc, bytes, by);
     else await setStatus(doc.id, "failed");
+  }
+  /**
+   * 伺服器停掉時抽到一半的，再試一次。先記成第二次並提交，才開始抽。
+   * 誰放進知識庫的沒有記，整理卡照上傳的人的資格排。回傳接手幾份
+   */
+  async function catchUp() {
+    const before = new Date(Date.now() - STUCK_MS).toISOString();
+    const isStuck = and(
+      eq(docs.kb_status, "pending"),
+      lt(docs.kb_at, before),
+      eq(docs.in_kb, 1),
+      isNull(docs.deleted_at),
+    );
+    const stuck = orm
+      .select({ id: docs.id })
+      .from(docs)
+      .where(isStuck)
+      .orderBy(asc(docs.kb_at))
+      .limit(CATCH_UP);
+    const claimed = await orm
+      .update(docs)
+      .set({ kb_status: SECOND_TRY, kb_at: nowIso() })
+      .where(and(isStuck, inArray(docs.id, stuck)))
+      .returning();
+    for (const doc of claimed) background(() => indexStored(doc));
+    return claimed.length;
   }
   /** 剛上傳到知識庫的：背景抽字，或直接排整理卡 */
   const indexUpload = (doc: Doc, bytes: Uint8Array, by: Person) =>
@@ -532,5 +563,5 @@ export function kbIndex(
       return c.json(result);
     });
 
-  return { routes, managerOnly, indexUpload, removeChunks };
+  return { routes, managerOnly, indexUpload, removeChunks, catchUp };
 }

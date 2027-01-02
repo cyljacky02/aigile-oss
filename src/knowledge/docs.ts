@@ -898,5 +898,9 @@ export function projectDocs(deps: Deps) {
       return c.json({ ok: true, folderId: folder.id });
     });
 
-  return { routes: routes.route("/", kb.routes), invalidateUsage };
+  return {
+    routes: routes.route("/", kb.routes),
+    invalidateUsage,
+    catchUpKb: kb.catchUp,
+  };
 }

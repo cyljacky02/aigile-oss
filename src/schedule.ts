@@ -36,6 +36,8 @@ interface Deps {
     runFlows: Work<unknown>;
     remindQuestions: Work<unknown>;
     runCloudAis: Work<unknown>;
+    /** 知識庫抽字抽到一半停掉的。自己提交，不能包在交易裡 */
+    indexAgain: Work<unknown>;
     /** 專案文件從磁碟搬進資料庫。自己一份一份提交，不拿寫入的鎖 */
     moveDocuments: Work<unknown>;
     removeLostDocuments: Work<unknown>;
@@ -138,6 +140,7 @@ export function schedule({
           ? await quietly("flow qa", jobs.remindQuestions)
           : 0,
         cloudSteps: await quietly("cloud drain", jobs.runCloudAis),
+        documentsIndexed: await noted("kb index", jobs.indexAgain()),
         documentsRemoved: isArchiveDue
           ? await quietly("lost documents", jobs.removeLostDocuments)
           : 0,
