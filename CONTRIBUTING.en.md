@@ -30,7 +30,10 @@ node scripts/<name>-test.js  # Run one script test
 - A failed test is retried once. If the retry passes, it counts as passed and is listed as flaky (偶發).
 - Tests needing two projects set `AIGILE_TEST_PROJECTS=1` so the server creates two fixed-code projects beforehand.
 - Scripts ending in `-ui-test.js` drive headless Chrome or Edge; if no browser is installed locally, those scripts print why they skipped and `run-all` explicitly prints `略過 N 支畫面測試` (skipped N browser UI tests) at the end.
-- All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own schema, which is dropped afterwards.
+- All tests run on a real PostgreSQL. `AIGILE_TEST_PG_URL` may only point to this computer. Each test uses its own database, copied from a template (`src/node/test-database.ts`) and dropped afterwards.
+- **Treat a flaky test as a real problem.** Rule out the product first: for several of the browser tests traced at the end of 2026, the page had decided something before all its data had arrived. CI keeps the trace of the first failure (`playwright-…`). Do not wait longer or retry more to hide it.
+- Wait for the result, not for a fixed time: `until` or Playwright's `expect` for pages, `logged` for logs. Programs often write a file before they print the line.
+- Start servers with `PORT=0` and read the address with `listeningAt`. Use `stopChild` to wait for a process to end.
 - `node scripts/release-upgrade-check.mjs` creates a site with the real 2.1.1, upgrades it to this version, and checks that older databases are refused (run `git fetch --tags` first). `node scripts/ci/docker.mjs` walks through installation, backup and upgrades with real Docker. `node scripts/release-site-check.mjs` runs the real 2.1.1, fills a site through its API, upgrades it, compares what every kind of person sees, and keeps using it; `--large` also measures a large site. Run them when you change upgrades or deployment.
 - Tests must only call local test code and local test databases.
 

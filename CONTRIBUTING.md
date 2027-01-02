@@ -30,7 +30,10 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 - 沒過的測試會重跑一次，重跑通過就算通過，另外列為「偶發」。
 - 需要兩個專案的測試會設 `AIGILE_TEST_PROJECTS=1`，讓伺服器先建「預設專案」「第二專案」兩個固定代號的專案。
 - 檔名結尾是 `-ui-test.js` 的是畫面測試，會用無頭的 Chrome 或 Edge；本機找不到瀏覽器時測試會印出略過原因，並在結尾明確印出「略過 N 支畫面測試」。
-- 測試都在真的 PostgreSQL 上跑。`AIGILE_TEST_PG_URL` 只准指到本機，每支測試用自己的 schema，跑完刪掉。
+- 測試都在真的 PostgreSQL 上跑。`AIGILE_TEST_PG_URL` 只准指到本機，每支測試用自己的資料庫，從範本複製（`src/node/test-database.ts`），跑完刪掉。
+- **「偶發」要當成真的問題查。** 先確認不是產品的問題：2026 年底查過的瀏覽器測試裡，好幾支是畫面在資料到齊前就先下了判斷。CI 會留下第一次失敗的錄影（`playwright-…`）。不要靠加長等待或多重跑幾次。
+- 等「結果」，不要等固定的時間：畫面用 `until`、Playwright 的 `expect`，日誌用 `logged`。程式常常先寫檔才印日誌。
+- 伺服器用 `PORT=0` 啟動，從 `listeningAt` 讀網址；等程序結束用 `stopChild`。
 - `node scripts/release-upgrade-check.mjs`：用真的 2.1.1 建站再升級到現在這版，並確認更早的資料庫會被拒絕（要先 `git fetch --tags`）。`node scripts/ci/docker.mjs`：用真的 Docker 走一遍安裝、備份和升級。`node scripts/release-site-check.mjs`：真的執行 2.1.1，用它的 API 填滿一個站，升級後比對每一種人看到的，並接著用；加 `--large` 量大站的時間。改到升級或部署時跑。
 - 測試只呼叫測試環境的程式與資料庫。
 

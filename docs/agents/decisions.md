@@ -1,5 +1,14 @@
 # Fork maintenance decisions
 
+## 2027-01-02 — Unstable tests are traced, and every test has its own database
+
+The owner asked for all unstable tests to be diagnosed and fixed. 2,486 CI jobs were read and the tests repeated on GitHub's machines (#153).
+
+- **Retries stay, but a test that needs one is a defect to trace.** Several of them had found real problems in the product. Ignoring such tests would have hidden these.
+- **Every test gets a database copied from a template**, instead of a schema built from nothing in a shared one. In two CI runs all test jobs together took 16% less time than the average of nine runs before.
+- **Not done: one advisory lock per schema for migrations.** It saved a third of the setup time with three at once and almost nothing with eight, and old and new versions would have used different locks.
+- **Not done: simulating time and network for the whole server.** No failure found so far needs it. Reopen if one that depends only on timing cannot be reproduced by repeating the test.
+
 ## 2027-01-02 — Release 3.1.1
 
 The owner approved merging #149, #150 and #151, and releasing them as 3.1.1.
