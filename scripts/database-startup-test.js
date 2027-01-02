@@ -11,21 +11,20 @@ import { fileURLToPath } from 'node:url';
 import { connectPg } from '../src/node/db-pg.ts';
 import { freePort, until } from './browser-kit.js';
 import { TEST_PG_URL } from './test-db.js';
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-startup-')), kids = [], schema = `startup_${process.pid}`;
 const pg = await connectPg(TEST_PG_URL);
 /** 用正式環境的方式啟動（DATABASE_URL），回傳 { base, output } 或 { code, output } */
 async function start(env) {
-  const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], { stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, AIGILE_TEST_PG_URL: '', AIGILE_TEST_PROJECTS: '', UPDATE_CHECK: '0', ADMIN_PASSWORD: 'startup-pass', PORT: String(port), DATA_DIR: dataDir, ...env } });
+    env: { ...process.env, AIGILE_TEST_PG_URL: '', AIGILE_TEST_PROJECTS: '', UPDATE_CHECK: '0', ADMIN_PASSWORD: 'startup-pass', PORT: '0', HOST: '127.0.0.1', DATA_DIR: dataDir, ...env } });
   kids.push(child);
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });
   child.on('close', () => { child.closed = true; });
-  await until(() => output.includes(':' + port) || child.closed, 15000, '伺服器啟動或結束');
-  return child.closed ? { code: child.exitCode, output } : { base, child, output };
+  await until(() => listeningAt(output) || child.closed, 15000, '伺服器啟動或結束');
+  return child.closed ? { code: child.exitCode, output } : { base: listeningAt(output), child, output };
 }
 const production = { DATABASE_URL: TEST_PG_URL, DATABASE_SCHEMA: schema };
 const stopped = ({ code, output }) => {

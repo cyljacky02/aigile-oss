@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../shared/api/api';
 import { keys } from '../../../shared/api/keys';
 import { refreshProjects } from '../../../shared/api/queries';
+import type { ProjectList } from '../../../shared/api/types';
 import { L, t } from '../../../shared/i18n';
 import { confirmDialog } from '../../../shared/ui/confirm';
 import { Modal } from '../../../shared/ui/modal';
@@ -541,6 +542,16 @@ export function SettingsBasicsSection({
         method: 'PATCH',
         body: { name: name.trim(), description },
       });
+      // 存好就算存好：等重讀專案才更新的話，這時候換頁會被問「放棄變更？」
+      setName(name.trim());
+      qc.setQueryData<ProjectList>(
+        keys.projects(),
+        old =>
+          old && {
+            ...old,
+            items: old.items.map(p => (p.id === project.id ? { ...p, name: name.trim(), description } : p)),
+          },
+      );
       await qc.invalidateQueries({ queryKey: keys.projects() });
       toast(L('已儲存', 'Saved'));
     } catch (err) {

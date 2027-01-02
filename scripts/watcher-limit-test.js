@@ -58,7 +58,7 @@ try {
     await sleep(2000); // 巡檢每 0.6 秒一次：跨過幾次，讓這則一定被看到
   }
   assert.equal(wakes(), 3, `只叫醒 3 次（實際 ${wakes()} 次）：\n` + w.log().slice(-600));
-  assert.match(w.log(), /叫醒已達每小時上限 3 次/, '日誌寫原因');
+  await until(() => /叫醒已達每小時上限 3 次/.test(w.log()), 8000, '日誌寫原因');
   try { await until(async () => (await dmsTo(a)).length >= 1, 5000, '私訊'); } catch (e) { console.log(w.log().split('\n').filter(l => !/保底巡檢/.test(l)).join('\n').slice(-1500)); throw e; }
   await sleep(1500);
   const dm = await dmsTo(a);

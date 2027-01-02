@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawnSync } from 'node:child_process';
 
+/** 伺服器印的實際網址；還沒印是 undefined。用 PORT=0 啟動，埠號由系統給，就不會先找好空的又被別人拿走 */
+export const listeningAt = text => /已啟動：(http:\/\/[^\s（]+)/.exec(text)?.[1];
+
 export function killTree(child) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {

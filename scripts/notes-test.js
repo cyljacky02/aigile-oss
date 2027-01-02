@@ -1,6 +1,6 @@
 // 人類紀錄卡：人類記內容；AI 平常看不到、主動查才讀得到（只能讀）；整理完可標已完成＋註明已整理到哪張；不發群組訊息。
 // 用法：node scripts/notes-test.js
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,14 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { ROLES } from '../src/access/roles.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3990;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-notes-'));
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', CARD_STALE_HOURS: '0' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', CARD_STALE_HOURS: '0' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });
 const call = async (token, p, method = 'GET', body) => {

@@ -1,7 +1,7 @@
 // 帳號密碼登入驗收測試：設定與修改、登入、錯誤訊息、同帳號鎖定、改密碼登出其他帳密裝置、帳號不重複、
 // 邀請時順便設、重設登入清掉密碼、主機救援連結、AI 一律拒絕、只存雜湊、安全通知只給本人。
 // 用法：node scripts/password-test.js
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,15 +12,14 @@ import { ROLES } from '../src/access/roles.ts';
 import { peekTestDb } from './test-db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3997;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-pwd-'));
 let logs = '';
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', OPEN_JOIN: '0', AUTH_FAIL_LIMIT: '500' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', OPEN_JOIN: '0', AUTH_FAIL_LIMIT: '500' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { logs += d; if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { logs += d; const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.stderr.on('data', d => { logs += d; });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });

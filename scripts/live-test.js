@@ -121,7 +121,8 @@ try {
   assert.equal(hub.size(), 6);
   assert.equal((await listen(A, wu.token)).status, 503, '滿了回 503（用戶端退回輪詢）');
   // 用戶端斷線就移除
-  x1.close(); x2.close(); await sleep(30);
+  x1.close(); x2.close();
+  for (const end = Date.now() + 5000; hub.size() !== 4 && Date.now() < end;) await sleep(10);
   assert.equal(hub.size(), 4, '斷線的連線移除');
   // 連太久：送 bye 後關掉（用戶端自己重連）
   const short = createLiveHub({ maxAgeMs: 80 });

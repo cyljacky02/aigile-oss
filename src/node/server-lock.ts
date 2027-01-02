@@ -116,6 +116,7 @@ export async function holdServerLock({
       session = [own.pid, own.started];
       const apply = await prepare();
       if (!isAlive()) throw new Error("鎖的連線中斷");
+      if (closed) throw new Error("已經關閉");
       others = Number(n);
       held = client;
       apply();
@@ -127,10 +128,13 @@ export async function holdServerLock({
     }
   }
 
-  let retrying = false;
-  async function retry() {
-    if (retrying) return;
-    retrying = true;
+  /** 正在重新拿鎖。關閉時要等它，不然關掉之後才拿到的鎖沒有人會放 */
+  let retrying: Promise<void> | null = null;
+  function retry() {
+    retrying ??= takeAgain().finally(() => (retrying = null));
+    return retrying;
+  }
+  async function takeAgain() {
     let told = "";
     while (!closed && !held) {
       await new Promise((done) => setTimeout(done, RETRY_MS));
@@ -138,6 +142,7 @@ export async function holdServerLock({
       try {
         await take();
       } catch (caught) {
+        if (closed) break;
         const error = caught as NodeJS.ErrnoException;
         if (error.code === "SERVER_LOCKED" && !exclusive) {
           onRefused(error);
@@ -150,7 +155,6 @@ export async function holdServerLock({
           );
       }
     }
-    retrying = false;
   }
 
   await take();
@@ -167,6 +171,7 @@ export async function holdServerLock({
     async close() {
       closed = true;
       await held?.end().catch(() => {});
+      await retrying;
     },
   };
 }
