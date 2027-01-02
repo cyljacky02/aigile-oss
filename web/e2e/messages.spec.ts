@@ -102,6 +102,42 @@ test('私訊 AI 面板開啟與送出私訊（實寫伺服器）', async ({ page
   await expect(page.locator('#dm-list')).toContainText(dmText);
 });
 
+test('the direct message button is never shown as unavailable while the page loads', async ({
+  page,
+  server,
+}) => {
+  const token = await server.createAdmin();
+  await server.post(
+    '/api/my-ais',
+    {
+      projects: ['預設專案'],
+      roleKey: 'PG',
+      role: 'PG',
+      name: 'DmHelper',
+      duties: 'x',
+      style: 'x',
+      autonomy: 'x',
+      mustConfirm: 'x',
+      handoff: 'x',
+    },
+    token,
+  );
+  await page.goto(server.url);
+  await passwordLogin(page, admin.username, admin.password);
+  await expect(page.getByTestId('app')).toBeVisible();
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    Object.assign(window, { shownToggles: shown });
+    new MutationObserver(() => {
+      for (const button of document.querySelectorAll('[data-dm-toggle]')) shown.push(button.className);
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  await page.goto(`${server.url}/p/${encodeURIComponent('預設專案')}/messages`);
+  await expect(page.locator('.dm-btn[data-dm-toggle]')).toBeVisible();
+  const shown = await page.evaluate(() => (window as unknown as { shownToggles: string[] }).shownToggles);
+  expect([...new Set(shown)].filter(name => name.includes('off'))).toEqual([]);
+});
+
 test('訊息頁搜字按「改搜全站」會帶入搜尋字並直接顯示結果', async ({ page, server }) => {
   await loginAndGo(page, server, `/p/${encodeURIComponent('預設專案')}/messages`);
   const kw = '全站關鍵字';

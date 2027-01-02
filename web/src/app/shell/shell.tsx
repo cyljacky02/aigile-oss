@@ -165,7 +165,7 @@ export function Shell({
                       {t('說明')}
                     </span>
                   </a>
-                  <DmButton me={me} view={route.view} />
+                  <DmButton me={me} view={route.view} viewKnown={projects.loaded} />
                   {menu()}
                 </div>
               </div>
@@ -186,7 +186,7 @@ export function Shell({
                     {inProject && <span className="m-sub muted small">{projects.name(route.view)}</span>}
                   </div>
                 </div>
-                <DmButton me={me} view={route.view} mobile />
+                <DmButton me={me} view={route.view} viewKnown={projects.loaded} mobile />
                 <SiteSearch projects={projects.all} project={route.view} />
                 <button
                   id="menu-btn"
