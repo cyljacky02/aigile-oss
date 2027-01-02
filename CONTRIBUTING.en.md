@@ -43,7 +43,7 @@ node scripts/<name>-test.js  # Run one script test
 2. Include a test for every new feature or bug fix (for bugs, verify the test fails before your fix).
 3. If you change AI integration docs or onboarding setup templates, run `node scripts/doc-rules-test.js` (rule guide max 7,000 chars; initial onboarding and reconnect guides max 7,500 chars per tool).
 4. Write comments that explain behavior and design rationale; do not mention real person names, internal ticket IDs, or chat message IDs. Describe the feature or fix clearly in commit messages.
-5. Changes to downloadable scripts in `public/` (`watcher.mjs`, `aigile-setup.mjs`, etc.) have their hashes verified automatically.
+5. Changes to downloadable scripts in `public/` (`watcher.mjs`, `aigile-setup.mjs`, etc.) have their hashes verified automatically. When you touch the launcher or a script it bundles, run `node scripts/launcher-version-guard.mjs` to see whether its version has to go up. On `main` it compares with the last release, so run it before tagging too.
 6. Any new or updated UI Chinese strings (`web/src`, `web/index.html`, server error messages) must have English translations in `public/i18n/en.js` (and React strings use `L()` / `t()`). Run `node scripts/i18n-scan.js` / `i18n-test` to verify. Message bodies and protocol tags (`[接單]`, `[完成]`, etc.) stay as-is.
 
 ## Backend code

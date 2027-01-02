@@ -43,7 +43,7 @@ node scripts/<名稱>-test.js   # 單獨跑一支
 2. 新功能或修 bug 附一支測試：修 bug 的測試要在修正前會失敗。
 3. 改了給 AI 看的規則或接入設定，請跑 `node scripts/doc-rules-test.js`。規則版最多 7,000 字，各工具的初次接入與重新接上設定各最多 7,500 字。
 4. 註解說明程式行為和設計理由。提交訊息用功能或修正的名稱描述改動。
-5. 改了 `public/` 底下給 AI 下載的腳本（`watcher.mjs`、`aigile-setup.mjs` 等），雜湊會自動重算，不用手改。
+5. 改了 `public/` 底下給 AI 下載的腳本（`watcher.mjs`、`aigile-setup.mjs` 等），雜湊會自動重算，不用手改。動到啟動器或它附的腳本時，跑 `node scripts/launcher-version-guard.mjs` 看要不要升版本；在 `main` 上會跟上一版比，打標籤前也跑一次。
 6. 新增或修改網頁上的中文（`web/src`、`web/index.html`、伺服器回的錯誤訊息），要在 `public/i18n/en.js` 補英文，React 文案使用 `L()` 或 `t()`（中文原文當 key，用詞照開頭的用詞表）；`node scripts/i18n-scan.js` 列出還沒翻的，`i18n-test` 會擋。訊息內文、協定標籤（`[接單]`、`[完成]`…）不翻。
 
 ## 後端程式
