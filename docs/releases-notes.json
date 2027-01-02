@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "3.1.2",
+      "at": "2027-01-02T13:44:00.000Z",
+      "title": "存檔後換頁不再誤問、@ 名單會自動補上、說明頁與手機私訊按鈕的小修正 · No false warning after saving, @ lists fill in by themselves, and small fixes to help and phone messages"
+    },
+    {
       "version": "3.1.1",
       "at": "2027-01-02T06:43:00.000Z",
       "title": "管理頁不再閃過別的頁面、人多的站發訊息更快、知識庫讀到一半會接著做 · Admin pages open without a flash, faster messages on large sites, and interrupted knowledge base documents continue"
