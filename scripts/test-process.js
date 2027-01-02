@@ -2,6 +2,17 @@ import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawnSync } from 'node:child_process';
 
+/** 伺服器印的實際網址；還沒印是 undefined。用 PORT=0 啟動，埠號由系統給，就不會先找好空的又被別人拿走 */
+export const listeningAt = text => /已啟動：(http:\/\/[^\s（]+)/.exec(text)?.[1];
+
+/** 等程序印出這一行。它常常先寫檔、送出，才印日誌：看到結果就馬上查日誌會太早 */
+export async function logged(read, pattern, label = '') {
+  for (const end = Date.now() + 8000; !pattern.test(read());) {
+    if (Date.now() > end) throw new Error(`日誌沒有 ${pattern}${label && `（${label}）`}：\n${read().slice(-800)}`);
+    await delay(20);
+  }
+}
+
 export function killTree(child) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {

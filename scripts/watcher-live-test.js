@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { testToken } from './test-token.js';
 import { peekTestDb } from './test-db.js';
+import { logged } from './test-process.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
@@ -47,7 +48,7 @@ try {
   assert.equal((await call(boss.token, '/api/messages', 'POST', { requestId: 'm1', project: '預設專案', text: '幫忙看登入頁', recipientIds: [ai.participantId] })).status, 201);
   try { await until(() => wakes() > n0, 12000, '被 @ 幾秒內醒'); } catch (e) { console.log('WATCHER LOG:\n' + w.log()); console.log('SERVER LOG:\n' + srv.log()); console.log('PENDING', JSON.stringify((await call(tok, '/api/notifications?status=pending')).body).slice(0, 300)); throw e; }
   assert.ok(Date.now() - t0 < 12000, '12 秒內');
-  assert.match(w.log(), /收到門鈴（內建即時通道）/);
+  await logged(w.log, /收到門鈴（內建即時通道）/);
   await call(tok, '/api/notifications/ack', 'POST', { notificationIds: (await call(tok, '/api/notifications?status=pending')).body.items.map(n => n.notificationId) });
   // 2. 平台重開：watcher 自己重連（15 秒），再被 @ 照樣醒
   await srv.stop();

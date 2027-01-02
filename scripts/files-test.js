@@ -8,18 +8,18 @@ import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { ROLES } from '../src/access/roles.ts';
 import { peekTestDb } from './test-db.js';
+import { listeningAt } from './test-process.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3998;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-files-'));
 
 function startServer(env = {}) {
   const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', ...env }, stdio: 'pipe',
+    env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', ...env }, stdio: 'pipe',
   });
   const ready = new Promise((res, rej) => {
-    server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+    server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
     server.on('exit', c => rej(new Error('server exited ' + c)));
   });
   return { server, ready };

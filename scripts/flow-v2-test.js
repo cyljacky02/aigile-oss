@@ -13,9 +13,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { freePort, startKit, until } from './browser-kit.js';
+import { startKit, until } from './browser-kit.js';
 import { stepTimeout } from '../src/flow/state/flow-progress.ts';
 import { MCP_TOOLS } from '../src/mcp/mcp.ts';
+import { listeningAt } from './test-process.js';
 
 const SHA_A = 'a'.repeat(40), SHA_B = 'b'.repeat(40);
 const kit = await startKit('workflow');
@@ -270,10 +271,10 @@ try {
   const ageReminders = hours => kit.sql("UPDATE card_step_events SET at = ? WHERE card_seq = ? AND ev = 'timeout'", ago(hours), seq6);
   const reminders = () => kit.get("SELECT COUNT(*) n FROM card_step_events WHERE card_seq = ? AND ev = 'timeout'", seq6).n;
   const sweep = async () => { // 另開一份伺服器讀同一個庫：啟動時就跑一次排程
-    const port = await freePort();
-    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '..', 'server.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: path.join(kit.dir, 'data') }, stdio: 'ignore' });
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '..', 'server.js')], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: path.join(kit.dir, 'data') }, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = ''; child.stdout.on('data', text => { out += text; });
     try {
-      await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 15000, '第二份伺服器');
+      await until(() => listeningAt(out), 15000, '第二份伺服器');
       await new Promise(done => setTimeout(done, 1500));
     } finally { const gone = new Promise(done => child.once('exit', done)); child.kill(); await gone; }
   };

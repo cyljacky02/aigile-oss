@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { freePort, spawnLogged, untilStarted } from './browser-kit.js';
+import { spawnLogged, untilStarted } from './browser-kit.js';
+import { listeningAt, stopChild } from './test-process.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-directory-https-'));
 const server = fileURLToPath(new URL('../server.js', import.meta.url));
@@ -28,13 +28,12 @@ const preload = 'data:text/javascript,' + encodeURIComponent(`
 `);
 const children = [];
 async function start(mode, trust, allowHttp = 'false') {
-  const port = await freePort(), base = 'http://127.0.0.1:' + port;
   const child = spawnLogged(children, process.execPath, ['--import', preload, server], {
-    PORT: String(port), HOST: '127.0.0.1', DATA_DIR: path.join(dir, mode),
+    PORT: '0', HOST: '127.0.0.1', DATA_DIR: path.join(dir, mode),
     DATABASE_URL: '', TRUST_PROXY: trust, AD_ALLOW_INSECURE_HTTP: allowHttp,
     AIGILE_TEST_PROJECTS: '1',
   });
-  await untilStarted(child, () => fetch(base + '/api/health').then(res => res.ok), 'Node 公司登入');
+  const base = await untilStarted(child, () => listeningAt(child.tail), 'Node 公司登入');
   return base;
 }
 function rejectBeforeBody(base, method, protocol) {
@@ -73,10 +72,6 @@ try {
   assert.equal((await (await signIn(internal, 'http')).json()).error.code, 'LOGIN_FAILED');
   console.log('directory-https-test: TLS before request content, trusted proxy and explicit intranet opt-in passed');
 } finally {
-  await Promise.all(children.map(async child => {
-    const exited = child.exitCode === null && once(child, 'exit');
-    child.kill();
-    if (exited) await exited;
-  }));
+  await Promise.all(children.map(stopChild));
   fs.rmSync(dir, { recursive: true, force: true });
 }

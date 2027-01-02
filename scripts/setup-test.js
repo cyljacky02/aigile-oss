@@ -1,6 +1,6 @@
 // 接入設定補齊驗收測試：程式庫連結、長期授權、/api/me 的 grants／repos、接入設定（重新接上、watcher.pid、API 代號、章節編號）。
 // 用法：node scripts/setup-test.js（加 --print 印出一份接入設定）
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import './test-home.mjs'; // 不寫到真的家目錄
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,14 +12,13 @@ import { ROLES } from '../src/access/roles.ts';
 import { peekTestDb } from './test-db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3998;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-setup-'));
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });
 const call = async (token, p, method = 'GET', body) => {

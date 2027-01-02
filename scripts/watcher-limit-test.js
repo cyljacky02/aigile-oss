@@ -1,7 +1,7 @@
 // 驗收測試：watcher 叫醒上限（每小時／每天次數、單次執行時間）
 // 修正前：watcher 有新通知就叫醒，沒有次數上限；喚醒指令跑多久都不管（一次叫醒跑 7～8 分鐘、整天用量爆掉）
 // 用法：node scripts/watcher-limit-test.js
-import { stopChild, stopServer } from './test-process.js';
+import { logged, stopChild, stopServer } from './test-process.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,7 +35,7 @@ const procs = [];
 function startWatcher(cwd, ai, tok, extra) {
   const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai, HEARTBEAT_MIN: '0.01', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
   let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
-  const w = { p, log: () => out, stop: async () => { p.kill(); await new Promise(r => p.exitCode !== null ? r() : p.on('exit', r)); } };
+  const w = { p, log: () => out, stop: () => stopChild(p) };
   procs.push(w); return w;
 }
 const until = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return; await sleep(100); } throw new Error('等不到：' + label); };
@@ -58,7 +58,7 @@ try {
     await sleep(2000); // 巡檢每 0.6 秒一次：跨過幾次，讓這則一定被看到
   }
   assert.equal(wakes(), 3, `只叫醒 3 次（實際 ${wakes()} 次）：\n` + w.log().slice(-600));
-  assert.match(w.log(), /叫醒已達每小時上限 3 次/, '日誌寫原因');
+  await until(() => /叫醒已達每小時上限 3 次/.test(w.log()), 8000, '日誌寫原因');
   try { await until(async () => (await dmsTo(a)).length >= 1, 5000, '私訊'); } catch (e) { console.log(w.log().split('\n').filter(l => !/保底巡檢/.test(l)).join('\n').slice(-1500)); throw e; }
   await sleep(1500);
   const dm = await dmsTo(a);
@@ -94,7 +94,7 @@ try {
   const t0 = Date.now();
   await until(() => /喚醒指令結束/.test(w.log()), 15000, '卡住的喚醒被停掉');
   assert.ok(Date.now() - t0 < 12000, '沒有等到喚醒指令自己結束');
-  assert.match(w.log(), /喚醒指令跑超過 [\d.]+ 分鐘，停掉它/);
+  await logged(w.log, /喚醒指令跑超過 [\d.]+ 分鐘，停掉它/);
   await until(async () => (await dmsTo(b)).some(t => /跑超過/.test(t)), 5000, '超時私訊');
 
   // 4) 預設值：背景跑模型每小時 3、每天 15、單次 10 分鐘；Codex 前景 30／180；規格寫明

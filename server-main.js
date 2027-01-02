@@ -253,8 +253,8 @@ async function receive(req, res, expectContinue = false) {
 http.createServer(receive).on('checkContinue', (req, res) => { void receive(req, res, true); }).on('error', e => {
   console.error(e.code === 'EADDRINUSE' ? `埠號 ${PORT} 已經有程式在用，換一個：npm start -- -p 8080` : e.code === 'EADDRNOTAVAIL' ? `這台電腦沒有 ${HOST} 這個位址，--host 請填這台的 IP 或 0.0.0.0` : `啟動失敗：${e.message}`);
   process.exit(1);
-}).listen(PORT, ...(HOST ? [HOST] : []), async () => {
-  for (const l of startupLines(PORT, HOST)) console.log(l);
+}).listen(PORT, ...(HOST ? [HOST] : []), async function () {
+  for (const l of startupLines(this.address().port, HOST)) console.log(l);
   if (process.env.ROOM_CODE) console.log('已啟用群組密碼 (ROOM_CODE)');
   if (!process.env.ADMIN_PASSWORD && process.env.AIGILE_TEST_PROJECTS !== '1') {
     // 只有空站（尚未建立任何人類成員）或預設管理員還沒改帳密時才提醒，已改過帳密的舊站升級重開不再重複警告

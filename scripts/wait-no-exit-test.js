@@ -3,7 +3,7 @@
 // 修正後：--max-min 是健康檢查間隔，沒事繼續等；結束就是有事（待處理、錯誤、Token 失效）；睡醒給 watcher 7 分鐘緩衝
 // 用本機記憶體資料庫，不連正式庫
 // 用法：node scripts/wait-no-exit-test.js
-import { stopServer } from './test-process.js';
+import { logged, stopServer } from './test-process.js';
 import './test-home.mjs'; // 不寫到真的家目錄
 import fs from 'node:fs';
 import os from 'node:os';
@@ -101,11 +101,11 @@ try {
   mode = '500'; const c0 = waitCounts;
   await until(() => waitCounts >= c0 + 5, 10_000, '500 也繼續健康檢查', w);
   assert.ok(w.running(), '平台錯誤不結束、繼續等');
-  assert.match(w.out(), /WARN 健康檢查查待處理數失敗（HTTP 500），繼續等/);
+  await logged(w.out, /WARN 健康檢查查待處理數失敗（HTTP 500），繼續等/);
   mode = '401';
   assert.equal(await w.done, 20, '401 結束碼 20');
   assert.equal(w.last(), 'UNAUTHORIZED');
-  assert.match(w.out(), /Token 無效或過期（TOKEN_EXPIRED）：停止 watcher 與等待腳本，告訴所屬人類/, '印出清楚的結束原因');
+  await logged(w.out, /Token 無效或過期（TOKEN_EXPIRED）：停止 watcher 與等待腳本，告訴所屬人類/, '印出清楚的結束原因');
   mode = 'ok';
 
   // 3. 電腦睡醒：時鐘跳 1 小時（門鈴檔心跳看起來舊了），watcher 程序還在 → 不印 WARN；先查一次待處理數

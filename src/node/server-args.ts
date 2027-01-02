@@ -52,7 +52,9 @@ export function parseServerArgs(
   if (port === undefined)
     port =
       env.PORT !== undefined && env.PORT !== ""
-        ? portOf(env.PORT, "環境變數 PORT")
+        ? env.PORT === "0"
+          ? 0 // 讓系統挑沒人用的，從啟動訊息看是哪一個；給測試和自動化用
+          : portOf(env.PORT, "環境變數 PORT")
         : 3000;
   if (host === undefined && env.HOST !== undefined && env.HOST !== "")
     host = hostOf(env.HOST, "環境變數 HOST");

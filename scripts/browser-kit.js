@@ -1,4 +1,4 @@
-import { removeFixture, stopBrowsers, trackChild } from './test-process.js';
+import { listeningAt, removeFixture, stopBrowsers, trackChild } from './test-process.js';
 // 畫面測試共用：開本機伺服器（暫存資料夾）＋無頭 Chrome／Edge（DevTools 協定，不裝套件）
 // 用法見 inbox-verify-test.js、settings-tabs-test.js；找不到瀏覽器時 findBrowser 回 null，測試自行略過
 import fs from 'node:fs';
@@ -69,10 +69,9 @@ export function openChrome(kids, profile, width, height) {
 }
 // 本機伺服器（暫存資料夾）：回傳網址
 export async function startServer(kids, dataDir, env = {}) {
-  const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const serverJs = fileURLToPath(new URL('../server.js', import.meta.url)); // pathname 會把 ~ 編成 %7E（Windows 短路徑 RUNNER~1）
-  const p = spawnLogged(kids, process.execPath, [serverJs], { PORT: String(port), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', JOIN_LIMIT_PER_HOUR: '100000', ...env });
-  await untilStarted(p, () => p.tail.includes(':' + port), '本機伺服器開始監聽');
+  const p = spawnLogged(kids, process.execPath, [serverJs], { PORT: '0', HOST: '127.0.0.1', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', JOIN_LIMIT_PER_HOUR: '100000', PEOPLE_CHECK_MS: '1', ...env });
+  const base = await untilStarted(p, () => listeningAt(p.tail), '本機伺服器開始監聽');
   const health = await fetch(base + '/api/health', { signal: AbortSignal.timeout(START_MS) });
   await health.arrayBuffer();
   if (!health.ok) throw new Error('本機伺服器健康檢查 HTTP ' + health.status);

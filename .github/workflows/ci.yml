@@ -81,7 +81,7 @@ jobs:
           CI: 'true'
           TEST_PART: ${{ matrix.part }}
           TEST_TIMEOUT_SEC: '300'
-          TEST_JOBS: '3' # 舊全套同時跑 3 支（寫死埠的測試自己排隊）
+          TEST_JOBS: '3' # 伺服器測試同時跑 3 支
           PW_WORKERS: '2' # 畫面測試 2 個 worker
       # React frontend (web/): types, lint, format. Unit tests, the build and the browser tests are part of npm test above
       - name: Check the React frontend
@@ -91,11 +91,13 @@ jobs:
       - name: Check the backend TypeScript
         if: matrix.part == 'server' && (success() || failure())
         run: npm run server:check
+      # Also when a retry passed: the trace of the first failure is the only way to find out why
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: success() || failure()
         with:
           name: playwright-${{ matrix.os }}-${{ strategy.job-index }}
           path: web/test-results
+          if-no-files-found: ignore
 
   # The real 2.1.1 creates and fills a database, then this version upgrades it. Older databases are refused untouched.
   upgrades:

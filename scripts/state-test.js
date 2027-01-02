@@ -1,6 +1,6 @@
 // AI 工作記憶驗收測試：寫入驗證、16KB、非法欄位、相同內容不重寫、依專案可見。
 // 用法：node scripts/state-test.js
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,14 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { ROLES } from '../src/access/roles.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3993;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-state-'));
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });
 const call = async (token, p, method = 'GET', body, raw) => {

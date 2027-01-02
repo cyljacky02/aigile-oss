@@ -1,6 +1,6 @@
 // 新登入驗收測試：邀請連結、被邀請頁資料、裝置與 8 位數配對、登入碼長期保留／換一組、重設登入、AI Token 不變。
 // 用法：node scripts/login-test.js
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,16 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { ROLES } from '../src/access/roles.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3996;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-login-'));
 
 // 正式環境的設定：不開放自己加入（OPEN_JOIN=0）
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', OPEN_JOIN: '0', AUTH_FAIL_LIMIT: '15' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', OPEN_JOIN: '0', AUTH_FAIL_LIMIT: '15' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });
 const call = async (token, p, method = 'GET', body, headers = {}) => {

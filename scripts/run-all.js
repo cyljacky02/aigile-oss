@@ -2,7 +2,7 @@ import { killTree } from './test-process.js';
 import { listProcesses, pickLeftovers, stopLeftovers } from './sweep-leftovers.js';
 // npm test 一次跑完全部測試（scripts/*-test.js 與冒煙測試 smoke.js），最後列出沒過的。
 // 預設依 CPU 核心數同時跑幾支（最多 6 支），環境變數 TEST_JOBS=N 可以改；TEST_JOBS=1 依序跑。每支各用自己的暫存家目錄；
-//   寫死連接埠的測試（const PORT = 3996 這類）彼此排隊，不會同時跑，其餘並行。CI 用 TEST_JOBS=3。
+//   伺服器都用 PORT=0 由系統給埠號，不會互撞。CI 用 TEST_JOBS=3。
 // 用法：
 //   npm test                 全部
 //   npm test -- c341 s4      只跑檔名含這些字的
@@ -38,8 +38,6 @@ if (!files.length) { console.error(`沒有符合「${filters.join(' ')}」的測
 
 // run-all 自己與它開過的每支測試（PID → 開始、結束時間），全套跑完用來核對殘留程序是不是這次開的
 const roots = new Map([[process.pid, [{ at: Date.now() - process.uptime() * 1000, f: 'run-all' }]]]);
-// 寫死連接埠的測試（同一個埠號只能一支用）；並行時它們共用一把鎖
-const usesFixedPort = f => /(?:const|let)\s+PORT\s*=\s*\d{4,5}|\.listen\(\s*\d{4,5}/.test(fs.readFileSync(path.join(dir, f), 'utf8'));
 let jobSeq = 0;
 const homesFor = () => { // 並行時每次執行各用一組家目錄；依序跑維持原本共用的
   if (JOBS === 1) return { home: HOME_TMP, codex: CODEX_TMP, gemini: GEMINI_TMP, copilot: COPILOT_TMP };
@@ -82,18 +80,11 @@ async function one(f) {
   if (!r.ok || flake) console.log(shown.out.trim().split('\n').slice(-20).map(l => '    ' + l).join('\n'));
   if (flake) flaky.push(f); else if (!r.ok) failed.push(f);
 }
-// 慢的先跑（並行時才有差：最後不會剩一支很久的獨自拖尾）；寫死埠的排隊
-const portLock = { tail: Promise.resolve() };
-const oneLocked = f => {
-  if (JOBS === 1 || !usesFixedPort(f)) return one(f);
-  const turn = portLock.tail.then(() => one(f));
-  portLock.tail = turn.catch(() => {});
-  return turn;
-};
+// 慢的先跑（並行時才有差：最後不會剩一支很久的獨自拖尾）
 const queue = [...files];
 if (JOBS > 1) { const first = new Set(SLOW_FIRST); queue.sort((a, b) => first.has(b) - first.has(a)); }
 await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, async () => {
-  while (queue.length) await oneLocked(queue.shift());
+  while (queue.length) await one(queue.shift());
 }));
 const bypass = fs.existsSync(BYPASS_REPORT) ? [...new Set(fs.readFileSync(BYPASS_REPORT, 'utf8').trim().split('\n'))] : [];
 for (const line of bypass) console.log(`  ✗ ${line}`);

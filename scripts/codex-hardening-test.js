@@ -15,7 +15,7 @@ import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
-import { stopServer } from './test-process.js';
+import { logged, stopServer } from './test-process.js';
 import { startCodexAppServerFixture } from './codex-app-server-fixture.mjs';
 
 if (process.platform === 'win32') {
@@ -1299,7 +1299,7 @@ ${wA.log().slice(-4000)}`);
       const b = JSON.parse(fs.readFileSync(bellFile, 'utf8'));
       return !Object.keys(j.entries).length && !b.unackedNeedsAttention.length;
     }, 15_000, 'confirmed acks clear attention and journal entries');
-    assert.match(w.log(), /已確認 ACK，清除待檢視狀態/);
+    await until(() => /已確認 ACK，清除待檢視狀態/.test(w.log()), 5000, 'the log says so after the files are written');
     assert.equal(s.fix.state.deliveries.length, 0, 'reconciliation never re-sends');
     await w.stop();
     await s.fix.close();
@@ -1348,7 +1348,7 @@ ${wA.log().slice(-4000)}`);
     const liveBefore = hits['/api/live'];
     disabled = false; // owner re-enables the AI; .token is unchanged
     await until(() => streams.size === 1 && hits['/api/live'] > liveBefore, 20_000, 'sse restored without a .token change');
-    assert.match(w.log(), /Token 身分核對通過，恢復連線與待命/);
+    await logged(w.log, /Token 身分核對通過，恢復連線與待命/);
     await w.stop();
     await s.fix.close();
     for (const st of streams) st.destroy();

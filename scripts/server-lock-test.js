@@ -13,8 +13,8 @@ import { adminSession } from './test-admin.js';
 import { connectPg, testSchemaFor } from '../src/node/db-pg.ts';
 import { holdServerLock } from '../src/node/server-lock.ts';
 import { TEST_PG_URL } from './test-db.js';
-import { freePort, until } from './browser-kit.js';
-import { stopChild } from './test-process.js';
+import { until } from './browser-kit.js';
+import { listeningAt, stopChild } from './test-process.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-server-lock-')), kids = [];
 const pg = await connectPg(TEST_PG_URL);
@@ -23,14 +23,13 @@ const holders = async () => (await pg.query(`SELECT pid, mode FROM pg_locks WHER
 
 /** 回傳 { base } 或 { failed: 輸出 } */
 async function start(env = {}) {
-  const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], { stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(port), DATA_DIR: dir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', ...env } });
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: dir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', ...env } });
   kids.push(child);
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });
-  await until(() => output.includes(':' + port) || child.exitCode !== null, 15000, '伺服器啟動或結束');
-  return child.exitCode === null ? { base, child, output: () => output } : { failed: output };
+  await until(() => listeningAt(output) || child.exitCode !== null, 15000, '伺服器啟動或結束');
+  return child.exitCode === null ? { base: listeningAt(output), child, output: () => output } : { failed: output };
 }
 const claims = { PROJECT_CLAIM_WRITES: '1', WORKSPACE_SELECTION: '1' };
 
@@ -79,12 +78,15 @@ try {
   const relay = net.createServer(client => {
     const link = { client, server: net.connect(Number(target.port || 5432), target.hostname), frozen: false };
     links.push(link);
-    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {});
+    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {})
+      .on('close', () => { if (!link.cut && !link.frozen) link.server.destroy(); }); // 一般的斷線要讓資料庫知道，不然鎖不會放
     link.server.on('data', data => { if (!link.frozen && !client.destroyed) client.write(data); }).on('error', () => {}).on('close', () => { if (!link.frozen) client.destroy(); });
   });
   await new Promise(done => relay.listen(0, '127.0.0.1', done));
   const through = new URL(TEST_PG_URL);
   Object.assign(through, { hostname: '127.0.0.1', port: relay.address().port });
+  /** 只切自己這一邊，資料庫還以為連著 */
+  const cut = link => { link.cut = true; link.client.resetAndDestroy(); };
   const others = async name => Number((await pg.query("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139 AND objid::bigint = hashtext($1)::bigint & 4294967295", [name])).rows[0].n);
   async function scenario(name, prepare = async () => {}) {
     let state = 'off', prepared = 0;
@@ -96,7 +98,7 @@ try {
 
   // 只有自己這邊被切斷，資料庫還留著舊連線：不會被自己的舊鎖擋住
   const ghost = await scenario('ghost');
-  ghost.link.client.resetAndDestroy();
+  cut(ghost.link);
   await until(() => ghost.state() === 'lost', 3000, '斷線就停用');
   await until(() => ghost.state() === 'active2', 8000, '關掉自己的舊連線後拿回鎖');
   assert.equal(await others('ghost'), 1);
@@ -110,17 +112,33 @@ try {
   // 重新核對失敗會再試；核對途中鎖又斷了，那一次的結果不能生效
   const flaky = await scenario('flaky', async n => {
     if (n === 2) throw new Error('核對失敗');
-    if (n === 3) { links.at(-1).client.resetAndDestroy(); await wait(300); }
+    if (n === 3) { cut(links.at(-1)); await wait(300); }
   });
-  flaky.link.client.resetAndDestroy();
+  cut(flaky.link);
   const seen = new Set();
   await until(() => { seen.add(flaky.state()); return flaky.state() === 'active4'; }, 15000, '最後恢復');
   assert.ok(!seen.has('active3') && !seen.has('refused'), [...seen].join());
   const before = [ghost, silent, flaky].map(one => one.state());
   await Promise.all([ghost, silent, flaky].map(({ lock }) => lock.close()));
+  // 正在問的那一句做完，資料庫才會發現斷線
+  await until(async () => !(await others('ghost')) && !(await others('flaky')), 8000, '關掉後要放鎖');
   await wait(1500);
   assert.deepEqual([ghost, silent, flaky].map(one => one.state()), before, '自己關掉的不算斷線');
   assert.deepEqual([await others('ghost'), await others('flaky')], [0, 0], '關掉後不會再拿鎖');
+
+  // 正在重新拿鎖的時候關閉：之後才拿到的要放掉，不然會一直占著
+  let letIn = null, opened = 0;
+  const leaving = await holdServerLock({ schema: 'leaving', exclusive: true, connect: async () => {
+    const client = await connectPg(through.href);
+    if (opened++) await new Promise(done => { letIn = done; });
+    return client;
+  } });
+  cut(links.at(-1));
+  await until(() => letIn, 8000, '開始重新拿鎖');
+  const closing = leaving.close();
+  letIn();
+  await closing;
+  await until(async () => !(await others('leaving')), 5000, '關閉時還在拿的鎖也要放掉'); // 連線關掉之後，資料庫要一下子才放
 
   // 第一次核對途中鎖就沒了：不能生效。連線時請資料庫早點發現斷線
   const asked = [];

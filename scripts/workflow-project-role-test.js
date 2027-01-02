@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { startKit, freePort, until } from './browser-kit.js';
+import { startKit, until } from './browser-kit.js';
+import { listeningAt } from './test-process.js';
 
 const kit = await startKit('workflow-project-role');
 try {
@@ -45,13 +46,12 @@ try {
   assert.ok(!names.includes('GlobalPoSponsor'), '全域 PO、專案 Sponsor 不列：' + names);
   assert.ok(!names.includes('ReadOnlyPo'), '唯讀的人不列：' + names);
   // 正式站有好幾份程式各有快取：另開一份只讀卡（沒有任何寫入），唯讀名單與專案角色也要先載入，結果要一樣
-  const port = await freePort();
-  const other = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), DATA_DIR: join(kit.dir, 'data'), RATE_LIMIT_PER_MIN: '10000' }, stdio: ['ignore', 'pipe', 'ignore'] });
+  const other = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: join(kit.dir, 'data'), RATE_LIMIT_PER_MIN: '10000' }, stdio: ['ignore', 'pipe', 'ignore'] });
   try {
     let out = '';
     other.stdout.setEncoding('utf8').on('data', c => { out += c; });
-    await until(() => out.includes(':' + port), 15000, '第二份伺服器開始監聽');
-    const r = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { Authorization: 'Bearer ' + ai.token } });
+    const base = await until(() => listeningAt(out), 15000, '第二份伺服器開始監聽');
+    const r = await fetch(base + path, { headers: { Authorization: 'Bearer ' + ai.token } });
     const fresh = (await r.json()).workflow.steps.find(s => s.stepId === 'close').assignee.names;
     assert.deepEqual(fresh, names, '剛開的那份程式讀卡，名單要一樣：' + fresh);
   } finally { other.kill(); }

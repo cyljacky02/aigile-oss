@@ -1,6 +1,6 @@
 // 驗收測試：aigile-wait.mjs（有事才醒）＋ watcher 門鈴檔。
 // 用法：node scripts/wait-test.js
-import { stopChild } from './test-process.js';
+import { logged, listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,12 +11,11 @@ import { untilStarted, WAIT_SCALE } from './browser-kit.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
-const PORT = 3994;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-wait-'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-waitwd-'));
-const server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '100000' }, stdio: 'pipe' });
-const ready = new Promise((res, rej) => { server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); }); server.on('exit', c => rej(new Error('server exited ' + c))); });
+const server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '100000' }, stdio: 'pipe' });
+const ready = new Promise((res, rej) => { server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } }); server.on('exit', c => rej(new Error('server exited ' + c))); });
 const call = async (token, p, method = 'GET', body) => {
   const r = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -133,7 +132,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     r = await p3;
     assert.equal(r.last, 'PENDING 1', 'watcher 寫門鈴 → 等待腳本醒：' + wlog.slice(-800));
     assert.ok(!r.lines.some(l => l.includes('WARN')), '有 watcher 不走備援');
-    assert.ok(wlog.includes('已寫門鈴檔'), 'watcher 日誌記錄門鈴');
+    await logged(() => wlog, /已寫門鈴檔/, 'watcher 日誌記錄門鈴');
     console.log('wait-test：全部通過');
   } catch (e) {
     console.error('wait-test 失敗：', e.message);

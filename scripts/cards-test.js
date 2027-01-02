@@ -1,6 +1,6 @@
 // 工作卡片驗收測試（第一階段）：建立、權限、狀態連動、驗證規則、紀錄、增量讀取、衝突。
 // 用法：node scripts/cards-test.js
-import { stopChild } from './test-process.js';
+import { listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,15 +11,14 @@ import { ROLES } from '../src/access/roles.ts';
 import { peekTestDb } from './test-db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3996;
-const BASE = `http://localhost:${PORT}`;
+let BASE = ''; // 啟動後才知道
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-cards-'));
 
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', CARD_STALE_HOURS: '0', ARCHIVE_EVERY_MS: '0', RATE_LIMIT_PER_MIN: '600' }, stdio: 'pipe',
+  env: { ...process.env, PORT: '0', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', TEAM_CACHE_MS: '0', CARD_STALE_HOURS: '0', ARCHIVE_EVERY_MS: '0', RATE_LIMIT_PER_MIN: '600' }, stdio: 'pipe',
 });
 const ready = new Promise((res, rej) => {
-  server.stdout.on('data', d => { if (String(d).includes('已啟動')) res(); });
+  server.stdout.on('data', d => { const url = listeningAt(String(d)); if (url) { BASE = url; res(); } });
   server.on('exit', c => rej(new Error('server exited ' + c)));
 });
 const call = async (token, p, method = 'GET', body) => {

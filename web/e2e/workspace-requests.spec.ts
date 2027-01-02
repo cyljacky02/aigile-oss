@@ -75,7 +75,8 @@ test('project requests appear live and only the workspace administrator can appr
       target.click();
       target.click();
     });
-    await expect(incoming).toBeVisible();
+    // 核准後這一列會消失，所以不檢查它還在
+    await expect(incoming).toHaveCount(0);
     expect(writes).toBe(1);
     await expect
       .poll(async () =>

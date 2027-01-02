@@ -43,6 +43,7 @@ test('editing project basics prompts before changing sections and saves to the s
     })
     .toBe('Review checklist');
   if (react) {
+    await expect(page.locator('[data-unsaved-empty]')).toBeVisible();
     await expect(save).toBeDisabled();
   } else {
     await expect(save).toHaveCount(0);
@@ -50,6 +51,28 @@ test('editing project basics prompts before changing sections and saves to the s
   await workflow.click();
   await expect(page).toHaveURL(/\/settings\/workflow$/);
   await expect(warning).toHaveCount(0);
+});
+
+test('leaving right after a save does not warn about unsaved changes', async ({ page, server }) => {
+  const admin = await server.createAdmin();
+  await call(server, admin, '/api/projects', 'POST', { name: 'Settings QA', slug: 'settings-qa' });
+  await openApp(page, server, '/p/settings-qa/settings/basics');
+  await page.locator('.settings-panel textarea').first().fill('Review checklist');
+  // The project list arrives late after the save
+  await page.route(
+    url => url.pathname === '/api/projects',
+    async route => {
+      await new Promise(done => setTimeout(done, 3000));
+      await route.continue();
+    },
+  );
+  const saved = page.waitForResponse(response => response.request().method() === 'PATCH');
+  await page.locator('[data-settings-save]:visible').click();
+  await saved;
+  await expect(page.locator('[data-unsaved-empty]')).toBeVisible({ timeout: 1000 });
+  await page.locator('[data-settings-section=workflow]').click();
+  await expect(page).toHaveURL(/\/settings\/workflow$/);
+  await expect(page.locator('.confirm-root')).toHaveCount(0);
 });
 
 test('mobile settings list routes to a read-only project section and back', async ({ page, server }) => {

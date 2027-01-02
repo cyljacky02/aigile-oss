@@ -34,7 +34,7 @@ try {
   // 同時猜很多次，不能多猜到
   const burst = (await Promise.all(Array.from({ length: 12 }, guess))).toSorted(); assert.equal(burst.filter(reply => reply === '400 WRONG_PASSWORD').length, 4); assert.equal(burst.filter(reply => reply === '429 ACCOUNT_LOCKED').length, 8); await db.run('DELETE FROM login_fails');
 
-  const mixed = Array.from({ length: 6 }, guess), right = put(phone, { currentPassword: NEXT, newPassword: NEXT }); await Promise.all(mixed); assert.equal(said(await right), '429 ACCOUNT_LOCKED', '同時送的第七次，對的也不行'); await db.run('DELETE FROM login_fails');
+  let wrong = 0; const mixed = Array.from({ length: 6 }, () => guess().then(() => { wrong++; })); while (wrong < 5) await new Promise(done => setImmediate(done)); const right = put(phone, { currentPassword: NEXT, newPassword: NEXT }); await Promise.all(mixed); assert.equal(said(await right), '429 ACCOUNT_LOCKED', '五次猜錯之後送的，對的也不行');  await db.run('DELETE FROM login_fails');
 
   // ---------- 忘記目前密碼 ----------
   assert.deepEqual([said(await forgot(bot, {})), said(await forgot(ben, { newPassword: PASS })), said(await forgot({ ...boss }, { newPassword: 'short' }))], ['403 FORBIDDEN', '403 DEVICE_REQUIRED', '400 INVALID_REQUEST password'], '要用裝置登入'); assert.equal(said(await forgot(phone, { newPassword: PASS, newPasswordAgain: NEXT })), '400 INVALID_REQUEST passwordAgain');

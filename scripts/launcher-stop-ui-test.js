@@ -42,7 +42,7 @@ try {
     await sleep(200);
   };
   const row = `[data-ma="${id}"]`, q = sel => `document.querySelector('${row} ${sel}')`;
-  const main = () => js(`${q('.ma-row .ma-right > .btn:not(.ma-more)')}.textContent.replace(/\\s+/g, ' ')`);
+  const main = () => until(() => js(`${q('.ma-row .ma-right > .btn:not(.ma-more)')}?.textContent.replace(/\\s+/g, ' ') || ''`), 8000, '主要按鈕');
   const bar = () => js(`${q('.ma-st')}?.textContent.replace(/\\s+/g, ' ') || ''`);
   const go = async () => { await login(owner.token, '/my-ai'); await until(() => js(`!!${q('.ma-row')}`), 10000, '我的 AI'); };
   const fits = async label => assert.ok(!(await js('document.documentElement.scrollWidth > innerWidth + 1')), label + ' 不橫向捲動');
