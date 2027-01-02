@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { freePort, startKit, until } from './browser-kit.js';
+import { stepTimeout } from '../src/flow/state/flow-progress.ts';
 import { MCP_TOOLS } from '../src/mcp/mcp.ts';
 
 const SHA_A = 'a'.repeat(40), SHA_B = 'b'.repeat(40);
@@ -255,6 +256,10 @@ try {
   assert.equal(st(w, 'dev').timeout.red, false);
   assert.equal(st(w, 'dev').timeout.remindNow, undefined, '排程用的欄位不出現在 API');
   assert.equal(st(w, 'end').timeout, undefined, '沒設逾時就沒有');
+  // 別的步驟有沒附內容的退回、暫停、停掉：不算這一步有動靜，也不能出錯
+  const began = '2026-01-01T00:00:00.000Z', quiet = ['reject', 'hold', 'stop'].map((ev, i) => ({ seq: i + 1, ev, step_id: 'end', value: null, at: '2026-01-01T12:00:00.000Z' }));
+  const late = stepTimeout({ flow: { steps: [slow, { id: 'end' }], edges: [] }, step: slow, startAt: began, marks: [], events: quiet, now: Date.parse('2026-01-02T01:00:00Z') });
+  assert.deepEqual([late.since, late.remindNow], [began, true]);
   const seq6 = kit.get("SELECT seq FROM cards WHERE title = '沒動靜的卡'").seq;
   const ago = hours => new Date(Date.now() - hours * 3600_000).toISOString();
   const age = hours => { // 把這張卡的時間整個往前推

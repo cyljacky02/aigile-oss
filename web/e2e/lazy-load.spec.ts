@@ -228,6 +228,38 @@ test('the narrow members list does not change layout when other screens finish d
   expect(await box()).toBe(first);
 });
 
+test('an admin page does not show another section while the permissions load', async ({ page, server }) => {
+  await setup(server);
+  const isFor = (path: string) => (url: URL) => url.pathname === path;
+  for (const [late, path] of [
+    ['/api/projects', 'members'],
+    ['/api/workspaces', 'admin/invites'],
+  ]) {
+    const section = path!.replace('admin/', '');
+    await openApp(page, server);
+    await page.addInitScript(() => {
+      const shown: string[] = [];
+      Object.assign(window, { shownSections: shown });
+      new MutationObserver(() => {
+        const name = /adm-sec-([\w-]+)/.exec(document.querySelector('.adm-main')?.className ?? '')?.[1];
+        if (name && shown.at(-1) !== name) shown.push(name);
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    });
+    await page.route(isFor(late!), async route => {
+      await new Promise(done => setTimeout(done, 1000));
+      await route.continue();
+    });
+    await page.goto(`${server.url}/${path}`);
+    await expect(page.locator(`.adm-sec-${section}`)).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(
+      await page.evaluate(() => (window as unknown as { shownSections: string[] }).shownSections),
+    ).toEqual([section]);
+    await page.unroute(isFor(late!));
+    await page.evaluate(() => localStorage.clear());
+  }
+});
+
 test('a direct link starts downloading its page before /api/me answers', async ({ browser, server }) => {
   test.setTimeout(90_000);
   const { token } = await setup(server);
