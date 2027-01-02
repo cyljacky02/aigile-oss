@@ -32,6 +32,9 @@ interface MessagesPageResponse {
   hasMore?: boolean;
 }
 
+/** 網路時快時慢，多往前看一點；太多的話，開頁前的變動也會讓頁面白讀一次 */
+const AGE_MARGIN_MS = 200;
+
 export interface LiveEngineContext {
   getToken: () => string | null;
 }
@@ -390,7 +393,7 @@ export class LiveEngine {
     let response: Response;
     try {
       // 請伺服器看看這段時間有沒有新的，有就馬上推
-      const age = Math.ceil(performance.now() - this.unseenFrom) + 1000;
+      const age = Math.ceil(performance.now() - this.unseenFrom) + AGE_MARGIN_MS;
       response = await fetch('/api/live', {
         headers: { ...workspaceHeaders(), Authorization: `Bearer ${token}`, 'X-Aigile-Age': String(age) },
         signal: ctl.signal,

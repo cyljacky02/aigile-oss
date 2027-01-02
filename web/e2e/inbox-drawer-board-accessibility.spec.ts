@@ -16,6 +16,8 @@ test('inbox keeps loaded tasks and retries only the source that failed', async (
   let failReviews = true;
   let reviewRequests = 0;
   let teamRequests = 0;
+  // Live updates read everything again, which would also end the failure. This is about the button
+  await page.route('**/api/live', route => route.fulfill({ status: 404, json: {} }));
   await page.route('**/api/team-status', async route => {
     teamRequests++;
     await route.continue();
