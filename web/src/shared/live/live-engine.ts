@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/api';
 import { keys } from '../api/keys';
 import { refreshProjects } from '../api/queries';
+import { afterFirstLoad } from '../api/query-client';
 import { grantAsks } from '../auth-reply/logic';
 import { workspaceHeaders } from '../auth/store';
 import { syncCardsIncremental } from '../cards/queries';
@@ -50,6 +51,8 @@ export class LiveEngine {
   private lastTeamPoll = 0;
   private lastInput = Date.now();
   private catching = 0;
+  /** 補抓的時候又有通知：抓完再抓一次 */
+  private catchAgain = false;
   private connFails = 0;
   private pullTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -260,10 +263,18 @@ export class LiveEngine {
     const token = this.ctx.getToken();
     const cached = this.queryClient.getQueryData<MessagesCacheState>(keys.messages());
     const cursor = cached?.nextCursor;
-    if (!token || !cursor) return true;
-    if (this.catching && Date.now() - this.catching < CATCHUP_STUCK_MS) return true;
+    if (!token) return true;
+    if (!cursor) {
+      this.afterLoad(keys.messages(), () => void this.catchUp());
+      return true;
+    }
+    if (this.catching && Date.now() - this.catching < CATCHUP_STUCK_MS) {
+      this.catchAgain = true;
+      return true;
+    }
 
     const mine = (this.catching = Date.now());
+    this.catchAgain = false;
     let nextCursor = cursor;
     let openCardMentioned = false;
     const openCardId = this.openCardId;
@@ -303,8 +314,25 @@ export class LiveEngine {
       this.setStatus({ connDown: banner.down });
       return false;
     } finally {
-      if (this.catching === mine) this.catching = 0;
+      if (this.catching === mine) {
+        this.catching = 0;
+        // 失敗的話等下一次輪詢，不要一直試
+        if (this.catchAgain && !this.connFails) void this.catchUp();
+      }
     }
+  }
+
+  private readonly waiting = new Set<string>();
+  /** 清單第一次還在讀：讀完再做，正在讀的那份可能是舊的。同一份清單只排一次 */
+  private afterLoad(queryKey: readonly unknown[], work: () => void) {
+    const name = JSON.stringify(queryKey);
+    if (this.waiting.has(name)) return;
+    const query = this.queryClient.getQueryCache().find({ queryKey });
+    const isWaiting = afterFirstLoad(query, isLoaded => {
+      this.waiting.delete(name);
+      if (isLoaded && this.started) work();
+    });
+    if (isWaiting) this.waiting.add(name);
   }
 
   private async syncCardsNow() {
@@ -407,6 +435,7 @@ export class LiveEngine {
     }
 
     if (kind === 'project-creation-requests') {
+      // 分頁的清單：可能正在讀下一頁，要先停掉再重讀，不然收不到更新（project-request-inbox 測試）
       const queryKey = keys.projectRequests();
       void this.queryClient
         .cancelQueries({ queryKey, exact: true })
@@ -469,8 +498,10 @@ export class LiveEngine {
       if (kinds.has('card')) {
         const cards = this.queryClient.getQueryData<CardsCacheState>(keys.cards());
         if (cards?.loaded) void this.syncCardsNow();
-        else if (this.openCardId) {
-          void this.queryClient.invalidateQueries({ queryKey: keys.cardDetail(this.openCardId) });
+        else {
+          this.afterLoad(keys.cards(), () => void this.syncCardsNow());
+          if (this.openCardId)
+            void this.queryClient.invalidateQueries({ queryKey: keys.cardDetail(this.openCardId) });
         }
       }
     }, SSE_COALESCE_MS);

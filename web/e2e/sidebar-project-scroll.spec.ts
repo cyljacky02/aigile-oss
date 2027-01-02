@@ -30,3 +30,29 @@ test('30 個專案：側欄展開、收合都點得到最後一個', async ({ pa
     await expect(page).toHaveURL(/\/p\//);
   }
 });
+
+test('the sidebar does not move when the members and the team status arrive', async ({ page, server }) => {
+  const user = await ok(server, null, '/api/join', 'POST', { name: 'Alex', role: 'PG' });
+  await tokenLogin(page, server, user.token);
+  const arrive: Record<string, () => void> = {};
+  for (const path of ['/api/participants', '/api/team-status']) {
+    const late = new Promise<void>(done => (arrive[path] = done));
+    await page.route(
+      url => url.pathname === path,
+      async route => {
+        await late;
+        await route.continue();
+      },
+    );
+  }
+  await page.reload();
+  const todo = page.locator('.sidebar [data-hub-todo-open]');
+  await expect(todo).toBeVisible();
+  const before = (await todo.boundingBox())!.y;
+  arrive['/api/participants']!();
+  await expect(page.locator('.sb-presence-text')).toContainText('人類 1 在線');
+  expect((await todo.boundingBox())!.y).toBe(before);
+  arrive['/api/team-status']!();
+  await expect(page.getByText('AI 0 在做事')).toBeVisible();
+  expect((await todo.boundingBox())!.y).toBe(before);
+});

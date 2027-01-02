@@ -137,8 +137,8 @@ export function Sidebar({ projects, route, people, counts, adminDirectoryRef }: 
                   <>
                     <span className="nw">{L(`人類 ${online} 在線`, `Humans: ${online} online`)}</span>
                     <br />
-                    {/* 還不知道就不要先說 0 */}
-                    <span className="nw" hidden={!teamQ.isFetched}>
+                    {/* 還不知道就不要先說 0，但位置先留著，下面的項目才不會往下跳 */}
+                    <span className="nw" style={teamQ.isFetched ? undefined : { visibility: 'hidden' }}>
                       {L(
                         `AI ${working} 在做事 · ${standby} 待命`,
                         `AIs: ${working} working · ${standby} on standby`,
@@ -164,7 +164,11 @@ export function Sidebar({ projects, route, people, counts, adminDirectoryRef }: 
                     )}
                   </>
                 ) : (
-                  '…'
+                  <>
+                    {/* 先留兩行，名單到了下面的項目才不會往下跳 */}
+                    …<br />
+                    {'\u00a0'}
+                  </>
                 )}
               </span>
             </span>
