@@ -13,6 +13,7 @@ try {
   kit = await startKit('card-query-count', { env: {
     NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require="${probe}"`,
     AIGILE_CARD_QUERY_COUNT_FILE: countFile,
+    PEOPLE_CHECK_MS: '', // 量正式站的設定，不要測試用的每次都檢查
   } });
   const ok = r => { assert.ok(r.status < 300, JSON.stringify(r)); return r.body; };
   const lead = ok(await kit.call(null, '/api/join', 'POST', { name: 'QueryCountLead', role: 'PO' }));
