@@ -35,7 +35,7 @@ const procs = [];
 function startWatcher(cwd, ai, tok, extra) {
   const p = spawn(process.execPath, [WATCHER], { cwd, env: { ...process.env, AIGILE_BASE: BASE, AIGILE_TOKEN: tok, AIGILE_ME: ai, HEARTBEAT_MIN: '0.01', BELL_FILE: path.join(cwd, 'bell.json'), ...extra } });
   let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
-  const w = { p, log: () => out, stop: async () => { p.kill(); await new Promise(r => p.exitCode !== null ? r() : p.on('exit', r)); } };
+  const w = { p, log: () => out, stop: () => stopChild(p) };
   procs.push(w); return w;
 }
 const until = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return; await sleep(100); } throw new Error('等不到：' + label); };
