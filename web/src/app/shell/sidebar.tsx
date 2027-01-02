@@ -87,7 +87,8 @@ export function Sidebar({ projects, route, people, counts, adminDirectoryRef }: 
   }, []);
   const hint = collapsed ? L('展開選單', 'Expand menu') : L('收起選單', 'Collapse menu');
   const active = people.filter(person => person.status !== 'disabled' && person.memberType !== 'system');
-  const team = useTeamStatus().data?.members ?? [];
+  const teamQ = useTeamStatus();
+  const team = teamQ.data?.members ?? [];
   const online = active.filter(person => person.memberType === 'human' && person.isOnline).length;
   const usable = team.filter(person => person.memberType === 'ai' && !person.tokenExpired);
   const working = usable.filter(person => person.status?.state === 'working').length;
@@ -136,7 +137,8 @@ export function Sidebar({ projects, route, people, counts, adminDirectoryRef }: 
                   <>
                     <span className="nw">{L(`人類 ${online} 在線`, `Humans: ${online} online`)}</span>
                     <br />
-                    <span className="nw">
+                    {/* 還不知道就不要先說 0 */}
+                    <span className="nw" hidden={!teamQ.isFetched}>
                       {L(
                         `AI ${working} 在做事 · ${standby} 待命`,
                         `AIs: ${working} working · ${standby} on standby`,

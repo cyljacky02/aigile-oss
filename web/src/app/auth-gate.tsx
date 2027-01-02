@@ -1,5 +1,5 @@
 import { isAdminOf } from '../shared/permissions/members';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { insertMentionInComposer } from '../shared/mention-insert';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -132,8 +132,7 @@ function readHashCardId(): string | null {
 function AuthenticatedApp({ me }: { me: Me }) {
   const navigate = useNavigate();
   useReloadOnMembershipChange(me);
-  const projQ = useProjects();
-  const projData = projQ.data;
+  const projData = useProjects().data;
   const amAdmin = isAdminOf(projData, me.participantId);
   const projects = useMemo(() => projData?.items ?? [], [projData?.items]);
   const openable = useMemo(() => projects.map(p => p.id), [projects]); // 伺服器只回打得開的專案
@@ -332,14 +331,12 @@ function AuthenticatedApp({ me }: { me: Me }) {
                 onSelectChapter={ch => route.setSection(ch ? String(ch) : '')}
                 canKbTour={!!canKbTour(tourCtx)}
                 onStartTour={(ch, el) => startHelpTour(ch, tourCtx, el)}
-                onTryAction={async go => {
-                  if (go === 'myai') return route.goTop('myai');
-                  if (go === 'admin') return route.goTop('perm');
-                  // 說明頁比專案清單早出現：還沒到就等它，不然會跑到總覽
-                  const list = projData ?? (await projQ.refetch({ cancelRefetch: false })).data;
-                  const [first] = list?.items ?? [];
-                  if (go !== 'kb' || !first) return route.setView('hub');
-                  void navigate(routePath({ view: first.id, page: 'files' }, list!.items) + '?tab=kb');
+                onTryAction={go => {
+                  if (go === 'myai') route.goTop('myai');
+                  else if (go === 'admin') route.goTop('perm');
+                  else if (go === 'kb' && projects[0]?.id)
+                    void navigate(routePath({ view: projects[0].id, page: 'files' }, projects) + '?tab=kb');
+                  else route.setView('hub');
                 }}
               />
             );
@@ -405,6 +402,14 @@ function BootFailed({ error }: { error: ApiError }) {
   return <Boot error={tries < 2 ? '' : error.message} />;
 }
 
+/**
+ * 專案清單到了才畫主畫面。沒有它，就不知道網址是哪個專案，會先畫成總覽，還說「你還沒有加入任何專案」。
+ * 讀取失敗也照畫（isFetched），不會一直停在載入中
+ */
+function ProjectsFirst({ children }: { children: ReactNode }) {
+  return useProjects().isFetched ? children : <Boot />;
+}
+
 export function AuthGate() {
   const token = useToken();
   const me = useMe(token);
@@ -456,7 +461,9 @@ export function AuthGate() {
   ) : (
     <>
       <ReauthHost directory={data.loginProvider === 'directory'} />
-      <AuthenticatedApp me={data} />
+      <ProjectsFirst>
+        <AuthenticatedApp me={data} />
+      </ProjectsFirst>
     </>
   );
 }
