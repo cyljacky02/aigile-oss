@@ -36,11 +36,11 @@ export async function tableNames(db) {
 // 測試直接改伺服器（server.js）的資料：例如把時間改成過去。只連線，不升級、不加專案。用完 await close()
 export const peekTestDb = async file => connectDb(testDbUrl(file), { max: 2 });
 
-/** 空的資料庫，給升級測試自己建表：{ pool, rows(sql, values) }。只有一條連線，用完 await pool.end() */
+/** 空的資料庫，給升級測試自己建表：{ pool, schema, rows(sql, values) }。只有一條連線，用完 await pool.end() */
 export async function emptySchema(file) {
   await createTestDatabase(TEST_PG_URL, databaseOf(file), { empty: true });
   const pool = new pg.Pool({ connectionString: testDbUrl(file), max: 1, types });
-  return { pool, rows: async (sql, values) => (await pool.query(sql, values)).rows };
+  return { pool, schema: 'public', rows: async (sql, values) => (await pool.query(sql, values)).rows };
 }
 
 /** 查詢計畫（文字）。不准整張掃，資料再少也看得出來有沒有索引可以用 */
