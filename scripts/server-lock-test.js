@@ -78,12 +78,15 @@ try {
   const relay = net.createServer(client => {
     const link = { client, server: net.connect(Number(target.port || 5432), target.hostname), frozen: false };
     links.push(link);
-    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {});
+    client.on('data', data => { if (!link.frozen) link.server.write(data); }).on('error', () => {})
+      .on('close', () => { if (!link.cut && !link.frozen) link.server.destroy(); }); // 一般的斷線要讓資料庫知道，不然鎖不會放
     link.server.on('data', data => { if (!link.frozen && !client.destroyed) client.write(data); }).on('error', () => {}).on('close', () => { if (!link.frozen) client.destroy(); });
   });
   await new Promise(done => relay.listen(0, '127.0.0.1', done));
   const through = new URL(TEST_PG_URL);
   Object.assign(through, { hostname: '127.0.0.1', port: relay.address().port });
+  /** 只切自己這一邊，資料庫還以為連著 */
+  const cut = link => { link.cut = true; link.client.resetAndDestroy(); };
   const others = async name => Number((await pg.query("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139 AND objid::bigint = hashtext($1)::bigint & 4294967295", [name])).rows[0].n);
   async function scenario(name, prepare = async () => {}) {
     let state = 'off', prepared = 0;
@@ -95,7 +98,7 @@ try {
 
   // 只有自己這邊被切斷，資料庫還留著舊連線：不會被自己的舊鎖擋住
   const ghost = await scenario('ghost');
-  ghost.link.client.resetAndDestroy();
+  cut(ghost.link);
   await until(() => ghost.state() === 'lost', 3000, '斷線就停用');
   await until(() => ghost.state() === 'active2', 8000, '關掉自己的舊連線後拿回鎖');
   assert.equal(await others('ghost'), 1);
@@ -109,14 +112,16 @@ try {
   // 重新核對失敗會再試；核對途中鎖又斷了，那一次的結果不能生效
   const flaky = await scenario('flaky', async n => {
     if (n === 2) throw new Error('核對失敗');
-    if (n === 3) { links.at(-1).client.resetAndDestroy(); await wait(300); }
+    if (n === 3) { cut(links.at(-1)); await wait(300); }
   });
-  flaky.link.client.resetAndDestroy();
+  cut(flaky.link);
   const seen = new Set();
   await until(() => { seen.add(flaky.state()); return flaky.state() === 'active4'; }, 15000, '最後恢復');
   assert.ok(!seen.has('active3') && !seen.has('refused'), [...seen].join());
   const before = [ghost, silent, flaky].map(one => one.state());
   await Promise.all([ghost, silent, flaky].map(({ lock }) => lock.close()));
+  // 正在問的那一句做完，資料庫才會發現斷線
+  await until(async () => !(await others('ghost')) && !(await others('flaky')), 8000, '關掉後要放鎖');
   await wait(1500);
   assert.deepEqual([ghost, silent, flaky].map(one => one.state()), before, '自己關掉的不算斷線');
   assert.deepEqual([await others('ghost'), await others('flaky')], [0, 0], '關掉後不會再拿鎖');
@@ -128,7 +133,7 @@ try {
     if (opened++) await new Promise(done => { letIn = done; });
     return client;
   } });
-  links.at(-1).client.resetAndDestroy();
+  cut(links.at(-1));
   await until(() => letIn, 8000, '開始重新拿鎖');
   const closing = leaving.close();
   letIn();
