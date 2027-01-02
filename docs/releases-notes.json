@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "3.1.1",
+      "at": "2027-01-02T06:43:00.000Z",
+      "title": "管理頁不再閃過別的頁面、人多的站發訊息更快、知識庫讀到一半會接著做 · Admin pages open without a flash, faster messages on large sites, and interrupted knowledge base documents continue"
+    },
+    {
       "version": "3.1.0",
       "at": "2027-01-01T23:22:00.000Z",
       "title": "可以同時開好幾台伺服器、專案文件存進資料庫、權限改了馬上生效 · Several servers on one database, documents stored in PostgreSQL and permission changes that apply at once"

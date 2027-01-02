@@ -1,5 +1,12 @@
 # Fork maintenance decisions
 
+## 2027-01-02 — Release 3.1.1
+
+The owner approved merging #149, #150 and #151, and releasing them as 3.1.1.
+
+- **An interrupted knowledge base document is tried once more, not without limit**, so a file that crashes the server cannot do so at every start.
+- **Push messages lost when a server stops are not sent later.** The message is still in the inbox, and a late push would be out of date.
+
 ## 2027-01-02 — The backup and restore pages stay in 3.1
 
 The owner approved this, and merging #147 and releasing 3.1.0 (#148).
