@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './src/core.ts';
 import { nodeModelFetch } from './src/node/cloud-fetch.ts'; // 雲端 AI：連線那一層擋雲端 metadata 位址
-import { connectPg, describeUrl, openPgDb, pgTarget } from './src/node/db-pg.ts';
+import { connectPg, describeUrl, openPgDb, pgTarget, testDatabaseFor } from './src/node/db-pg.ts';
 import { createLdapsDirectory } from './src/node/directory-ldaps.ts';
 import { parseServerArgs, startupLines, SERVER_USAGE, ServerArgError } from './src/node/server-args.ts'; // 埠號與位址（-p／--port、--host、PORT、HOST）
 import { holdServerLock } from './src/node/server-lock.ts';
@@ -41,7 +41,7 @@ if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
 }
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
-// 資料庫：DATABASE_URL=postgres://…。測試用 AIGILE_TEST_PG_URL（只准本機），每個 DATA_DIR 用自己的 schema
+// 資料庫：DATABASE_URL=postgres://…。測試用 AIGILE_TEST_PG_URL（只准本機），每個 DATA_DIR 用自己的資料庫
 const legacyProjects = process.env.AIGILE_TEST_PROJECTS === '1'; // 測試才先建兩個專案
 const flowNet = ['cloud', 'strict'].includes(process.env.FLOW_NET) ? process.env.FLOW_NET : 'lan';
 const flowTestOrigin = legacyProjects ? process.env.FLOW_EXT_TEST_ORIGIN : '';
@@ -51,6 +51,7 @@ let db;
 let claimActivation = null, withinWorkspaceWrite;
 try {
   const target = pgTarget(process.env, DATA_DIR), name = `${describeUrl(target.url)}${target.schema ? '，schema ' + target.schema : ''}`;
+  if (target.test) await (await import('./src/node/test-database.ts')).createTestDatabase(process.env.AIGILE_TEST_PG_URL, testDatabaseFor(DATA_DIR));
   const refuse = error => { console.error(`\n${error.message}（${name}）。請先關掉它再啟動。\n`); process.exit(1); };
   const lock = await holdServerLock({
     connect: () => connectPg(target.url), schema: target.schema, exclusive: claimRequested,

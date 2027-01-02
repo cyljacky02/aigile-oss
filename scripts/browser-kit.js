@@ -108,6 +108,9 @@ export function openStageDb(dataDir) {
   return { prepare: sql => ({ run: (...args) => query(dataDir, 'run', sql, args), get: (...args) => query(dataDir, 'get', sql, args), all: (...args) => query(dataDir, 'all', sql, args) }), close() {} };
 }
 
+/** 伺服器關掉之後，刪掉它的資料庫 */
+export const dropStageDb = dataDir => query(dataDir, 'drop', '', []);
+
 export async function startKit(name, { env = {} } = {}) { // env：覆寫伺服器環境變數（例如 AIGILE_TEST_PROJECTS: '0' ＝一般模式，有預設管理員）
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `aigile-${name}-`));
   const kids = [];

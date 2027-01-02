@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createApp } from '../src/core.ts';
 import { createLiveHub } from '../src/messages/live.ts';
 import { dbStorage } from '../src/storage-db.ts';
-import { openTestDb, TEST_PG_URL } from './test-db.js';
+import { openTestDb, testDbUrl } from './test-db.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-admission-'));
 const dbPath = path.join(temp, 'workspace.db');
@@ -38,14 +38,12 @@ const join = name => call(null, '/api/join', 'POST', { name }, 201);
 
 async function queueApprovals(workspace, operations, beforeCommit) {
   const { default: pg } = await import('pg');
-  const { assertTestPgUrl, testSchemaFor } = await import('../src/node/db-pg.ts');
-  const locker = new pg.Client({ connectionString: assertTestPgUrl(TEST_PG_URL) });
+  const locker = new pg.Client({ connectionString: testDbUrl(dbPath) });
   const runBatch = db.batch;
   const writing = Promise.withResolvers();
   let concurrent, reached = 0;
   await locker.connect();
   try {
-    await locker.query(`SET search_path TO ${testSchemaFor(dbPath)}`);
     await locker.query('BEGIN');
     await locker.query('SELECT id FROM workspaces WHERE id = $1 FOR UPDATE', [workspace]);
     db.batch = function (statements, options) {

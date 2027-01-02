@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, type Page, type TestInfo } from '@playwright/test';
-import { openStageDb, startServer } from '../../scripts/browser-kit.js';
+import { dropStageDb, openStageDb, startServer } from '../../scripts/browser-kit.js';
 import { removeFixture, stopChild } from '../../scripts/test-process.js';
 
 /** 直接開這支測試的資料庫（同步；用完 close） */
@@ -55,11 +55,7 @@ async function serve(env: Record<string, string>, use: (server: Server) => Promi
         console.log(`--- server output ---\n${(child as { tail?: string }).tail ?? ''}`);
     // Windows 上伺服器還沒真的結束就刪資料夾會 EPERM
     for (const child of kids) await stopChild(child);
-    openDb({ dataDir: path.join(dir, 'data') })
-      .prepare(
-        "DO $$ BEGIN IF current_schema() IS NOT NULL THEN EXECUTE format('DROP SCHEMA %I CASCADE', current_schema()); END IF; END $$",
-      )
-      .run();
+    dropStageDb(path.join(dir, 'data'));
     await removeFixture(dir);
   }
 }

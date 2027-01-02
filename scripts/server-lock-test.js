@@ -10,16 +10,18 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { adminSession } from './test-admin.js';
-import { connectPg, testSchemaFor } from '../src/node/db-pg.ts';
+import { connectPg } from '../src/node/db-pg.ts';
 import { holdServerLock } from '../src/node/server-lock.ts';
-import { TEST_PG_URL } from './test-db.js';
+import { openTestDb, testDbUrl } from './test-db.js';
 import { until } from './browser-kit.js';
 import { listeningAt, stopChild } from './test-process.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aigile-server-lock-')), kids = [];
+const TEST_PG_URL = testDbUrl(path.join(dir, 'switch.db')); // 鎖是每個資料庫各自的
+await (await openTestDb(path.join(dir, 'switch.db'))).close();
 const pg = await connectPg(TEST_PG_URL);
 const holders = async () => (await pg.query(`SELECT pid, mode FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 764139
-  AND objid::bigint = hashtext($1)::bigint & 4294967295`, [testSchemaFor(dir)])).rows;
+  AND objid::bigint = hashtext($1)::bigint & 4294967295`, ['public'])).rows;
 
 /** 回傳 { base } 或 { failed: 輸出 } */
 async function start(env = {}) {
@@ -164,7 +166,6 @@ try {
   console.log('server-lock-test：獨占、互斥、斷線擋下與恢復都正常');
 } finally {
   await Promise.all(kids.map(stopChild));
-  await pg.query(`DROP SCHEMA IF EXISTS "${testSchemaFor(dir)}" CASCADE`);
   await pg.end();
   fs.rmSync(dir, { recursive: true, force: true });
 }
