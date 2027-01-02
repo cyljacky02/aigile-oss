@@ -107,7 +107,8 @@ export function messageAccess({
       )
         return false;
     }
-    if (!isolatedFrom(me) || (id && projectsOf(me).includes(id))) return true;
+    // 先看這一個專案：大部分的人到這裡就有答案，不用比全部專案
+    if ((id && projectsOf(me).includes(id)) || !isolatedFrom(me)) return true;
     const since = await isolationSince();
     if (!since) return true;
     return at >= since ? !id : at >= (me.created_at || "");

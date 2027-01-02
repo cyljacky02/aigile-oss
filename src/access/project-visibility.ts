@@ -33,10 +33,21 @@ export function projectVisibility({
 }: Pick<ProjectRows, "PROJECTS" | "rows" | "find">) {
   const inWorkspace = (workspace: string) =>
     rows().filter((project) => workspaceOf(project) === workspace);
-  const openIn = (workspace: string) =>
-    inWorkspace(workspace)
-      .filter(({ archived }) => !archived)
-      .map(({ id }) => id);
+  /** 工作區 → 沒封存的。發一則訊息要看每個連著的人，所以留著；專案清單重讀時是新的陣列，就重算 */
+  const openLists = new WeakMap<object, Map<string, readonly string[]>>();
+  function openIn(workspace: string) {
+    const all = rows();
+    let lists = openLists.get(all);
+    if (!lists) openLists.set(all, (lists = new Map()));
+    let ids = lists.get(workspace);
+    if (!ids) {
+      ids = inWorkspace(workspace)
+        .filter(({ archived }) => !archived)
+        .map(({ id }) => id);
+      lists.set(workspace, ids);
+    }
+    return ids;
+  }
   /**
    * 管理員發出請求時，能存取全部專案。成員表裡的人沒有 isViewer，
    * 所以名單、@ 提及、指派、通知仍只看實際加入的專案
@@ -59,7 +70,9 @@ export function projectVisibility({
   }
   /** 能存取的：加入的；管理員是全部 */
   const accessible = (person: Who) =>
-    person && inherits(person) ? openIn(workspaceOf(person)) : joined(person);
+    person && inherits(person)
+      ? [...openIn(workspaceOf(person))]
+      : joined(person);
   /** 不指定專案的清單要列哪些：加入的，加上網頁正開著、有管理權但沒加入的那一個 */
   function shown(me: Who) {
     const mine = joined(me);
