@@ -1,7 +1,7 @@
 // 驗收測試：watcher 叫醒上限（每小時／每天次數、單次執行時間）
 // 修正前：watcher 有新通知就叫醒，沒有次數上限；喚醒指令跑多久都不管（一次叫醒跑 7～8 分鐘、整天用量爆掉）
 // 用法：node scripts/watcher-limit-test.js
-import { stopChild, stopServer } from './test-process.js';
+import { logged, stopChild, stopServer } from './test-process.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -94,7 +94,7 @@ try {
   const t0 = Date.now();
   await until(() => /喚醒指令結束/.test(w.log()), 15000, '卡住的喚醒被停掉');
   assert.ok(Date.now() - t0 < 12000, '沒有等到喚醒指令自己結束');
-  assert.match(w.log(), /喚醒指令跑超過 [\d.]+ 分鐘，停掉它/);
+  await logged(w.log, /喚醒指令跑超過 [\d.]+ 分鐘，停掉它/);
   await until(async () => (await dmsTo(b)).some(t => /跑超過/.test(t)), 5000, '超時私訊');
 
   // 4) 預設值：背景跑模型每小時 3、每天 15、單次 10 分鐘；Codex 前景 30／180；規格寫明

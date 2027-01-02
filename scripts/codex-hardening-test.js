@@ -15,7 +15,7 @@ import { dbStorage } from '../src/storage-db.ts';
 import { openTestDb } from './test-db.js';
 import { scriptHashes } from './script-hashes.mjs';
 import { testToken } from './test-token.js';
-import { stopServer } from './test-process.js';
+import { logged, stopServer } from './test-process.js';
 import { startCodexAppServerFixture } from './codex-app-server-fixture.mjs';
 
 if (process.platform === 'win32') {
@@ -1348,7 +1348,7 @@ ${wA.log().slice(-4000)}`);
     const liveBefore = hits['/api/live'];
     disabled = false; // owner re-enables the AI; .token is unchanged
     await until(() => streams.size === 1 && hits['/api/live'] > liveBefore, 20_000, 'sse restored without a .token change');
-    assert.match(w.log(), /Token 身分核對通過，恢復連線與待命/);
+    await logged(w.log, /Token 身分核對通過，恢復連線與待命/);
     await w.stop();
     await s.fix.close();
     for (const st of streams) st.destroy();

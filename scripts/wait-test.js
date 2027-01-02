@@ -1,6 +1,6 @@
 // 驗收測試：aigile-wait.mjs（有事才醒）＋ watcher 門鈴檔。
 // 用法：node scripts/wait-test.js
-import { listeningAt, stopChild } from './test-process.js';
+import { logged, listeningAt, stopChild } from './test-process.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -132,7 +132,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     r = await p3;
     assert.equal(r.last, 'PENDING 1', 'watcher 寫門鈴 → 等待腳本醒：' + wlog.slice(-800));
     assert.ok(!r.lines.some(l => l.includes('WARN')), '有 watcher 不走備援');
-    assert.ok(wlog.includes('已寫門鈴檔'), 'watcher 日誌記錄門鈴');
+    await logged(() => wlog, /已寫門鈴檔/, 'watcher 日誌記錄門鈴');
     console.log('wait-test：全部通過');
   } catch (e) {
     console.error('wait-test 失敗：', e.message);

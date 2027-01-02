@@ -3,7 +3,7 @@
 //   A 不分接法一律每小時 3 次，Claude Code（只寫門鈴）工作中半小時就被擋，PG2 卡 7 則待處理一小時
 //   B 只是知會（[接單]／[完成]、標了不用回）也按門鈴、watcher 巡檢也叫醒，一半的叫醒是白跑
 // 用法：node scripts/wake-fyi-test.js
-import { stopChild, stopServer } from './test-process.js';
+import { logged, stopChild, stopServer } from './test-process.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,7 +86,7 @@ try {
   await send(b.tok, { text: '[通知] 同步', recipientIds: [c.id], replyFrom: [] });
   await sleep(2000);
   assert.equal(wakes(), 0, '只有知會：巡檢不叫醒（修正前會叫醒）：\n' + w.log().split('\n').filter(l => !/保底巡檢\] 還有/.test(l)).join('\n').slice(-400));
-  assert.match(w.log(), /2 則只是知會/, '日誌寫出是知會');
+  await logged(w.log, /2 則只是知會/, '日誌寫出是知會');
   await send(b.tok, { text: '請處理 C-9', recipientIds: [c.id] });
   for (let i = 0; i < 40 && wakes() < 1; i++) await sleep(100);
   assert.equal(wakes(), 1, '要處理的來了才叫醒');
@@ -114,11 +114,11 @@ try {
   w = startWatcher(wd, d.id, d.tok, { WAKE_CMD: 'echo WAKE' });
   await send(b.tok, { text: '請做 1', recipientIds: [d.id] });
   for (let i = 0; i < 40 && !/喚醒：echo WAKE/.test(w.log()); i++) await sleep(100);
-  assert.match(w.log(), /喚醒：echo WAKE/, '第 12 次照樣叫醒（修正前第 4 次就擋）');
+  await logged(w.log, /喚醒：echo WAKE/, '第 12 次照樣叫醒（修正前第 4 次就擋）');
   await sleep(300);
   await send(b.tok, { text: '請做 2', recipientIds: [d.id] });
   for (let i = 0; i < 40 && !/上限/.test(w.log()); i++) await sleep(100);
-  assert.match(w.log(), /叫醒已達每小時上限 12 次/, '第 13 次才擋');
+  await logged(w.log, /叫醒已達每小時上限 12 次/, '第 13 次才擋');
   await w.stop();
   const src = fs.readFileSync(WATCHER, 'utf8');
   assert.match(src, /WAKE_DEFAULTS = \{ bell: \[12, 60\], codex: \[30, 180\], run: \[3, 15\] \}/);
