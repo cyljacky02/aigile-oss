@@ -31,6 +31,8 @@ export function createLiveHub({
   let seq = 0;
   let lastEventAt: string | null = null;
   const encoder = new TextEncoder();
+  const eventLine = (type: string, data: object) =>
+    `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
   const byMember = (person: string) =>
     [...connections.values()].filter(
       (connection) => connection.person === person,
@@ -94,6 +96,8 @@ export function createLiveHub({
     });
     onChange();
     return {
+      /** 只送給這一條 */
+      send: (type: string, data: object = {}) => write(eventLine(type, data)),
       response: new Response(stream, {
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -113,7 +117,7 @@ export function createLiveHub({
   ) {
     const want = new Set(ids);
     if (!want.size) return 0;
-    const line = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    const line = eventLine(type, data);
     let sent = 0;
     for (const connection of [...connections.values()])
       if (

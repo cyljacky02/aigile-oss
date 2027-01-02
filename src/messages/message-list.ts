@@ -414,6 +414,6 @@ export function messageReader({
         : [];
       return c.json({ items });
     });
-  return { routes, visible, latestSeq };
+  return { routes, list, visible, latestSeq };
 }
 export type MessageReader = ReturnType<typeof messageReader>;

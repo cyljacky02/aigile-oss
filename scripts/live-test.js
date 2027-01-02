@@ -21,14 +21,14 @@ const mkApp = async (name, live) => {
   const db = await openTestDb(path.join(dataDir, name + '.db'));
   databases.push(db);
   const app = createApp({ db, storage: dbStorage(db), docText: '', config: { openJoin: '1', rateLimitPerMin: '100000', peopleCheckMs: '1' }, live });
-  const call = async (token, p, method = 'GET', body, signal) => app(new Request('http://localhost' + encodeURI(p), { method, signal, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
+  const call = async (token, p, method = 'GET', body, signal, more = {}) => app(new Request('http://localhost' + encodeURI(p), { method, signal, headers: { 'Content-Type': 'application/json', ...more, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), 'http://localhost');
   const json = async (...a) => { const r = await call(...a); return { status: r.status, body: await r.json().catch(() => ({})) }; };
   return { db, call, json };
 };
 // 開一條連線，收到的事件放進 list
-async function listen(A, token) {
+async function listen(A, token, more) {
   const ctl = new AbortController();
-  const r = await A.call(token, '/api/live', 'GET', undefined, ctl.signal);
+  const r = await A.call(token, '/api/live', 'GET', undefined, ctl.signal, more);
   const out = { status: r.status, events: [], raw: '', close: () => { ctl.abort(); r.body?.cancel().catch(() => {}); } };
   if (r.status !== 200) return out;
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -124,6 +124,17 @@ try {
   x1.close(); x2.close();
   for (const end = Date.now() + 5000; hub.size() !== 4 && Date.now() < end;) await sleep(10);
   assert.equal(hub.size(), 4, '斷線的連線移除');
+  // 先讀資料、後接上：中間的更新接上時補推。只看得到自己看得到的，沒有新的就不推
+  const G = await mkApp('gap', createLiveHub({ maxPerMember: 50, maxConnections: 100 }));
+  const gBoss = (await G.json(null, '/api/join', 'POST', { name: '王小明', role: 'PO' })).body, gWu = (await G.json(null, '/api/join', 'POST', { name: '吳小美', role: 'UX' })).body;
+  await G.json(gBoss.token, `/api/participants/${gWu.participant.participantId}/projects`, 'PUT', { projects: ['第二專案'] });
+  await G.json(gBoss.token, '/api/projects/預設專案', 'PATCH', { visibility: 'private' });
+  const missed = async (who, ms) => { const one = await listen(G, who.token, ms ? { 'X-Aigile-Age': String(ms) } : {}); await sleep(250); one.close(); return kinds(one).filter(kind => ['message', 'card'].includes(kind)).sort(); };
+  await sleep(700); assert.deepEqual(await missed(gWu, 300), [], '沒有新的就不推');
+  await G.json(gBoss.token, '/api/messages', 'POST', { project: '預設專案', text: 'secret', requestId: 'g1' }); await G.json(gBoss.token, '/api/cards', 'POST', { project: '預設專案', title: 'secret', requestId: 'g2' });
+  assert.deepEqual(await missed(gWu, 5000), [], '看不到的專案有動靜，不能透露'); assert.deepEqual(await missed(gBoss, 5000), ['card', 'message']); assert.deepEqual(await missed(gBoss), [], '沒帶時間（舊的網頁、watcher）照舊'); assert.deepEqual(await missed({ token: gBoss.token }, 'x'), []);
+  await G.json(gBoss.token, '/api/messages', 'POST', { project: '第二專案', text: 'hi', requestId: 'g3' }); assert.deepEqual(await missed(gWu, 5000), ['message']);
+
   // 連太久：送 bye 後關掉（用戶端自己重連）
   const short = createLiveHub({ maxAgeMs: 80 });
   const B = await mkApp('short', short);

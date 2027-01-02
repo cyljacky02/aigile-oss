@@ -62,6 +62,8 @@ export class LiveEngine {
   private sseKinds = new Set<string>();
   private sseCoalesceTimer: ReturnType<typeof setTimeout> | null = null;
   private sseNotSupported = false;
+  /** 從什麼時候起的更新可能沒收到（performance.now）：開頁，或上次斷線 */
+  private unseenFrom = 0;
 
   private started = false;
   private cleanupWindowListeners: (() => void) | null = null;
@@ -357,11 +359,13 @@ export class LiveEngine {
     this.sseRetry = null;
     this.sseCtl?.abort();
     this.sseCtl = null;
+    if (this.status.sseConnected) this.unseenFrom = performance.now();
     this.setStatus({ sseConnected: false });
   }
 
   private sseDown(gen: number, retryMs: number) {
     if (gen !== this.sseGen) return;
+    if (this.status.sseConnected) this.unseenFrom = performance.now();
     this.sseCtl = null;
     this.setStatus({ sseConnected: false });
     if (retryMs > 0 && this.started) {
@@ -385,8 +389,10 @@ export class LiveEngine {
     const ctl = (this.sseCtl = new AbortController());
     let response: Response;
     try {
+      // 請伺服器看看這段時間有沒有新的，有就馬上推
+      const age = Math.ceil(performance.now() - this.unseenFrom) + 1000;
       response = await fetch('/api/live', {
-        headers: { ...workspaceHeaders(), Authorization: `Bearer ${token}` },
+        headers: { ...workspaceHeaders(), Authorization: `Bearer ${token}`, 'X-Aigile-Age': String(age) },
         signal: ctl.signal,
       });
     } catch {

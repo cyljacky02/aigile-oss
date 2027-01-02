@@ -101,3 +101,27 @@ test('a request answered by someone else while the inbox loads is shown as answe
     timeout: 4000,
   });
 });
+
+test('changes between reading the page and the live connection are not missed', async ({ page, server }) => {
+  const s = await setup(server);
+  await openApp(page, server);
+  let connect = () => {};
+  const waiting = new Promise<void>(done => (connect = done));
+  await page.route(
+    url => url.pathname === '/api/live',
+    async route => {
+      await waiting;
+      await route.continue();
+    },
+  );
+  await page.goto(`${server.url}/p/main/work`);
+  await expect(page.locator('#page-work')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await call(server, s.ai, '/api/cards', 'POST', {
+    requestId: requestId(),
+    project: PROJECT,
+    title: 'Created before connecting',
+  });
+  connect();
+  await expect(page.getByText('Created before connecting').first()).toBeVisible({ timeout: 4000 });
+});

@@ -53,7 +53,9 @@ export interface Live extends LiveHub {
   open(
     who: { id: string; kind: string },
     options: { signal: AbortSignal },
-  ): { response: Response; error?: undefined } | { error: string };
+  ):
+    | { response: Response; send(type: string): unknown; error?: undefined }
+    | { error: string };
   dropPerson(id: string, workspace?: string): unknown;
   size(): number;
   lastEventAt(): string | null;
