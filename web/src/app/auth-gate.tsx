@@ -132,7 +132,8 @@ function readHashCardId(): string | null {
 function AuthenticatedApp({ me }: { me: Me }) {
   const navigate = useNavigate();
   useReloadOnMembershipChange(me);
-  const projData = useProjects().data;
+  const projQ = useProjects();
+  const projData = projQ.data;
   const amAdmin = isAdminOf(projData, me.participantId);
   const projects = useMemo(() => projData?.items ?? [], [projData?.items]);
   const openable = useMemo(() => projects.map(p => p.id), [projects]); // 伺服器只回打得開的專案
@@ -331,12 +332,14 @@ function AuthenticatedApp({ me }: { me: Me }) {
                 onSelectChapter={ch => route.setSection(ch ? String(ch) : '')}
                 canKbTour={!!canKbTour(tourCtx)}
                 onStartTour={(ch, el) => startHelpTour(ch, tourCtx, el)}
-                onTryAction={go => {
-                  if (go === 'myai') route.goTop('myai');
-                  else if (go === 'admin') route.goTop('perm');
-                  else if (go === 'kb' && projects[0]?.id)
-                    void navigate(routePath({ view: projects[0].id, page: 'files' }, projects) + '?tab=kb');
-                  else route.setView('hub');
+                onTryAction={async go => {
+                  if (go === 'myai') return route.goTop('myai');
+                  if (go === 'admin') return route.goTop('perm');
+                  // 說明頁比專案清單早出現：還沒到就等它，不然會跑到總覽
+                  const list = projData ?? (await projQ.refetch({ cancelRefetch: false })).data;
+                  const [first] = list?.items ?? [];
+                  if (go !== 'kb' || !first) return route.setView('hub');
+                  void navigate(routePath({ view: first.id, page: 'files' }, list!.items) + '?tab=kb');
                 }}
               />
             );

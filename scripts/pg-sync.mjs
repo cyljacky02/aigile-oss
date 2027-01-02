@@ -15,6 +15,8 @@ port.on('message', async ({ file, op, sql, args }) => {
       opened = file;
     }
     reply = { value: await db[op](sql, ...args) };
+    // 測試直接改成員：跟別台伺服器改過一樣換版本記號，不然伺服器還會用記憶體裡的舊名單
+    if (op === 'run' && /\b(participants|cloud_agents)\b/i.test(sql)) await db.run("INSERT INTO app_settings (key, value) VALUES ('people_ver', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", `test${Date.now()}${Math.random()}`);
   } catch (e) { reply = { error: e.message }; }
   port.postMessage(reply);
   Atomics.store(done, 0, 1);

@@ -105,3 +105,27 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(menu).toHaveCount(0);
   });
 }
+
+test('a mention menu opened before the members arrive fills in by itself', async ({ page, server }) => {
+  const { token } = await setup(server);
+  const { participant } = await server.post('/api/join', { name: 'MentionMember' });
+  await call(server, token, '/api/members/matrix', 'PUT', {
+    changes: [{ id: participant.participantId, projects: [PROJECT] }],
+  });
+  await openApp(page, server);
+  let arrive = () => {};
+  const late = new Promise<void>(done => (arrive = done));
+  await page.route(
+    url => url.pathname === '/api/participants',
+    async route => {
+      await late;
+      await route.continue();
+    },
+  );
+  await page.goto(`${server.url}/p/main/messages`);
+  await page.locator('#input').fill('@');
+  const names = page.locator('.mention-list:visible').getByRole('option').locator('b');
+  await expect(names).toHaveCount(1);
+  arrive();
+  await expect(names.filter({ hasText: 'MentionMember' })).toBeVisible();
+});

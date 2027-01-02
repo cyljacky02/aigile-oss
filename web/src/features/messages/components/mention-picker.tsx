@@ -129,9 +129,12 @@ export function MentionPicker({
   const listRef = useRef<HTMLUListElement>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const data = useRef({ people, scope, projectName });
+  const refresh = useRef(() => {});
+  // 選單開著的時候名單才到（剛開頁就打 @）：跟著更新
   useEffect(() => {
     data.current = { people, scope, projectName };
-  });
+    refresh.current();
+  }, [people, scope, projectName]);
   const pickRef = useRef<(index: number) => void>(() => {});
 
   useEffect(() => {
@@ -150,6 +153,14 @@ export function MentionPicker({
       if (!found) return show(null);
       const items = candidates(found[1]!, data.current.people, data.current.scope, data.current.projectName);
       show(items.length ? { start: end - found[0].length, end, items, index: 0 } : null);
+    };
+    refresh.current = () => {
+      const textarea = field();
+      const chosen = current?.items[current.index]?.key;
+      if (!textarea || !current) return;
+      update(textarea);
+      const index = current.items.findIndex(({ key }) => key === chosen);
+      if (index > 0) show({ ...current, index });
     };
     const pick = (index: number) => {
       const textarea = field();

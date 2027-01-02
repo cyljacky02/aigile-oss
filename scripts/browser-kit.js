@@ -70,7 +70,7 @@ export function openChrome(kids, profile, width, height) {
 // 本機伺服器（暫存資料夾）：回傳網址
 export async function startServer(kids, dataDir, env = {}) {
   const serverJs = fileURLToPath(new URL('../server.js', import.meta.url)); // pathname 會把 ~ 編成 %7E（Windows 短路徑 RUNNER~1）
-  const p = spawnLogged(kids, process.execPath, [serverJs], { PORT: '0', HOST: '127.0.0.1', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', JOIN_LIMIT_PER_HOUR: '100000', ...env });
+  const p = spawnLogged(kids, process.execPath, [serverJs], { PORT: '0', HOST: '127.0.0.1', DATA_DIR: dataDir, AIGILE_TEST_PROJECTS: '1', RATE_LIMIT_PER_MIN: '10000', JOIN_LIMIT_PER_HOUR: '100000', PEOPLE_CHECK_MS: '1', ...env });
   const base = await untilStarted(p, () => listeningAt(p.tail), '本機伺服器開始監聽');
   const health = await fetch(base + '/api/health', { signal: AbortSignal.timeout(START_MS) });
   await health.arrayBuffer();
