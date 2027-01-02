@@ -88,7 +88,7 @@ export function AdminPage({
   // 兩份都到了才知道能看哪些區塊。只到一份就決定，會先閃過別的區塊
   if (projQ.isPending || wsQ.isPending)
     return (
-      <div className="adm-shell" data-testid="admin-page">
+      <div className="adm-shell">
         <p className="muted small">{L('載入中…', 'Loading…')}</p>
       </div>
     );
